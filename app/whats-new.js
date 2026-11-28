@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.57",
+    pl: [
+      "Wstążka „Chowaj przy przewijaniu” (i pasek na iPhonie): treść dokumentu stoi teraz idealnie w miejscu pod palcem w trakcie chowania i wysuwania paska — rząd poleceń płynie nad dokumentem zamiast rozpychać układ strony, a Safari/iOS nie cofa już przewinięcia ani nie wysuwa wstążki od odbicia na dole dokumentu.",
+    ],
+    en: [
+      "Auto-hiding ribbon (and iPhone toolbar): document text now stays locked under your finger while the bar hides or reappears — the command row glides smoothly over the top instead of shifting the page layout, and Safari/iOS no longer jumps scroll position or pops the ribbon open on bottom overscroll bounce.",
+    ],
+  },
+  {
     v: "v1.01.56",
     pl: [
       "Rozpoznawanie tekstu (OCR) ze skanów i zdjęć: lepiej radzi sobie z ostrymi cieniami na zdjęciach z telefonu, zaokrąglonymi kafelkami w infografikach (nie zlewają się już w krzywą tabelę) oraz wyblakłym drukiem i znakiem paragrafu (§).",

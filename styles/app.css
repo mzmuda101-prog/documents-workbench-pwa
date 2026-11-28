@@ -1755,7 +1755,9 @@ body.drag-active .doc-panel { outline: 2px dashed var(--accent); outline-offset:
    a dokument ma u góry odstęp jego wysokości — chowanie to tylko transform (bez skoku tekstu).
    scroll-padding: skoki przez scrollIntoView (szukanie, Struktura, Korekta) nie lądują pod paskiem. */
 body.tb-float .doc-toolbar { position: absolute; top: 0; left: 0; right: 0; z-index: 26; }
-body.tb-float .doc-viewport { padding-top: var(--tb-h, 0px); scroll-padding-top: var(--tb-cover, 0px); }
+/* scroll-padding-top = stałe --tb-h (nie zmienne --tb-cover): w WebKit/Safari zmiana
+   scroll-padding-top na przewiniętym kontenerze sama przesuwa scrollTop o różnicę px pod palcem. */
+body.tb-float .doc-viewport { padding-top: var(--tb-h, 0px); scroll-padding-top: var(--tb-h, 0px); }
 body.tb-float.tb-tucked .doc-toolbar { transform: translateY(calc(-100% - 2px)); pointer-events: none; }
 .tb-peek { display: none; }
 body.tb-float.tb-tucked .tb-peek:not([hidden]) {
@@ -4462,10 +4464,61 @@ body.rb-on #panel-review :is(label:has(#rvTrack), #rvTrackInfo, #rvMarkupLabel, 
 
 /* ── Opcje wyświetlania wstążki (ribbon.js; etap 6, makieta v4) ───────────────────────────── */
 .rb-end { display: flex; align-items: center; flex: none; padding-left: 4px; margin-left: 2px; border-left: 1px solid var(--border-subtle); }
-/* Chowaj przy przewijaniu: rząd poleceń zwija się w dół strony, wraca w górę */
-body.rb-show-auto .rb-r2 { overflow: hidden; transition: height .2s var(--ease-out), opacity .15s var(--ease-out); }
-body.rb-show-auto.rb-tucked .rb-r2 { height: 0; opacity: 0; }
-body.rb-show-auto.rb-tucked .rb-r1 { border-bottom-color: transparent; }
+/* Chowaj przy przewijaniu: rząd poleceń unosi się nad górą dokumentu i chowa przez transform +
+   clip-path (jak pasek pionowy tb-float) — układ strony i tekst pod palcem nie ruszają się
+   nawet o 1 px, bez przeliczania układu klatka po klatce. */
+@media screen {
+  body.rb-on.rb-show-auto:not(.rb-reading).has-document { --rb-auto-h: 44px; }
+  body.rb-on.rb-touch:not(.rb-classic).rb-show-auto:not(.rb-reading).has-document { --rb-auto-h: 52px; }
+  body.rb-on.rb-classic.rb-show-auto:not(.rb-reading).has-document { --rb-auto-h: 98px; }
+  :root.focus-mode body.rb-on.rb-show-auto { --rb-auto-h: 0px; }
+  body.rb-on.rb-show-auto:not(.rb-reading).has-document:not(.rb-tucked) .ribbon {
+    border-bottom-left-radius: 0; border-bottom-right-radius: 0;
+  }
+  body.rb-on.rb-show-auto:not(.rb-reading).has-document .rb-r2 {
+    position: absolute; left: -1px; right: -1px; top: 100%; z-index: 2;
+    background: var(--surface); border: 1px solid var(--glass-border); border-top: 0;
+    border-radius: 0 0 var(--r-xl) var(--r-xl);
+    box-shadow: 0 10px 22px -12px rgba(16, 32, 64, .28);
+    overflow: hidden;
+    transform: translateY(0);
+    clip-path: inset(0 -12px -28px -12px);
+    opacity: 1;
+  }
+  body.rb-on.rb-show-auto:not(.rb-reading).has-document.rb-tucked .rb-r2 {
+    transform: translateY(-100%);
+    clip-path: inset(100% -12px -28px -12px);
+    opacity: 0;
+    pointer-events: none;
+  }
+  body.rb-on.rb-show-auto.rb-tucked .rb-r1 { border-bottom-color: transparent; }
+  /* Stały górny odstęp na wysokość pływającego .rb-r2: przy scrollTop = 0 strona i ikony szyny
+     zaczynają się dokładnie jak w trybie „Zawsze”, a przy przewijaniu nic nie skacze pod palcem. */
+  :root:not(.focus-mode) body.rb-on.rb-show-auto:not(.rb-reading).has-document .doc-viewport {
+    padding-top: var(--rb-auto-h);
+    scroll-padding-top: var(--rb-auto-h);
+  }
+  :root:not(.focus-mode) body.rb-on.rb-show-auto:not(.rb-reading).has-document .rb-rail {
+    padding-top: var(--rb-auto-h);
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  :root:not(.focus-mode) body.rb-on.rb-show-auto:not(.rb-reading).has-document #toolsPanel {
+    top: calc(var(--rail-top, 120px) + var(--rb-auto-h));
+    height: calc(100dvh - var(--rail-top, 120px) - var(--rb-auto-h) - var(--rail-bottom, 16px));
+    max-height: calc(100dvh - var(--rail-top, 120px) - var(--rb-auto-h) - var(--rail-bottom, 16px));
+  }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  body.rb-on.rb-show-auto:not(.rb-reading).has-document .rb-r2 {
+    transition: transform 200ms var(--ease-out), clip-path 200ms var(--ease-out), opacity 160ms var(--ease-out);
+  }
+}
+@media screen and (pointer: coarse) {
+  body.rb-on.rb-show-auto:not(.rb-reading).has-document .rb-r2 {
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent);
+  }
+}
 /* Tylko karty: polecenia wysuwają się nad dokumentem po kliknięciu karty */
 body.rb-show-tabs .rb-r2 { display: none; }
 body.rb-show-tabs .rb-r1 { border-bottom-color: transparent; }
@@ -4479,7 +4532,6 @@ body.rb-show-tabs.rb-peek:not(.rb-reading).has-document .rb-r2 {
 /* Dotyk: większe cele (jak w makiecie: rząd kart 48 px, polecenia 52 px, przyciski 40 px) */
 body.rb-touch .rb-r1, body.rb-touch .rb-r1 > .rb-strip { height: 48px; }
 body.rb-touch:not(.rb-classic) .rb-r2, body.rb-touch:not(.rb-classic) .rb-r2 > .rb-strip { height: 52px; }
-body.rb-touch.rb-show-auto.rb-tucked .rb-r2 { height: 0; }
 body.rb-touch:not(.rb-classic) .ribbon .rb-r2 .tb-btn { height: 40px; min-width: 40px; }
 body.rb-touch:not(.rb-classic) .ribbon .rb-r2 .rb-btn.rb-ic { width: 40px; }
 body.rb-touch:not(.rb-classic) .ribbon .rb-r2 .tb-select { height: 36px; }
@@ -4490,7 +4542,6 @@ body.rb-show-tabs:not(.rb-peek) .rb-tab[aria-selected="true"]::after { display: 
 
 /* ── Wstążka Klasyczna (app/ribbon-classic.js; etap 6b, makieta v4 .r2.classic) ───────────── */
 body.rb-classic .rb-r2 { height: 98px; align-items: stretch; padding-top: 6px; }
-body.rb-classic.rb-show-auto.rb-tucked .rb-r2 { height: 0; padding-top: 0; }
 body.rb-classic .rb-r2 > .rb-strip { height: auto; }
 body.rb-classic .rb-r2 .rb-sc { align-items: stretch; }
 body.rb-classic .rb-r2 .rb-nudge { align-self: center; }

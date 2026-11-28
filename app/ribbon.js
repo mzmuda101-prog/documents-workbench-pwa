@@ -450,7 +450,7 @@ const dwbRibbon = (() => {
   function onTabClick(id) {
     if (prefs.show === "tabs") setPeek(!(peek && current === id)); // ta sama karta drugi raz = zwiń
     if (document.body.classList.contains("rb-tucked")) {
-      tuckLockUntil = performance.now() + 260;
+      travel = 0;
       document.body.classList.remove("rb-tucked");
     }
     select(id);
@@ -481,36 +481,57 @@ const dwbRibbon = (() => {
   document.addEventListener("pointerdown", (e) => {
     if (peek && !e.target.closest("#ribbon, .compose-pop, .cursor-hint")) setPeek(false);
   }, true);
-  // Chowaj przy przewijaniu: rząd poleceń zwija się przy przewijaniu w dół, wraca w górę
+  // Chowaj przy przewijaniu: rząd poleceń unosi się nad dokumentem i chowa przy przewijaniu w dół
+  // (bez zmiany wysokości dokumentu — tekst nie ucieka pod palcem). Progi i ochrona przed odbiciem
+  // na dole (iOS) oraz powiększaniem jak w app-frame.js (tb-float).
   const vpEl = document.getElementById("docViewport");
+  const TUCK_DOWN = 24;
+  const SHOW_UP = 24;
   let lastTop = 0;
-  let tuckLockUntil = 0;
+  let travel = 0;
+  let pinching = false;
+  let zoomUntil = 0;
   let r2ExpandedH = 0;
+  const pauseZoom = (ms) => { zoomUntil = Math.max(zoomUntil, performance.now() + ms); travel = 0; };
+  vpEl?.addEventListener("touchstart", (e) => { if (e.touches.length > 1) { pinching = true; pauseZoom(600); } }, { passive: true });
+  const endPinch = (e) => { if (!e.touches.length && pinching) { pinching = false; pauseZoom(600); } };
+  vpEl?.addEventListener("touchend", endPinch, { passive: true });
+  vpEl?.addEventListener("touchcancel", endPinch, { passive: true });
+  vpEl?.addEventListener("wheel", (e) => { if (e.ctrlKey) pauseZoom(450); }, { passive: true });
+  document.getElementById("docCanvas")?.addEventListener("dwb-zoom", () => pauseZoom(450));
   vpEl?.addEventListener("scroll", () => {
     const top = vpEl.scrollTop, d = top - lastTop;
     lastTop = top;
     if (!on || prefs.show !== "auto") return;
-    const now = performance.now();
-    if (now < tuckLockUntil) return; // ignoruj wtórny scroll wywołany samą zmianą wysokości wstążki
     const b = document.body;
     const tucked = b.classList.contains("rb-tucked");
-    if (!tucked && d > 4 && top > 40) {
-      const rh = r2?.offsetHeight || r2ExpandedH || (prefs.layout === "classic" ? 98 : 44);
-      if (rh > 0) r2ExpandedH = rh;
-      // Nie chowaj wstążki, gdy dokument prawie mieści się na ekranie — po schowaniu zniknąłby
-      // zapas przewijania i przeglądarka sama cofnęłaby scrollTop, wywołując odbicie wstążki.
-      const maxScroll = vpEl.scrollHeight - vpEl.clientHeight;
+    const rh = r2?.offsetHeight || r2ExpandedH || (prefs.layout === "classic" ? 98 : prefs.dens === "touch" ? 52 : 44);
+    if (rh > 0) r2ExpandedH = rh;
+    // na samej górze wstążka zawsze wraca (bez pustego pasa nad pierwszą stroną)
+    if (top <= Math.max(rh, 12)) {
+      travel = 0;
+      if (tucked) b.classList.remove("rb-tucked");
+      return;
+    }
+    // sprężynowanie na dole w Safari (iOS) odbija w górę — to nie jest prośba o wysunięcie paska
+    const maxScroll = vpEl.scrollHeight - vpEl.clientHeight;
+    if (top >= maxScroll - 2) { travel = 0; return; }
+    if (pinching || performance.now() < zoomUntil) { travel = 0; return; }
+    if (d === 0) return;
+    if ((d > 0) !== (travel > 0)) travel = 0;
+    travel += d;
+    if (!tucked && travel > TUCK_DOWN && top > rh + 8) {
       if (maxScroll < rh + 48) return;
-      tuckLockUntil = now + 260;
+      travel = 0;
       b.classList.add("rb-tucked");
-    } else if (tucked && (d < -4 || top < 10)) {
-      tuckLockUntil = now + 260;
+    } else if (tucked && travel < -SHOW_UP) {
+      travel = 0;
       b.classList.remove("rb-tucked");
     }
   }, { passive: true });
   r2?.addEventListener("focusin", () => {
     if (document.body.classList.contains("rb-tucked")) {
-      tuckLockUntil = performance.now() + 260;
+      travel = 0;
       document.body.classList.remove("rb-tucked");
     }
   }); // Tab do poleceń

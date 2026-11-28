@@ -832,8 +832,15 @@ const appFrame = (() => {
   function setTbCover() {
     docPanelEl?.style.setProperty("--tb-cover", `${tbFloat ? (tbTucked ? TB_PEEK_COVER : tbH) : 0}px`);
   }
-  // ile px u góry obszaru dokumentu zasłania pasek / pigułka — dla kodu, który sam liczy przewinięcie
-  window.dwbDocTopInset = () => (tbFloat ? (tbTucked ? TB_PEEK_COVER : tbH) : 0);
+  // ile px u góry obszaru dokumentu zasłania pasek / pigułka / pływający rząd wstążki — dla kodu, który sam liczy przewinięcie
+  window.dwbDocTopInset = () => {
+    if (tbFloat) return tbTucked ? TB_PEEK_COVER : tbH;
+    const b = document.body;
+    if (b.classList.contains("rb-on") && b.classList.contains("rb-show-auto") && !b.classList.contains("rb-tucked") && !b.classList.contains("rb-reading") && b.classList.contains("has-document") && !document.documentElement.classList.contains("focus-mode")) {
+      return Math.max(0, (document.querySelector(".rb-r2")?.offsetHeight || 0) - 8);
+    }
+    return 0;
+  };
   // …i u dołu wyspa (0, gdy schowana: przewinięcie, pisanie z klawiaturą)
   function islandShown() {
     if (!tbFloat || tbTucked || !islandEl || document.body.classList.contains("ph-no-island")) return false;
