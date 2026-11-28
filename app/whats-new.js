@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.59",
+    pl: [
+      "Płynniejsza wstążka przy bardzo długich dokumentach (100–200 stron): chowanie i wysuwanie wstążki na laptopie nie wymusza już przeliczania stylów i układu całego dokumentu w każdej klatce animacji — w Safari na Macu animacja przyspieszyła nawet 20-krotnie, a w Chrome 4-krotnie.",
+    ],
+    en: [
+      "Smoother auto-hiding ribbon on very long documents (100–200 pages): collapsing and expanding the ribbon on desktop no longer triggers full-document style recalculation or page re-measurement on every frame — making the animation up to 20× faster in Safari and 4× faster in Chrome.",
+    ],
+  },
+  {
     v: "v1.01.58",
     pl: [
       "Wstążka „Chowaj przy przewijaniu” dopasowana do urządzenia: na laptopie i komputerze wraca płynna animacja zwijania razem z całym układem strony, a na telefonie i iPadzie rząd poleceń płynie nad dokumentem bez przesuwania tekstu pod palcem (a ikony lewej szyny płynnie podjeżdżają w górę).",

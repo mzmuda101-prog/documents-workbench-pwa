@@ -108,17 +108,25 @@ const dwbRail = (() => {
     .observe(sidebar, { subtree: true, childList: true, characterData: true });
 
   // ── położenie: panel stoi tuż za szyną, na wysokości obszaru roboczego ─────
+  // Zmienne --rail-* zapisujemy na samym #toolsPanel (nie na <html>) — zmiana zmiennej CSS na
+  // korzeniu unieważnia style całego dokumentu (tysiące akapitów) w każdej klatce animacji wstążki.
+  let placeRaf = 0;
+  const setVar = (k, v) => { if (sidebar.style.getPropertyValue(k) !== v) sidebar.style.setProperty(k, v); };
   function place() {
     if (!on()) return;
     const r = rail.getBoundingClientRect();
-    document.documentElement.style.setProperty("--rail-x", `${Math.round(r.right + 8)}px`);
-    document.documentElement.style.setProperty("--rail-top", `${Math.round(r.top)}px`);
+    setVar("--rail-x", `${Math.round(r.right + 8)}px`);
+    setVar("--rail-top", `${Math.round(r.top)}px`);
     const bar = document.querySelector(".status-bar");
     const bt = bar?.offsetParent ? bar.getBoundingClientRect().top : 0;
-    document.documentElement.style.setProperty("--rail-bottom", bt ? `${Math.round(innerHeight - bt + 8)}px` : "16px");
+    setVar("--rail-bottom", bt ? `${Math.round(innerHeight - bt + 8)}px` : "16px");
   }
-  if (typeof ResizeObserver === "function") new ResizeObserver(() => requestAnimationFrame(place)).observe(rail);
-  window.addEventListener("resize", () => requestAnimationFrame(place), { passive: true });
+  const placeSoon = () => {
+    if (placeRaf || !isSidebarOpen()) return;
+    placeRaf = requestAnimationFrame(() => { placeRaf = 0; place(); });
+  };
+  if (typeof ResizeObserver === "function") new ResizeObserver(placeSoon).observe(rail);
+  window.addEventListener("resize", placeSoon, { passive: true });
 
   // start: bez panelu — dokument ma całe miejsce (panel otwiera szyna albo polecenie)
   place();

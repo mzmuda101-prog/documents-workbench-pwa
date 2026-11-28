@@ -607,7 +607,13 @@ function ensureMobileReflowObserver() {
   if (!docViewportEl || _docReflowObserver) return;
   let boxRaf = 0;
   let reflowRaf = 0;
-  _docReflowObserver = new ResizeObserver(() => {
+  let lastObsW = docViewportEl.clientWidth || 0;
+  _docReflowObserver = new ResizeObserver((entries) => {
+    const w = entries[entries.length - 1]?.contentRect?.width ?? (docViewportEl.clientWidth || 0);
+    // Zmiana samej wysokości (np. chowanie wstążki) nie wpływa na szerokość stron ani łamanie wierszy —
+    // pomijamy ją, żeby przy 100+ stronach animacja wstążki nie mierzyła całego dokumentu co klatkę.
+    if (Math.abs(w - lastObsW) < 1) return;
+    lastObsW = w;
     if (shouldUseMobileReflow()) {
       // w następnej klatce — przebudowa w środku obserwatora wracała jako kolejna zmiana rozmiaru
       // („ResizeObserver loop completed with undelivered notifications” w Safari, np. po wczytaniu obrazu)

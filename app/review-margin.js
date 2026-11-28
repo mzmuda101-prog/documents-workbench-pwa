@@ -803,7 +803,16 @@ const dwbMargin = (() => {
     docCanvasEl?.addEventListener("dwb-zoom", schedule);
     docCanvasEl?.addEventListener("input", schedule);
     document.getElementById("readMode")?.addEventListener("change", schedule);
-    if (v && typeof ResizeObserver === "function") new ResizeObserver(() => { frame(); schedule(); }).observe(v);
+    if (v && typeof ResizeObserver === "function") {
+      let lastVw = v.clientWidth || 0;
+      new ResizeObserver((entries) => {
+        const w = entries[entries.length - 1]?.contentRect?.width ?? (v.clientWidth || 0);
+        const wChanged = Math.abs(w - lastVw) >= 1;
+        if (wChanged) lastVw = w;
+        if (layer) frame();
+        if (wChanged) schedule();
+      }).observe(v);
+    }
     // Tekst przesuwa się już PO policzeniu dymków (przerwy między stronami z page-breaks.js,
     // doczytane czcionki i obrazy, rozwinięty pasek): dymki, paski i linie stały przy starym
     // miejscu, a podkreślenie (CSS Highlight) szło za tekstem — dymek zmiany z pkt 7 przy
