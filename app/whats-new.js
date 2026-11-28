@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.58",
+    pl: [
+      "Wstążka „Chowaj przy przewijaniu” dopasowana do urządzenia: na laptopie i komputerze wraca płynna animacja zwijania razem z całym układem strony, a na telefonie i iPadzie rząd poleceń płynie nad dokumentem bez przesuwania tekstu pod palcem (a ikony lewej szyny płynnie podjeżdżają w górę).",
+    ],
+    en: [
+      "Device-aware auto-hiding ribbon: laptops and desktops keep the smooth full-layout accordion animation, while phones and tablets use the zero-jump floating overlay so text stays locked under your finger (with left-rail icons smoothly gliding up to fill the top space).",
+    ],
+  },
+  {
     v: "v1.01.57",
     pl: [
       "Wstążka „Chowaj przy przewijaniu” (i pasek na iPhonie): treść dokumentu stoi teraz idealnie w miejscu pod palcem w trakcie chowania i wysuwania paska — rząd poleceń płynie nad dokumentem zamiast rozpychać układ strony, a Safari/iOS nie cofa już przewinięcia ani nie wysuwa wstążki od odbicia na dole dokumentu.",

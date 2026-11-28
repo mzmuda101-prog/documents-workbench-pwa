@@ -82,32 +82,15 @@ async function run() {
   await page.click('#rbShowSeg [data-rb-show="auto"]');
   await page.evaluate(() => dwbBackstage.close());
   await sleep(400);
-  const r2vis = () => page.evaluate(() => {
-    const r = document.querySelector(".rb-r2");
-    const r1 = document.querySelector(".rb-r1");
-    const cs = getComputedStyle(r);
-    return {
-      op: parseFloat(cs.opacity),
-      pe: cs.pointerEvents,
-      tucked: document.body.classList.contains("rb-tucked"),
-      h: Math.round(r.getBoundingClientRect().height),
-      b: Math.round(r.getBoundingClientRect().bottom),
-      r1b: Math.round(r1.getBoundingClientRect().bottom),
-    };
-  });
-  const s0 = await r2vis();
+  const h0 = await r2h();
   await page.mouse.move(640, 450);
   for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, 200); await sleep(80); }
   await sleep(400);
-  const s1 = await r2vis();
+  const h1 = await r2h();
   await page.mouse.wheel(0, -120);
   await sleep(500);
-  const s2 = await r2vis();
-  check("Chowaj przy przewijaniu: w dół rząd się chowa, w górę wraca",
-    !s0.tucked && s0.op > 0.9 && s0.h > 30 && s0.b > s0.r1b + 30 &&
-    s1.tucked && s1.op < 0.05 && s1.pe === "none" && s1.b <= s1.r1b + 1 &&
-    !s2.tucked && s2.op > 0.9 && s2.b > s2.r1b + 30,
-    JSON.stringify({ s0, s1, s2 }));
+  const h2 = await r2h();
+  check("Chowaj przy przewijaniu (desktop): w dół akordeon zwija się do 0, w górę wraca", h0 > 30 && h1 < 2 && h2 > 30, JSON.stringify({ h0, h1, h2 }));
 
   // ── 5. gęstość Dotyk ──────────────────────────────────────────────────────
   await page.evaluate(() => dwbBackstage.open("opts"));
@@ -203,49 +186,60 @@ async function run() {
   check("Chowaj przy przewijaniu: dolny pasek nie drga i nie wyjeżdża za ekran w trakcie animacji",
     tuckStability.hide.worst <= 1 && tuckStability.show.worst <= 1 && tuckStability.hide.overflow <= 1 && tuckStability.show.overflow <= 1,
     JSON.stringify(tuckStability));
-  // Treść dokumentu pod palcem nie może się przesuwać, gdy .rb-r2 chowa się lub wysuwa
-  const contentStability = await page.evaluate(async () => {
-    const vp = document.getElementById("docViewport");
-    vp.scrollTop = 260;
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const p = [...document.querySelectorAll(".docx-preview-host p")].find((el) => {
-      const r = el.getBoundingClientRect();
-      return r.top > 200 && r.bottom < window.innerHeight - 80;
-    });
-    const baseTop = Math.round(p.getBoundingClientRect().top);
-    const measure = (action) => new Promise((res) => {
-      let worst = 0;
-      const t0 = performance.now();
-      action();
-      const tick = () => {
-        worst = Math.max(worst, Math.abs(Math.round(p.getBoundingClientRect().top) - baseTop));
-        if (performance.now() - t0 < 320) requestAnimationFrame(tick);
-        else res(worst);
-      };
-      requestAnimationFrame(tick);
-    });
-    const hide = await measure(() => document.body.classList.add("rb-tucked"));
-    const show = await measure(() => document.body.classList.remove("rb-tucked"));
-    return { baseTop, hide, show };
-  });
-  check("Chowaj przy przewijaniu: tekst dokumentu stoi w miejscu (nie skacze pod palcem)",
-    contentStability.hide <= 1 && contentStability.show <= 1,
-    JSON.stringify(contentStability));
-  // Na samej górze dokumentu pływający .rb-r2 nie zasłania pierwszej strony ani pierwszej ikony szyny
-  const topClearance = await page.evaluate(async () => {
-    const vp = document.getElementById("docViewport");
-    vp.scrollTop = 0;
-    document.body.classList.remove("rb-tucked");
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const r2b = document.querySelector(".rb-r2").getBoundingClientRect().bottom;
-    const firstSec = document.querySelector(".docx-preview-host section.docx")?.getBoundingClientRect().top ?? 999;
-    const firstRailBtn = document.querySelector(".rb-rail .rb-rail-btn")?.getBoundingClientRect().top ?? 999;
-    return { r2b: Math.round(r2b), firstSec: Math.round(firstSec), firstRailBtn: Math.round(firstRailBtn) };
-  });
-  check("Chowaj przy przewijaniu: na górze .rb-r2 nie zasłania 1. strony ani przycisków szyny",
-    topClearance.firstSec >= topClearance.r2b && topClearance.firstRailBtn >= topClearance.r2b,
-    JSON.stringify(topClearance));
   await page.evaluate(() => { dwbRibbon.setShow("pin"); dwbRibbon.setDens("mouse"); dwbRibbon.setLayout("simple"); });
+
+  // ── 6b. Dotyk (iPhone w poziomie 844×390, pointer: coarse): pływający .rb-r2 bez skoku tekstu ──
+  {
+    const touchCtx = await browser.newContext({ serviceWorkers: "block", viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+    await touchCtx.addInitScript(() => sessionStorage.setItem("introPlayed", "true"));
+    const tp = await open(touchCtx);
+    const coarse = await tp.evaluate(() => matchMedia("(pointer: coarse)").matches);
+    if (coarse) {
+      await tp.evaluate(() => { dwbRibbon.setShow("auto"); });
+      await sleep(300);
+      const touchCheck = await tp.evaluate(async () => {
+        const vp = document.getElementById("docViewport");
+        const r2 = document.querySelector(".rb-r2");
+        const r1 = document.querySelector(".rb-r1");
+        const pos = getComputedStyle(r2).position;
+        vp.scrollTop = 0;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const r2b0 = Math.round(r2.getBoundingClientRect().bottom);
+        const firstSec = Math.round(document.querySelector(".docx-preview-host section.docx")?.getBoundingClientRect().top ?? 999);
+        const firstRail = Math.round(document.querySelector(".rb-rail .rb-rail-btn")?.getBoundingClientRect().top ?? 999);
+        vp.scrollTop = 260;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const p = [...document.querySelectorAll(".docx-preview-host p")].find((el) => {
+          const r = el.getBoundingClientRect();
+          return r.top > 130 && r.bottom < window.innerHeight - 60;
+        });
+        const baseTop = Math.round(p.getBoundingClientRect().top);
+        const measure = (action) => new Promise((res) => {
+          let worst = 0;
+          const t0 = performance.now();
+          action();
+          const tick = () => {
+            worst = Math.max(worst, Math.abs(Math.round(p.getBoundingClientRect().top) - baseTop));
+            if (performance.now() - t0 < 320) requestAnimationFrame(tick);
+            else res(worst);
+          };
+          requestAnimationFrame(tick);
+        });
+        const hide = await measure(() => document.body.classList.add("rb-tucked"));
+        const tuckedState = { op: parseFloat(getComputedStyle(r2).opacity), pe: getComputedStyle(r2).pointerEvents, b: Math.round(r2.getBoundingClientRect().bottom), r1b: Math.round(r1.getBoundingClientRect().bottom) };
+        const railTuckedTop = Math.round(document.querySelector(".rb-rail .rb-rail-btn").getBoundingClientRect().top);
+        const show = await measure(() => document.body.classList.remove("rb-tucked"));
+        return { pos, r2b0, firstSec, firstRail, railTuckedTop, hide, show, tuckedState };
+      });
+      check("Dotyk (iPhone w poziomie): .rb-r2 pływa, tekst stoi (0 px skoku), ikony szyny podjeżdżają w górę",
+        touchCheck.pos === "absolute" && touchCheck.hide <= 1 && touchCheck.show <= 1 &&
+        touchCheck.firstSec >= touchCheck.r2b0 && touchCheck.firstRail >= touchCheck.r2b0 &&
+        touchCheck.tuckedState.op < 0.05 && touchCheck.tuckedState.pe === "none" && touchCheck.tuckedState.b <= touchCheck.tuckedState.r1b + 1 &&
+        touchCheck.railTuckedTop < touchCheck.firstRail - 20,
+        JSON.stringify(touchCheck));
+    }
+    await touchCtx.close();
+  }
 
   // Esc w polu Szukaj (wstążka): wyjście z pola — pole wraca do zwykłej szerokości, podświetlenia znikają
   {

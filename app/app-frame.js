@@ -837,7 +837,8 @@ const appFrame = (() => {
     if (tbFloat) return tbTucked ? TB_PEEK_COVER : tbH;
     const b = document.body;
     if (b.classList.contains("rb-on") && b.classList.contains("rb-show-auto") && !b.classList.contains("rb-tucked") && !b.classList.contains("rb-reading") && b.classList.contains("has-document") && !document.documentElement.classList.contains("focus-mode")) {
-      return Math.max(0, (document.querySelector(".rb-r2")?.offsetHeight || 0) - 8);
+      const r2 = document.querySelector(".rb-r2");
+      if (r2 && getComputedStyle(r2).position === "absolute") return Math.max(0, r2.offsetHeight - 8);
     }
     return 0;
   };
