@@ -1,17 +1,18 @@
+// @ts-check
 // Grammar panel — scan, grouped suggestions, apply one / rule / all.
 
 let grammarScan = null;
 let grammarActiveHitId = null;
 
-const grammarLangEl = document.getElementById("grammarLang");
-const grammarNbspEl = document.getElementById("grammarNbsp");
+const grammarLangEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("grammarLang"));
+const grammarNbspEl = /** @type {HTMLInputElement | null} */ (document.getElementById("grammarNbsp"));
 const grammarScanBtn = document.getElementById("grammarScanBtn");
 const grammarApplyAllBtn = document.getElementById("grammarApplyAllBtn");
 const grammarClearBtn = document.getElementById("grammarClearBtn");
 const grammarStatusEl = document.getElementById("grammarStatus");
 const grammarSuggestionsEl = document.getElementById("grammarSuggestions");
 
-const grammarSpellEl = document.getElementById("grammarSpell");
+const grammarSpellEl = /** @type {HTMLInputElement | null} */ (document.getElementById("grammarSpell"));
 const GRAMMAR_SPELL_KEY = "dwb.grammarSpell";
 const GRAMMAR_SPELL_SUGGEST_BATCH = 40;
 try { if (grammarSpellEl && localStorage.getItem(GRAMMAR_SPELL_KEY) === "0") grammarSpellEl.checked = false; } catch (_) {}

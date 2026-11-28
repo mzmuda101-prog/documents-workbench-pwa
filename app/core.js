@@ -57,7 +57,7 @@ const loadSampleBtn = document.getElementById("loadSampleBtn");
 const saveBtn = document.getElementById("saveBtn");
 const saveAsBtn = document.getElementById("saveAsBtn");
 
-const searchQueryEl = document.getElementById("searchQuery");
+const searchQueryEl = /** @type {HTMLInputElement | null} */ (document.getElementById("searchQuery"));
 const searchScopeEl = document.getElementById("searchScope");
 const searchHighlightBtn = document.getElementById("searchHighlightBtn");
 const searchCountEl = document.getElementById("searchCount");
@@ -92,7 +92,7 @@ const loadingTextEl = document.getElementById("loadingText");
 const toastContainerEl = document.getElementById("toastContainer");
 const zoomLevelEl = document.getElementById("zoomLevel");
 const zoomValueEl = document.getElementById("zoomValue");
-const readModeEl = document.getElementById("readMode");
+const readModeEl = /** @type {HTMLInputElement | null} */ (document.getElementById("readMode"));
 
 const THEME_KEY = "documents-workbench-theme";
 const LANG_KEY = "documents-workbench-lang";

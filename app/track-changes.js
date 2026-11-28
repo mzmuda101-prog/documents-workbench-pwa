@@ -1,3 +1,4 @@
+// @ts-check
 // track-changes.js — „Śledź zmiany” jak w Wordzie (Recenzja → Śledź zmiany, Ctrl/⌘+Shift+E).
 //
 // Model: po włączeniu zapamiętujemy plik „przed” (baseline). Pisze się normalnie — w aplikacji
@@ -32,7 +33,7 @@ const dwbTrack = (() => {
 
   function sync() {
     const tg = toggleEl();
-    if (tg) tg.checked = state.on;
+    if (tg) /** @type {HTMLInputElement} */ (tg).checked = state.on;
     const st = statusEl();
     if (st) st.hidden = !state.on;
     const btn = showBtn();
@@ -284,7 +285,7 @@ const dwbTrack = (() => {
       const zip = await JSZip.loadAsync(originalFileBytes);
       const f = zip.file("word/settings.xml");
       const s = f ? new DOMParser().parseFromString(await f.async("string"), "application/xml") : null;
-      const el = s && Array.from(s.documentElement.childNodes).find((n) => n.localName === "trackRevisions");
+      const el = /** @type {Element | undefined} */ (s && Array.from(s.documentElement.childNodes).find((n) => n.nodeType === 1 && /** @type {Element} */ (n).localName === "trackRevisions"));
       const val = el && (el.getAttributeNS(W_NS, "val") || el.getAttribute("w:val") || "");
       if (el && !/^(0|false|off)$/i.test(val)) {
         await start({ silent: true });
@@ -296,11 +297,11 @@ const dwbTrack = (() => {
   function snapshot() { return state.on && state.baseline ? { baseline: state.baseline, author: state.author } : null; }
 
   function init() {
-    toggleEl()?.addEventListener("change", (e) => { if (e.target.checked !== state.on) toggle(); });
+    toggleEl()?.addEventListener("change", (e) => { if (/** @type {HTMLInputElement} */ (e.target).checked !== state.on) toggle(); });
     showBtn()?.addEventListener("click", () => bake({ keepOn: true }));
     statusEl()?.addEventListener("click", () => {
       if (typeof setSidebarOpen === "function") setSidebarOpen(true);
-      const panel = document.getElementById("panel-review");
+      const panel = /** @type {HTMLDetailsElement | null} */ (document.getElementById("panel-review"));
       if (panel) { panel.open = true; panel.scrollIntoView({ block: "start", behavior: "smooth" }); }
     });
     // Ctrl/⌘+Shift+E — jak w Wordzie

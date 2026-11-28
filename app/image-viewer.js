@@ -1,3 +1,4 @@
+// @ts-check
 // image-viewer.js — podgląd obrazu na cały ekran (2026-10-06).
 //
 // Otwierany z karty obrazu (przycisk z lupą), dwuklikiem obrazu w Edycji i zwykłym kliknięciem /
@@ -101,7 +102,7 @@ const imageViewer = (() => {
       hint: root.querySelector(".iv-hint"),
     };
     root.addEventListener("click", (e) => {
-      const b = e.target.closest("[data-act]");
+      const b = /** @type {HTMLElement | null} */ (/** @type {Element | null} */ (e.target)?.closest("[data-act]"));
       if (b) act(b.dataset.act);
     });
     ui.img.addEventListener("load", () => { if (isOpen()) measureAndFit(); });
@@ -504,7 +505,7 @@ const imageViewer = (() => {
   window.addEventListener("keydown", (e) => {
     if (!isOpen()) return;
     // Pół ekranu nie blokuje dokumentu: klawisze tylko, gdy fokus jest w podglądzie
-    if (e.target?.closest?.(".iv-split")) return; // strzałki na uchwycie zmieniają rozmiar panelu
+    if (/** @type {Element | null} */ (e.target)?.closest?.(".iv-split")) return; // strzałki na uchwycie zmieniają rozmiar panelu
     if (ui.root.classList.contains("iv-half") && !ui.root.contains(document.activeElement) && !(lastPointerInside && !document.activeElement?.closest?.("input, textarea, [contenteditable]"))) return;
     e.stopPropagation();
     const k = e.key;

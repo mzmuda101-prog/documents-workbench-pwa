@@ -1,3 +1,4 @@
+// @ts-check
 // doc-caret-nav.js — poruszanie się i zaznaczanie klawiaturą w trybie Edycja, jak w Wordzie.
 //
 // Cały dokument to jedno pole edycji, ale ruch kursora przeglądarki gubił się na rzeczach, których
@@ -322,7 +323,8 @@
     for (let n = w.nextNode(); n; n = w.nextNode()) {
       const mark = n.parentElement?.closest(MARK_SEL);
       if (mark && mark !== p && p.contains(mark)) continue;
-      for (let i = 0; i < n.length; i++) {
+      const tn = /** @type {Text} */ (n);
+      for (let i = 0; i < tn.length; i++) {
         r.setStart(n, i); r.setEnd(n, i + 1);
         const c = [...r.getClientRects()].find((q) => q.height > 1);
         if (!c || !onLine(c)) continue;
@@ -395,7 +397,7 @@
       put(scanLine(target.p, line, line.left - 1000));
       sel.modify(e.shiftKey ? "extend" : "move", "forward", "lineboundary");
     } else put(pos);
-    const fp2 = (sel.focusNode.nodeType === 1 ? sel.focusNode : sel.focusNode.parentElement)?.closest(".docx-editable-p");
+    const fp2 = (sel.focusNode.nodeType === 1 ? /** @type {Element} */ (sel.focusNode) : sel.focusNode.parentElement)?.closest(".docx-editable-p");
     if (fp2) remember(fp2, sel.focusNode, sel.focusOffset, y, goalX);
     return true;
   }
@@ -404,7 +406,7 @@
   function focusModel() {
     const sel = getSelection();
     const node = sel?.focusNode;
-    const p = (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.(".docx-editable-p") || null;
+    const p = (node?.nodeType === 1 ? /** @type {Element} */ (node) : node?.parentElement)?.closest?.(".docx-editable-p") || null;
     if (!p) return { p: null, off: -1 };
     const r = document.createRange();
     r.selectNodeContents(p);
@@ -530,10 +532,10 @@
     // kursor W wyspie (albo poza akapitem, w sekcji), a wpisany tekst nie trafiał do pliku. Wtedy
     // kursor za / przed wyspą, jak placeCaret (na końcu akapitu = koniec akapitu).
     const n = sel.focusNode;
-    const island = (n?.nodeType === 1 ? n : n?.parentElement)?.closest(MARK_SEL);
+    const island = (n?.nodeType === 1 ? /** @type {Element} */ (n) : n?.parentElement)?.closest(MARK_SEL);
     if (p && island && island !== p && p.contains(island)) edge(island, dir > 0);
     else if (p && !p.contains(n)) put(p, dir > 0 ? p.childNodes.length : 0);
-    if (e.shiftKey) sel.setBaseAndExtent(anchor[0], anchor[1], sel.focusNode, sel.focusOffset);
+    if (e.shiftKey) sel.setBaseAndExtent(/** @type {Node} */ (anchor[0]), /** @type {number} */ (anchor[1]), sel.focusNode, sel.focusOffset);
     nav = null;
     revealFocus();
     if (dir > 0) rememberLineEnd(true);

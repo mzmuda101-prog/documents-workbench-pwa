@@ -1,3 +1,4 @@
+// @ts-check
 // tab-leaders.js — długość kropek („Miejscowość: ………… Teren nr:”) w Edycji (2026-10-28).
 //
 // Zgłoszenie (karty z PDF): kropek nie da się skrócić — kursor nie wchodzi między nie. Kropki to
@@ -112,7 +113,7 @@ const dwbTabLeaders = (() => {
     });
     card.addEventListener("pointerdown", (e) => e.preventDefault()); // kursor zostaje za kropkami
     card.addEventListener("click", (e) => {
-      const b = e.target.closest("button[data-d]");
+      const b = /** @type {HTMLElement | null} */ (/** @type {Element | null} */ (e.target)?.closest("button[data-d]"));
       if (!b || !sel) return;
       preview(clampPos(sel.pos + Number(b.dataset.d) * STEP_PT * (e.shiftKey ? 4 : 1)));
       clearTimeout(commitTimer);
@@ -273,7 +274,7 @@ const dwbTabLeaders = (() => {
     let common = r.commonAncestorContainer;
     if (common.nodeType !== 1) common = common.parentElement;
     if (!host || !common || !(host.contains(common) || common.contains(host))) return;
-    const scope = host.contains(common) ? common : host;
+    const scope = /** @type {Element} */ (host.contains(common) ? common : host);
     const vp = docViewportEl?.getBoundingClientRect();
     const probe = document.createRange();
     for (const t of scope.querySelectorAll("span.docx-tab")) {
@@ -286,7 +287,7 @@ const dwbTabLeaders = (() => {
       if (p) {
         const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
         for (let n = w.nextNode(); n; n = w.nextNode()) {
-          if (!n.data.trim() || t.contains(n)) continue;
+          if (!/** @type {Text} */ (n).data.trim() || t.contains(n)) continue;
           probe.selectNodeContents(n);
           for (const x of probe.getClientRects()) {
             if (x.bottom < b.top - 4 || x.top > b.bottom + 4) continue;
@@ -302,7 +303,7 @@ const dwbTabLeaders = (() => {
       m.className = "dwb-tab-selmark";
       Object.assign(m.style, { left: `${b.left + window.scrollX}px`, top: `${top + window.scrollY}px`, width: `${b.width}px`, height: `${h}px` });
       document.body.appendChild(m);
-      m.__tab = t;
+      /** @type {any} */ (m).__tab = t;
       marks.push(m);
     }
     syncHl();
@@ -330,7 +331,7 @@ const dwbTabLeaders = (() => {
     document.addEventListener("selectionchange", repaintMarks);
     docCanvasEl.addEventListener("dblclick", (e) => {
       if (!editable()) return;
-      const sp = e.target.closest?.(".docx-edit-root span.docx-tab");
+      const sp = /** @type {Element | null} */ (e.target)?.closest?.(".docx-edit-root span.docx-tab");
       if (!sp) return;
       e.preventDefault();
       selectTab(sp);
@@ -339,10 +340,10 @@ const dwbTabLeaders = (() => {
       if (!editable()) return;
       const sp = leaderTab(e.target);
       if (sp) select(sp);
-      else if (sel && !e.target.closest?.(".dwb-tabstop-card, .dwb-tabstop-handle")) clear();
+      else if (sel && !/** @type {Element | null} */ (e.target)?.closest?.(".dwb-tabstop-card, .dwb-tabstop-handle")) clear();
     });
     document.addEventListener("pointerdown", (e) => {
-      if (sel && !e.target.closest?.(".dwb-tabstop-card, .dwb-tabstop-handle") && !leaderTab(e.target)) clear();
+      if (sel && !/** @type {Element | null} */ (e.target)?.closest?.(".dwb-tabstop-card, .dwb-tabstop-handle") && !leaderTab(e.target)) clear();
     }, true);
     document.addEventListener("keydown", (e) => {
       if (!sel || drag) return;
@@ -359,7 +360,7 @@ const dwbTabLeaders = (() => {
     docCanvasEl.addEventListener("input", (e) => {
       if (e.isComposing) return;
       const n = getSelection()?.focusNode;
-      const p = (n?.nodeType === 1 ? n : n?.parentElement)?.closest?.(".docx-edit-root p");
+      const p = (n?.nodeType === 1 ? /** @type {Element} */ (n) : n?.parentElement)?.closest?.(".docx-edit-root p");
       if (p?.querySelector("span.docx-tab")) relayout(p);
     });
     docViewportEl?.addEventListener("scroll", () => { place(); repaintMarks(); }, { passive: true });

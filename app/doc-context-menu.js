@@ -1,3 +1,4 @@
+// @ts-check
 // doc-context-menu.js — menu kontekstowe dokumentu (jak w Wordzie; wygląd i obsługa jak menu komórki w Sheet).
 //
 // Otwieranie: prawy klik w dokumencie, klawisz menu / Shift+F10 (przy kursorze), na dotyku przycisk
@@ -391,15 +392,16 @@ const dwbDocMenu = (() => {
   function init() {
     if (!docCanvasEl) return;
     docCanvasEl.addEventListener("contextmenu", (e) => {
-      if (!e.target.closest?.(".docx-preview-host") || e.defaultPrevented) return;
-      if (e.target.closest(".dwb-tb, a[href], img, .ff-field, .dwb-tb-editor")) return; // swoje karty/menu albo systemowe (link, obraz)
+      const tEl = /** @type {Element | null} */ (e.target);
+      if (!tEl?.closest?.(".docx-preview-host") || e.defaultPrevented) return;
+      if (tEl.closest(".dwb-tb, a[href], img, .ff-field, .dwb-tb-editor")) return; // swoje karty/menu albo systemowe (link, obraz)
       if (Date.now() - lastTouch < 800) { e.preventDefault(); return; } // Android: przytrzymanie = zaznaczanie tekstu, nie menu
       e.preventDefault();
       open({ x: e.clientX, y: e.clientY });
     });
     docCanvasEl.addEventListener("keydown", (e) => {
       if (!(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) return;
-      if (!e.target.closest?.(".docx-preview-host, .docx-edit-root")) return;
+      if (!/** @type {Element | null} */ (e.target)?.closest?.(".docx-preview-host, .docx-edit-root")) return;
       e.preventDefault();
       e.stopPropagation();
       open(null, { viaKeyboard: true });

@@ -1,3 +1,4 @@
+// @ts-check
 // doc-comfort.js — wygody wokół dokumentu (audyt QoL Docs 2026-11-06):
 //   D1  Czytanie: pierwsza próba pisania (albo dwuklik w akapit) → podpowiedź „Edytuj (Ctrl/⌘+Alt+E)”
 //       przy tekście; przycisk przełącza tryb i stawia kursor tam, gdzie kliknięto (jak „Edytuj
@@ -128,7 +129,7 @@ const dwbComfort = (() => {
   });
   docCanvasEl?.addEventListener("pointerdown", (e) => { lastPoint = { x: e.clientX, y: e.clientY }; }, true);
   docCanvasEl?.addEventListener("dblclick", (e) => {
-    if (!readOnlyMode || dblHintShown || !e.target.closest?.("p, li, td")) return;
+    if (!readOnlyMode || dblHintShown || !/** @type {Element | null} */ (e.target)?.closest?.("p, li, td")) return;
     dblHintShown = true;
     showReadHint({ x: e.clientX, y: e.clientY });
   });
@@ -511,14 +512,14 @@ const dwbComfort = (() => {
     let ids = null;
     try { ids = JSON.parse(lsGet(PANELS_KEY) || "null"); } catch (_) {}
     if (!Array.isArray(ids)) return;
-    document.querySelectorAll(".sidebar details.panel").forEach((d) => {
+    /** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll(".sidebar details.panel")).forEach((d) => {
       const want = ids.includes(d.id);
       if (d.open !== want) d.open = want;
     });
   }
   function watchPanels() {
     document.querySelectorAll(".sidebar details.panel").forEach((d) => d.addEventListener("toggle", () => {
-      const open = [...document.querySelectorAll(".sidebar details.panel")].filter((x) => x.open).map((x) => x.id);
+      const open = [.../** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll(".sidebar details.panel"))].filter((x) => x.open).map((x) => x.id);
       lsSet(PANELS_KEY, JSON.stringify(open));
     }));
   }

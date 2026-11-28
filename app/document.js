@@ -1,3 +1,4 @@
+// @ts-check
 // Document IO: lazy libs, load/save orchestration.
 
 let _docLibsPromise = null;
@@ -7,7 +8,7 @@ function _loadScriptOnce(src) {
     const s = document.createElement("script");
     s.src = src;
     s.async = false;
-    s.onload = () => resolve();
+    s.onload = () => resolve(undefined);
     s.onerror = () => reject(new Error("Failed to load: " + src));
     document.head.appendChild(s);
   });
@@ -524,7 +525,7 @@ async function patchParagraphsInPlace(indices, { content = false } = {}) {
   const isP = (n) => n?.localName === "p" && n.namespaceURI === W_NS;
   const prev = isP(kids[lo - 1]) ? kids[lo - 1] : null;
   const next = isP(kids[hi + 1]) ? kids[hi + 1] : null;
-  const sect = kids.find((n) => n.localName === "sectPr");
+  const sect = kids.find((n) => /** @type {Element} */ (n).localName === "sectPr");
   const ser = new XMLSerializer();
   const part = [prev, ...xps, next].filter(Boolean).map((n) => ser.serializeToString(n)).join("") + (sect ? ser.serializeToString(sect) : "");
   const xml = await getDocumentXmlString(originalFileBytes);

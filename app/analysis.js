@@ -1,3 +1,4 @@
+// @ts-check
 // Document structure analysis and search highlighting.
 
 const STRUCTURE_OUTLINE_LIMIT = 150;
@@ -138,13 +139,13 @@ function buildDocumentOutline(content, headings) {
   const walker = document.createTreeWalker(content, NodeFilter.SHOW_ELEMENT, {
     acceptNode(node) {
       if (isOutsideDocBody(node)) return NodeFilter.FILTER_REJECT; // nagłówki, stopki, przypisy
-      const tag = node.tagName;
+      const tag = /** @type {Element} */ (node).tagName;
       if (tag === "P" || tag === "TABLE") return NodeFilter.FILTER_ACCEPT;
       return NodeFilter.FILTER_SKIP;
     },
   });
 
-  let node = walker.nextNode();
+  let node = /** @type {Element | null} */ (walker.nextNode());
   while (node) {
     if (node.tagName === "P") {
       const headingMeta = headingByPara.get(paraIndex);
@@ -184,7 +185,7 @@ function buildDocumentOutline(content, headings) {
       });
       tableIndex++;
     }
-    node = walker.nextNode();
+    node = /** @type {Element | null} */ (walker.nextNode());
   }
   return outline;
 }

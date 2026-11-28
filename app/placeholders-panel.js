@@ -1,14 +1,15 @@
+// @ts-check
 // Placeholders panel — scan {{field}} tokens, form fill, apply to XML.
 
 let placeholderScan = null;
 
 const phScanBtn = document.getElementById("phScanBtn");
-const phFillBtn = document.getElementById("phFillBtn");
+const phFillBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("phFillBtn"));
 const phClearBtn = document.getElementById("phClearBtn");
-const phScopeEl = document.getElementById("phScope");
+const phScopeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("phScope"));
 const phStatusEl = document.getElementById("phStatus");
 const phFormEl = document.getElementById("phForm");
-const phInsertNameEl = document.getElementById("phInsertName");
+const phInsertNameEl = /** @type {HTMLInputElement | null} */ (document.getElementById("phInsertName"));
 const phExportBtn = document.getElementById("phExportBtn");
 const phImportBtn = document.getElementById("phImportBtn");
 const phImportFile = document.getElementById("phImportFile");
@@ -56,7 +57,7 @@ function renderPlaceholderForm() {
 
 function collectPlaceholderValues() {
   const values = {};
-  phFormEl?.querySelectorAll("input[data-ph-name]").forEach((input) => {
+  /** @type {NodeListOf<HTMLInputElement> | undefined} */ (phFormEl?.querySelectorAll("input[data-ph-name]"))?.forEach((input) => {
     const name = input.dataset.phName;
     const val = input.value.trim();
     if (name && val) values[name] = val;
@@ -147,7 +148,7 @@ async function importPlaceholderValues() {
   if (!values) { toast(t("importBadFile"), "error"); return; }
   if (!placeholderScan && originalFileBytes) await runPlaceholderScan();
   let filled = 0;
-  phFormEl?.querySelectorAll("input[data-ph-name]").forEach((input) => {
+  /** @type {NodeListOf<HTMLInputElement> | undefined} */ (phFormEl?.querySelectorAll("input[data-ph-name]"))?.forEach((input) => {
     const v = values[input.dataset.phName];
     if (v != null && String(v) !== "") { input.value = String(v); filled++; }
   });

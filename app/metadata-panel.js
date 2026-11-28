@@ -1,8 +1,9 @@
+// @ts-check
 // Metadata panel — read/edit docProps/core.xml (title, author, keywords).
 
-const metaTitleEl = document.getElementById("metaTitle");
-const metaCreatorEl = document.getElementById("metaCreator");
-const metaKeywordsEl = document.getElementById("metaKeywords");
+const metaTitleEl = /** @type {HTMLInputElement | null} */ (document.getElementById("metaTitle"));
+const metaCreatorEl = /** @type {HTMLInputElement | null} */ (document.getElementById("metaCreator"));
+const metaKeywordsEl = /** @type {HTMLInputElement | null} */ (document.getElementById("metaKeywords"));
 const metaReloadBtn = document.getElementById("metaReloadBtn");
 const metaApplyBtn = document.getElementById("metaApplyBtn");
 const metaScrubBtn = document.getElementById("metaScrubBtn");

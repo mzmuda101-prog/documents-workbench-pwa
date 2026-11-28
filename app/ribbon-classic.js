@@ -1,3 +1,4 @@
+// @ts-check
 // ribbon-classic.js — wstążka Klasyczna (etap 6b; docs/WSTAZKA.md, makieta v4 „Klasyczna”).
 //
 // Duże przyciski (ikona nad podpisem), kolumny małych przycisków z podpisami, nazwy grup pod
@@ -245,7 +246,7 @@ const dwbRibbonClassic = (() => {
     gallery = list;
     return wrap;
   }
-  const styleSel = () => document.getElementById("fmtParaStyle");
+  const styleSel = () => /** @type {HTMLSelectElement | null} */ (document.getElementById("fmtParaStyle"));
   const styleOpts = () => Array.from(styleSel()?.options || []).filter((o) => o.value && !o.value.startsWith("act:") && !o.value.startsWith("plus:") && !o.dataset.plus && !o.dataset.cur && !o.disabled && !o.hidden);
   function allStyles(anchor) {
     const sel = styleSel();

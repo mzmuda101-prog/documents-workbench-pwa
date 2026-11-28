@@ -1,3 +1,4 @@
+// @ts-check
 // shortcuts.js — JEDEN rejestr skrótów klawiszowych + okno „Skróty klawiszowe” (Ctrl/⌘+/) +
 // akcje pliku w menu ⋯ (kontrakt UX §4–5, audyt D5–D7, D25).
 //
@@ -93,7 +94,7 @@ const dwbShortcuts = (() => {
   // napisy przy pozycjach menu i podpowiedziach: <span data-shortcut="saveAs">
   function syncLabels(root = document) {
     root.querySelectorAll("[data-shortcut]").forEach((el) => {
-      const txt = label(el.dataset.shortcut);
+      const txt = label(/** @type {HTMLElement} */ (el).dataset.shortcut);
       if (txt) el.textContent = txt;
     });
   }
@@ -168,7 +169,7 @@ const dwbShortcuts = (() => {
   // ── akcje pliku (menu ⋯ i skróty) ───────────────────────────────────────
   function openToolPanel(panelId, focusEl) {
     // panel przeniesiony na ekran Plik (backstage.js: Informacje, Eksportuj, Porównaj, Pomoc)
-    const sec = document.getElementById(panelId)?.closest("[data-bs-sec]");
+    const sec = /** @type {HTMLElement | null} */ (document.getElementById(panelId)?.closest("[data-bs-sec]"));
     if (sec && typeof dwbBackstage !== "undefined" && dwbBackstage?.open(sec.dataset.bsSec)) {
       if (focusEl && lastInputModality === "keyboard") setTimeout(() => { focusEl.focus(); focusEl.select?.(); }, 320);
       return;
@@ -182,7 +183,7 @@ const dwbShortcuts = (() => {
       return;
     }
     if (typeof setSidebarOpen === "function") setSidebarOpen(true);
-    const panel = document.getElementById(panelId);
+    const panel = /** @type {HTMLDetailsElement | null} */ (document.getElementById(panelId));
     if (!panel) return;
     panel.open = true;
     requestAnimationFrame(() => panel.scrollIntoView({ block: "start", behavior: "smooth" }));
@@ -217,7 +218,7 @@ const dwbShortcuts = (() => {
     if (el && typeof APP_BUILD_VERSION !== "undefined") el.textContent = t("versionLabel", { v: APP_BUILD_VERSION });
   }
   function syncNeedsDoc() {
-    document.querySelectorAll("#appMenu .needs-doc").forEach((b) => { b.disabled = !originalFileBytes; });
+    /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll("#appMenu .needs-doc")).forEach((b) => { b.disabled = !originalFileBytes; });
   }
 
   function onKey(e) {

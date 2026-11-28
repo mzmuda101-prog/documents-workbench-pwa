@@ -1,3 +1,4 @@
+// @ts-check
 // pinch-zoom.js — przybliżanie i oddalanie dokumentu gestem (jak Word).
 //
 // Dotyk: dwa palce. Komputer: Ctrl + kółko myszy, szczypanie na gładziku (Chrome/Edge/
@@ -131,7 +132,7 @@
     rootEl.classList.remove("is-pinching");
     hideBadgeSoon();
     if (s.toPages && typeof switchToPagesFromPinch === "function") {
-      switchToPagesFromPinch(s.anchor);
+      switchToPagesFromPinch();
       return;
     }
     if (Math.abs(s.ratio - 1) < 0.01 && Math.abs(s.mx - s.fx0) + Math.abs(s.my - s.fy0) < 2) {
@@ -199,11 +200,12 @@
   vp.addEventListener("gesturestart", (e) => {
     e.preventDefault();
     if (g) return;
-    begin("gesture", e.clientX, e.clientY);
+    const ge = /** @type {any} */ (e);
+    begin("gesture", ge.clientX, ge.clientY);
   }, { passive: false });
   vp.addEventListener("gesturechange", (e) => {
     e.preventDefault();
-    if (g?.kind === "gesture") update(g.z0 * e.scale, g.fx0, g.fy0);
+    if (g?.kind === "gesture") update(g.z0 * /** @type {any} */ (e).scale, g.fx0, g.fy0);
   }, { passive: false });
   vp.addEventListener("gestureend", (e) => {
     e.preventDefault();

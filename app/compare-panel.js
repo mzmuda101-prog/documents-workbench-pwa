@@ -1,19 +1,20 @@
+// @ts-check
 // Local, read-only counterpart of Word's Compare Documents.  The opened document is the
 // current side; a picked .docx is the reference side.  Nothing is uploaded or patched.
 // Which side is newer is the user's choice (#compareNewer, like Word's original → revised):
 // „Dodane” always means text of the newer version, „Usunięte” — of the older one.
 
-const compareFileEl = document.getElementById("compareFile");
-const compareRunBtn = document.getElementById("compareRunBtn");
+const compareFileEl = /** @type {HTMLInputElement | null} */ (document.getElementById("compareFile"));
+const compareRunBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("compareRunBtn"));
 const compareStatusEl = document.getElementById("compareStatus");
 const compareSummaryEl = document.getElementById("compareSummary");
 const compareResultsEl = document.getElementById("compareResults");
 const compareNewerEl = document.getElementById("compareNewer");
-const compareRedlineBtn = document.getElementById("compareRedlineBtn");
+const compareRedlineBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("compareRedlineBtn"));
 const COMPARE_RENDER_LIMIT = 220;
 let compareLast = null; // { current, reference, rows } — wyrównanie po stronie „otwarty = nowszy”
 function compareNewerSide() {
-  return compareNewerEl?.querySelector("button.is-on")?.dataset.newer === "reference" ? "reference" : "current";
+  return /** @type {HTMLElement | null} */ (compareNewerEl?.querySelector("button.is-on"))?.dataset.newer === "reference" ? "reference" : "current";
 }
 
 function compareSetStatus(message) { if (compareStatusEl) compareStatusEl.textContent = message || ""; }
@@ -102,7 +103,7 @@ const compareDescribeEl = document.getElementById("compareDescribe");
 const compareDescribeBodyEl = document.getElementById("compareDescribeBody");
 const compareDescribeAiEl = document.getElementById("compareDescribeAi");
 const compareDescribeCopyBtn = document.getElementById("compareDescribeCopy");
-const compareDescribeAiBtn = document.getElementById("compareDescribeAiBtn");
+const compareDescribeAiBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("compareDescribeAiBtn"));
 let compareDescribeText = "";
 
 function renderCompareDescription(current, reference, rows, newer) {
@@ -197,7 +198,7 @@ async function createRedlineDocument() {
 compareRunBtn?.addEventListener("click", runDocumentComparison);
 compareRedlineBtn?.addEventListener("click", createRedlineDocument);
 compareNewerEl?.addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-newer]");
+  const b = /** @type {Element | null} */ (e.target)?.closest("button[data-newer]");
   if (!b || b.classList.contains("is-on")) return;
   compareNewerEl.querySelectorAll("button[data-newer]").forEach((x) => { const on = x === b; x.classList.toggle("is-on", on); x.setAttribute("aria-checked", String(on)); });
   renderCompareLast();

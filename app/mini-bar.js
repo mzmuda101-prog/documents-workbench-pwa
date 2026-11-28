@@ -1,3 +1,4 @@
+// @ts-check
 // mini-bar.js — mini pasek przy zaznaczeniu (etap 5 wstążki; docs/WSTAZKA.md, makieta v4 .mini).
 //
 // Jak w Wordzie: po zaznaczeniu tekstu MYSZĄ w Edycji nad zaznaczeniem pojawia się mały pasek:
@@ -33,7 +34,7 @@ const dwbMiniBar = (() => {
     const s = document.createElement("select");
     s.className = `tb-select ${cls}`;
     s.addEventListener("change", () => {
-      const src = $(srcId);
+      const src = /** @type {HTMLSelectElement | null} */ ($(srcId));
       if (!src) return;
       src.value = s.value;
       src.dispatchEvent(new Event("change", { bubbles: true }));
@@ -104,7 +105,7 @@ const dwbMiniBar = (() => {
 
   // styl akapitu: te same style co lista na wstążce (bez „Nowy styl…” — to jest na wstążce)
   function openStyleMenu(b) {
-    const sel = $("fmtParaStyle");
+    const sel = /** @type {HTMLSelectElement | null} */ ($("fmtParaStyle"));
     if (!sel) return;
     const items = Array.from(sel.options)
       .filter((o) => o.value && !o.value.startsWith("act:") && !o.value.startsWith("plus:") && !o.dataset.plus && !o.dataset.cur && !o.hidden && !o.disabled)
@@ -115,7 +116,7 @@ const dwbMiniBar = (() => {
   // napisy i stan: z oryginałów (język, „wciśnięte”, kolor paska pod „A”)
   function syncState() {
     for (const s of [fam, size]) {
-      const src = $(s.srcId);
+      const src = /** @type {HTMLSelectElement | null} */ ($(s.srcId));
       if (!src) continue;
       s.el.replaceChildren(...Array.from(src.children).map((c) => c.cloneNode(true)));
       s.el.value = src.value;
@@ -134,7 +135,7 @@ const dwbMiniBar = (() => {
       }
     }
     const barSrc = $("fmtColorBar");
-    const barDst = bar.querySelector(".color-btn .color-btn-bar");
+    const barDst = /** @type {HTMLElement | null} */ (bar.querySelector(".color-btn .color-btn-bar"));
     if (barSrc && barDst) barDst.style.background = barSrc.style.background;
     styleBtn.setAttribute("aria-label", $("fmtParaStyle")?.getAttribute("aria-label") || "");
   }
@@ -192,9 +193,9 @@ const dwbMiniBar = (() => {
     }, 0);
   });
   // nowe kliknięcie w dokumencie, pisanie, zmiana zaznaczenia na pustą — pasek znika
-  vp.addEventListener("pointerdown", (e) => { if (!bar.contains(e.target)) hide(); });
+  vp.addEventListener("pointerdown", (e) => { if (!bar.contains(/** @type {Node | null} */ (e.target))) hide(); });
   document.addEventListener("keydown", (e) => {
-    if (bar.hidden || bar.contains(e.target) || ["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
+    if (bar.hidden || bar.contains(/** @type {Node | null} */ (e.target)) || ["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
     hide();
   }, true);
   let sq = 0;

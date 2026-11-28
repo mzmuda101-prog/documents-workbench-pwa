@@ -1,3 +1,4 @@
+// @ts-check
 // doc-selection.js — zaznaczenie przez kilka akapitów w trybie Edycja, jak w Wordzie.
 //
 // Cały dokument to jedno pole edycji (docx-inline-edit.js, docEditRoot), więc przeglądarka sama
@@ -88,8 +89,9 @@ const dwbSel = (() => {
     r.setEnd(info.a, info.a.childNodes.length);
     const walker = document.createTreeWalker(info.a, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (!r.intersectsNode(n) || !/[^﻿]/.test(n.data) || n.parentElement?.closest('[contenteditable="false"]')) continue;
-      if (n === info.start.node && info.start.offset >= n.length) continue;
+      const tn = /** @type {Text} */ (n);
+      if (!r.intersectsNode(tn) || !/[^\uFEFF]/.test(tn.data) || tn.parentElement?.closest('[contenteditable="false"]')) continue;
+      if (tn === info.start.node && info.start.offset >= tn.length) continue;
       const chain = [];
       for (let el = n.parentElement; el && el !== info.a; el = el.parentElement) chain.push(el);
       const style = {};
@@ -237,7 +239,7 @@ const dwbSel = (() => {
     const list = collectPreviewParagraphElements(host());
     const br = list[brIndex];
     if (!br || !keep) return false;
-    const cont = [...host().querySelectorAll("p[data-dwb-cont]")].find((c) => br.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const cont = /** @type {HTMLElement | undefined} */ ([...host().querySelectorAll("p[data-dwb-cont]")].find((c) => br.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING));
     const caretAtEnd = side === "before";
     br.remove();
     if (cont && cont.dataset.lock === "lockPageBreakOnly") cont.remove();
@@ -269,7 +271,7 @@ const dwbSel = (() => {
     r.setStart(list[0], 0);
     const last = list[list.length - 1];
     r.setEnd(last, last.childNodes.length);
-    if (document.activeElement !== rt) rt.focus({ preventScroll: true });
+    if (document.activeElement !== rt) /** @type {HTMLElement} */ (rt).focus({ preventScroll: true });
     const sel = window.getSelection();
     sel.removeAllRanges();
     sel.addRange(r);
@@ -369,7 +371,7 @@ const dwbSel = (() => {
       return true;
     }
     // kursor (bez zaznaczenia): granica akapitu = nasza obsługa, nie scalanie węzłów przez przeglądarkę
-    const node = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    const node = range.startContainer.nodeType === 1 ? /** @type {Element} */ (range.startContainer) : range.startContainer.parentElement;
     const own = node?.closest?.(".docx-editable-p");
     if (!own || !rt.contains(own)) {
       if (type.startsWith("insert") || type.startsWith("delete")) e.preventDefault(); // poza akapitem tekst by przepadł
@@ -447,7 +449,7 @@ const dwbSel = (() => {
       // Typ działa tylko w naszej aplikacji; zewnętrzne programy dalej dostają zwykły HTML/tekst.
       e.clipboardData?.setData("application/x-dwb-comment-fragment", rememberCommentFragment(fragmentHtml(box)));
       // treść komentarza czeka w pliku na wklejenie (docx-inline-edit.js, dwbClipComments)
-      box.querySelectorAll("[data-cm-kind='ref']").forEach((ref) => dwbClipComments.add(ref.dataset.cmId));
+      /** @type {NodeListOf<HTMLElement>} */ (box.querySelectorAll("[data-cm-kind='ref']")).forEach((ref) => dwbClipComments.add(ref.dataset.cmId));
     }
     // przypis wycięty razem z odnośnikiem czeka na wklejenie (doc-notes.js pruneOrphanNotesInZip)
     noteIdsIn(box).forEach((key) => dwbClipNotes.add(key));
@@ -598,7 +600,7 @@ const dwbSel = (() => {
     box.appendChild(cloneWithFormat(range));
     box.querySelectorAll('[contenteditable], .dwb-page-break').forEach((el) => { if (el.classList.contains("dwb-page-break")) el.remove(); else el.removeAttribute("contenteditable"); });
     const whole = wholeCommentIds(box.querySelectorAll(COMMENT_MARKS));
-    box.querySelectorAll(COMMENT_MARKS).forEach((mark) => { if (!whole.has(mark.dataset.cmId)) mark.remove(); });
+    /** @type {NodeListOf<HTMLElement>} */ (box.querySelectorAll(COMMENT_MARKS)).forEach((mark) => { if (!whole.has(mark.dataset.cmId)) mark.remove(); });
     return box;
   }
 
@@ -637,7 +639,7 @@ const dwbSel = (() => {
   function orphanMarks(range) {
     const h = host();
     if (!h) return [];
-    const inside = [...h.querySelectorAll(COMMENT_MARKS)].filter((mark) => range.intersectsNode(mark)
+    const inside = [.../** @type {NodeListOf<HTMLElement>} */ (h.querySelectorAll(COMMENT_MARKS))].filter((mark) => range.intersectsNode(mark)
       && range.comparePoint(mark, 0) === 0 && range.comparePoint(mark, mark.childNodes.length) === 0);
     const whole = wholeCommentIds(inside);
     return inside.filter((mark) => !whole.has(mark.dataset.cmId));
@@ -655,7 +657,7 @@ const dwbSel = (() => {
     const h = host();
     if (!h) return range;
     const expanded = range.cloneRange();
-    h.querySelectorAll("span[data-cm-kind='start']").forEach((start) => {
+    /** @type {NodeListOf<HTMLElement>} */ (h.querySelectorAll("span[data-cm-kind='start']")).forEach((start) => {
       const id = start.dataset.cmId;
       const end = h.querySelector(`span[data-cm-kind="end"][data-cm-id="${CSS.escape(id)}"]`);
       const ref = h.querySelector(`span[data-cm-kind="ref"][data-cm-id="${CSS.escape(id)}"]`);
