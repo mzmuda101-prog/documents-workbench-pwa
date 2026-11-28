@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.55",
+    pl: [
+      "Wstążka w trybie „Chowaj przy przewijaniu”: dolny pasek stanu i lewa szyna nie przeskakują już ani nie wyjeżdżają poza dół okna w trakcie wysuwania i chowania wstążki, a na krótkich jednostronicowych dokumentach wstążka nie odbija się z powrotem przy lekkim przewinięciu.",
+    ],
+    en: [
+      "Auto-hiding ribbon: the bottom status bar and left rail no longer jump or get pushed past the bottom of the window while the ribbon expands or collapses, and short single-page documents no longer cause the ribbon to bounce back on small scrolls.",
+    ],
+  },
+  {
     v: "v1.01.54",
     pl: [
       "Stabilność i pamięć na telefonie: podgląd zwalnia teraz stare adresy obrazów i czcionek przy każdym przerysowaniu, ostrzeżenie przed zamknięciem karty pilnuje też niezapisanych dokumentów otwartych w tle, a kliknięcie linku w Podglądzie wydruku nie wyprowadza już z aplikacji.",

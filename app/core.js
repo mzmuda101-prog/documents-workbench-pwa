@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.01.54";
+const APP_BUILD_VERSION = "v1.01.55";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -661,6 +661,15 @@ function applyDocViewportHeight() {
   if (!docPanelEl) return;
   const kbOpen = document.body.classList.contains("kb-open");
   if (!kbOpen && document.body.classList.contains("has-document") && window.scrollY) window.scrollTo(0, 0);
+  // W trybie wstążki (desktop/tablet bez klawiatury ekranowej) wysokość .doc-panel liczy CSS flex (100dvh)
+  // w tej samej klatce co zmiana wstążki — nie nadpisujemy --doc-panel-height z opóźnieniem JS.
+  if (!kbOpen && document.body.classList.contains("rb-on")) {
+    if (docViewportEl && docViewportEl.scrollTop > 0) {
+      const maxScroll = Math.max(0, docViewportEl.scrollHeight - docViewportEl.clientHeight);
+      if (docViewportEl.scrollTop > maxScroll) docViewportEl.scrollTop = maxScroll;
+    }
+    return;
+  }
   const rect = docPanelEl.getBoundingClientRect();
   const panelTop = rect.top + (kbOpen ? 0 : (window.scrollY || 0));
   // Klawiatura ekranowa (touch.js): liczymy do WIDOCZNEGO obszaru, nie do okna — inaczej

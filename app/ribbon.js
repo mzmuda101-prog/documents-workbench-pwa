@@ -51,9 +51,10 @@ const dwbRibbon = (() => {
       cancelAnimationFrame(rq);
       rq = requestAnimationFrame(() => {
         if (!on) return;
-        if (typeof appFrame !== "undefined") appFrame.syncDock();
-        // obszar dokumentu sięga do dolnego paska — wstążka niższa (Czytanie) = dokument wyższy
-        if (typeof syncDocViewportHeight === "function") syncDocViewportHeight();
+        const sidebarOpen = typeof isSidebarOpen === "function" ? isSidebarOpen() : true;
+        if (sidebarOpen && typeof appFrame !== "undefined") appFrame.syncDock();
+        // Przy klawiaturze ekranowej (kb-open) wysokość dalej liczy JS; w zwykłym trybie wstążki robi to CSS flex.
+        if (document.body.classList.contains("kb-open") && typeof syncDocViewportHeight === "function") syncDocViewportHeight();
       });
     }).observe(root);
   }
@@ -448,7 +449,10 @@ const dwbRibbon = (() => {
   }
   function onTabClick(id) {
     if (prefs.show === "tabs") setPeek(!(peek && current === id)); // ta sama karta drugi raz = zwiń
-    document.body.classList.remove("rb-tucked");
+    if (document.body.classList.contains("rb-tucked")) {
+      tuckLockUntil = performance.now() + 260;
+      document.body.classList.remove("rb-tucked");
+    }
     select(id);
   }
   optsBtn?.addEventListener("click", () => {
@@ -480,15 +484,36 @@ const dwbRibbon = (() => {
   // Chowaj przy przewijaniu: rząd poleceń zwija się przy przewijaniu w dół, wraca w górę
   const vpEl = document.getElementById("docViewport");
   let lastTop = 0;
+  let tuckLockUntil = 0;
+  let r2ExpandedH = 0;
   vpEl?.addEventListener("scroll", () => {
     const top = vpEl.scrollTop, d = top - lastTop;
     lastTop = top;
     if (!on || prefs.show !== "auto") return;
+    const now = performance.now();
+    if (now < tuckLockUntil) return; // ignoruj wtórny scroll wywołany samą zmianą wysokości wstążki
     const b = document.body;
-    if (d > 4 && top > 40 && !b.classList.contains("rb-tucked")) b.classList.add("rb-tucked");
-    else if ((d < -4 || top < 10) && b.classList.contains("rb-tucked")) b.classList.remove("rb-tucked");
+    const tucked = b.classList.contains("rb-tucked");
+    if (!tucked && d > 4 && top > 40) {
+      const rh = r2?.offsetHeight || r2ExpandedH || (prefs.layout === "classic" ? 98 : 44);
+      if (rh > 0) r2ExpandedH = rh;
+      // Nie chowaj wstążki, gdy dokument prawie mieści się na ekranie — po schowaniu zniknąłby
+      // zapas przewijania i przeglądarka sama cofnęłaby scrollTop, wywołując odbicie wstążki.
+      const maxScroll = vpEl.scrollHeight - vpEl.clientHeight;
+      if (maxScroll < rh + 48) return;
+      tuckLockUntil = now + 260;
+      b.classList.add("rb-tucked");
+    } else if (tucked && (d < -4 || top < 10)) {
+      tuckLockUntil = now + 260;
+      b.classList.remove("rb-tucked");
+    }
   }, { passive: true });
-  r2?.addEventListener("focusin", () => document.body.classList.remove("rb-tucked")); // Tab do poleceń
+  r2?.addEventListener("focusin", () => {
+    if (document.body.classList.contains("rb-tucked")) {
+      tuckLockUntil = performance.now() + 260;
+      document.body.classList.remove("rb-tucked");
+    }
+  }); // Tab do poleceń
 
   // ── start ─────────────────────────────────────────────────────────────────
   syncPrefs();

@@ -161,6 +161,31 @@ async function run() {
   page = await open(context);
   const kept = await page.evaluate(() => ({ ...dwbRibbon.prefs(), cls: document.body.className }));
   check("po przeładowaniu: Chowaj przy przewijaniu + Klasyczna zostają", kept.show === "auto" && kept.layout === "classic" && /rb-classic/.test(kept.cls) && /rb-show-auto/.test(kept.cls), JSON.stringify(kept));
+  // Chowaj przy przewijaniu (Klasyczna): w każdej klatce zwijania i wysuwania dolny pasek stanu stoi w miejscu
+  const tuckStability = await page.evaluate(async () => {
+    const bar = document.querySelector(".status-bar");
+    const baseBottom = Math.round(bar.getBoundingClientRect().bottom);
+    const maxDrift = (action) => new Promise((res) => {
+      let worst = 0, overflow = 0, frames = 0;
+      const t0 = performance.now();
+      action();
+      const tick = () => {
+        frames++;
+        const b = Math.round(bar.getBoundingClientRect().bottom);
+        worst = Math.max(worst, Math.abs(b - baseBottom));
+        overflow = Math.max(overflow, document.documentElement.scrollHeight - window.innerHeight);
+        if (performance.now() - t0 < 320) requestAnimationFrame(tick);
+        else res({ worst, overflow, frames });
+      };
+      requestAnimationFrame(tick);
+    });
+    const hide = await maxDrift(() => document.body.classList.add("rb-tucked"));
+    const show = await maxDrift(() => document.body.classList.remove("rb-tucked"));
+    return { baseBottom, innerHeight: window.innerHeight, hide, show };
+  });
+  check("Chowaj przy przewijaniu: dolny pasek nie drga i nie wyjeżdża za ekran w trakcie animacji",
+    tuckStability.hide.worst <= 1 && tuckStability.show.worst <= 1 && tuckStability.hide.overflow <= 1 && tuckStability.show.overflow <= 1,
+    JSON.stringify(tuckStability));
   await page.evaluate(() => { dwbRibbon.setShow("pin"); dwbRibbon.setDens("mouse"); dwbRibbon.setLayout("simple"); });
 
   // Esc w polu Szukaj (wstążka): wyjście z pola — pole wraca do zwykłej szerokości, podświetlenia znikają

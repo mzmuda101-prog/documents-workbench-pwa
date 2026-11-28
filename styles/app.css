@@ -4554,6 +4554,28 @@ body.rb-on .main { gap: 8px; }
 body.rb-on .status-bar { padding: 4px 8px; }
 /* przy wstążce dolny pasek prawie przy krawędzi okna (wyjątek od marginesu obrzeża — prośba Mateusza) */
 body.rb-on .app { padding-bottom: max(4px, var(--safe-bottom)); }
+/* Układ pełnoekranowy CSS flex (100dvh) przy wstążce: dolny pasek stanu i szyna trzymają dół
+   w tej samej klatce co animacja zwijania/wysuwania .rb-r2 — bez 2-klatkowego poślizgu z JS
+   (--doc-panel-height) i bez wypychania paska stanu poza okno. Wydruk i klawiatura (kb-open) bez zmian. */
+@media screen {
+  body.rb-on:not(.kb-open) .app {
+    height: 100vh;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  body.rb-on:not(.kb-open) .ribbon { flex: 0 0 auto; }
+  body.rb-on:not(.kb-open) .workspace {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  body.rb-on:not(.kb-open) .main { flex: 1 1 auto; min-height: 0; }
+  body.rb-on:not(.kb-open) .doc-panel { flex: 1 1 auto; height: auto; min-height: 0; }
+  body.rb-on:not(.kb-open) .status-bar { flex: 0 0 auto; }
+}
 
 /* ── Telefon: górny pasek jak w makiecie v4 (app/phone-bar.js; etap 7 wstążki) ──────────────
    ← zamknij · Cofnij · nazwa i „N niezapisane · tryb” · tryb ▾ · ⋯. Bez pliku i szeroko — jak dotąd. */
