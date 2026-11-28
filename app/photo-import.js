@@ -1,3 +1,4 @@
+// @ts-check
 // Zdjęcie dokumentu (JPG/PNG/WEBP/HEIC) → PDF w pamięci → zwykła konwersja PDF → DOCX z OCR.
 // Zdjęcie z telefonu to kartka na stole: pod kątem, z cieniem, z kawałkiem blatu. Dlatego:
 //   1) kartka = jasny obszar wokół środka zdjęcia → 4 narożniki,
@@ -400,11 +401,12 @@
   // Jedno zdjęcie → strona (canvas po obróbce). info: { cropped }
   async function processPhoto(file) {
     const bmp = await decode(file);
-    const W = bmp.width || bmp.naturalWidth, H = bmp.height || bmp.naturalHeight;
+    const W = bmp.width || ("naturalWidth" in bmp ? bmp.naturalWidth : 0);
+    const H = bmp.height || ("naturalHeight" in bmp ? bmp.naturalHeight : 0);
     if (!W || !H) throw new Error("decode");
     const quad = findPage(bmp, W, H);
     const canvas = quad ? warp(bmp, W, H, quad) : scaled(bmp, W, H);
-    if (bmp.close) bmp.close();
+    if ("close" in bmp && typeof bmp.close === "function") bmp.close();
     whiten(canvas);
     return { canvas, cropped: !!quad };
   }

@@ -1,3 +1,4 @@
+// @ts-check
 // DOCX preview rendering via docx-preview (lazy-loaded global).
 
 // Aptos (domyślny krój Word 365): na urządzeniu zwykle go nie ma — wtedy zamiennik z app.css
@@ -48,7 +49,7 @@ async function waitDocFontsSettled(el, timeout = 4000) {
   const loads = [...want].map(([font, text]) => document.fonts.load(font, text).catch(() => null));
   const deadline = new Promise((r) => setTimeout(r, timeout));
   await Promise.race([Promise.all(loads), deadline]);
-  await new Promise((r) => requestAnimationFrame(() => r()));
+  await new Promise((r) => requestAnimationFrame(() => r(undefined)));
   const pending = [...document.fonts].filter((f) => f.status === "loading").map((f) => f.loaded.catch(() => null));
   if (pending.length) await Promise.race([Promise.all(pending), new Promise((r) => setTimeout(r, 1500))]);
   await document.fonts.ready;

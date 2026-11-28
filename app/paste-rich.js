@@ -1,3 +1,4 @@
+// @ts-check
 // paste-rich.js — wklejanie z zachowaniem bezpiecznych stylów (Apple Notes, Markdown, strony WWW,
 // Google Docs, Word): akapity, nagłówki, listy punktowane / numerowane z poziomami, listy kontrolne
 // (prawdziwe pola wyboru), cytaty, kod, tabele, linia pozioma; w tekście: pogrubienie, kursywa,
@@ -269,7 +270,7 @@ const dwbPaste = (() => {
     while (rest) {
       let best = null;
       for (const [kind, re] of RULES) {
-        const m = re.exec(rest);
+        const m = /** @type {RegExp} */ (re).exec(rest);
         if (m && (!best || m.index < best.m.index)) best = { kind, m };
       }
       if (!best) { pushText(runs, rest.replace(/\\([\\`*_{}[\]()#+\-.!~=|>])/g, "$1"), base); break; }
@@ -433,8 +434,16 @@ const dwbPaste = (() => {
       if (r.break) { last = document.createElement("br"); frag.append(last); return; }
       const st = runStyle(r, base);
       const css = runStyleToCss(st);
-      let node = css ? Object.assign(document.createElement("span"), { textContent: r.text }) : document.createTextNode(r.text);
-      if (css) node.setAttribute("style", css);
+      /** @type {Node} */
+      let node;
+      if (css) {
+        const sp = document.createElement("span");
+        sp.textContent = r.text;
+        sp.setAttribute("style", css);
+        node = sp;
+      } else {
+        node = document.createTextNode(r.text);
+      }
       if (st.link) {
         const a = document.createElement("a");
         a.setAttribute("href", st.link);

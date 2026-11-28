@@ -1,3 +1,4 @@
+// @ts-check
 // PDF → DOCX, krok 3: struktura stron (pdf-layout.js) → plik .docx (OOXML, JSZip).
 // Zasady: każda strona PDF zaczyna nową stronę w Wordzie, odstępy pionowe liczone tak, by
 // wiersze wypadały tam, gdzie w PDF; tabele z siatką i cieniowaniem; kolumny/karty jako tabela
@@ -8,9 +9,8 @@
 
   const TW = (pt) => Math.round(pt * 20); // twipy
   const EMU = (pt) => Math.round(pt * 12700);
-  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  // XML 1.0 nie dopuszcza znaków sterujących (poza \t \n \r) i samotnych surogatów.
-  const clean = (s) => String(s).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, "").replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "");
+  const esc = escXml;
+  const clean = sanitizeXmlText;
 
   // Model wiersza Worda przy interlinii „dokładnie”: wysokość L, linia bazowa ~ BASE·L od góry.
   // (Skalibrowane na Wordzie: tekst siedzi tak, że zejście mieści się na dole wiersza.)
@@ -544,9 +544,9 @@
 
   /**
    * Złożenie pakietu .docx.
-   * @param pages  [{ width, height, blocks, floats, margins: {ml, mr, mt, mb}, footer?, header? }]
-   * @param images Map(obraz PDF → { bytes, ext })
-   * @param meta   { title, bodyFont, bodySize }
+   * @param {any[]} pages  [{ width, height, blocks, floats, margins: {ml, mr, mt, mb}, footer?, header? }]
+   * @param {Map<any, any>} images Map(obraz PDF → { bytes, ext })
+   * @param {{ title?: string, author?: string, bodyFont?: string, bodySize?: number, fonts?: any[], suspectChars?: number, [k: string]: any }} meta
    */
   async function buildDocx(pages, images, meta, JSZipCtor) {
     const w = new DocxWriter(meta);

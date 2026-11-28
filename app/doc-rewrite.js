@@ -1,3 +1,4 @@
+// @ts-check
 // doc-rewrite.js — „✦ Przepisz” na pasku Edycji: asystent AI proponuje nową wersję zaznaczenia
 // (także przez kilka akapitów) albo akapitu z kursorem, a zmiana trafia do dokumentu jako
 // POPRAWKA Worda (w:ins / w:del, autor „Asystent AI”) — do przejrzenia w Recenzji: Akceptuj /
@@ -154,7 +155,7 @@ const dwbRewrite = (() => {
   }
   // Wiele tekstów naraz (cały dokument): jeden skan słownikiem, podpowiedzi partiami z postępem.
   // lists[k]: akapit k to punkt listy / komórka tabeli — mała litera na początku zostaje
-  async function offlineFixMany(texts, { lists = [], onProgress } = {}) {
+  async function offlineFixMany(texts, { lists = [], onProgress = undefined } = {}) {
     if (typeof ensureLazyFeature === "function") await ensureLazyFeature("grammar");
     const out = texts.slice();
     if (typeof dwbSpell !== "undefined") {

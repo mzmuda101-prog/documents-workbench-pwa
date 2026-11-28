@@ -666,7 +666,7 @@ function applyHruleInXml(xml, edit) {
 // sanitizeXmlText: znaki sterujące (np. \x0B, który Office wkłada do schowka zamiast łamania
 // wiersza) robią z części niepoprawny XML — Word nie otwiera pliku
 function composeXmlText(s) {
-  return sanitizeXmlText(String(s)).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return escXml(s);
 }
 
 // Akapit z prostego opisu: { text, style, align, bold, size, pageBreak }.
@@ -1046,7 +1046,7 @@ function applyBookmarkInXml(xml, edit) {
   composeRemoveBookmark(doc, name); // ta sama nazwa = przeniesienie
   const all = Array.from(doc.getElementsByTagNameNS(W_NS, "bookmarkStart"));
   const id = String(all.reduce((m, b) => Math.max(m, parseInt(b.getAttributeNS(W_NS, "id"), 10) || 0), 0) + 1);
-  const esc = name.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  const esc = escXml(name);
   if (edit.whole) {
     // akapit tylko do odczytu (pole, zmiany, …) — bez przepisywania: zakładka na całe akapity
     const start = composeEl(doc, "bookmarkStart", { id, name });
@@ -1492,8 +1492,7 @@ const COMPOSE_PH = {
 function composeSdtXml(edit, phStyleId) {
   const ph = COMPOSE_PH[edit.lang === "en" ? "en" : "pl"];
   const id = String(Math.floor(1e8 + Math.random() * 9e8));
-  const esc = (v) => composeXmlText(v).replace(/"/g, "&quot;");
-  const label = edit.label ? `<w:alias w:val="${esc(edit.label)}"/><w:tag w:val="${esc(edit.label)}"/>` : "";
+  const label = edit.label ? `<w:alias w:val="${escXml(edit.label)}"/><w:tag w:val="${escXml(edit.label)}"/>` : "";
   const phRun = (text) => `<w:r><w:rPr><w:rStyle w:val="${phStyleId}"/></w:rPr><w:t xml:space="preserve">${composeXmlText(text)}</w:t></w:r>`;
   let pr = "";
   let content = "";
@@ -1507,7 +1506,7 @@ function composeSdtXml(edit, phStyleId) {
     content = phRun(ph.date);
   } else if (edit.kind === "dropdown") {
     const items = (edit.options || []).map((o) => String(o).trim()).filter(Boolean);
-    pr = `<w:dropDownList><w:listItem w:displayText="${esc(ph.dropdown)}" w:value=""/>${items.map((o) => `<w:listItem w:displayText="${esc(o)}" w:value="${esc(o)}"/>`).join("")}</w:dropDownList>`;
+    pr = `<w:dropDownList><w:listItem w:displayText="${escXml(ph.dropdown)}" w:value=""/>${items.map((o) => `<w:listItem w:displayText="${escXml(o)}" w:value="${escXml(o)}"/>`).join("")}</w:dropDownList>`;
     content = phRun(ph.dropdown);
   } else {
     pr = "<w:text/>";
@@ -2642,8 +2641,7 @@ async function composeAddMedia(zip, bytes, ext, mime) {
 }
 
 function composeDrawingXml({ rid, cx, cy, id, name, descr }) {
-  const esc = (v) => composeXmlText(v || "").replace(/"/g, "&quot;");
-  return `<w:r xmlns:w="${W_NS}"><w:drawing><wp:inline xmlns:wp="${COMPOSE_NS.wp}" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="${esc(name)}" descr="${esc(descr)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${COMPOSE_NS.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${COMPOSE_NS.a}"><a:graphicData uri="${COMPOSE_NS.pic}"><pic:pic xmlns:pic="${COMPOSE_NS.pic}"><pic:nvPicPr><pic:cNvPr id="0" name="${esc(name)}" descr="${esc(descr)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="${COMPOSE_NS.r}" r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  return `<w:r xmlns:w="${W_NS}"><w:drawing><wp:inline xmlns:wp="${COMPOSE_NS.wp}" distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="${escXml(name)}" descr="${escXml(descr)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${COMPOSE_NS.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${COMPOSE_NS.a}"><a:graphicData uri="${COMPOSE_NS.pic}"><pic:pic xmlns:pic="${COMPOSE_NS.pic}"><pic:nvPicPr><pic:cNvPr id="0" name="${escXml(name)}" descr="${escXml(descr)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip xmlns:r="${COMPOSE_NS.r}" r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
 }
 
 // op "imageReplace": { index, nth, count, bytes (Uint8Array), ext, mime } — „Zamień obraz” (Word:

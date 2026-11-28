@@ -509,7 +509,7 @@ function runNextAppDialog() {
   if (keyboard && inputEl) inputEl.select();
 }
 
-function appConfirm(message, { title = "", ok, cancel, danger = false } = {}) {
+function appConfirm(message, { title = "", ok = "", cancel = "", danger = false } = {}) {
   return appDialog({
     title, message,
     actions: [
@@ -519,7 +519,7 @@ function appConfirm(message, { title = "", ok, cancel, danger = false } = {}) {
   }).then((v) => v === true);
 }
 
-function appPrompt(message, value = "", { title = "", placeholder = "", ok } = {}) {
+function appPrompt(message, value = "", { title = "", placeholder = "", ok = "" } = {}) {
   return appDialog({
     title: title || message,
     message: title ? message : "",
@@ -743,6 +743,22 @@ function downloadBlob(blob, name) {
   // Nie od razu: Safari (iPhone — jedyna droga zapisu bez File System Access) potrafi
   // przerwać pobieranie, gdy adres zniknie w tym samym zadaniu co kliknięcie.
   setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+// XML 1.0 nie dopuszcza znaków sterujących (poza \t \n \r) ani samotnych surogatów UTF-16 —
+// bez tego Word odrzuca zapisany lub wygenerowany plik .docx.
+function sanitizeXmlText(s) {
+  return String(s ?? "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+}
+
+function escXml(s) {
+  return sanitizeXmlText(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function escHtml(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function clearDocumentState() {

@@ -1,3 +1,4 @@
+// @ts-check
 // Panel „Formularz” — pola z Worda (kontrolki zawartości i stare pola formularza) jako lista
 // z właściwymi przyciskami: pole wyboru, lista, data, tekst. Zmiana od razu trafia do pliku
 // (jeden krok Cofnij na zmianę). Logika odczytu/zapisu i klikanie w dokumencie: docx-forms.js.
@@ -105,12 +106,12 @@ function ffRow(f) {
 function renderFormsPanel() {
   if (!ffListEl) return;
   // po przerysowaniu dokumentu lista powstaje od nowa — fokus wraca do tego samego pola
-  const focusKey = document.activeElement?.closest?.(".ff-row")?.dataset.key;
+  const focusKey = /** @type {HTMLElement | null} */ (document.activeElement?.closest?.(".ff-row"))?.dataset.key;
   const scrollParent = ffListEl.closest(".sidebar-scroll") || ffListEl.closest(".sidebar");
   const keepScroll = scrollParent?.scrollTop;
   ffListEl.replaceChildren();
   formUi.panelBytes = formScan?.bytes || null;
-  if (ffShadeEl) ffShadeEl.checked = formShadeOn();
+  if (ffShadeEl) /** @type {HTMLInputElement} */ (ffShadeEl).checked = formShadeOn();
   if (!originalFileBytes) {
     if (ffSummaryEl) ffSummaryEl.textContent = t("noFileToSave");
     ffProtectionEl?.classList.add("hidden");
@@ -122,8 +123,8 @@ function renderFormsPanel() {
   }
   ffProtectionEl?.classList.toggle("hidden", formScan?.protection !== "forms");
   main.forEach((f) => ffListEl.append(ffRow(f)));
-  if (focusKey) ffListEl.querySelector(`.ff-row[data-key="${focusKey}"] input, .ff-row[data-key="${focusKey}"] select, .ff-row[data-key="${focusKey}"] textarea`)?.focus({ preventScroll: true });
+  if (focusKey) /** @type {HTMLElement | null} */ (ffListEl.querySelector(`.ff-row[data-key="${focusKey}"] input, .ff-row[data-key="${focusKey}"] select, .ff-row[data-key="${focusKey}"] textarea`))?.focus({ preventScroll: true });
   if (scrollParent && keepScroll != null) scrollParent.scrollTop = keepScroll;
 }
 
-ffShadeEl?.addEventListener("change", () => setFormShade(ffShadeEl.checked));
+ffShadeEl?.addEventListener("change", () => setFormShade(/** @type {HTMLInputElement} */ (ffShadeEl).checked));

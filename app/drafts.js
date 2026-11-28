@@ -1,3 +1,4 @@
+// @ts-check
 // drafts.js — automatyczny szkic niezapisanej pracy + odzyskiwanie po zamknięciu aplikacji.
 //
 // iOS / Android potrafią zamknąć aplikację w tle (brak pamięci) bez żadnego zdarzenia

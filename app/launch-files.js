@@ -1,3 +1,4 @@
+// @ts-check
 // launch-files.js — otwieranie pliku „z zewnątrz”: Otwórz za pomocą / Udostępnij.
 //
 // Windows / macOS / ChromeOS (zainstalowana aplikacja w Chrome / Edge): manifest.json
@@ -12,8 +13,8 @@
 //
 // iPhone / iPad i Safari: nie obsługują żadnego z tych mechanizmów — kod nic tam nie robi.
 
-const SHARE_CACHE = "docs-wb-share";
-const SHARE_KEY = "./__shared-file";
+const LAUNCH_SHARE_CACHE = "docs-wb-share";
+const LAUNCH_SHARE_KEY = "./__shared-file";
 
 function initFileLaunch() {
   if ("launchQueue" in window && window.LaunchParams && "files" in window.LaunchParams.prototype) {
@@ -43,10 +44,10 @@ function initFileLaunch() {
 async function openSharedFile() {
   if (!("caches" in window)) return;
   try {
-    const cache = await caches.open(SHARE_CACHE);
+    const cache = await caches.open(LAUNCH_SHARE_CACHE);
     const items = [];
     for (let i = 0; i < 12; i++) {
-      const key = i ? `${SHARE_KEY}-${i}` : SHARE_KEY;
+      const key = i ? `${LAUNCH_SHARE_KEY}-${i}` : LAUNCH_SHARE_KEY;
       const res = await cache.match(key);
       if (!res) break;
       const name = decodeURIComponent(res.headers.get("X-File-Name") || "") || "dokument.docx";

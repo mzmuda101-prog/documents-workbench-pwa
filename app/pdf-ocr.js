@@ -1,3 +1,4 @@
+// @ts-check
 // PDF → DOCX: rozpoznawanie tekstu na skanach (tesseract.js, w workerze, na urządzeniu).
 // Strona-skan: renderujemy ją (pdf.js) do kanwy ~250 dpi, tesseract zwraca słowa z położeniem
 // i pewnością. Słowa pewne (≥ 70%) zamieniamy na znaki w modelu strony (dalej ten sam układ co
@@ -22,10 +23,10 @@
 
   function loadScript(src) {
     return new Promise((resolve, reject) => {
-      if (window.Tesseract) return resolve();
+      if (window.Tesseract) return resolve(undefined);
       const s = document.createElement("script");
       s.src = src;
-      s.onload = () => resolve();
+      s.onload = () => resolve(undefined);
       s.onerror = () => reject(new Error("Nie udało się wczytać silnika OCR"));
       document.head.appendChild(s);
     });
@@ -727,8 +728,8 @@
   }
 
   /**
-   * Rozpoznanie jednej strony.
-   * @returns { glyphs, eraseBoxes, words, chars } — współrzędne w pt (jak extractPage)
+   * Rozpoznanie jednej strony — współrzędne w pt (jak extractPage).
+   * @returns {Promise<{ glyphs: any[], eraseBoxes: any[], wordBoxes: any[], lines: any[], words: number, kept: number, skipped: number, doubtful: number, confidence: number, rotate: any, handwritten: boolean } | null>}
    */
   async function recognizePage(page, raw, opts = {}) {
     if (opts.signal?.cancelled) throw new (window.DWPdf?.CancelledError || Error)("cancelled");

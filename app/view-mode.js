@@ -1,3 +1,4 @@
+// @ts-check
 // view-mode.js — tryb skupienia i pełny ekran (paczka E, prośba Mateusza 2026-09-28:
 // „żeby główna rzecz, czyli dokument, zajmowała jak najwięcej miejsca + opcja
 // fullscreena lub semi-fullscreena”).

@@ -1,3 +1,4 @@
+// @ts-check
 // PDF → DOCX, krok 1: odczyt strony PDF (pdf.js) do prostego modelu.
 // Interpretujemy listę operacji pdf.js tak, jak robi to jego kanwa (showText, macierze, kolory),
 // ale zamiast rysować zbieramy: znaki z pozycją/czcionką/kolorem, prostokąty i linie (tabele,
@@ -249,9 +250,9 @@
 
   /**
    * Odczyt jednej strony.
-   * @param {object} page   PDFPageProxy
-   * @param {object} pdfjs  moduł pdf.js (OPS)
-   * @param {object} [opts] { fontCache: Map }
+   * @param {any} page   PDFPageProxy
+   * @param {any} pdfjs  moduł pdf.js (OPS)
+   * @param {any} [opts] { fontCache: Map }
    */
   async function extractPage(page, pdfjs, opts = {}) {
     const OPS = pdfjs.OPS;
@@ -351,7 +352,7 @@
         case OPS.paintFormXObjectBegin: {
           stack.push({ ...gs, ctm: gs.ctm.slice() });
           const [matrix, bbox] = args;
-          if (Array.isArray(matrix) || ArrayBuffer.isView(matrix)) gs.ctm = mul(gs.ctm, Array.from(matrix));
+          if (Array.isArray(matrix) || ArrayBuffer.isView(matrix)) gs.ctm = mul(gs.ctm, Array.from(/** @type {ArrayLike<number>} */ (matrix)));
           if (bbox && bbox.length === 4) {
             const b = bboxOf([apply(gs.ctm, bbox[0], bbox[1]), apply(gs.ctm, bbox[2], bbox[3]), apply(gs.ctm, bbox[0], bbox[3]), apply(gs.ctm, bbox[2], bbox[1])]);
             gs.clip = intersect(gs.clip, b);
@@ -610,7 +611,7 @@
             if (isStroke && gs.strokeAlpha > 0.05) {
               if (sp.rect) {
                 const { x0, y0, x1, y1 } = sp.bbox;
-                for (const seg of [[x0, y0, x1, y0], [x0, y1, x1, y1], [x0, y0, x0, y1], [x1, y0, x1, y1]]) lines.push(segLine(seg, lw, gs.stroke, order++));
+                for (const seg of /** @type {[number, number, number, number][]} */ ([[x0, y0, x1, y0], [x0, y1, x1, y1], [x0, y0, x0, y1], [x1, y0, x1, y1]])) lines.push(segLine(seg, lw, gs.stroke, order++));
               } else if (sp.segments) {
                 for (const seg of sp.segments) lines.push(segLine(seg, lw, gs.stroke, order++));
               } else {
@@ -640,6 +641,7 @@
             }
             break;
           }
+          /** @type {any} */
           const img = {
             ...b, clipped, order: order++,
             matrix: m.slice(),

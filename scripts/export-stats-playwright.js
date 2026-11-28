@@ -41,7 +41,7 @@ async function run() {
   check("Markdown: nagłówki jako #", /^# Umowa najmu/m.test(md.text) && /^#{2,3} Dane Wynajmującego/m.test(md.text), md.text.slice(0, 120));
   const html = await download(page, () => page.click("#exHtmlBtn"));
   check("HTML: dokument z <h1> i <p>", html.text.startsWith("<!doctype html>") && /<h1>Umowa najmu/.test(html.text) && html.text.includes("<p>"));
-  check("HTML: znaki specjalne są escapowane", await page.evaluate(() => escHtmlEx('<a href="x">&</a>') === "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;"));
+  check("HTML: znaki specjalne są escapowane", await page.evaluate(() => escHtml('<a href="x">&</a>') === "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;"));
 
   // eksport widzi edycje (z DOM), tabela → MD
   const model = await page.evaluate(() => exportToMarkdown([

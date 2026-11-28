@@ -1,3 +1,4 @@
+// @ts-check
 // PDF → DOCX, krok 2: z surowych znaków/prostokątów/obrazów strony robimy strukturę dokumentu:
 // wiersze → akapity (wyrównanie, wcięcia, odstępy, tabulatory, kropki spisu treści), tabele
 // z linii i teł komórek, układ kolumn (np. 4 karty na stronie) przez cięcie XY, obrazy w tekście
@@ -2327,8 +2328,8 @@
 
   /**
    * Układ jednej strony.
-   * @param raw   wynik extractPage
-   * @param opts  { glyphFixes, headerFooter: Set fragmentów pominiętych (nagłówki/stopki) }
+   * @param {any} raw   wynik extractPage
+   * @param {any} [opts] { glyphFixes, headerFooter: Set fragmentów pominiętych (nagłówki/stopki) }
    */
   function layoutPage(raw, opts = {}) {
     const W = raw.width, H = raw.height;

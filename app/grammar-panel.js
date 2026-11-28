@@ -25,16 +25,12 @@ function grammarScanOpts() {
 
 // Podgląd poprawki: kontekst + skreślone (przed) → wstawione (po). Spacje w zmianie są widoczne
 // („·”) — inaczej poprawki podwójnej spacji czy spacji przed przecinkiem nie dało się zobaczyć.
-function grammarVisibleSpaces(s) { return escapeGrammarHtml(s).replace(/ /g, '<span class="gr-space">·</span>'); }
+function grammarVisibleSpaces(s) { return escHtml(s).replace(/ /g, '<span class="gr-space">·</span>'); }
 function grammarPreviewHtml(hit) {
-  if (hit.ctxBefore == null) return escapeGrammarHtml(hit.snippet);
+  if (hit.ctxBefore == null) return escHtml(hit.snippet);
   const del = hit.before ? `<del class="gr-del">${grammarVisibleSpaces(hit.before)}</del>` : "";
   const ins = hit.after ? `<ins class="gr-ins">${grammarVisibleSpaces(hit.after)}</ins>` : "";
-  return `${escapeGrammarHtml(hit.ctxBefore)}${del}${ins}${escapeGrammarHtml(hit.ctxAfter)}`;
-}
-
-function escapeGrammarHtml(s) {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `${escHtml(hit.ctxBefore)}${del}${ins}${escHtml(hit.ctxAfter)}`;
 }
 
 function ruleLabel(ruleId) {
@@ -68,7 +64,7 @@ function renderSpellingGroup() {
   details.open = true;
   const summary = document.createElement("summary");
   summary.className = "grammar-rule-summary";
-  summary.innerHTML = `<span class="grammar-rule-name">${escapeGrammarHtml(t("spellGroup"))}</span><span class="grammar-rule-count">(${list.length})</span>`;
+  summary.innerHTML = `<span class="grammar-rule-name">${escHtml(t("spellGroup"))}</span><span class="grammar-rule-count">(${list.length})</span>`;
   details.appendChild(summary);
   const box = document.createElement("div");
   box.className = "fr-preview-list grammar-hit-list";
@@ -171,7 +167,7 @@ function renderGrammarSuggestions() {
 
     const summary = document.createElement("summary");
     summary.className = "grammar-rule-summary";
-    summary.innerHTML = `<span class="grammar-rule-name">${escapeGrammarHtml(ruleLabel(ruleId))}</span><span class="grammar-rule-count">(${hits.length})</span>`;
+    summary.innerHTML = `<span class="grammar-rule-name">${escHtml(ruleLabel(ruleId))}</span><span class="grammar-rule-count">(${hits.length})</span>`;
     details.appendChild(summary);
 
     const applyRuleBtn = document.createElement("button");

@@ -1,3 +1,4 @@
+// @ts-check
 // PDF → DOCX w aplikacji: okno z postępem (Anuluj, hasło), pdf.js w workerze, obrazy przez
 // kanwę, rozpoznawanie kształtu liter o złych kodach, warstwa grafiki wektorowej. Gotowy .docx
 // trafia do ingestFile jako nowy, niezapisany dokument. Nic nie wychodzi z urządzenia.
@@ -71,7 +72,7 @@
     document.body.appendChild(d);
     d.addEventListener("cancel", (e) => {
       e.preventDefault();
-      d.querySelector("#pdfConvCancel").click();
+      /** @type {HTMLButtonElement | null} */ (d.querySelector("#pdfConvCancel"))?.click();
     });
     dlg = d;
     return d;
@@ -218,7 +219,7 @@
     let kind = obj.kind;
     if (!kind && data) kind = data.length >= w * h * 4 ? 3 : data.length >= w * h * 3 ? 2 : 1;
     if (!w || !h || !data) return null;
-    const c = new OffscreenCanvasOr(w, h);
+    const c = OffscreenCanvasOr(w, h);
     const ctx = c.getContext("2d");
     const id = ctx.createImageData(w, h);
     const out = id.data;

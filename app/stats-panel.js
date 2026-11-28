@@ -1,3 +1,4 @@
+// @ts-check
 // Panel „Statystyki” — liczby, czas czytania, najczęstsze słowa, długie zdania (ze skokiem) i
 // statystyki zaznaczenia. Wszystko liczone lokalnie z DOM podglądu (widać też Twoje edycje).
 
@@ -46,9 +47,9 @@ function stStatCell(label, value) {
 }
 
 function stListRow(text, count, onClick) {
-  const row = document.createElement(onClick ? "button" : "div");
+  const row = onClick ? document.createElement("button") : document.createElement("div");
   row.className = "stat-row";
-  if (onClick) { row.type = "button"; row.addEventListener("click", onClick); }
+  if (onClick && row instanceof HTMLButtonElement) { row.type = "button"; row.addEventListener("click", onClick); }
   const a = document.createElement("span");
   a.textContent = text;
   const b = document.createElement("em");
@@ -66,7 +67,7 @@ function computeDocumentStats() {
   const freq = new Map();
   stWords(text.toLowerCase()).forEach((w) => { if (w.length >= 4) freq.set(w, (freq.get(w) || 0) + 1); });
   const top = [...freq.entries()].filter(([, n]) => n > 1).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0], "pl")).slice(0, 8);
-  const limit = Math.max(10, Number(stLongLimitEl?.value) || 35);
+  const limit = Math.max(10, Number(/** @type {HTMLInputElement | null} */ (stLongLimitEl)?.value) || 35);
   const long = [];
   a.outline.forEach((o) => {
     if (o.type === "table") return;
@@ -132,5 +133,5 @@ stLongLimitEl?.addEventListener("input", () => {
   stLimitTimer = setTimeout(renderDocumentStats, 300);
 });
 document.addEventListener("selectionchange", () => {
-  if (document.getElementById("panel-stats")?.open) syncSelectionStats();
+  if (/** @type {HTMLDetailsElement | null} */ (document.getElementById("panel-stats"))?.open) syncSelectionStats();
 });

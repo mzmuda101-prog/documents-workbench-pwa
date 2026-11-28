@@ -1,3 +1,4 @@
+// @ts-check
 // review-walk.js — przegląd zmian po kolei (jak Recenzja → Następna / Poprzednia w Wordzie).
 //
 // Pasek na dole: „Zmiana 3 z 12”, autor, co się zmieniło, ‹ › ✓ ✗. Zamiana („14” → „30”) to jedna
@@ -236,7 +237,7 @@ const dwbWalk = (() => {
     // od zmiany przy kursorze (jak „Następna” w Wordzie), inaczej od pierwszej
     const host = docCanvasEl?.querySelector(".docx-preview-host");
     const sel = window.getSelection();
-    const p = sel?.rangeCount && host?.contains(sel.anchorNode) ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement)?.closest("p") : null;
+    const p = sel?.rangeCount && host?.contains(sel.anchorNode) ? (sel.anchorNode.nodeType === 1 ? /** @type {Element} */ (sel.anchorNode) : sel.anchorNode.parentElement)?.closest("p") : null;
     const pi = p ? collectPreviewParagraphElements(host).indexOf(p) : -1;
     const from = pi >= 0 ? units.findIndex((u) => u.part === "body" && u.paraIndex >= pi) : -1;
     at = from >= 0 ? from : 0;

@@ -1,3 +1,4 @@
+// @ts-check
 // list-numbering.js — numery list liczone jak w Wordzie.
 //
 // docx-preview rysuje numery licznikami CSS, a te różnią się od Worda (porównanie z prawdziwym
@@ -86,7 +87,7 @@ const dwbListNum = (() => {
   // ── wartości w formatach Worda ─────────────────────────────────────────────
   const roman = (n) => {
     let s = "";
-    [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]].forEach(([v, r]) => { while (n >= v) { s += r; n -= v; } });
+    /** @type {[number, string][]} */ ([[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]]).forEach(([v, r]) => { while (n >= v) { s += r; n -= v; } });
     return s;
   };
   // Word: a…z, aa…zz, aaa… — ta sama litera powtórzona; po 30 powtórzeniach (780) od nowa
@@ -286,7 +287,7 @@ const dwbListNum = (() => {
     let pending = false;
     const mo = new MutationObserver((records) => {
       // tylko zmiany akapitów (nowy/usunięty punkt, zmiana poziomu); nasze data-dwb-num nie
-      if (pending || !records.some((r) => r.type === "attributes" || Array.from(r.addedNodes).concat(Array.from(r.removedNodes)).some((x) => x.nodeType === 1 && (x.localName === "p" || x.querySelector?.("p"))))) return;
+      if (pending || !records.some((r) => r.type === "attributes" || Array.from(r.addedNodes).concat(Array.from(r.removedNodes)).some((x) => x.nodeType === 1 && (/** @type {Element} */ (x).localName === "p" || /** @type {Element} */ (x).querySelector?.("p"))))) return;
       pending = true;
       requestAnimationFrame(() => {
         pending = false;
@@ -301,6 +302,7 @@ const dwbListNum = (() => {
     if (!bytes) return false;
     if (modelBytes === bytes && model) return true;
     if (!loading || loading.bytes !== bytes) {
+      /** @type {any} */
       const job = loadModel(bytes).then((m) => { if (loading === job) { model = m; modelBytes = bytes; } return m; });
       job.bytes = bytes;
       loading = job;

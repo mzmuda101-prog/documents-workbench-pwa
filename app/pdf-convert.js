@@ -1,3 +1,4 @@
+// @ts-check
 // PDF → DOCX, sterowanie: strony po kolei (z oddawaniem wątku — apka nie zamarza), nagłówki
 // i stopki powtarzające się na stronach, poziomy nagłówków, marginesy, obrazy → plik .docx.
 // Środowisko (przeglądarka/Node) podaje: pdf.js, JSZip, kodowanie obrazów, poprawki znaków.
@@ -10,10 +11,10 @@
       const ch = new MessageChannel();
       ch.port1.onmessage = () => {
         ch.port1.close();
-        r();
+        r(undefined);
       };
       ch.port2.postMessage(0);
-    } else setTimeout(r, 0);
+    } else setTimeout(() => r(undefined), 0);
   });
 
   class CancelledError extends Error {
@@ -251,13 +252,11 @@
     return { x0, x1, top, bottom, empty: !isFinite(x0) };
   }
 
-  /**
-   * Konwersja całego dokumentu.
-   * @param {object} pdfDoc   PDFDocumentProxy
-   * @param {object} env      { pdfjs, JSZip, encodeImage(page, img) → {bytes, ext}|null,
-   *                            glyphFixes(page, raw) → Map|null, onProgress(i, n, phase),
-   *                            signal: { cancelled }, maxPages }
-   */
+  // Konwersja całego dokumentu (convertPdf poniżej):
+  //   pdfDoc: PDFDocumentProxy
+  //   env: { pdfjs, JSZip, encodeImage(page, img) → {bytes, ext}|null,
+  //          glyphFixes(page, raw) → Map|null, onProgress(i, n, phase),
+  //          signal: { cancelled }, maxPages }
   // OCR wyprostował stronę (krzywy skan, kartka bokiem / do góry nogami): rozpoznane słowa są
   // w układzie wyprostowanej strony, więc strona dostaje jej wymiary, a obraz skanu — obrót wokół
   // środka (rotateM: punkt strony → punkt wyprostowanej strony, stosuje go encodeImage).
@@ -817,11 +816,8 @@
     const W = L.width, H = L.height;
     let xml = "";
     let dist = 18;
-    // jak esc(clean()) w pdf-docx.js: nazwa kroju z PDF-a i tekst stopki mogą mieć „"”, „&”,
-    // znaki sterujące albo samotne surogaty — bez tego header1/footer1.xml był niepoprawny
-    const xmlSafe = (v) => String(v ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "")
-      .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "")
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    // nazwa kroju z PDF-a i tekst stopki mogą mieć „"”, „&”, znaki sterujące albo samotne surogaty
+    const xmlSafe = escXml;
     // Znaki jak w treści (pdf-layout prepareGlyphs): poprawki kształtu ą/ę, punktory z krojów symboli
     // (Wingdings U+F09F → „•” — w kroju tekstu, prywatny kod bez Wingdings był kwadracikiem).
     const prep = (g0) => {

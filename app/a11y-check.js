@@ -1,3 +1,4 @@
+// @ts-check
 // a11y-check.js — „Sprawdź ułatwienia dostępu” jak w Wordzie (Recenzja → Sprawdź ułatwienia
 // dostępu), w panelu Korekta. Ładowany razem z Korektą (lazy-features.js).
 //
@@ -127,7 +128,7 @@ async function runA11yCheck() {
     if (contrastParas.has(p)) return;
     const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (!/\S/.test(n.data)) continue;
+      if (!/\S/.test(/** @type {Text} */ (n).data)) continue;
       const el = n.parentElement;
       // tekst zastępczy pola formularza („Kliknij tutaj, aby wpisać.”) — podpowiedź, nie treść
       if (el.closest('[data-ff], [contenteditable="false"]')) continue;
@@ -177,9 +178,9 @@ function a11yJump(item) {
 
 async function a11yFix(item) {
   if (item.fix === "title") {
-    const panel = document.getElementById("panel-metadata");
+    const panel = /** @type {HTMLDetailsElement | null} */ (document.getElementById("panel-metadata"));
     // wstążka: Metadane mieszkają na ekranie Plik → Informacje (backstage.js)
-    const sec = panel?.closest("[data-bs-sec]");
+    const sec = /** @type {HTMLElement | null} */ (panel?.closest("[data-bs-sec]"));
     if (sec && typeof dwbBackstage !== "undefined" && dwbBackstage?.open(sec.dataset.bsSec)) {
       await new Promise((r) => setTimeout(r, 300)); // ekran wjeżdża — fokus po przejściu
     } else {
@@ -188,7 +189,7 @@ async function a11yFix(item) {
     }
     // po doładowaniu sekcji (lazy) — inaczej w tłoku fokus trafiał przed jej gotowością
     if (typeof ensureLazyFeature === "function") await ensureLazyFeature("metadata").catch(() => {});
-    await new Promise((r) => requestAnimationFrame(() => r()));
+    await new Promise((r) => requestAnimationFrame(() => r(undefined)));
     document.getElementById("metaTitle")?.focus({ preventScroll: true });
     return;
   }

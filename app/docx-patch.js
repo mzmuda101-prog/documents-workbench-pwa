@@ -1,10 +1,7 @@
+// @ts-check
 // ZIP-patch save for DOCX — preserves original package, patches word/document.xml.
 
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-
-function sanitizeXmlText(s) {
-  return String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "");
-}
 
 function collectParagraphElements(rootEl, scope) {
   const paragraphs = [];
@@ -165,7 +162,7 @@ function splitParagraphInXml(xml, index, beforeText, afterText, beforeRuns, afte
       if (paragraphIsBare(newP)) drop.push("pBdr");
       else pPr.removeChild(pBdr);
     } else if (paragraphIsRule(p)) drop.push("pBdr"); // pusta ramka (kilka krawędzi) — nowy akapit bez niej
-    Array.from(nPr.childNodes).filter((n) => drop.includes(n.localName)).forEach((n) => nPr.removeChild(n));
+    Array.from(nPr.childNodes).filter((n) => n.nodeType === 1 && drop.includes(/** @type {Element} */ (n).localName)).forEach((n) => nPr.removeChild(n));
     if (!nPr.firstChild) newP.removeChild(nPr);
   }
   return { xml: new XMLSerializer().serializeToString(doc), count: 1 };
@@ -326,7 +323,10 @@ function pasteParagraphsInXml(xml, edit) {
         const pPr = doc.importNode(src, true);
         // deklaracja xmlns:w z fragmentu (jest już w dokumencie) — bez niej <w:pPr> jak u Worda
         Array.from(pPr.attributes).filter((a) => a.name.startsWith("xmlns")).forEach((a) => pPr.removeAttributeNode(a));
-        Array.from(pPr.childNodes).forEach((n) => { if (n.nodeType === 1 && (n.localName === "sectPr" || n.localName === "pPrChange")) pPr.removeChild(n); });
+        Array.from(pPr.childNodes).forEach((n) => {
+          const ln = n.nodeType === 1 ? /** @type {Element} */ (n).localName : "";
+          if (ln === "sectPr" || ln === "pPrChange") pPr.removeChild(n);
+        });
         el.appendChild(pPr);
       }
     }

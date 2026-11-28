@@ -2,6 +2,22 @@
 // shortcut: moduły dzielą się przez window.* i biblioteki z <script> bez typów, więc są `any`;
 // gdy jakiś moduł dostanie typy, dopisz go tu konkretnie.
 interface Window { [key: string]: any }
+interface Navigator {
+  deviceMemory?: number;
+  connection?: { saveData?: boolean; effectiveType?: string };
+  standalone?: boolean;
+}
+interface Document {
+  webkitFullscreenEnabled?: boolean;
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+}
+interface HTMLElement {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+}
+interface File {
+  _photos?: File[];
+}
 declare var XLSX: any;
 declare var JSZip: any;
 declare var LanguageModel: any;

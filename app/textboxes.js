@@ -176,7 +176,7 @@ function tbDescribe(box) {
 }
 
 // ── budowa XML ───────────────────────────────────────────────────────────────
-function tbEsc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function tbEsc(s) { return escXml(s); }
 function tbPt(px) { return Math.round(px * 0.75 * 100) / 100; }
 
 // Akapit pola: bez odstępów (styl Normalny bywa z odstępem „po” 8 pt — w polu Word i tak go

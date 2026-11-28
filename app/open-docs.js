@@ -1,3 +1,4 @@
+// @ts-check
 // open-docs.js — kilka otwartych dokumentów naraz: karty nad dokumentem (prośba Mateusza
 // 2026-10-03: „otwieranie wielu dokumentów”).
 //
@@ -30,6 +31,7 @@ const dwbOpenDocs = (() => {
   let activeId = null;
   let seq = 0;
   let inner = 0; // >0 = trwa nasze wczytywanie (zagnieżdżone ingestFile przechodzą bez kart)
+  /** @type {Promise<any>} */
   let job = Promise.resolve();
   let tabsEl = null, rowEl = null, addBtn = null;
   const deskMq = matchMedia("(min-width: 769px)"); // ten sam próg co wstążka (ribbon.js)

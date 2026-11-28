@@ -1,3 +1,4 @@
+// @ts-check
 // App bootstrap: event wiring and startup.
 
 if (typeof initLazyFeaturePanels === "function") initLazyFeaturePanels();

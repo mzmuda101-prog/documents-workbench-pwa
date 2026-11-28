@@ -1,3 +1,4 @@
+// @ts-check
 // snippet-suggest.js — wstawianie snippetów w podglądzie: podpowiedzi po „!”, pytanie o pola
 // {{…}}, kursor w miejscu {cursor}, jeden krok cofania.
 //
@@ -322,7 +323,7 @@
     if (readOnlyMode) { close(); return; }
     const sel = window.getSelection();
     const node = sel?.anchorNode;
-    const el = node?.nodeType === 1 ? node : node?.parentElement;
+    const el = node?.nodeType === 1 ? /** @type {Element} */ (node) : node?.parentElement;
     const p = el?.closest?.(".docx-editable-p");
     if (!p || !sel.isCollapsed) { close(); return; }
     const before = getTextBeforeCaret(p);

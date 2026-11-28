@@ -76,24 +76,20 @@ function exportToMarkdown(model) {
   return `${out.join("\n\n")}\n`;
 }
 
-function escHtmlEx(s) {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
 function exportToHtmlBody(model) {
   const out = [];
   let inList = false;
   model.forEach((b) => {
     if (b.kind !== "li" && inList) { out.push("</ul>"); inList = false; }
-    if (b.kind === "heading") out.push(`<h${Math.min(6, b.level)}>${escHtmlEx(b.text)}</h${Math.min(6, b.level)}>`);
+    if (b.kind === "heading") out.push(`<h${Math.min(6, b.level)}>${escHtml(b.text)}</h${Math.min(6, b.level)}>`);
     else if (b.kind === "li") {
       if (!inList) { out.push("<ul>"); inList = true; }
       out.push(b.label
-        ? `<li style="margin-left:${b.level * 1.2}em;list-style:none">${escHtmlEx(b.label)} ${escHtmlEx(b.text)}</li>`
-        : `<li style="margin-left:${b.level * 1.2}em">${escHtmlEx(b.text)}</li>`);
+        ? `<li style="margin-left:${b.level * 1.2}em;list-style:none">${escHtml(b.label)} ${escHtml(b.text)}</li>`
+        : `<li style="margin-left:${b.level * 1.2}em">${escHtml(b.text)}</li>`);
     } else if (b.kind === "table") {
-      out.push("<table>", ...b.rows.map((r, i) => `<tr>${r.map((c) => `<${i ? "td" : "th"}>${escHtmlEx(c)}</${i ? "td" : "th"}>`).join("")}</tr>`), "</table>");
-    } else out.push(`<p>${escHtmlEx(b.text)}</p>`);
+      out.push("<table>", ...b.rows.map((r, i) => `<tr>${r.map((c) => `<${i ? "td" : "th"}>${escHtml(c)}</${i ? "td" : "th"}>`).join("")}</tr>`), "</table>");
+    } else out.push(`<p>${escHtml(b.text)}</p>`);
   });
   if (inList) out.push("</ul>");
   return out.join("\n");
@@ -102,7 +98,7 @@ function exportToHtmlBody(model) {
 function exportToHtml(model, title) {
   return `<!doctype html>
 <html lang="${currentLang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escHtmlEx(title)}</title>
+<title>${escHtml(title)}</title>
 <style>body{font:16px/1.6 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#111}
 table{border-collapse:collapse;margin:1rem 0}td,th{border:1px solid #bbb;padding:.35rem .6rem;vertical-align:top}th{background:#f2f2f2}</style>
 </head><body>
@@ -145,7 +141,7 @@ function printDocument() {
   const base = exportBaseName();
   const html = reflow
     ? exportToHtml(buildExportModel(), base)
-    : `<!doctype html><html lang="${currentLang}"><head><meta charset="utf-8"><title>${escHtmlEx(base)}</title>
+    : `<!doctype html><html lang="${currentLang}"><head><meta charset="utf-8"><title>${escHtml(base)}</title>
 <style>@page{margin:0}html,body{margin:0;background:#fff}
 .docx-wrapper{background:none!important;padding:0!important}
 .docx-wrapper>section.docx{box-shadow:none!important;margin:0 auto!important;break-after:page}

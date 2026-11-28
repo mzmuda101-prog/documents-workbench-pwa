@@ -1,6 +1,7 @@
+// @ts-check
 // Word's ¶ toggle, kept deliberately visual-only: it never changes DOCX bytes.
 const DWB_FORMAT_MARKS_KEY = "dwb-show-formatting-marks-v1";
-const formatMarksBtn = document.getElementById("formatMarksBtn");
+const formatMarksBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("formatMarksBtn"));
 
 function syncFormatMarks(on) {
   const active = !!on && !!originalFileBytes;

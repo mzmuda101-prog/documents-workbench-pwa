@@ -1,3 +1,4 @@
+// @ts-check
 // undo.js — Cofnij / Ponów dla dokumentu (Ctrl/⌘+Z, Ctrl/⌘+Shift+Z, Ctrl+Y, przyciski ↶ ↷).
 // Paczka D (2026-09-28), ta sama rodzina co sheet-workbench-pwa/app/undo.js — ale inny model.
 //
@@ -256,12 +257,12 @@ const dwbUndo = (() => {
     const nextUndo = undoStack[undoStack.length - 1];
     const nextRedo = redoStack[redoStack.length - 1];
     if (undoBtn) {
-      undoBtn.disabled = !has || !undoStack.length;
+      /** @type {HTMLButtonElement} */ (undoBtn).disabled = !has || !undoStack.length;
       undoBtn.setAttribute("aria-label", nextUndo ? t("undoWhat", { what: t(nextUndo.label) }) : t("undoLabel"));
       undoBtn.dataset.hint = undoBtn.getAttribute("aria-label"); // cursor-hint: ten sam, żywy opis
     }
     if (redoBtn) {
-      redoBtn.disabled = !has || !redoStack.length;
+      /** @type {HTMLButtonElement} */ (redoBtn).disabled = !has || !redoStack.length;
       redoBtn.setAttribute("aria-label", nextRedo ? t("redoWhat", { what: t(nextRedo.label) }) : t("redoLabel"));
       redoBtn.dataset.hint = redoBtn.getAttribute("aria-label");
     }
@@ -406,7 +407,8 @@ const dwbUndo = (() => {
     const a = document.activeElement;
     const tag = String(a?.tagName || "").toLowerCase();
     const inDoc = !!a?.closest?.(".docx-editable-p, .docx-edit-root");
-    if (!inDoc && (a?.isContentEditable || tag === "textarea" || (tag === "input" && !["checkbox", "radio", "button", "range"].includes(a.type)) || tag === "select")) return;
+    const ae = /** @type {HTMLElement | null} */ (a);
+    if (!inDoc && (ae?.isContentEditable || tag === "textarea" || (tag === "input" && !["checkbox", "radio", "button", "range"].includes(/** @type {HTMLInputElement} */ (a).type)) || tag === "select")) return;
     e.preventDefault();
     step(isY || e.shiftKey ? "redo" : "undo");
   }, true);

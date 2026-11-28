@@ -1,3 +1,4 @@
+// @ts-check
 // bug-report.js — „Zgłoś błąd”: plik z dokumentem z początku sesji, dziennikiem działań i stanem
 // końcowym — z niego powstaje powtarzalny test (scripts/replay-report.js). Dawniej zgłoszenie
 // to było nagranie ekranu, z którego kroki trzeba było odgadywać klatka po klatce (2026-11-08).
@@ -87,7 +88,7 @@ const dwbBugReport = (() => {
 
   // operacje z paska / menu / paneli i Cofnij / Ponów — owinięte po załadowaniu wszystkich plików
   window.addEventListener("load", () => {
-    readModeEl?.addEventListener("change", () => push({ a: "mode", mode: readModeEl.checked ? "read" : "edit" }));
+    readModeEl?.addEventListener("change", () => push({ a: "mode", mode: /** @type {HTMLInputElement} */ (readModeEl).checked ? "read" : "edit" }));
     const orig = window.applyDocumentEdit;
     if (typeof orig === "function") {
       window.applyDocumentEdit = function recorded(edit, ...rest) {
@@ -96,7 +97,7 @@ const dwbBugReport = (() => {
       };
     }
     // Cofnij / Ponów każdą drogą (przycisk, skrót, menu) — zdarzenie z undo.js
-    document.addEventListener("dwb:undo-step", (e) => push({ a: e.detail?.direction === "redo" ? "redo" : "undo", ...(inInput ? { fromInput: true } : {}) }));
+    document.addEventListener("dwb:undo-step", (e) => push({ a: /** @type {CustomEvent} */ (e).detail?.direction === "redo" ? "redo" : "undo", ...(inInput ? { fromInput: true } : {}) }));
   });
 
   const b64 = (bytes) => {

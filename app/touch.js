@@ -1,3 +1,4 @@
+// @ts-check
 // touch.js — dotyk i klawiatura ekranowa (paczka C, lekcje z Sheet Workbench).
 //
 // Wszystko za bramką (pointer: coarse): mysz i gładzik zachowują się jak dotąd.
@@ -28,7 +29,7 @@
     const sel = window.getSelection?.();
     if (!sel || !sel.rangeCount) return null;
     const range = sel.getRangeAt(0);
-    const node = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    const node = range.startContainer.nodeType === 1 ? /** @type {Element} */ (range.startContainer) : range.startContainer.parentElement;
     if (!node || !docCanvasEl?.contains(node) || !node.closest(".docx-editable-p")) return null;
     const rects = range.getClientRects();
     const r = rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
@@ -150,7 +151,7 @@
   }
   function dismissEditing() {
     const a = document.activeElement;
-    if (a?.closest?.(".docx-edit-root, .docx-editable-p") && docCanvasEl?.contains(a)) a.blur();
+    if (a instanceof HTMLElement && a.closest(".docx-edit-root, .docx-editable-p") && docCanvasEl?.contains(a)) a.blur();
     const sel = window.getSelection?.();
     if (sel?.rangeCount && docCanvasEl?.contains(sel.anchorNode)) sel.removeAllRanges();
     window.dwbKeyboard?.clearHighlights?.();

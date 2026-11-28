@@ -1,3 +1,4 @@
+// @ts-check
 // doc-ask.js — „Zapytaj dokument” (panel Znajdź sens): pytanie zwykłymi słowami → odpowiedź
 // asystenta AI zbudowana WYŁĄCZNIE z fragmentów tego dokumentu, z odnośnikami [1] [2] do akapitów.
 //
@@ -214,10 +215,10 @@ function docAskSyncEngine() {
 }
 
 async function docAskRun() {
-  const question = String(docAskInputEl?.value || "").replace(/\s+/g, " ").trim();
+  const question = String(/** @type {HTMLInputElement | null} */ (docAskInputEl)?.value || "").replace(/\s+/g, " ").trim();
   if (!question) { docAskInputEl?.focus(); return; }
   if (!originalFileBytes) { toast(t("noFileToSave"), "warning"); return; }
-  docAskBtn.disabled = true;
+  /** @type {HTMLButtonElement} */ (docAskBtn).disabled = true;
   try {
     const { results } = await docAskRetrieve(question);
     if (!results.length) {
@@ -247,12 +248,12 @@ async function docAskRun() {
   } catch (err) {
     docAskRender({ best: null, results: [], notice: t("aiFailed", { msg: err.message || err }) });
   } finally {
-    docAskBtn.disabled = false;
+    /** @type {HTMLButtonElement} */ (docAskBtn).disabled = false;
   }
 }
 
 if (typeof LocalAI !== "undefined") LocalAI.onChange(docAskSyncEngine);
-document.getElementById("panel-ask")?.addEventListener("toggle", (e) => { if (e.target.open) docAskSyncEngine(); });
+document.getElementById("panel-ask")?.addEventListener("toggle", (e) => { if (/** @type {HTMLDetailsElement} */ (e.target).open) docAskSyncEngine(); });
 document.addEventListener("DOMContentLoaded", docAskSyncEngine);
 
 docAskBtn?.addEventListener("click", docAskRun);

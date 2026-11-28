@@ -1,3 +1,4 @@
+// @ts-check
 // docx-revisions.js — recenzja: śledzone zmiany, komentarze, przypisy (odczyt + Akceptuj/Odrzuć).
 //
 // Podgląd (docx-preview bez renderChanges) pokazuje dokument „po zaakceptowaniu”: wstawienia
@@ -187,6 +188,7 @@ async function scanDocxRevisionsNow(bytes) {
     const add = (kind, el, text) => {
       const author = revAttr(el, "author") || "?";
       result.authors.set(author, (result.authors.get(author) || 0) + 1);
+      /** @type {any} */
       const item = { id: revAttr(el, "id"), kind, author, date: revAttr(el, "date"), text: (text || "").trim(), ...where(el) };
       if (part === "body" && /^(ins|del|moveFrom|moveTo)$/.test(kind)) {
         const p = revClosest(el, "p");
@@ -488,7 +490,7 @@ async function refreshReviewCounts() {
   if (typeof appFrame !== "undefined") appFrame.syncPanelCounts();
   if (typeof dwbMargin !== "undefined") dwbMargin.syncCounts?.(); // licznik nad dymkami
   // otwarty panel Recenzja nadąża za edycjami (Cofnij, zmiany z innych paneli)
-  if (document.getElementById("panel-review")?.open && typeof runReviewScan === "function") runReviewScan().catch(() => {});
+  if (/** @type {HTMLDetailsElement | null} */ (document.getElementById("panel-review"))?.open && typeof runReviewScan === "function") runReviewScan().catch(() => {});
   if (reviewNoticePending) {
     reviewNoticePending = false;
     const { changes, comments } = docReviewCounts;

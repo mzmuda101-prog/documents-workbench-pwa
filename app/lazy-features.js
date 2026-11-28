@@ -1,3 +1,4 @@
+// @ts-check
 // [EN] Lazy-load sidebar feature bundles on first panel open — keeps boot parse lighter.
 const LAZY_FEATURE_SCRIPTS = {
   grammar: ["app/spell-check.js", "app/grammar-panel.js", "app/a11y-check.js"],
@@ -43,7 +44,7 @@ function loadLazyScript(relativePath) {
     const el = document.createElement("script");
     el.src = `${relativePath}?v=${encodeURIComponent(v)}`;
     el.defer = true;
-    el.onload = () => resolve();
+    el.onload = () => resolve(undefined);
     el.onerror = () => reject(new Error(`lazy script failed: ${relativePath}`));
     document.head.appendChild(el);
   });
@@ -65,7 +66,7 @@ function ensureLazyFeature(featureKey) {
 }
 
 function initLazyFeaturePanels() {
-  document.querySelectorAll("details.panel").forEach((panel) => {
+  /** @type {NodeListOf<HTMLDetailsElement>} */ (document.querySelectorAll("details.panel")).forEach((panel) => {
     const featureKey = PANEL_LAZY_FEATURE[panel.id];
     if (!featureKey) return;
     panel.addEventListener("toggle", () => {

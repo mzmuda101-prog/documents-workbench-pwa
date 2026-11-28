@@ -1,3 +1,4 @@
+// @ts-check
 // compare-describe.js — „Opis zmian” w panelu Porównaj wersje: co się zmieniło, po ludzku.
 //
 // Rdzeń bez AI: z wyrównania akapitów (docx-compare.js) i różnicy słów wyciągamy pary
@@ -127,7 +128,7 @@ function dwbDescribeCheckAi(aiText, factsText) {
 // krótko, „przepisujesz liczby dokładnie”, bez przykładu (przykład przeciekał do odpowiedzi).
 const DWB_DESCRIBE_SYSTEM = "Streszczasz podane zmiany w 1–3 zdaniach po polsku. Najpierw zmiany liczb, kwot, dat i terminów. Przepisujesz liczby dokładnie tak, jak w faktach; nie dodajesz innych.";
 
-async function dwbDescribeWithAi(factsText, { onPartial } = {}) {
+async function dwbDescribeWithAi(factsText, { onPartial = undefined } = {}) {
   const text = await LocalAI.generate({
     system: DWB_DESCRIBE_SYSTEM,
     user: `Fakty:\n${factsText}\n\nStreszczenie:`,

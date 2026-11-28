@@ -1,3 +1,4 @@
+// @ts-check
 // Language dictionaries and translation helpers.
 
 let currentLang = localStorage.getItem(typeof LANG_KEY !== "undefined" ? LANG_KEY : "documents-workbench-lang") === "en" ? "en" : "pl";
@@ -3500,21 +3501,21 @@ function applyLanguage() {
   const desc = document.getElementById("pageDescription");
   if (desc) desc.setAttribute("content", copy.description);
   if (!hasUnsavedChanges) document.title = copy.title;
-  document.querySelectorAll("[data-i18n]").forEach((el) => {
+  /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-i18n]")).forEach((el) => {
     const key = el.dataset.i18n;
     if (copy[key]) el.textContent = copy[key];
   });
-  document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+  /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-i18n-aria]")).forEach((el) => {
     const key = el.dataset.i18nAria;
     if (copy[key]) el.setAttribute("aria-label", copy[key]);
   });
-  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+  /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll("[data-i18n-placeholder]")).forEach((el) => {
     const key = el.dataset.i18nPlaceholder;
     if (copy[key]) el.placeholder = copy[key];
   });
   const introVid = document.getElementById("introVideo");
   if (introVid && copy.introAria) introVid.setAttribute("aria-label", copy.introAria);
-  document.querySelectorAll(".lang-button").forEach((btn) => {
+  /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".lang-button")).forEach((btn) => {
     const on = btn.dataset.lang === currentLang;
     btn.classList.toggle("is-active", on);
     btn.setAttribute("aria-pressed", on ? "true" : "false");

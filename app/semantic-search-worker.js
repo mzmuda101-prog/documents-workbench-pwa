@@ -1,3 +1,4 @@
+// @ts-check
 // Optional EmbeddingGemma 2 runtime. This worker is never created during normal app startup.
 // The model and all document text stay in the browser; only model files are fetched from HF.
 
@@ -20,7 +21,7 @@ let activeVariant = "q4";
 let activeDimensions = 256;
 
 function post(type, payload = {}, transfer = []) {
-  self.postMessage({ type, ...payload }, transfer);
+  /** @type {any} */ (self).postMessage({ type, ...payload }, transfer);
 }
 
 async function variantIsCached(name) {
