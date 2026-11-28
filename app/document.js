@@ -48,6 +48,28 @@ function setFileUi(name, size) {
   if (typeof syncActionButtons === "function") syncActionButtons();
 }
 
+// Ochrona przed zip-bombą: sprawdzamy sumę rozmiarów po rozpakowaniu zanim rozpakujemy XML.
+const MAX_DOCX_UNCOMPRESSED_BYTES = 300 * 1024 * 1024;
+const MAX_DOCX_COMPRESSION_RATIO = 120;
+const MAX_DOCX_ZIP_ENTRIES = 20000;
+
+async function checkDocxZipSafety(bytes) {
+  if (!bytes || typeof window.JSZip === "undefined") return;
+  const zip = await window.JSZip.loadAsync(bytes);
+  let totalUncompressed = 0;
+  let entryCount = 0;
+  for (const entry of Object.values(zip.files)) {
+    entryCount++;
+    if (entryCount > MAX_DOCX_ZIP_ENTRIES) throw new Error("DOCX_ZIP_LIMIT");
+    const u = Number(entry?._data?.uncompressedSize) || 0;
+    if (u > 0) totalUncompressed += u;
+    if (totalUncompressed > MAX_DOCX_UNCOMPRESSED_BYTES) throw new Error("DOCX_ZIP_LIMIT");
+  }
+  if (totalUncompressed > 20 * 1024 * 1024 && bytes.byteLength > 0 && totalUncompressed / bytes.byteLength > MAX_DOCX_COMPRESSION_RATIO) {
+    throw new Error("DOCX_ZIP_LIMIT");
+  }
+}
+
 async function ingestFile(file, options = {}) {
   if (!file) return false;
   const type = detectFileType(file.name, file.type);
@@ -97,7 +119,9 @@ async function ingestFile(file, options = {}) {
     if (!ok) return false;
 
     const buf = await file.arrayBuffer();
-    originalFileBytes = new Uint8Array(buf);
+    const incomingBytes = new Uint8Array(buf);
+    await checkDocxZipSafety(incomingBytes);
+    originalFileBytes = incomingBytes;
     if (typeof dwbClipComments !== "undefined") dwbClipComments.clear(); // schowek komentarzy dotyczył poprzedniego pliku
     if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();
     if (typeof dwbDocSerial !== "undefined") dwbDocSerial++; // wklejka z formatowaniem tylko w tym samym dokumencie
@@ -127,7 +151,13 @@ async function ingestFile(file, options = {}) {
     return true;
   } catch (e) {
     log(String(e.message || e), "error");
-    toast(t("libsMissingToast"), "error");
+    if (e?.message === "DOCX_ZIP_LIMIT") {
+      toast(typeof currentLang !== "undefined" && currentLang === "en"
+        ? "This file is damaged or too large after unpacking."
+        : "Plik jest uszkodzony lub zbyt duży po rozpakowaniu.", "error");
+    } else {
+      toast(t("libsMissingToast"), "error");
+    }
     return false;
   } finally {
     setLoading(false);
@@ -270,7 +300,10 @@ async function renderCurrentDocument(opts = {}) {
       buffer.querySelectorAll("style").forEach((el) => {
         try { if (el.sheet?.cssRules) el.textContent = [...el.sheet.cssRules].map((r) => r.cssText).join("\n"); } catch (_) { /* obcy arkusz */ }
       });
+      const oldBlobs = typeof collectPreviewBlobUrls === "function" ? collectPreviewBlobUrls(docCanvasEl) : null;
+      const newBlobs = typeof collectPreviewBlobUrls === "function" ? collectPreviewBlobUrls(buffer) : null;
       docCanvasEl.replaceChildren(...buffer.childNodes); // stary widok znika dopiero teraz
+      if (oldBlobs?.size && typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(oldBlobs, newBlobs);
     }
     docHeadingStyleClasses = headingStyles;
     if (typeof docComposeStyleClasses !== "undefined") docComposeStyleClasses = composeStyles;
@@ -297,8 +330,11 @@ async function renderCurrentDocument(opts = {}) {
     // klatki z dokumentem bez odstępów); przewinięcie przywraca potem reloadFromBytes
     if (buffer && typeof dwbPageBreaks !== "undefined") await dwbPageBreaks.compute();
   } finally {
-    buffer?.remove();
-    if (buffer) docCanvasEl.removeAttribute("aria-busy");
+    if (buffer) {
+      if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(buffer);
+      buffer.remove();
+      docCanvasEl.removeAttribute("aria-busy");
+    }
     clearTimeout(overlayTimer);
     setLoading(false);
     loadingOverlayEl.classList.remove("loading-quiet");
@@ -511,9 +547,15 @@ async function patchParagraphsInPlace(indices, { content = false } = {}) {
     if (rendered.length !== xps.length + off + (next ? 1 : 0)) return false;
     live.forEach((p, k) => {
       copyParagraphLook(p, rendered[off + k]);
-      if (content) { p.replaceChildren(...rendered[off + k].childNodes); delete p.dataset.lock; }
+      if (content) {
+        const oldBlobs = typeof collectPreviewBlobUrls === "function" ? collectPreviewBlobUrls(p) : null;
+        p.replaceChildren(...rendered[off + k].childNodes);
+        delete p.dataset.lock;
+        if (oldBlobs?.size && typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(oldBlobs);
+      }
     });
   } finally {
+    if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(src);
     src.remove();
   }
   // poprawki zależne od sąsiadów i od miejsca — na żywym dokumencie

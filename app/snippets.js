@@ -239,12 +239,14 @@ function buildSnippetExpandMap(triggers, storedMap) {
 
 // ── kopia zapasowa / przenoszenie między urządzeniami (JSON) ────────────────
 function downloadJsonFile(obj, name) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: "application/json;charset=utf-8" }));
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json;charset=utf-8" });
+  if (typeof downloadBlob === "function") { downloadBlob(blob, name); return; }
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
 function pickJsonFile(inputEl) {

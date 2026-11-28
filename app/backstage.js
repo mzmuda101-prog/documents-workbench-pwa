@@ -86,6 +86,12 @@ const dwbBackstage = (() => {
       items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
     }
   });
+  // Tab nie ucieka pod ekran Plik; fokus w innym otwartym oknie albo w rzędzie kart zostaje w spokoju
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || !isOpen()) return;
+    const at = document.activeElement;
+    if (at === document.body || el.contains(at)) dwbTrapTab(e, el);
+  }, true);
   window.addEventListener("resize", () => { if (!el.hidden) place(); }, { passive: true });
   // wczytanie / zamknięcie pliku albo przejście na telefon — ekran Plik się zamyka
   document.getElementById("fileInput")?.addEventListener("change", () => close({ refocus: false }));

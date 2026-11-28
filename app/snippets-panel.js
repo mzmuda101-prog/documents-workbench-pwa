@@ -17,10 +17,6 @@ const snImportBtn = document.getElementById("snImportBtn");
 const snImportFile = document.getElementById("snImportFile");
 const snListEl = document.getElementById("snList");
 
-function escapeSnHtml(s) {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 function syncSnippetStatus() {
   if (!snStatusEl) return;
   if (!snippetScan?.triggers?.length) {

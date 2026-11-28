@@ -36,7 +36,8 @@ if (!navigator.connection?.saveData) {
 }
 
 window.addEventListener("beforeunload", (e) => {
-  if (!hasUnsavedChanges || reloadConfirmed) return; // przy „Aktualizuj” już zapytaliśmy
+  const anyDirty = hasUnsavedChanges || (typeof dwbOpenDocs !== "undefined" && dwbOpenDocs.list().some((d) => d.dirty));
+  if (!anyDirty || reloadConfirmed) return; // przy „Aktualizuj” już zapytaliśmy
   e.preventDefault();
   e.returnValue = "";
 });

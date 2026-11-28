@@ -147,7 +147,7 @@ const dwbWalk = (() => {
       if (x0 == null || e.pointerId !== id) return;
       const decision = horizontal && Math.abs(dx) >= SWIPE ? (dx > 0 ? "accept" : "reject") : null;
       if (!decision) { reset(); return; }
-      card.style.transition = reduced() ? "" : "transform 160ms ease-in, opacity 160ms ease-in";
+      card.style.transition = reduced() ? "" : "transform 160ms cubic-bezier(0.23, 1, 0.32, 1), opacity 160ms cubic-bezier(0.23, 1, 0.32, 1)";
       card.style.transform = `translateX(${dx > 0 ? "" : "-"}110%)`;
       card.style.opacity = "0";
       x0 = null;

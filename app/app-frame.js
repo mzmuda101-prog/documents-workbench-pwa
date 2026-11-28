@@ -60,6 +60,18 @@ function formatChangesCount(n) {
   return t(few ? "changesFew" : "changesMany", { n });
 }
 
+// Tab / Shift+Tab w kółko po widocznych kontrolkach okna (podgląd wydruku, ekran Plik).
+function dwbTrapTab(e, root) {
+  const items = [...root.querySelectorAll("a[href], button, input, select, textarea, summary, [tabindex], [contenteditable='true']")]
+    .filter((n) => n.tabIndex >= 0 && !n.disabled && !n.closest("[inert]")
+      && (n.checkVisibility ? n.checkVisibility({ visibilityProperty: true }) : n.getClientRects().length));
+  if (!items.length) return;
+  // zawsze sami: Safari pomija przyciski przy zwykłym Tabie i wyskakiwał poza okno
+  const i = items.indexOf(document.activeElement);
+  e.preventDefault();
+  items[i < 0 ? (e.shiftKey ? items.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + items.length) % items.length].focus();
+}
+
 const appFrame = (() => {
   const heroEl = document.querySelector(".hero");
   const heroTitleEl = document.getElementById("heroTitle");
@@ -90,10 +102,19 @@ const appFrame = (() => {
     heroEl?.classList.toggle("has-file", hasFile);
     if (heroTitleEl) {
       heroTitleEl.textContent = hasFile ? currentFileName : "Documents Workbench";
-      if (hasFile) heroTitleEl.setAttribute("title", currentFileName); else heroTitleEl.removeAttribute("title");
+      // pełna nazwa, gdy ucięta: „title” pod myszą, przytrzymanie na dotyku (cursor-hint.js; bez dotyku
+      // bez data-hint, żeby nie było dwóch dymków naraz)
+      if (hasFile) {
+        if (matchMedia("(any-pointer: coarse)").matches) Object.assign(heroTitleEl.dataset, { hint: currentFileName, hintTouch: "on" });
+        heroTitleEl.setAttribute("title", currentFileName);
+      } else {
+        delete heroTitleEl.dataset.hint;
+        delete heroTitleEl.dataset.hintTouch;
+        heroTitleEl.removeAttribute("title");
+      }
     }
     const s = documentStructure;
-    const words = hasFile && s ? t("metaWords", { n: s.words.toLocaleString(I18N[currentLang].locale) }) : "";
+    const words = hasFile && s ? t("metaWords", { n: s.words.toLocaleString(I18N[currentLang].locale), w: countWord("words", s.words) }) : "";
     if (heroMetaEl) {
       const parts = [];
       if (hasFile && s) {
@@ -292,7 +313,7 @@ const appFrame = (() => {
     modePill.animate([
       { transform: `translateX(${from.x}px) scaleX(${from.w / at.w})` },
       { transform: `translateX(${at.x}px)` },
-    ], { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    ], { duration: 200, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
   }
   if (modePill && typeof ResizeObserver === "function") {
     // pokazanie paska, zmiana języka (inna szerokość napisów), układ telefonu — bez animacji

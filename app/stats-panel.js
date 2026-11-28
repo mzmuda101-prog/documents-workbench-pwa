@@ -105,7 +105,7 @@ function renderDocumentStats() {
     if (!long.length) stLongEl.appendChild(Object.assign(document.createElement("p"), { className: "hint", textContent: t("statsNoLong") }));
     long.slice(0, 12).forEach((s) => {
       const label = s.text.length > 90 ? `${s.text.slice(0, 89)}…` : s.text;
-      stLongEl.appendChild(stListRow(label, t("statsWordsShort", { n: s.n }), () => {
+      stLongEl.appendChild(stListRow(label, t("statsWordsShort", { n: s.n, w: countWord("words", s.n) }), () => {
         jumpToStructureItem({ el: s.el, id: "stats" }, { silentSelect: true });
         if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
       }));
@@ -120,7 +120,7 @@ function syncSelectionStats() {
   const inDoc = sel && !sel.isCollapsed && sel.rangeCount && docCanvasEl?.contains(sel.anchorNode);
   if (!inDoc) { stSelEl.textContent = t("statsSelectionHint"); return; }
   const s = wordTextStats(sel.toString().split("\n")); // jak Word: zaznaczenie liczone tymi samymi zasadami
-  stSelEl.textContent = t("statsSelection", { words: s.words, chars: s.charsWithSpaces, min: stFmtMinutes(s.words) });
+  stSelEl.textContent = t("statsSelection", { words: s.words, w: countWord("words", s.words), chars: s.charsWithSpaces, c: countWord("chars", s.charsWithSpaces), min: stFmtMinutes(s.words) });
 }
 
 stRefreshBtn?.addEventListener("click", renderDocumentStats);

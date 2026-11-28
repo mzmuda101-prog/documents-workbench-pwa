@@ -362,9 +362,12 @@ const dwbPrint = (() => {
 
   function close() {
     if (!overlay) return;
+    if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(overlay);
     overlay.remove();
     overlay = null;
     state = null;
+    const app = document.querySelector(".app");
+    if (app) app.inert = appWasInert; // przed oddaniem fokusu
     document.getElementById("ppPageStyle")?.remove();
     document.body.classList.remove("pp-open");
     window.removeEventListener("resize", onResize);
@@ -373,6 +376,7 @@ const dwbPrint = (() => {
   function onResize() { if (state?.fit) applyZoom(); }
 
   let lastFocus = null;
+  let appWasInert = false;
   function showOverlay(styles, result) {
     close();
     lastFocus = document.activeElement;
@@ -430,6 +434,7 @@ const dwbPrint = (() => {
     document.head.appendChild(style);
     state = { zoom: 1, fit: true, sheets: result.sheets, risky: result.risky };
     overlay.addEventListener("click", (e) => {
+      if (e.target.closest("a[href]")) e.preventDefault(); // link z dokumentu zastąpiłby całą aplikację
       const act = e.target.closest("[data-act]")?.dataset.act;
       if (act === "close") close();
       else if (act === "print") print();
@@ -447,6 +452,8 @@ const dwbPrint = (() => {
     overlay.querySelector('[data-act="zone"]').addEventListener("change", (e) => overlay.classList.toggle("pp-show-zone", e.target.checked));
     document.body.appendChild(overlay);
     document.body.classList.add("pp-open");
+    const app = document.querySelector(".app");
+    if (app) { appWasInert = app.inert; app.inert = true; }
     window.addEventListener("resize", onResize);
     applyZoom();
     overlay.querySelector(".pp-print").focus({ preventScroll: true });
@@ -526,6 +533,13 @@ const dwbPrint = (() => {
     e.preventDefault();
     e.stopPropagation();
     close();
+  }, true);
+
+  // Tab w kółko po podglądzie; w okienku marginesów (poza podglądem) działa zwyczajnie
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || !overlay || document.querySelector(".compose-pop")) return;
+    const at = document.activeElement;
+    if (at === document.body || overlay.contains(at)) dwbTrapTab(e, overlay);
   }, true);
 
   // Ctrl/⌘+P = podgląd wydruku (jak Word: Plik → Drukuj); w podglądzie — od razu druk.

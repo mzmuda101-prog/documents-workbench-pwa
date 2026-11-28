@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.01.53";
+const CACHE_VERSION = "v1.01.54";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -242,6 +242,8 @@ async function receiveSharedFile(request) {
     const form = await request.formData();
     // kilka plików naraz (zaznaczone w menedżerze plików → Udostępnij) = kilka kart
     const files = form.getAll("file").filter((f) => f && typeof f === "object" && f.size >= 0).slice(0, 12);
+    // czyścimy poprzednie nieodebrane pliki, żeby stare udostępnienie nie wracało przy nowym
+    await caches.delete(SHARE_CACHE);
     const cache = await caches.open(SHARE_CACHE);
     for (let i = 0; i < files.length; i++) {
       const file = files[i];

@@ -245,6 +245,78 @@ async function main() {
     check("„Przejdź” przewija do zapamiętanego akapitu", saved > 3 && Math.abs(now - saved) <= 1, `${saved} → ${now}`);
   }
 
+  // ── audyt v1.01.53: A11y, ciemne kolory, podgląd wydruku, beforeunload ────
+  const a11yUi = await page.evaluate(() => {
+    const h1 = document.querySelector("h1#heroTitle");
+    setLanguage("en");
+    const enPanel = document.getElementById("toolsPanel")?.getAttribute("aria-label") || "";
+    const enBold = document.getElementById("fmtBold")?.getAttribute("aria-label") || "";
+    setLanguage("pl");
+    const plPanel = document.getElementById("toolsPanel")?.getAttribute("aria-label") || "";
+    const plBold = document.getElementById("fmtBold")?.getAttribute("aria-label") || "";
+    // kontrast ciemnych tokenów semantycznych i --ctx na --surface (WCAG AA >= 4.5:1)
+    const prevTheme = document.documentElement.getAttribute("data-theme");
+    document.documentElement.setAttribute("data-theme", "dark");
+    const cs = getComputedStyle(document.documentElement);
+    const parseHex = (h) => {
+      const m = h.trim().match(/^#([0-9a-f]{6})$/i);
+      if (!m) return null;
+      const n = parseInt(m[1], 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const lum = ([r, g, b]) => [r, g, b].map((c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const cr = (c1, c2) => { const a = parseHex(c1), b = parseHex(c2); if (!a || !b) return 0; const l1 = lum(a), l2 = lum(b); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); };
+    const bg = cs.getPropertyValue("--surface");
+    const ratios = {
+      success: cr(cs.getPropertyValue("--success"), bg),
+      warning: cr(cs.getPropertyValue("--warning"), bg),
+      danger: cr(cs.getPropertyValue("--danger"), bg),
+      ctx: cr(cs.getPropertyValue("--ctx"), bg),
+    };
+    if (prevTheme) document.documentElement.setAttribute("data-theme", prevTheme);
+    else document.documentElement.removeAttribute("data-theme");
+    return { hasH1: !!h1, enPanel, enBold, plPanel, plBold, ratios };
+  });
+  check("semantyczny nagłówek h1#heroTitle i tłumaczone aria-label (PL/EN)",
+    a11yUi.hasH1 && a11yUi.enPanel !== a11yUi.plPanel && a11yUi.enBold !== a11yUi.plBold, JSON.stringify(a11yUi));
+  check("ciemny motyw: --success, --warning, --danger i --ctx >= 4.5:1",
+    Object.values(a11yUi.ratios).every((r) => r >= 4.5), JSON.stringify(a11yUi.ratios));
+
+  // Podgląd wydruku: .app inert + blokada nawigacji z linku WWW
+  await page.evaluate(() => document.getElementById("printPreviewMenuItem").click());
+  await until(page, () => !!document.querySelector(".pp-overlay .pp-pages"), null, 15000);
+  const ppCheck = await page.evaluate(() => {
+    const appInert = !!document.querySelector(".app")?.inert;
+    const ov = document.querySelector(".pp-overlay");
+    const a = document.createElement("a");
+    a.href = "https://example.com";
+    a.textContent = "link";
+    ov.appendChild(a);
+    const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+    const notCanceled = a.dispatchEvent(ev);
+    a.remove();
+    return { appInert, linkBlocked: !notCanceled };
+  });
+  await page.keyboard.press("Escape");
+  await until(page, () => !document.querySelector(".pp-overlay"));
+  const appAfterPp = await page.evaluate(() => !!document.querySelector(".app")?.inert);
+  check("podgląd wydruku: tło inert, klik w link zablokowany, Esc przywraca tło",
+    ppCheck.appInert && ppCheck.linkBlocked && !appAfterPp, JSON.stringify({ ...ppCheck, appAfterPp }));
+
+  // beforeunload ostrzega, gdy niezapisana jest karta w tle (aktywna czysta)
+  const bgUnload = await page.evaluate(() => {
+    const orig = dwbOpenDocs.list;
+    const prevDirty = hasUnsavedChanges;
+    hasUnsavedChanges = false;
+    dwbOpenDocs.list = () => [{ id: "1", name: "a.docx", dirty: false, active: true }, { id: "2", name: "b.docx", dirty: true, active: false }];
+    const ev = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(ev);
+    dwbOpenDocs.list = orig;
+    hasUnsavedChanges = prevDirty;
+    return ev.defaultPrevented;
+  });
+  check("beforeunload ostrzega przy niezapisanej karcie w tle", bgUnload);
+
   check("żadnych systemowych confirm()/prompt()/alert()", natives.length === 0, natives.join(" | "));
   check("bez błędów w konsoli", errors.length === 0, errors.slice(0, 3).join(" | "));
   await context.close();

@@ -32,7 +32,7 @@ const dwbPhoneBar = (() => {
     const saveBtn = $("heroSaveBtn");
     const dirty = !!saveBtn?.classList.contains("is-dirty");
     const n = dirty ? $("heroSaveCount")?.textContent || "1" : "";
-    status.textContent = m === "read" ? t(NAME.read) : [n ? t("phUnsaved", { n }) : "", t(NAME[m])].filter(Boolean).join(" · ");
+    status.textContent = m === "read" ? t(NAME.read) : [n ? t("phUnsaved", { n, w: countWord("unsaved", Number(n)) }) : "", t(NAME[m])].filter(Boolean).join(" · ");
     const src = $("undoBtn");
     undo.disabled = !src || src.disabled;
     if (islMode) {

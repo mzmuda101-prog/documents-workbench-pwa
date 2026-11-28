@@ -180,14 +180,7 @@ async function downloadBytes(bytes, name) {
   const blob = new Blob([bytes], {
     type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  // Nie od razu: Safari (iPhone — jedyna droga zapisu bez File System Access) potrafi
-  // przerwać pobieranie, gdy adres zniknie w tym samym zadaniu co kliknięcie.
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  downloadBlob(blob, name);
 }
 
 // Prawo zapisu do otwartego pliku. Tylko gdy mamy jego uchwyt (Chrome/Edge: „Otwórz” albo
@@ -230,9 +223,14 @@ async function saveDocument() {
   try {
     await withSavedFile(async (bytes) => {
       const writable = await handle.createWritable();
-      // śledzenie zmian: na dysk plik z poprawkami, w aplikacji zostaje czysty stan (dalej śledzimy)
-      await writable.write(typeof dwbTrack !== "undefined" ? await dwbTrack.bytesForDisk(bytes) : bytes);
-      await writable.close();
+      try {
+        // śledzenie zmian: na dysk plik z poprawkami, w aplikacji zostaje czysty stan (dalej śledzimy)
+        await writable.write(typeof dwbTrack !== "undefined" ? await dwbTrack.bytesForDisk(bytes) : bytes);
+        await writable.close();
+      } catch (writeErr) {
+        await writable.abort?.().catch(() => {});
+        throw writeErr;
+      }
       return true;
     });
     toast(t("saveDone"), "success");
@@ -307,8 +305,13 @@ async function saveDocumentAs() {
       try {
         const ok = await withSavedFile(async (bytes) => {
           const writable = await handle.createWritable();
-          await writable.write(await forDisk(bytes));
-          await writable.close();
+          try {
+            await writable.write(await forDisk(bytes));
+            await writable.close();
+          } catch (writeErr) {
+            await writable.abort?.().catch(() => {});
+            throw writeErr;
+          }
           size = bytes.byteLength;
           return true;
         });

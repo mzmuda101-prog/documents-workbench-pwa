@@ -131,12 +131,7 @@ const dwbBugReport = (() => {
     };
     const stamp = report.at.slice(0, 19).replace(/[:T]/g, "-");
     const blob = new Blob([JSON.stringify(report)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `zgloszenie-${stamp}.dwbbug.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    downloadBlob(blob, `zgloszenie-${stamp}.dwbbug.json`);
     toast(t("bugReportSaved", { n: log.length }), "success");
   }
 

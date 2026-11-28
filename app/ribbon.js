@@ -416,9 +416,10 @@ const dwbRibbon = (() => {
     auto: '<path d="m6 9 6 6 6-6"/>',
     tabs: '<path d="m18 15-6-6-6 6"/>',
   };
+  const defaultDens = () => (window.matchMedia?.("(pointer: coarse)").matches ? "touch" : "mouse");
   const prefs = (() => {
-    try { const p = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}"); return { show: SHOWS.includes(p.show) ? p.show : "pin", dens: p.dens === "touch" ? "touch" : "mouse", layout: p.layout === "classic" ? "classic" : "simple" }; }
-    catch (_) { return { show: "pin", dens: "mouse", layout: "simple" }; }
+    try { const p = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}"); return { show: SHOWS.includes(p.show) ? p.show : "pin", dens: p.dens === "touch" || p.dens === "mouse" ? p.dens : defaultDens(), layout: p.layout === "classic" ? "classic" : "simple" }; }
+    catch (_) { return { show: "pin", dens: defaultDens(), layout: "simple" }; }
   })();
   const optsBtn = document.getElementById("rbOptsBtn");
   const r2 = root.querySelector(".rb-r2");

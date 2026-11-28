@@ -382,6 +382,11 @@ const dwbMargin = (() => {
     who.className = "mk-who";
     const name = document.createElement("b");
     name.textContent = author || "?";
+    // długie nazwisko ucina CSS — pełne pod myszą i po przytrzymaniu palcem
+    if (author) {
+      name.title = author;
+      if (matchMedia("(any-pointer: coarse)").matches) Object.assign(name.dataset, { hint: author, hintTouch: "on" });
+    }
     who.appendChild(name);
     const w = when(date);
     if (w) { const tm = document.createElement("time"); tm.textContent = w; if (date) tm.dateTime = date; who.appendChild(tm); }

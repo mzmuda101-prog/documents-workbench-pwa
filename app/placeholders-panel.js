@@ -14,10 +14,6 @@ const phImportBtn = document.getElementById("phImportBtn");
 const phImportFile = document.getElementById("phImportFile");
 const phInsertBtn = document.getElementById("phInsertBtn");
 
-function escapePhHtml(s) {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 function syncPlaceholderStatus() {
   if (typeof appFrame !== "undefined") appFrame.syncPanelCounts();
   if (!phStatusEl) return;
@@ -52,7 +48,7 @@ function renderPlaceholderForm() {
     if (field.samples.length) {
       const hint = document.createElement("p");
       hint.className = "hint ph-field-hint";
-      hint.textContent = `${field.count}× · ${field.samples.map((s) => escapePhHtml(s.token)).join(", ")}`;
+      hint.textContent = `${field.count}× · ${field.samples.map((s) => s.token).join(", ")}`;
       phFormEl.appendChild(hint);
     }
   });

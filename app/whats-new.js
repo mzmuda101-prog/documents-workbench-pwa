@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.54",
+    pl: [
+      "Stabilność i pamięć na telefonie: podgląd zwalnia teraz stare adresy obrazów i czcionek przy każdym przerysowaniu, ostrzeżenie przed zamknięciem karty pilnuje też niezapisanych dokumentów otwartych w tle, a kliknięcie linku w Podglądzie wydruku nie wyprowadza już z aplikacji.",
+      "iPad, telefon i wygląd: na iPadzie wstążka startuje teraz domyślnie w wygodniejszej gęstości „Dotyk”, przyciski dolnego paska na telefonie reagują na wciśnięcie, a w dymkach recenzji nie „kleją się” już podświetlenia po stuknięciu palcem.",
+      "Dostępność i ciemny motyw: mocniejsze obwódki fokusu klawiatury i obsługa trybu wysokiego kontrastu, czytelniejsze kolory ostrzeżeń/błędów/sukcesu oraz zakładek kontekstowych w ciemnym motywie, zatrzymanie klawisza Tab wewnątrz Podglądu wydruku i ekranu Plik, przetłumaczone etykiety czytników ekranu oraz poprawne polskie odmiany liczników (np. „1 słowo”, „1 niezapisana”).",
+    ],
+    en: [
+      "Stability and mobile memory: the preview now frees old image and font URLs on every redraw, closing the browser tab also warns about unsaved background document tabs, and clicking a link in Print Preview no longer navigates away from the app.",
+      "iPad, phone, and interaction polish: on iPad the ribbon now defaults to Touch density, phone bar buttons give instant press feedback, and review bubbles no longer keep sticky hover states after tapping.",
+      "Accessibility and dark mode: higher-contrast keyboard focus rings and Forced Colors support, higher-contrast status and contextual colors in dark mode, keyboard focus trapping in Print Preview and the File screen, translated screen-reader labels, and proper singular/plural counters.",
+    ],
+  },
+  {
     v: "v1.01.53",
     pl: [
       "Konwersja PDF na Worda: wyrazy dzielone dywizem na końcu wiersza (np. „zachowy-” / „wać”) zapisują się teraz jako prawdziwy miękki dywiz Worda — wiersz łamie się jak w PDF, a po edycji albo na ekranie telefonu wyraz skleja się w całość i da się go normalnie wyszukać oraz zamienić. Takie akapity są też w pełni edytowalne (również w plikach z Worda).",

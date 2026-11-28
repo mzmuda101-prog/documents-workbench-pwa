@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.01.53";
+const APP_BUILD_VERSION = "v1.01.54";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -723,6 +723,19 @@ function detectFileType(name, mime) {
   return "";
 }
 
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  // Nie od razu: Safari (iPhone — jedyna droga zapisu bez File System Access) potrafi
+  // przerwać pobieranie, gdy adres zniknie w tym samym zadaniu co kliknięcie.
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
 function clearDocumentState() {
   currentFileName = "";
   currentFileFresh = false;
@@ -738,7 +751,10 @@ function clearDocumentState() {
   if (typeof clearFrHighlights === "function") clearFrHighlights();
   else if (window.CSS?.highlights) { CSS.highlights.delete("dwb-find"); CSS.highlights.delete("dwb-find-active"); }
   if (searchQueryEl && searchQueryEl.value) { searchQueryEl.value = ""; searchQueryEl.dispatchEvent(new Event("input", { bubbles: true })); }
-  if (docCanvasEl) docCanvasEl.replaceChildren();
+  if (docCanvasEl) {
+    if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(docCanvasEl);
+    docCanvasEl.replaceChildren();
+  }
   if (structureSummaryEl) structureSummaryEl.replaceChildren();
   if (typeof resetStructurePanelUi === "function") resetStructurePanelUi();
   if (typeof loadMetadataFromDocument === "function") loadMetadataFromDocument().catch(() => {});

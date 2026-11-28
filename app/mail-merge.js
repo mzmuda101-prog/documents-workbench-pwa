@@ -200,12 +200,7 @@ async function mmRun() {
     }
     const out = await zip.generateAsync({ type: "uint8array", compression: "STORE" }); // .docx są już spakowane
     const blob = new Blob([out], { type: "application/zip" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${stem} — seryjna (${mailMergeData.rows.length}).zip`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    downloadBlob(blob, `${stem} — seryjna (${mailMergeData.rows.length}).zip`);
     toast(t("mmDone", { n: mailMergeData.rows.length }), "success");
   } catch (e) {
     console.warn("mail merge", e);
@@ -225,7 +220,7 @@ async function mmPreviewRow() {
   const values = mmValuesForRow(mailMergeData.rows[idx], map);
   let filled = 0;
   document.querySelectorAll("#phForm input[data-ph-name]").forEach((input) => {
-    if (input.dataset.phName in values) { input.value = values[input.dataset.phName]; filled++; }
+    if (Object.hasOwn(values, input.dataset.phName)) { input.value = values[input.dataset.phName]; filled++; }
   });
   toast(t("mmPreviewed", { row: idx + 1, n: filled }), "info");
 }

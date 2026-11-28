@@ -395,13 +395,7 @@ const imageViewer = (() => {
       const blob = await (await fetch(src.currentSrc || src.src)).blob();
       const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg").replace(/\+.*$/, "");
       const base = (typeof currentFileName === "string" && currentFileName ? currentFileName.replace(/\.[^.]+$/, "") : "obraz");
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = `${base}-${t("ivFileWord")}-${idx + 1}.${ext}`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      downloadBlob(blob, `${base}-${t("ivFileWord")}-${idx + 1}.${ext}`);
     } catch (err) {
       if (typeof log === "function") log(`Obraz: ${err.message || err}`, "error");
     }

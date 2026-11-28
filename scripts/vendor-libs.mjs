@@ -424,6 +424,17 @@ function patchBundle() {
   if (!reTail.test(src)) throw new Error("łatka podziału na końcu: wzorzec splitBySection nie pasuje (nowa wersja docx-preview?)");
   src = src.replace(reTail, (_, head, o, tail) => `${head}if(${o}.length>1&&!${o}[${o}.length-1].elements.length&&!${o}[${o}.length-1].sectProps&&${o}[${o}.length-2].pageBreak){${o}.pop();${o}[${o}.length-1].pageBreak=!1}${tail}`);
   console.log("  ✅  łatka: bez pustej strony po podziale na końcu dokumentu");
+
+  // 31) Bezpieczeństwo CSS w docx-preview: w:styleId i nazwa kroju trafiają do <style>.
+  //     Bez ucieczki znaków składniowych ({};:/) złośliwy .docx mógłby dopisać własne reguły CSS
+  //     na całą stronę aplikacji (audyt v1.01.53).
+  const reEscCls = /function (\w+)\((\w+)\)\{return \2\?\.replace\(\/\[ \.\]\+\/g,"-"\)\.replace\(\/\[&\]\+\/g,"and"\)\.toLowerCase\(\)\}/;
+  if (!reEscCls.test(src)) throw new Error("łatka CSS styleId: wzorzec escapeClassName nie pasuje (nowa wersja docx-preview?)");
+  src = src.replace(reEscCls, (_, fn, a) => `function ${fn}(${a}){return ${a}?.replace(/[ .]+/g,"-").replace(/[&]+/g,"and").replace(/[^a-zA-Z0-9_\\u00C0-\\u024F-]/g,"-").toLowerCase()}`);
+  const reFontFam = /function (\w+)\((\w+)\)\{return\/\^\[\^"'\]\.\*\\s\.\*\[\^"'\]\$\/\.test\(\2\)\?`'\$\{\2\}'`:\2\}/;
+  if (!reFontFam.test(src)) throw new Error("łatka CSS fontFamily: wzorzec encloseFontFamily nie pasuje (nowa wersja docx-preview?)");
+  src = src.replace(reFontFam, (_, fn, a) => `function ${fn}(${a}){if(!${a})return ${a};if(/^var\\(--[a-zA-Z0-9_-]+\\)$/.test(${a}))return ${a};return'"'+String(${a}).replace(/["'\\\\\\r\\n;{}()]/g,"")+'"'}`);
+  console.log("  ✅  łatka: bezpieczne styleId i nazwy czcionek w <style>");
   fs.writeFileSync(OUT, src);
 }
 

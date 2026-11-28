@@ -55,9 +55,52 @@ async function waitDocFontsSettled(el, timeout = 4000) {
   void el.offsetHeight;
 }
 
+// docx-preview tworzy adresy blob: dla obrazów i osadzonych czcionek przy każdym pełnym renderze.
+// Bez ich zwolnienia kilkadziesiąt przerysowań dokumentu ze zdjęciami trzyma setki MB w pamięci.
+function collectPreviewBlobUrls(root) {
+  const urls = new Set();
+  if (!root || typeof root.querySelectorAll !== "function") return urls;
+  root.querySelectorAll('img[src^="blob:"]').forEach((el) => {
+    const src = el.getAttribute("src");
+    if (src) urls.add(src);
+  });
+  root.querySelectorAll("image").forEach((el) => {
+    const href = el.getAttribute("href") || el.getAttribute("xlink:href");
+    if (href?.startsWith("blob:")) urls.add(href);
+  });
+  root.querySelectorAll("style").forEach((el) => {
+    const css = el.textContent || "";
+    if (!css.includes("blob:")) return;
+    const re = /url\(\s*["']?(blob:[^"')]+)["']?\s*\)/g;
+    let m = re.exec(css);
+    while (m) {
+      urls.add(m[1]);
+      m = re.exec(css);
+    }
+  });
+  return urls;
+}
+
+function revokePreviewBlobUrls(rootOrSet, keepSet = null) {
+  const urls = rootOrSet instanceof Set ? rootOrSet : collectPreviewBlobUrls(rootOrSet);
+  if (!urls.size) return;
+  const toDrop = [];
+  for (const u of urls) {
+    if (!keepSet || !keepSet.has(u)) toDrop.push(u);
+  }
+  if (!toDrop.length) return;
+  // Krótka zwłoka po odłączeniu starego DOM, żeby trwający odczyt obrazu (np. podgląd / schowek) zdążył skończyć.
+  setTimeout(() => {
+    for (const u of toDrop) {
+      try { URL.revokeObjectURL(u); } catch (_) {}
+    }
+  }, 1500);
+}
+
 // opts.pages: zawsze układ stron (podgląd wydruku rysuje osobny render także w Widoku mobilnym)
 async function renderDocxPreview(bytes, container, opts = {}) {
   if (!container) return;
+  revokePreviewBlobUrls(container);
   container.replaceChildren();
   const wrapper = document.createElement("div");
   wrapper.className = "docx-preview-host";
@@ -79,6 +122,8 @@ async function renderDocxPreview(bytes, container, opts = {}) {
     renderFooters: true, // Widok mobilny: schowana CSS-em, opcja w panelu Widok (syncReflowOptions)
     renderFootnotes: true,
     renderEndnotes: true,
+    // blob: bez narzutu Base64 (+33%), ale stare adresy zwalniamy w revokePreviewBlobUrls przy każdej podmianie DOM
+    useBase64URL: false,
     // w:altChunk = HTML z pliku w ramce srcdoc (ten sam origin) — nie wykonujemy cudzego HTML (audyt 6.11)
     renderAltChunks: false,
     dwbAltHeaderFooter: !!opts.altHeaderFooter, // wydruk: wszystkie wersje nagłówka/stopki (łatka 23)

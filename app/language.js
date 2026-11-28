@@ -254,7 +254,7 @@ const I18N = {
     phHideKb: "Schowaj klawiaturę",
     phDone: "Gotowe",
     phIslandOpt: "Wyspa szukania u dołu (telefon)",
-    phUnsaved: "{n} niezapisane",
+    phUnsaved: "{n} {w}",
     phModeAria: "Tryb: {mode}, zmień",
     phModeEditDesc: "Zmiany od razu w dokumencie",
     phModeSuggestDesc: "Każda zmiana zostaje propozycją",
@@ -457,10 +457,10 @@ const I18N = {
     statsLongLimit: "Długie zdanie = więcej niż (słów)",
     statsLongHead: "Najdłuższe zdania",
     statsNoLong: "Brak zdań dłuższych niż ustalony próg.",
-    statsWordsShort: "{n} słów",
+    statsWordsShort: "{n} {w}",
     statsRefresh: "Odśwież",
     statsSelectionHint: "Zaznacz fragment w dokumencie, a zobaczysz jego statystyki.",
-    statsSelection: "Zaznaczenie: {words} słów · {chars} znaków · czytanie {min}",
+    statsSelection: "Zaznaczenie: {words} {w} · {chars} {c} · czytanie {min}",
     comparePanel: "Porównaj wersje",
     compareIntro: "Porównaj otwarty dokument z drugim plikiem .docx. Analiza jest lokalna; nie zmienia żadnego z plików.",
     compareReferenceLabel: "Druga wersja",
@@ -774,7 +774,7 @@ const I18N = {
     emptySample: "Przewodnik po aplikacji",
     emptyDropHint: "albo przeciągnij plik w dowolne miejsce okna",
     dropHere: "Upuść plik .docx, .pdf lub zdjęcie, żeby go otworzyć",
-    metaWords: "{n} słów",
+    metaWords: "{n} {w}",
     metaParas: "{n} akapitów",
     metaInPlace: "zapis w miejscu",
     metaSaveAs: "zapis jako nowy plik",
@@ -1897,7 +1897,7 @@ const I18N = {
     phHideKb: "Hide keyboard",
     phDone: "Done",
     phIslandOpt: "Search island at the bottom (phone)",
-    phUnsaved: "{n} unsaved",
+    phUnsaved: "{n} {w}",
     phModeAria: "Mode: {mode}, change",
     phModeEditDesc: "Changes go straight into the document",
     phModeSuggestDesc: "Every change becomes a suggestion",
@@ -2100,10 +2100,10 @@ const I18N = {
     statsLongLimit: "Long sentence = more than (words)",
     statsLongHead: "Longest sentences",
     statsNoLong: "No sentences over the threshold.",
-    statsWordsShort: "{n} words",
+    statsWordsShort: "{n} {w}",
     statsRefresh: "Refresh",
     statsSelectionHint: "Select text in the document to see its statistics.",
-    statsSelection: "Selection: {words} words · {chars} characters · reading {min}",
+    statsSelection: "Selection: {words} {w} · {chars} {c} · reading {min}",
     comparePanel: "Compare versions",
     compareIntro: "Compare the open document with another .docx file. Analysis is local and changes neither file.",
     compareReferenceLabel: "Other version",
@@ -2417,7 +2417,7 @@ const I18N = {
     emptySample: "App guide",
     emptyDropHint: "or drop a file anywhere in the window",
     dropHere: "Drop the .docx, .pdf or photo to open it",
-    metaWords: "{n} words",
+    metaWords: "{n} {w}",
     metaParas: "{n} paragraphs",
     metaInPlace: "saves in place",
     metaSaveAs: "saves as a new file",
@@ -3320,6 +3320,10 @@ Object.assign(I18N.pl, {
   openSharedOk: "Otwórz",
   trackAuthorTitle: "Śledzenie zmian — kto poprawia?",
   menuFileCap: "Plik",
+  toolsPanelAria: "Panel narzędzi",
+  fmtBoldAria: "Pogrubienie (Ctrl/⌘+B)",
+  fmtItalicAria: "Kursywa (Ctrl/⌘+I)",
+  fmtUnderlineAria: "Podkreślenie (Ctrl/⌘+U)",
   menuHelpCap: "Pomoc",
   openFileMenu: "Otwórz plik…",
   saveAsMenu: "Zapisz jako…",
@@ -3399,6 +3403,10 @@ Object.assign(I18N.en, {
   openSharedOk: "Open",
   trackAuthorTitle: "Track changes — who is editing?",
   menuFileCap: "File",
+  toolsPanelAria: "Tools panel",
+  fmtBoldAria: "Bold (Ctrl/⌘+B)",
+  fmtItalicAria: "Italic (Ctrl/⌘+I)",
+  fmtUnderlineAria: "Underline (Ctrl/⌘+U)",
   menuHelpCap: "Help",
   openFileMenu: "Open a file…",
   saveAsMenu: "Save as…",
@@ -3455,6 +3463,21 @@ Object.assign(I18N.en, {
 // toLocaleString() bez języka dawał w angielskiej przeglądarce „5,043” i „10.1”.
 function fmtNum(n, opts) {
   return Number(n || 0).toLocaleString(currentLang === "en" ? "en-US" : "pl-PL", opts);
+}
+
+// Polska odmiana po liczbie: 1 słowo, 2–4 słowa (nie 12–14), reszta słów.
+function plForm(n, one, few, many) {
+  return n === 1 ? one : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many);
+}
+const COUNT_FORMS = {
+  words: { pl: ["słowo", "słowa", "słów"], en: ["word", "words"] },
+  chars: { pl: ["znak", "znaki", "znaków"], en: ["character", "characters"] },
+  unsaved: { pl: ["niezapisana", "niezapisane", "niezapisanych"], en: ["unsaved", "unsaved"] }, // o zmianach
+};
+function countWord(kind, n) {
+  if (currentLang === "en") return COUNT_FORMS[kind].en[n === 1 ? 0 : 1];
+  const [one, few, many] = COUNT_FORMS[kind].pl;
+  return plForm(n, one, few, many);
 }
 
 // „1 wyraz / 2 wyrazy / 5 wyrazów” (dolny pasek, jak w Wordzie)
