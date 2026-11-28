@@ -35,6 +35,10 @@ async function makeFiles() {
   const p2 = await ctx2.newPage();
   await p2.setContent(await page.content());
   await p2.screenshot({ path: path.join(TMP, "zrzut.png"), fullPage: true });
+  // mały skan z pogrubionym tytułem i zwykłym tekstem — strażnik wykrywania bold w OCR
+  await p2.setViewportSize({ width: 800, height: 420 });
+  await p2.setContent(`<!doctype html><html lang="pl"><head><meta charset="utf-8"><style>body{margin:0;padding:36px;font-family:Arial,sans-serif;font-size:15px;line-height:1.45;background:#fff;color:#111} h1{margin:0 0 14px;font-size:20px;font-weight:700} p{margin:0 0 10px}</style></head><body><h1>Umowa najmu lokalu</h1><p>Niniejsza umowa została zawarta w dniu czternastym października pomiędzy stronami wymienionymi poniżej.</p><p>Najemca zobowiązuje się do terminowego regulowania opłat za czynsz oraz media zgodnie z harmonogramem.</p></body></html>`);
+  await p2.screenshot({ path: path.join(TMP, "bold-scan.png") });
   await b.close();
 }
 
@@ -156,6 +160,25 @@ async function run() {
   const zc = counts(z.nums, 80);
   check("zrzut: rozpoznane akapity (≥ 72 z 80), żaden dwa razy", zc.filter((k) => k === 1).length >= 72 && zc.every((k) => k <= 1), JSON.stringify(zc));
   check("zrzut: obraz bez zmniejszania (≥ 1000 px szerokości)", z.widths.length && Math.min(...z.widths) >= 1000, JSON.stringify(z.widths));
+
+  // wykrywanie pogrubień (bold) w OCR: nagłówek z <w:b/>, zwykłe akapity bez fałszywych boldów
+  await convert(path.join(TMP, "bold-scan.png"));
+  const boldRes = await page.evaluate(async () => {
+    const z = await JSZip.loadAsync(originalFileBytes);
+    const xml = await z.file("word/document.xml").async("string");
+    const d = new DOMParser().parseFromString(xml, "application/xml");
+    const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const bold = [], plain = [];
+    for (const r of d.getElementsByTagNameNS(W, "r")) {
+      const txt = [...r.getElementsByTagNameNS(W, "t")].map((t) => t.textContent).join("").trim();
+      if (!txt) continue;
+      (r.getElementsByTagNameNS(W, "b").length ? bold : plain).push(txt);
+    }
+    return { bold: bold.join(" "), plain: plain.join(" ") };
+  });
+  check("OCR wykrywa pogrubienie nagłówka bez fałszywych boldów w zwykłym tekście",
+    /Umowa/.test(boldRes.bold) && /najmu/.test(boldRes.bold) && !/Najemca|terminowego|harmonogramem/.test(boldRes.bold) && /Najemca/.test(boldRes.plain),
+    JSON.stringify(boldRes));
 
   // ── 3. żółte „do sprawdzenia” z OCR: styl „Do sprawdzenia (OCR)”, zdejmowane jednym ruchem,
   //       własne wyróżnienia zostają, Cofnij przywraca (wybór Mateusza 2026-11-11)

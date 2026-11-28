@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.56",
+    pl: [
+      "Rozpoznawanie tekstu (OCR) ze skanów i zdjęć: lepiej radzi sobie z ostrymi cieniami na zdjęciach z telefonu, zaokrąglonymi kafelkami w infografikach (nie zlewają się już w krzywą tabelę) oraz wyblakłym drukiem i znakiem paragrafu (§).",
+      "Pogrubienia ze skanów: OCR automatycznie rozpoznaje pogrubione nagłówki i etykiety w zeskanowanych dokumentach i przenosi je jako prawdziwe pogrubienie do Worda.",
+    ],
+    en: [
+      "Text recognition (OCR) for scans and photos: handles sharp shadows on phone photos, rounded infographic cards (no longer merging into broken tables), faded print, and section signs (§) much more accurately.",
+      "Bold text from scans: OCR now automatically detects bold headings and labels on scanned pages and preserves them as real bold formatting in Word.",
+    ],
+  },
+  {
     v: "v1.01.55",
     pl: [
       "Wstążka w trybie „Chowaj przy przewijaniu”: dolny pasek stanu i lewa szyna nie przeskakują już ani nie wyjeżdżają poza dół okna w trakcie wysuwania i chowania wstążki, a na krótkich jednostronicowych dokumentach wstążka nie odbija się z powrotem przy lekkim przewinięciu.",

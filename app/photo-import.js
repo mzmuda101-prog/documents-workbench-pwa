@@ -241,58 +241,106 @@
   }
 
   // ── 3. „jak ze skanera”: papier wybielony ───────────────────────────────────────
-  // Jasność papieru w okolicy (percentyl 90 w blokach, między blokami liniowo) → każdy kanał
-  // dzielony przez nią. Cień, żółte światło i szary papier znikają, a kolor druku/pieczątki zostaje.
+  // Morfologiczne domknięcie (dilation → erosion w O(N) przez kolejkę monotoniczną) osobno dla
+  // każdego kanału RGB na połowie rozdzielczości: cienkie litery i linie znikają z mapy tła,
+  // a ostra krawędź cienia (ręka, telefon) wraca co do piksela na swoje miejsce — bez ząbkowanego
+  // szarego pasa o szerokości bloku. Kolory druku i pieczątek zostają.
+  function morph1D(src, dst, w, h, r, horiz, isMax, qIdx, qVal) {
+    if (horiz) {
+      for (let y = 0; y < h; y++) {
+        const row = y * w;
+        let head = 0, tail = 0;
+        const push = (i) => {
+          const v = src[row + i];
+          if (isMax) { while (tail > head && qVal[tail - 1] <= v) tail--; }
+          else { while (tail > head && qVal[tail - 1] >= v) tail--; }
+          qIdx[tail] = i; qVal[tail++] = v;
+        };
+        for (let i = 0; i < Math.min(w, r); i++) push(i);
+        for (let x = 0; x < w; x++) {
+          const add = x + r;
+          if (add < w) push(add);
+          if (qIdx[head] < x - r) head++;
+          dst[row + x] = qVal[head];
+        }
+      }
+    } else {
+      for (let x = 0; x < w; x++) {
+        let head = 0, tail = 0;
+        const push = (i) => {
+          const v = src[i * w + x];
+          if (isMax) { while (tail > head && qVal[tail - 1] <= v) tail--; }
+          else { while (tail > head && qVal[tail - 1] >= v) tail--; }
+          qIdx[tail] = i; qVal[tail++] = v;
+        };
+        for (let i = 0; i < Math.min(h, r); i++) push(i);
+        for (let y = 0; y < h; y++) {
+          const add = y + r;
+          if (add < h) push(add);
+          if (qIdx[head] < y - r) head++;
+          dst[y * w + x] = qVal[head];
+        }
+      }
+    }
+  }
+
   function whiten(canvas) {
     const w = canvas.width, h = canvas.height;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     const id = ctx.getImageData(0, 0, w, h);
     const d = id.data;
-    const B = Math.max(20, Math.round(Math.max(w, h) / 96));
-    const bw = Math.ceil(w / B), bh = Math.ceil(h / B);
-    // osobno dla każdego kanału — kartka w ciepłym świetle wychodzi biała, a nie kremowa
-    const maps = [0, 1, 2].map(() => new Float32Array(bw * bh));
-    const hist = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
-    for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
-      hist.forEach((hh) => hh.fill(0));
-      let n = 0;
-      for (let y = by * B; y < Math.min(h, (by + 1) * B); y += 3) for (let x = bx * B; x < Math.min(w, (bx + 1) * B); x += 3) {
-        const o = (y * w + x) * 4;
-        hist[0][d[o]]++; hist[1][d[o + 1]]++; hist[2][d[o + 2]]++;
-        n++;
-      }
-      for (let c = 0; c < 3; c++) {
-        let k = 255, acc = 0;
-        while (k > 0 && acc + hist[c][k] < n * 0.1) acc += hist[c][k--];
-        maps[c][by * bw + bx] = Math.max(50, k);
-      }
-    }
-    // Blok prawie cały w tuszu (zdjęcie, czarny pasek) bierze jasność sąsiada; blok w CIENIU
-    // (ok. 60% jasności sąsiada) zostaje sobą — inaczej przy krawędzi cienia zostawał ząbkowany
-    // szary pas, a słowa w nim nie dawały się odczytać.
-    const smooth = (vals) => {
-      const sm = vals.slice();
-      for (let by = 0; by < bh; by++) for (let bx = 0; bx < bw; bx++) {
-        const v = vals[by * bw + bx];
-        let m = v;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          const yy = by + dy, xx = bx + dx;
-          if (yy >= 0 && xx >= 0 && yy < bh && xx < bw) m = Math.max(m, vals[yy * bw + xx]);
+    const sw = Math.max(1, (w + 1) >> 1), sh = Math.max(1, (h + 1) >> 1);
+    // Promień ~0,7% dłuższego boku (na A4 1600×2260 → r=8 w skali 1/2 = 16 px): przykrywa litery
+    // i grube tytuły, a zachowuje ostre przejścia cienia.
+    const r = Math.max(6, Math.min(16, Math.round(Math.max(sw, sh) / 140)));
+    const qCap = Math.max(sw, sh) + 2;
+    const qIdx = new Int32Array(qCap), qVal = new Uint8Array(qCap);
+    const tmpA = new Uint8Array(sw * sh), tmpB = new Uint8Array(sw * sh);
+    const maps = [0, 1, 2].map((c) => {
+      // Zmniejszenie 2×2 przez średnią górnych 2 pikseli (odporne na pojedynczy szum matrycy)
+      const bg = new Uint8Array(sw * sh);
+      for (let sy = 0; sy < sh; sy++) {
+        const y0 = sy * 2, y1 = Math.min(h - 1, y0 + 1);
+        for (let sx = 0; sx < sw; sx++) {
+          const x0 = sx * 2, x1 = Math.min(w - 1, x0 + 1);
+          const v0 = d[(y0 * w + x0) * 4 + c], v1 = d[(y0 * w + x1) * 4 + c];
+          const v2 = d[(y1 * w + x0) * 4 + c], v3 = d[(y1 * w + x1) * 4 + c];
+          bg[sy * sw + sx] = Math.max(v0, v1, v2, v3);
         }
-        sm[by * bw + bx] = v < m * 0.45 ? m * 0.97 : v;
       }
-      return sm;
-    };
-    const sm = maps.map(smooth);
+      // Closing = dilation(r) → erosion(r)
+      morph1D(bg, tmpA, sw, sh, r, true, true, qIdx, qVal);
+      morph1D(tmpA, tmpB, sw, sh, r, false, true, qIdx, qVal);
+      morph1D(tmpB, tmpA, sw, sh, r, true, false, qIdx, qVal);
+      morph1D(tmpA, bg, sw, sh, r, false, false, qIdx, qVal);
+      // Małe rozmycie 1 px wygładza schodki skali 1/2 bez rozlewania krawędzi cienia
+      for (let y = 0; y < sh; y++) {
+        const row = y * sw;
+        for (let x = 0; x < sw; x++) {
+          const xm = x > 0 ? x - 1 : 0, xp = x + 1 < sw ? x + 1 : sw - 1;
+          tmpA[row + x] = (bg[row + xm] + bg[row + x] * 2 + bg[row + xp] + 2) >> 2;
+        }
+      }
+      for (let y = 0; y < sh; y++) {
+        const ym = y > 0 ? y - 1 : 0, yp = y + 1 < sh ? y + 1 : sh - 1;
+        for (let x = 0; x < sw; x++) {
+          const v = (tmpA[ym * sw + x] + tmpA[y * sw + x] * 2 + tmpA[yp * sw + x] + 2) >> 2;
+          bg[y * sw + x] = v < 50 ? 50 : v;
+        }
+      }
+      return bg;
+    });
     for (let y = 0; y < h; y++) {
-      const fy = Math.max(0, Math.min(bh - 1.001, y / B - 0.5)), iy = fy | 0, ay = fy - iy;
+      const fy = Math.max(0, Math.min(sh - 1.001, y * 0.5)), iy = fy | 0, ay = fy - iy;
+      const row0 = iy * sw, row1 = Math.min(sh - 1, iy + 1) * sw;
       for (let x = 0; x < w; x++) {
-        const fx = Math.max(0, Math.min(bw - 1.001, x / B - 0.5)), ix = fx | 0, ax = fx - ix;
-        const i = iy * bw + ix, j = Math.min(i + 1, iy * bw + bw - 1), k = Math.min(i + bw, bw * bh - 1), l = Math.min(k + 1, bw * bh - 1);
+        const fx = Math.max(0, Math.min(sw - 1.001, x * 0.5)), ix = fx | 0, ax = fx - ix;
+        const ix1 = Math.min(sw - 1, ix + 1);
+        const i00 = row0 + ix, i10 = row0 + ix1, i01 = row1 + ix, i11 = row1 + ix1;
         const o = (y * w + x) * 4;
         for (let c = 0; c < 3; c++) {
-          const m = sm[c];
-          const bg = (m[i] * (1 - ax) + m[j] * ax) * (1 - ay) + (m[k] * (1 - ax) + m[l] * ax) * ay;
+          const m = maps[c];
+          const bg = (m[i00] * (1 - ax) + m[i10] * ax) * (1 - ay) + (m[i01] * (1 - ax) + m[i11] * ax) * ay;
           d[o + c] = Math.min(255, (d[o + c] * 255) / bg);
         }
       }

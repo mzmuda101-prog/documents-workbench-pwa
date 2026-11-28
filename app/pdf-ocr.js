@@ -138,6 +138,7 @@
   const OCR_MAX_PX = 9e6;
   const MAX_CANVAS_SIDE = 16000; // Safari/Chrome: kanwa do 16384 px boku
   const OCR_FONT = { id: "ocr", family: "Arial", bold: false, italic: false, mono: false, serif: false, symbolic: false, asc: 0.72, desc: 0.21 };
+  const OCR_FONT_BOLD = { ...OCR_FONT, id: "ocr-b", bold: true };
 
   // ── przygotowanie obrazu (przed tesseractem) ───────────────────────────────────
   // Tesseract dobrze czyta prosty, równo oświetlony druk. Skany bywają krzywe, obrócone o 90/180°,
@@ -426,6 +427,11 @@
       // krótkie cienkie kreski poziome — może podkreślenie słowa (przerwane pod ogonkami „ą”, „ę”,
       // „g”); zostają na obrazie dla OCR, a liniami stają się dopiero pod rozpoznanym słowem
       shortH = hs.filter((sg) => !segs.includes(sg) && sg.y1 - sg.y0 + 1 <= Math.max(3, textPx * 0.15));
+      // Zaokrąglone rogi ramek (np. karty infografiki z border-radius): pozioma i pionowa krawędź
+      // urywają się o ~6–14 px przed punktem przecięcia, więc detectTables nie widział zamkniętej
+      // ramki i sklejał sąsiednie karty w jedną tabelę. Domykamy narożnik, gdy końce obu krawędzi
+      // celują w ten sam róg z przerwą ≤ 0,6 wysokości litery.
+      closeRoundedCorners(segs, Math.max(10, Math.round(textPx * 0.65)));
     }
     if (Array.isArray(window.__dwbOcrTrace)) window.__dwbOcrTrace.push({ segsKept: segs.map((q) => [q.x0, q.y0, q.x1 - q.x0 + 1, q.y1 - q.y0 + 1]) });
     if (Array.isArray(window.__dwbOcrTrace)) window.__dwbOcrTrace.push({ timing: { normalize: Ti - T0i, sharpen: Ts - Ti, segs: performance.now() - Ts } });
@@ -441,7 +447,7 @@
     out.width = w;
     out.height = h;
     out.getContext("2d").putImageData(id, 0, 0);
-    return { canvas: out, segs, shortH };
+    return { canvas: out, segs, shortH, gray: g };
   }
 
   // Odcinki z ciągów tuszu: ciągi ≥ minLen w kolejnych rzędach (poziome) / kolumnach (pionowe),
@@ -487,6 +493,30 @@
     return merged.filter((o) => o.r1 - o.r0 + 1 <= maxThick).map((o) => (horiz
       ? { horiz: true, x0: o.a, x1: o.b, y0: o.r0, y1: o.r1 }
       : { horiz: false, x0: o.r0, x1: o.r1, y0: o.a, y1: o.b }));
+  }
+
+  // Domyka zaokrąglone narożniki ramek (border-radius): gdy koniec odcinka poziomego i koniec
+  // odcinka pionowego celują w ten sam punkt przecięcia z małą przerwą (≤ maxGap), przedłużamy
+  // oba do rogu — nie łącząc sąsiednich osobnych ramek, bo przerwa wzdłuż ich kierunku jest krótka.
+  function closeRoundedCorners(segs, maxGap) {
+    const hs = segs.filter((s) => s.horiz);
+    const vs = segs.filter((s) => !s.horiz);
+    for (const h of hs) {
+      const hy = (h.y0 + h.y1) / 2;
+      for (const v of vs) {
+        const vx = (v.x0 + v.x1) / 2;
+        const dxL = h.x0 - vx, dxR = vx - h.x1;
+        const dyT = v.y0 - hy, dyB = hy - v.y1;
+        const dx = dxL > 0 && dxL <= maxGap ? -dxL : (dxR > 0 && dxR <= maxGap ? dxR : 0);
+        const dy = dyT > 0 && dyT <= maxGap ? -dyT : (dyB > 0 && dyB <= maxGap ? dyB : 0);
+        if (!dx || !dy) continue;
+        // Obydwa odcinki kończą się tuż przed wspólnym rogiem (vx, hy) — domykamy go
+        if (dx < 0) h.x0 = Math.min(h.x0, v.x0);
+        else h.x1 = Math.max(h.x1, v.x1);
+        if (dy < 0) v.y0 = Math.min(v.y0, h.y0);
+        else v.y1 = Math.max(v.y1, h.y1);
+      }
+    }
   }
 
   // Wyostrzenie (unsharp mask): g + k·(g − rozmyte g). Rozmycie: dwa przebiegi rozmycia
@@ -564,7 +594,56 @@
     const inp = ocrInput(upright, letterH);
     T.push(performance.now());
     if (Array.isArray(window.__dwbOcrTrace)) window.__dwbOcrTrace.push({ timing: { gray: T[1] - T[0], ink: T[2] - T[1], angle: T[3] - T[2], rotate: T[4] - T[3], input: T[5] - T[4] } });
-    return { deg, upright, ocr: inp.canvas, segs: inp.segs, shortH: inp.shortH, paper: a.paper, letterH };
+    return { deg, upright, ocr: inp.canvas, gray: inp.gray, segs: inp.segs, shortH: inp.shortH, paper: a.paper, letterH };
+  }
+
+  // Znormalizowana szerokość kreski słowa (stroke width / fontSizePx) na oczyszczonej szarości
+  // prep.gray (tło = 255). Środkowy pas pionowy omija poziome belki liter E/T/Z/L, a próg w połowie
+  // kontrastu słowa uniezależnia pomiar od wyblakłego druku.
+  function measureWordStroke(gray, w, h, word, fontSizePx) {
+    if (!gray || !fontSizePx || fontSizePx < 8) return 0;
+    const boxes = (word.symbols || [])
+      .filter((sy) => sy.bbox && /[\p{L}\p{N}]/u.test(sy.text || ""))
+      .map((sy) => sy.bbox);
+    const list = boxes.length ? boxes : (word.bbox ? [word.bbox] : []);
+    if (!list.length) return 0;
+    let runSum = 0, runCnt = 0;
+    const maxRun = Math.max(3, fontSizePx * 0.36);
+    for (const b of list) {
+      const x0 = Math.max(0, b.x0 | 0), x1 = Math.min(w - 1, Math.ceil(b.x1));
+      const y0 = Math.max(0, b.y0 | 0), y1 = Math.min(h - 1, Math.ceil(b.y1));
+      const ch = y1 - y0 + 1;
+      if (ch < 5 || x1 <= x0) continue;
+      const my0 = Math.min(y1, y0 + Math.floor(ch * 0.22));
+      const my1 = Math.max(my0, y1 - Math.floor(ch * 0.22));
+      let minV = 255, maxV = 0;
+      for (let y = my0; y <= my1; y++) {
+        const row = y * w;
+        for (let x = x0; x <= x1; x++) {
+          const v = gray[row + x];
+          if (v < minV) minV = v;
+          if (v > maxV) maxV = v;
+        }
+      }
+      if (maxV - minV < 35) continue;
+      // W ciemnym pasku z białym tekstem (np. nagłówek tabeli) tusz jest jasny, nie ciemny
+      const inverted = maxV - minV > 50 && (gray[my0 * w + x0] < (minV + maxV) / 2 && gray[my0 * w + x1] < (minV + maxV) / 2);
+      const thr = minV + (maxV - minV) * 0.52;
+      for (let y = my0; y <= my1; y++) {
+        const row = y * w;
+        let run = 0;
+        for (let x = x0; x <= x1 + 1; x++) {
+          const isInk = x <= x1 && (inverted ? gray[row + x] > thr : gray[row + x] < thr);
+          if (isInk) run++;
+          else {
+            if (run >= 1 && run <= maxRun) { runSum += run; runCnt++; }
+            run = 0;
+          }
+        }
+      }
+    }
+    if (runCnt < 5) return 0;
+    return (runSum / runCnt) / fontSizePx;
   }
 
   // Kolor tekstu słowa: średnia najciemniejszych pikseli w jego prostokącie.
@@ -591,8 +670,13 @@
     for (let i = 0; i < words.length - 1; i++) {
       const w = words[i], next = words[i + 1];
       const t = String(w.text || "").trim();
-      if (!/^[8$S&§]$/.test(t) || !/^\d{1,3}[a-z]?[.,:]?$/.test(String(next.text || "").trim())) continue;
-      if (w.confidence >= (i === 0 ? 90 : 85) && t !== "§") continue;
+      const nt = String(next.text || "").trim();
+      if (!/^[8$S&§]$/.test(t) || !/^\d{1,3}[a-z]?[.,:]?$/.test(nt)) continue;
+      // „$ 5.” na początku wiersza (spacja + kropka po liczbie) w polskim dokumencie to paragraf
+      // nawet przy nieco wyższej pewności tesseracta (kwoty w USD nie mają spacji i kropki po liczbie).
+      const strongPara = i === 0 && /^[$&]$/.test(t) && /^\d{1,3}[a-z]?\.$/.test(nt);
+      const cap = strongPara ? 96 : (i === 0 ? 90 : 85);
+      if (w.confidence >= cap && t !== "§") continue;
       w.text = "§";
       w.confidence = Math.max(w.confidence, next.confidence);
       if (w.symbols?.[0]) w.symbols[0].text = "§";
@@ -679,7 +763,7 @@
       const deg0 = prep.deg - 90 * Math.sign(prep.deg);
       const straight = Math.abs(deg0) < 0.01 ? copyCanvas(canvas) : rotateCanvas(canvas, deg0, prep.paper);
       const inp = ocrInput(straight, prep.letterH || 12 * scale);
-      const alt = { deg: deg0, upright: straight, ocr: inp.canvas, segs: inp.segs, shortH: inp.shortH, paper: prep.paper, letterH: prep.letterH };
+      const alt = { deg: deg0, upright: straight, ocr: inp.canvas, gray: inp.gray, segs: inp.segs, shortH: inp.shortH, paper: prep.paper, letterH: prep.letterH };
       const data0 = await recognizeOn(alt.ocr, opts.onProgress);
       if (Array.isArray(window.__dwbOcrTrace)) window.__dwbOcrTrace.push({ sideways: prep.deg, conf90: Math.round(data.confidence || 0), conf0: Math.round(data0.confidence || 0) });
       if ((data0.confidence || 0) > (data.confidence || 0) + 5) { prep = alt; data = data0; }
@@ -690,7 +774,7 @@
       if (opts.signal?.cancelled) throw new (window.DWPdf?.CancelledError || Error)("cancelled");
       const flipped = rotateCanvas(prep.upright, 180, prep.paper);
       const inp = ocrInput(flipped, (prep.letterH || 12 * scale));
-      const alt = { deg: prep.deg > 0 ? prep.deg - 180 : prep.deg + 180, upright: flipped, ocr: inp.canvas, segs: inp.segs, shortH: inp.shortH, paper: prep.paper, letterH: prep.letterH };
+      const alt = { deg: prep.deg > 0 ? prep.deg - 180 : prep.deg + 180, upright: flipped, ocr: inp.canvas, gray: inp.gray, segs: inp.segs, shortH: inp.shortH, paper: prep.paper, letterH: prep.letterH };
       const data2 = await recognizeOn(alt.ocr, opts.onProgress);
       if ((data2.confidence || 0) > (data.confidence || 0) + 10) { prep = alt; data = data2; }
     }
@@ -775,8 +859,10 @@
       if (!byLine.has(a.line)) byLine.set(a.line, []);
       byLine.get(a.line).push(a);
     }
+    // Wstępne rozmiary wierszy i grubość kresek słów (do samokalibrującego wykrywania pogrubienia bold).
+    const lineInfos = [];
+    const pageSw = [];
     for (const [line, list] of byLine) {
-      // rozmiar: z wysokości pojedynczych znaków (ramka słowa łapie czasem kreskę podpisu)
       const ests = [];
       for (const a of list) {
         const syms = (a.word.symbols || []).filter((sy) => sy.bbox && /[\p{L}\p{N}]/u.test(sy.text || ""));
@@ -784,7 +870,6 @@
           const em = wordEm(sy.text);
           return em ? (sy.bbox.y1 - sy.bbox.y0) / em / scale : 0;
         }).filter((v) => v > 2);
-        // dolna mediana: zawyżają tylko znaki sklejone z kreską podpisu, zaniżać nie ma czym
         if (per.length) ests.push(per.sort((x, y) => x - y)[(per.length - 1) >> 1]);
         else {
           const em = wordEm(a.text);
@@ -792,29 +877,89 @@
         }
       }
       const size = Math.max(4, Math.min(72, (ests.length ? ests.sort((x, y) => x - y)[(ests.length - 1) >> 1] : 0) || 10));
+      const sws = list.map((a) => {
+        const letters = [...a.text].filter((c) => /[\p{L}\p{N}]/u.test(c)).length;
+        const sw = letters >= 2 ? measureWordStroke(prep.gray, up.width, up.height, a.word, size * scale) : 0;
+        if (sw > 0 && letters >= 3) pageSw.push(sw);
+        return sw;
+      });
+      lineInfos.push({ line, list, size, sws });
+    }
+    pageSw.sort((x, y) => x - y);
+    // Bazowa grubość kreski „zwykłego” druku na tej stronie (percentyl 35 — odporny, gdy nawet 40%
+    // słów w formularzu jest pogrubionych, a na jednolitej stronie bez boldów ≈ mediana).
+    const baseSw = pageSw.length >= 6 ? pageSw[Math.floor(pageSw.length * 0.35)] : 0;
+    const boldThr = baseSw > 0 ? Math.max(baseSw * 1.28, 0.112) : 0;
+    const boldSoft = baseSw > 0 ? Math.max(baseSw * 1.10, 0.098) : 0;
+
+    for (const { line, list, size, sws } of lineInfos) {
+      // Histereza w obrębie spójnej frazy (odstęp < 1,2 em — nie przechodzi przez kolumny tabeli):
+      // (1) samotne krótkie słowo (≤ 2 litery, np. „są”) wymaga wyższego progu, żeby nie myliło zwykłego zdania,
+      // (2) sąsiad pewnego bolda w tej samej frazie łapie się już od progu miękkiego (np. „Wezwanie”, „ZAGROŻEŃ”, „pełna”).
+      const lettersOf = (s) => [...s].filter((c) => /[\p{L}\p{N}]/u.test(c)).length;
+      const bolds = list.map((a, i) => {
+        if (!boldThr) return false;
+        const n = lettersOf(a.text);
+        return sws[i] >= (n <= 2 ? boldThr * 1.15 : boldThr);
+      });
+      const near = (i, j) => (list[j].word.bbox.x0 - list[i].word.bbox.x1) / scale < size * 1.2;
+      for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < bolds.length; i++) {
+          if (bolds[i]) continue;
+          const adjL = i > 0 && bolds[i - 1] && near(i - 1, i);
+          const adjR = i + 1 < bolds.length && bolds[i + 1] && near(i, i + 1);
+          if ((adjL && adjR) && (sws[i] === 0 || sws[i] >= boldSoft)) bolds[i] = true;
+          else if ((adjL || adjR) && sws[i] >= boldSoft) bolds[i] = true;
+        }
+      }
+      // Pojedyncze słowo bold w długiej zwykłej frazie (≥ 4 słowa, żaden sąsiad nie przekroczył boldSoft) — ostrożniej
+      for (let i = 0; i < bolds.length; i++) {
+        if (!bolds[i] || list.length < 4) continue;
+        const hasL = i > 0 && near(i - 1, i), hasR = i + 1 < bolds.length && near(i, i + 1);
+        const supL = hasL && (bolds[i - 1] || sws[i - 1] >= boldSoft);
+        const supR = hasR && (bolds[i + 1] || sws[i + 1] >= boldSoft);
+        if ((hasL || hasR) && !supL && !supR && sws[i] < boldThr * 1.18) bolds[i] = false;
+      }
       const lb = line.baseline;
-      let prevEnd = null;
-      const lineStart = glyphs.length;
-      let boxW = 0, natW = 0, nLetters = 0;
-      for (const a of list) {
+      // Wstępna linia bazowa każdego słowa + wspólna linia bazowa wiersza: dla jednoliterowych
+      // wyblakłych słów („o”, „w”) LSTM potrafi oddać bbox rozciągnięty w dół o ~2–3 pt, przez co
+      // słowo wypadało z pasa wiersza w pdf-layout i lądowało na końcu wiersza.
+      const wordYs = list.map((a) => {
         const word = a.word, wb = word.bbox;
-        kept++;
-        // linia bazowa: dół liter bez wydłużeń dolnych (najpewniejsze); inaczej odcinek bazowy
-        // wiersza w miejscu słowa (pochylone skany) — ten bywa skrzywiony przez podpis obok
-        let y;
         const baseSyms = (word.symbols || []).filter((sy) => sy.bbox && /[\p{L}\p{N}]/u.test(sy.text || "") && !/[gjpqyąęç,;Q]/.test(sy.text));
         if (baseSyms.length) {
           const bots = baseSyms.map((sy) => sy.bbox.y1).sort((p, q) => p - q);
-          y = bots[(bots.length - 1) >> 1] / scale;
-        } else if (lb && lb.has_baseline !== false && lb.x1 > lb.x0) {
+          return { y: bots[(bots.length - 1) >> 1] / scale, reliable: baseSyms.length >= 2 };
+        }
+        if (lb && lb.has_baseline !== false && lb.x1 > lb.x0) {
           const cx = (wb.x0 + wb.x1) / 2;
-          y = (lb.y0 + (lb.y1 - lb.y0) * (cx - lb.x0) / (lb.x1 - lb.x0)) / scale;
-        } else y = (wb.y1 - (/[gjpqyąę,]/.test(a.text) ? 0.21 * size * scale : 0)) / scale;
+          return { y: (lb.y0 + (lb.y1 - lb.y0) * (cx - lb.x0) / (lb.x1 - lb.x0)) / scale, reliable: false };
+        }
+        return { y: (wb.y1 - (/[gjpqyąę,]/.test(a.text) ? 0.21 * size * scale : 0)) / scale, reliable: false };
+      });
+      const flatLine = !lb || lb.has_baseline === false || Math.abs(lb.y1 - lb.y0) <= size * scale * 0.45;
+      const refYs = wordYs.filter((w) => w.reliable).map((w) => w.y);
+      const lineY = flatLine && refYs.length >= 2 ? median(refYs) : null;
+      let prevEnd = null;
+      const lineStart = glyphs.length;
+      let boxW = 0, natW = 0, nLetters = 0;
+      for (let wi = 0; wi < list.length; wi++) {
+        const a = list[wi];
+        const word = a.word, wb = word.bbox;
+        kept++;
+        let y = wordYs[wi].y;
+        // Przyciągnij do linii bazowej wiersza, jeśli słowo wyraźnie leży w tym wierszu (nie indeks górny),
+        // ale jego dolna krawędź rozjechała się w dół od reszty wiersza.
+        if (lineY != null && !wordYs[wi].reliable && Math.abs(y - lineY) > size * 0.15 && wb.y0 / scale < lineY && wb.y1 / scale >= lineY - size * 0.15) {
+          y = lineY;
+        }
         const color = inkColor(pixels, up.width, wb);
         if (Array.isArray(window.__dwbOcrTrace) && window.__dwbOcrWordPos) window.__dwbOcrTrace.push({ wpos: [a.text, +y.toFixed(1), +size.toFixed(1), +(wb.x0 / scale).toFixed(1), +(wb.x1 / scale).toFixed(1), +(wb.y0 / scale).toFixed(1), +(wb.y1 / scale).toFixed(1)] });
         const chars = [...a.text];
         if (a.doubt) doubtful++;
-        const mk = (u, x, x1) => ({ u, x, x1, adv: x1 - x, y, size, asc: size * 0.72, desc: size * 0.21, angle: 0, font: OCR_FONT, isSpace: false, color, bold: false, italic: false, order: order++, ocr: true, ocrPara: a.paraNo, doubt: a.doubt || undefined });
+        const isBold = !!bolds[wi];
+        const wordFont = isBold ? OCR_FONT_BOLD : OCR_FONT;
+        const mk = (u, x, x1) => ({ u, x, x1, adv: x1 - x, y, size, asc: size * 0.72, desc: size * 0.21, angle: 0, font: wordFont, isSpace: false, color, bold: isBold, italic: false, order: order++, ocr: true, ocrPara: a.paraNo, doubt: a.doubt || undefined });
         // Litery słowa jedna przy drugiej (szerokości jak w Arialu, dopasowane do ramki słowa) —
         // ramki pojedynczych znaków z OCR to ramki „tuszu”: przerwy między nimi udawałyby spacje.
         const x0 = wb.x0 / scale, x1 = wb.x1 / scale;
