@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.66",
+    pl: [
+      "Podgląd PDF działa jak swobodne płótno: powiększoną stronę przesuniesz palcem w każdą stronę i nic się nie ucina. Przybliżasz szczypaniem (od 25% do 400%), gładzikiem albo Ctrl/⌘ + kółkiem — dokładnie w miejscu pod palcami — a dwukrotne stuknięcie przełącza między dopasowaniem do szerokości a ok. 200%.",
+      "iPhone w poziomie: przy pisaniu z otwartą klawiaturą zostaje jeden cienki pasek formatowania, a przycisk „Gotowe” jest mniejszy i nie zasłania tekstu — widać kilka linijek zamiast jednej.",
+    ],
+    en: [
+      "The PDF viewer now works like a free canvas: pan a zoomed page in any direction with nothing cut off. Zoom with a pinch (25% to 400%), the trackpad or Ctrl/⌘ + wheel, right where your fingers are, and double-tap to toggle between fit width and about 200%.",
+      "iPhone in landscape: while typing with the on-screen keyboard open, only one slim formatting bar stays and the Done button is smaller and no longer covers text, so you see several lines instead of one.",
+    ],
+  },
+  {
     v: "v1.01.65",
     pl: [
       "Natywny podgląd PDF bez konwersji: przy otwieraniu pliku .pdf możesz wybrać szybki podgląd 1:1 (z zaznaczaniem i kopiowaniem tekstu, wyszukiwaniem, powiększaniem, drukowaniem i przełączaniem między kartami) albo od razu konwersję na Word (.docx), a wybór można zapamiętać i zmienić w menu ⋯. W podglądzie PDF w każdej chwili przekonwertujesz plik na Word jednym kliknięciem.",

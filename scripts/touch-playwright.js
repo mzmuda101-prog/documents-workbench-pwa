@@ -236,6 +236,52 @@ async function run() {
   check("dotyk: fokus na #docViewport bez klawiatury bez niebieskiej ramki (klawiatura włącza .kbd-focus)",
     vpOutlineTouch.kbdCls && !vpOutlineTouch.touchCls && !vpOutlineTouch.touchHasOutline, JSON.stringify(vpOutlineTouch));
 
+  // Telefon w poziomie (844x390) + klawiatura ekranowa (kb-open):
+  // górny wiersz wstążki (.rb-r1) znika, zostaje 1 cienki pasek formatowania (.rb-r2 <= 38 px),
+  // a pole dokumentu mieści się w całości nad klawiaturą zamiast zamykać się w ~50 px.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.evaluate(() => appFrame.setReadOnly(false));
+  await page.waitForTimeout(350);
+  const landKb = await page.evaluate(() => {
+    const r1 = document.querySelector(".rb-r1");
+    const r2 = document.querySelector(".rb-r2");
+    const vp = document.getElementById("docViewport");
+    const dismiss = document.getElementById("docDismissBtn");
+    const rbOn = document.body.classList.contains("rb-on");
+    const r1Before = r1 ? getComputedStyle(r1).display : "";
+    // symulacja otwartej klawiatury w poziomie (vv.height = 155 px z 390 px)
+    const origDesc = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      get: () => ({ height: 155, width: 844, offsetTop: 0, pageTop: 0 }),
+    });
+    document.body.classList.add("kb-open");
+    if (dismiss) dismiss.hidden = false;
+    syncDocViewportHeight(true);
+    const r1During = r1 ? getComputedStyle(r1).display : "";
+    const r2H = r2 ? Math.round(r2.getBoundingClientRect().height) : 0;
+    const vpR = vp.getBoundingClientRect();
+    const dismissH = dismiss ? Math.round(dismiss.getBoundingClientRect().height) : 0;
+    document.body.classList.remove("kb-open");
+    if (origDesc) Object.defineProperty(window, "visualViewport", origDesc);
+    else delete window.visualViewport;
+    syncDocViewportHeight(true);
+    const r1After = r1 ? getComputedStyle(r1).display : "";
+    return {
+      rbOn, r1Before, r1During, r1After, r2H, dismissH,
+      vpH: Math.round(vpR.height), vpBottom: Math.round(vpR.bottom),
+    };
+  });
+  check("telefon w poziomie + klawiatura: .rb-r1 schowane, zostaje 1 cienki pasek (.rb-r2 ≤ 38 px) i wraca po zamknięciu",
+    landKb.rbOn && landKb.r1Before !== "none" && landKb.r1During === "none" && landKb.r1After !== "none" && landKb.r2H > 0 && landKb.r2H <= 38,
+    JSON.stringify(landKb));
+  check("telefon w poziomie + klawiatura: dokument mieści się nad klawiaturą (≥ 95 px, bez wystawania w dół) i kompaktowe „Gotowe”",
+    landKb.vpH >= 95 && landKb.vpBottom <= 160 && landKb.dismissH > 0 && landKb.dismissH <= 34,
+    JSON.stringify(landKb));
+  await page.evaluate(() => appFrame.setReadOnly(true));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(250);
+
   if (errors.length) check("brak błędów strony", false, errors.slice(0, 3).join(" | "));
   await browser.close();
 

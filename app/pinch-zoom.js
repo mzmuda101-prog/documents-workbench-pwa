@@ -26,11 +26,19 @@
   const vp = docViewportEl;
   if (!shell || !vp) return;
 
-  let g = null; // { kind, z0, z, ratio, ox, oy, fx0, fy0, dist0, mx, my, anchor, adx, ady, toPages }
+  let g = null; // { kind, pdf, fitZoom, snappedFit, pdfAnchor, z0, z, ratio, ox, oy, fx0, fy0, dist0, mx, my, anchor, adx, ady, toPages }
   let raf = 0;
   let wheelTimer = 0;
+  let tapStart = null;
+  let lastTap = null;
   const SNAP_TO_100 = 0.05; // ±5 punktów procentowych wokół 100% = dokładnie 100%
+  const SNAP_TO_FIT = 0.03; // PDF: lekkie przyciąganie do dopasowania szerokości
   const TO_PAGES_PAST_MIN = 0.8; // Widok mobilny: zsunięcie do 80% minimum = przejście na strony
+
+  const pdfViewer = () => /** @type {any} */ (window).dwbPdfViewer;
+  const isPdfMode = () => !!pdfViewer()?.isActive?.();
+  const activeZoom = () => (isPdfMode() ? (pdfViewer().getZoom?.() || 1) : getDocZoom());
+  const activeLimits = () => (isPdfMode() ? (pdfViewer().getZoomLimits?.() || { min: 0.25, max: 4 }) : getZoomLimits());
 
   // ── plakietka z procentem ──────────────────────────────────────────────────
   const badge = document.createElement("div");
@@ -39,18 +47,23 @@
   document.body.appendChild(badge);
   const zoomNowEl = document.getElementById("zoomNowText");
   let badgeTimer = 0;
-  function showBadge(z, toPages = false) {
+  function showBadge(z, toPages = false, snapped = false) {
     const pct = `${Math.round(z * 100)}%`;
     const text = toPages ? t("pinchToPages") : pct;
     if (badge.textContent !== text) badge.textContent = text;
-    badge.classList.toggle("is-snap", toPages || Math.abs(z - 1) < 0.001);
+    badge.classList.toggle("is-snap", toPages || snapped || Math.abs(z - 1) < 0.001);
     if (!badge.classList.contains("is-on")) {
       const r = vp.getBoundingClientRect();
       badge.style.left = `${r.left + r.width / 2}px`;
       badge.style.top = `${Math.max(r.top, 0) + 14}px`;
       badge.classList.add("is-on");
     }
-    if (zoomNowEl) zoomNowEl.textContent = pct; // pasek też na żywo
+    if (isPdfMode()) {
+      const pdfLbl = document.getElementById("pdfZoomLabel");
+      if (pdfLbl) pdfLbl.textContent = pct;
+    } else if (zoomNowEl) {
+      zoomNowEl.textContent = pct; // pasek też na żywo
+    }
     clearTimeout(badgeTimer);
   }
   function hideBadgeSoon() {
@@ -65,6 +78,38 @@
     raf = 0;
     if (!g) return;
     shell.style.transform = `translate(${g.mx - g.fx0}px, ${g.my - g.fy0}px) scale(${g.ratio})`;
+  }
+
+  // W trybie PDF kotwiczymy punkt bezpośrednio w układzie najbliższej strony (.pdfv-page),
+  // dzięki czemu nawet przejście między stroną wyśrodkowaną a szerszą od ekranu nie powoduje skoku.
+  function findPdfAnchorAt(x, y) {
+    const pageEls = shell.querySelectorAll(".pdfv-page");
+    let best = null;
+    let bestDist = Infinity;
+    for (const el of pageEls) {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      if (d < bestDist) {
+        bestDist = d;
+        best = { el, r };
+        if (d === 0) break;
+      }
+    }
+    if (!best) return null;
+    return {
+      el: best.el,
+      px: (x - best.r.left) / Math.max(1, best.r.width),
+      py: (y - best.r.top) / Math.max(1, best.r.height),
+    };
+  }
+
+  function applyPdfAnchor(anchor, destX, destY) {
+    if (!anchor?.el || !anchor.el.isConnected) return false;
+    const pr = anchor.el.getBoundingClientRect();
+    vp.scrollLeft += pr.left + anchor.px * pr.width - destX;
+    vp.scrollTop += pr.top + anchor.py * pr.height - destY;
+    return true;
   }
 
   // Miejsce w TEKŚCIE pod palcami. W Widoku mobilnym tekst po zmianie zoomu zawija się
@@ -90,12 +135,18 @@
   }
 
   function begin(kind, x, y, dist0 = 1) {
+    const pdf = isPdfMode();
     const r = shell.getBoundingClientRect();
-    const anchor = anchorAt(x, y);
-    const ar = anchorRect(anchor);
-    const z0 = getDocZoom();
-    g = { kind, z0, z: z0, ratio: 1, fx0: x, fy0: y, mx: x, my: y, ox: x - r.left, oy: y - r.top, dist0,
-      anchor, adx: ar ? x - ar.left : 0, ady: ar ? y - ar.top : 0, toPages: false };
+    const anchor = pdf ? null : anchorAt(x, y);
+    const ar = anchor ? anchorRect(anchor) : null;
+    const pdfAnchor = pdf ? findPdfAnchorAt(x, y) : null;
+    const fitZoom = pdf ? (pdfViewer().getFitZoom?.() || 1) : 0;
+    const z0 = activeZoom();
+    g = {
+      kind, pdf, fitZoom, snappedFit: false, pdfAnchor,
+      z0, z: z0, ratio: 1, fx0: x, fy0: y, mx: x, my: y, ox: x - r.left, oy: y - r.top, dist0,
+      anchor, adx: ar ? x - ar.left : 0, ady: ar ? y - ar.top : 0, toPages: false,
+    };
     shell.style.transformOrigin = `${g.ox}px ${g.oy}px`;
     shell.style.willChange = "transform";
     rootEl.classList.add("is-pinching");
@@ -104,17 +155,34 @@
 
   // raw = zoom wynikający z gestu, jeszcze bez ograniczeń
   function update(raw, x, y) {
-    const { min, max } = getZoomLimits();
+    const { min, max } = activeLimits();
     let z = Math.max(min, Math.min(max, raw));
-    if (Math.abs(z - 1) < SNAP_TO_100) {
-      if (!g.snapped && navigator.vibrate) navigator.vibrate(8); // Android: lekkie „tyk” (iOS nie ma API)
-      z = 1;
-      g.snapped = true;
-    } else g.snapped = false;
-    g.toPages = g.kind === "touch" && shouldUseMobileReflow() && raw < min * TO_PAGES_PAST_MIN;
+    let snapped = false;
+    g.snappedFit = false;
+    if (g.pdf) {
+      if (g.fitZoom > 0 && Math.abs(z - g.fitZoom) < SNAP_TO_FIT) {
+        z = g.fitZoom;
+        g.snappedFit = true;
+        snapped = true;
+      } else if (Math.abs(z - 1) < 0.04) {
+        z = 1;
+        snapped = true;
+      }
+      if (snapped && !g.snapped && navigator.vibrate) navigator.vibrate(8);
+      g.snapped = snapped;
+      g.toPages = false;
+    } else {
+      if (Math.abs(z - 1) < SNAP_TO_100) {
+        if (!g.snapped && navigator.vibrate) navigator.vibrate(8); // Android: lekkie „tyk” (iOS nie ma API)
+        z = 1;
+        g.snapped = true;
+        snapped = true;
+      } else g.snapped = false;
+      g.toPages = g.kind === "touch" && shouldUseMobileReflow() && raw < min * TO_PAGES_PAST_MIN;
+    }
     g.z = z;
     g.ratio = z / g.z0;
-    showBadge(z, g.toPages);
+    showBadge(z, g.toPages, snapped);
     g.mx = x;
     g.my = y;
     if (!raf) raf = requestAnimationFrame(paint);
@@ -131,6 +199,22 @@
     shell.style.willChange = "";
     rootEl.classList.remove("is-pinching");
     hideBadgeSoon();
+    if (s.pdf) {
+      const pv = pdfViewer();
+      if (!pv?.isActive?.()) return;
+      if (Math.abs(s.ratio - 1) < 0.01 && Math.abs(s.mx - s.fx0) + Math.abs(s.my - s.fy0) < 2) {
+        pv.setZoom(s.z0, { fit: pv.isFitMode(), keepScroll: true });
+        return;
+      }
+      const z1 = pv.setZoom(s.z, { fit: !!s.snappedFit, keepScroll: true });
+      if (!applyPdfAnchor(s.pdfAnchor, s.mx, s.my)) {
+        const u = z1 / s.z0;
+        const r = shell.getBoundingClientRect();
+        vp.scrollLeft += r.left + s.ox * u - s.mx;
+        vp.scrollTop += r.top + s.oy * u - s.my;
+      }
+      return;
+    }
     if (s.toPages && typeof switchToPagesFromPinch === "function") {
       switchToPagesFromPinch();
       return;
@@ -153,8 +237,43 @@
     vp.scrollTop += r.top + s.oy * u - s.my;
   }
 
-  // ── dotyk: dwa palce ────────────────────────────────────────────────────────
+  function handlePdfDoubleTap(x, y) {
+    const pv = pdfViewer();
+    if (!pv?.isActive?.()) return;
+    const anchor = findPdfAnchorAt(x, y);
+    const fitZ = pv.getFitZoom?.() || 1;
+    const curZ = pv.getZoom?.() || 1;
+    const { max } = activeLimits();
+    const zoomIn = curZ < fitZ * 1.15;
+    const targetZ = zoomIn ? Math.min(max, Math.max(fitZ * 2, 1.8)) : fitZ;
+    const z1 = pv.setZoom(targetZ, { fit: !zoomIn, keepScroll: true });
+    if (anchor?.el && anchor.el.isConnected) {
+      const pr = anchor.el.getBoundingClientRect();
+      if (zoomIn) {
+        vp.scrollLeft = Math.max(0, vp.scrollLeft + pr.left + anchor.px * pr.width - x);
+      } else {
+        vp.scrollLeft = 0;
+      }
+      vp.scrollTop = Math.max(0, vp.scrollTop + pr.top + anchor.py * pr.height - y);
+    }
+    showBadge(z1, false, !zoomIn);
+    hideBadgeSoon();
+  }
+
+  // ── dotyk: dwa palce (+ dwukrotne stuknięcie w podglądzie PDF) ──────────────
   vp.addEventListener("touchstart", (e) => {
+    if (e.touches.length === 1) {
+      const target = /** @type {Element | null} */ (e.target instanceof Element ? e.target : null);
+      if (isPdfMode() && target?.closest(".pdfv-page, .pdfv-host") && !target.closest("button, a, input")) {
+        const pt = e.touches[0];
+        tapStart = { x: pt.clientX, y: pt.clientY, t: Date.now(), moved: false };
+      } else {
+        tapStart = null;
+      }
+      return;
+    }
+    tapStart = null;
+    lastTap = null;
     if (e.touches.length !== 2) { if (e.touches.length > 2) end(); return; }
     if (g) end();
     const [a, b] = [e.touches[0], e.touches[1]];
@@ -163,6 +282,10 @@
   }, { passive: true });
 
   vp.addEventListener("touchmove", (e) => {
+    if (e.touches.length === 1 && tapStart && !tapStart.moved) {
+      const pt = e.touches[0];
+      if (Math.hypot(pt.clientX - tapStart.x, pt.clientY - tapStart.y) > 12) tapStart.moved = true;
+    }
     if (!g || g.kind !== "touch") return;
     if (e.touches.length !== 2) return;
     if (e.cancelable) e.preventDefault(); // dwa palce = zoom, nie przewijanie
@@ -171,7 +294,36 @@
     update(g.z0 * (dist(a, b) / g.dist0), m.x, m.y);
   }, { passive: false });
 
-  const onLift = (e) => { if (g?.kind === "touch" && e.touches.length < 2) end(); };
+  const onLift = (e) => {
+    if (g?.kind === "touch" && e.touches.length < 2) {
+      end();
+      tapStart = null;
+      lastTap = null;
+      return;
+    }
+    if (e.type === "touchend" && !g && e.touches.length === 0 && tapStart && !tapStart.moved && isPdfMode()) {
+      const sel = window.getSelection?.();
+      if (sel && !sel.isCollapsed) {
+        tapStart = null;
+        lastTap = null;
+        return;
+      }
+      const pt = e.changedTouches?.[0] || tapStart;
+      const x = pt.clientX ?? tapStart.x;
+      const y = pt.clientY ?? tapStart.y;
+      const now = Date.now();
+      if (lastTap && now - lastTap.t < 320 && Math.hypot(x - lastTap.x, y - lastTap.y) < 36) {
+        lastTap = null;
+        tapStart = null;
+        handlePdfDoubleTap(x, y);
+      } else {
+        lastTap = { x, y, t: now };
+        tapStart = null;
+      }
+    } else if (e.touches.length === 0) {
+      tapStart = null;
+    }
+  };
   vp.addEventListener("touchend", onLift, { passive: true });
   vp.addEventListener("touchcancel", onLift, { passive: true });
 
@@ -179,7 +331,7 @@
   // Kółko myszy: ząbek = 10% (jak Word), szczypanie gładzika: płynnie. Koniec gestu =
   // chwila bez zdarzeń.
   vp.addEventListener("wheel", (e) => {
-    if (!e.ctrlKey) return;
+    if (!e.ctrlKey && !(isPdfMode() && e.metaKey)) return;
     e.preventDefault(); // bez tego przeglądarka przybliżyłaby całą aplikację
     if (g && g.kind !== "wheel") return;
     if (!g) begin("wheel", e.clientX, e.clientY);
@@ -187,7 +339,7 @@
     const notch = e.deltaMode === 1 || (Math.abs(dy) >= 50 && Number.isInteger(dy));
     const cur = g.wz ?? g.z;
     let raw = notch ? Math.round((cur - Math.sign(dy) * 0.1) * 10) / 10 : cur * Math.exp(-dy / 100);
-    const { min, max } = getZoomLimits();
+    const { min, max } = activeLimits();
     raw = Math.max(min, Math.min(max, raw));
     g.wz = raw; // przy przyciąganiu do 100% dalsze ząbki liczą się od prawdziwej wartości
     update(raw, e.clientX, e.clientY);

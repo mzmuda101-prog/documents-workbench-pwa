@@ -8,8 +8,8 @@
 
   const PDF_OPEN_MODE_KEY = "dwb-pdf-open-mode-v1"; // "view" | "convert" | brak = pytaj
   const PDFJS_DIR = "lib/pdfjs/";
-  const ZOOM_MIN = 0.5;
-  const ZOOM_MAX = 3;
+  const ZOOM_MIN = 0.25;
+  const ZOOM_MAX = 4;
   const MAX_CANVAS_PIXELS = 8e6; // bezpieczny limit pamięci kanwy (iOS/iPad)
 
   const T = (pl, en) => (typeof currentLang === "string" && currentLang === "en" ? en : pl);
@@ -210,13 +210,14 @@
 
   function computeFitZoom() {
     if (!pages.length || !docViewportEl) return 1;
-    const vpW = Math.max(240, docViewportEl.clientWidth - (window.innerWidth <= 768 ? 16 : 48));
+    const vpW = Math.max(240, docViewportEl.clientWidth - (window.innerWidth <= 768 ? 24 : 48));
     const maxW = Math.max(...pages.map((p) => p.baseW));
     if (!maxW) return 1;
     const raw = vpW / maxW;
-    // na dużym monitorze nie rozciągaj ponad 115% przy automatycznym dopasowaniu
+    // na dużym monitorze nie rozciągaj ponad 115% przy automatycznym dopasowaniu;
+    // zaokrąglamy w dół (floor), żeby Dopasuj nigdy nie tworzyło kilku pikseli poziomego paska
     const cap = window.innerWidth <= 768 ? 1.5 : 1.15;
-    return Math.max(ZOOM_MIN, Math.min(cap, Math.round(raw * 100) / 100));
+    return Math.max(ZOOM_MIN, Math.min(cap, Math.floor(raw * 100) / 100));
   }
 
   function applyPageSizes() {
@@ -293,14 +294,21 @@
 
     const renderVp = pageObj.getViewport({ scale: renderScale });
     const cssVp = pageObj.getViewport({ scale: targetZoom });
-    const canvas = p.canvas;
+    // Przy ponownym rysowaniu (po zoomie) rysuj do nowej kanwy i podmień dopiero po zakończeniu —
+    // zero białego mignięcia strony podczas powiększania gestem.
+    const isRerender = !!(p.canvas && p.canvas.width > 0);
+    const canvas = isRerender ? document.createElement("canvas") : p.canvas;
+    if (isRerender) canvas.className = "pdfv-canvas";
     canvas.width = Math.max(1, Math.ceil(renderVp.width));
     canvas.height = Math.max(1, Math.ceil(renderVp.height));
     canvas.style.width = `${cssW}px`;
     canvas.style.height = `${cssH}px`;
 
     const ctx = canvas.getContext("2d", { alpha: false });
-    if (!ctx) return;
+    if (!ctx) {
+      if (isRerender) { canvas.width = 0; canvas.height = 0; }
+      return;
+    }
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -309,12 +317,25 @@
     try {
       await task.promise;
     } catch (e) {
+      if (isRerender) { canvas.width = 0; canvas.height = 0; }
       if (e?.name === "RenderingCancelledException") return;
       throw e;
     } finally {
       if (p.renderTask === task) p.renderTask = null;
     }
-    if (!active || mySeq !== loadSeq) return;
+    if (!active || mySeq !== loadSeq) {
+      if (isRerender) { canvas.width = 0; canvas.height = 0; }
+      return;
+    }
+    if (isRerender) {
+      canvas.style.width = `${Math.round(p.baseW * zoom * 10) / 10}px`;
+      canvas.style.height = `${Math.round(p.baseH * zoom * 10) / 10}px`;
+      const old = p.canvas;
+      old.replaceWith(canvas);
+      old.width = 0;
+      old.height = 0;
+      p.canvas = canvas;
+    }
     p.renderedScale = targetZoom;
 
     // Warstwa tekstu (zaznaczanie i kopiowanie 1:1 nad kanwą)
@@ -356,23 +377,37 @@
     }
   }
 
-  function setZoom(next, { fit = false } = {}) {
-    if (!active) return;
+  function setZoom(next, { fit = false, keepScroll = false } = {}) {
+    if (!active) return zoom;
     fitMode = !!fit;
     const clamped = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(next * 100) / 100));
-    if (Math.abs(clamped - zoom) < 0.005) { syncBarText(); return; }
-    // zachowaj środek przewijania przy powiększaniu
+    if (Math.abs(clamped - zoom) < 0.005) {
+      syncBarText();
+      return zoom;
+    }
+    // zachowaj środek przewijania przy powiększaniu przyciskami (gesty kotwiczą punkt pod palcami same)
     const vp = docViewportEl;
-    const ratioY = vp && vp.scrollHeight > vp.clientHeight ? vp.scrollTop / (vp.scrollHeight - vp.clientHeight) : 0;
+    const ratioY = !keepScroll && vp && vp.scrollHeight > vp.clientHeight ? vp.scrollTop / (vp.scrollHeight - vp.clientHeight) : 0;
+    const centerXRatio = !keepScroll && vp && vp.scrollWidth > vp.clientWidth
+      ? (vp.scrollLeft + vp.clientWidth / 2) / vp.scrollWidth
+      : 0.5;
     zoom = clamped;
     applyPageSizes();
-    if (vp && vp.scrollHeight > vp.clientHeight) {
-      vp.scrollTop = ratioY * (vp.scrollHeight - vp.clientHeight);
+    if (!keepScroll && vp) {
+      if (vp.scrollHeight > vp.clientHeight) {
+        vp.scrollTop = ratioY * (vp.scrollHeight - vp.clientHeight);
+      }
+      if (fit || vp.scrollWidth <= vp.clientWidth) {
+        vp.scrollLeft = 0;
+      } else {
+        vp.scrollLeft = Math.max(0, centerXRatio * vp.scrollWidth - vp.clientWidth / 2);
+      }
     }
     if (searchQuery) {
       for (const p of pages) paintPageHighlights(p);
     }
     scheduleVisibleRender(false);
+    return zoom;
   }
 
   function fitWidth() {
@@ -870,13 +905,6 @@
       else if (e.key === "0") { e.preventDefault(); e.stopImmediatePropagation(); fitWidth(); }
     }, true);
 
-    // Kółko myszy z Ctrl/⌘ w podglądzie PDF
-    docViewportEl?.addEventListener("wheel", (e) => {
-      if (!active || !(e.ctrlKey || e.metaKey)) return;
-      e.preventDefault();
-      setZoom(zoom + (e.deltaY < 0 ? 0.15 : -0.15), { fit: false });
-    }, { passive: false });
-
     syncResetMenuItem();
     if (typeof applyLanguage === "function") {
       const origLang = window.applyLanguage;
@@ -909,6 +937,8 @@
     zoomOut,
     isActive: () => active,
     getZoom: () => zoom,
+    getFitZoom: () => computeFitZoom(),
+    getZoomLimits: () => ({ min: ZOOM_MIN, max: ZOOM_MAX }),
     isFitMode: () => fitMode,
     getPageCount: () => pages.length,
     getCurrentPage: () => currentPage,

@@ -133,13 +133,33 @@ function buildSyntheticMathPdf() {
     check(hlCount >= 1, `Brak aktywnego podświetlenia wyszukiwania w PDF (${hlCount})`);
     await page.fill("#searchQuery", "");
 
-    // 1d) Powiększanie w natywnym PDF
+    // 1d) Powiększanie w natywnym PDF (przyciski + Ctrl+kółko myszy z płynnym podglądem)
     const z0 = await page.evaluate(() => dwbPdfViewer.getZoom());
     await page.click("#pdfZoomInBtn");
     const z1 = await page.evaluate(() => dwbPdfViewer.getZoom());
     await page.click("#pdfZoomOutBtn");
     const z2 = await page.evaluate(() => dwbPdfViewer.getZoom());
     check(z1 > z0 + 0.05 && Math.abs(z2 - z0) < 0.05, `Zoom PDF nie zadziałał: ${z0} -> ${z1} -> ${z2}`);
+
+    await page.evaluate(() => {
+      const vp = document.getElementById("docViewport");
+      const r = vp.getBoundingClientRect();
+      vp.dispatchEvent(new WheelEvent("wheel", {
+        bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100, deltaMode: 0,
+        clientX: r.left + r.width / 2, clientY: r.top + 200,
+      }));
+    });
+    await page.waitForFunction((prev) => {
+      const tr = document.getElementById("docZoomShell")?.style.transform || "";
+      return tr === "" && dwbPdfViewer.getZoom() > prev + 0.05;
+    }, z2, { timeout: 3000 }).catch(() => {});
+    const zWheel = await page.evaluate(() => ({
+      z: dwbPdfViewer.getZoom(),
+      lbl: document.getElementById("pdfZoomLabel")?.textContent?.trim(),
+      tr: document.getElementById("docZoomShell")?.style.transform || "",
+    }));
+    check(zWheel.z > z2 + 0.05 && zWheel.tr === "", `Ctrl+kółko w PDF nie zadziałało: ${JSON.stringify(zWheel)}`);
+    await page.click("#pdfZoomFitBtn");
 
     // 1e) Kliknięcie "Konwertuj na Word (.docx)" z paska PDF -> konwersja 2D math + nowa karta .docx
     await page.evaluate(() => {
@@ -221,8 +241,13 @@ function buildSyntheticMathPdf() {
     check(!errors.length, `Błędy JS na desktopie: ${errors.join(" | ")}`);
     await ctx.close();
 
-    // ── 2) Telefon 390 px: natywny podgląd PDF bez ucinania i bez poziomego przewijania ──
-    const mCtx = await browser.newContext({ serviceWorkers: "block", viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    // ── 2) Telefon 390 px: natywny podgląd PDF — swobodny kanwas (pinch 25%–400%, pełny pan bez ucinania lewej, double-tap) ──
+    const mCtx = await browser.newContext({
+      serviceWorkers: "block",
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      ...(ENGINE === "chromium" ? { isMobile: true } : {}),
+    });
     await mCtx.addInitScript(() => {
       sessionStorage.setItem("introPlayed", "true");
       localStorage.setItem("dwb-pdf-open-mode-v1", "view");
@@ -237,15 +262,96 @@ function buildSyntheticMathPdf() {
     await mPage.waitForTimeout(250);
     const mob = await mPage.evaluate(() => {
       const btn = document.getElementById("pdfConvertBtn")?.getBoundingClientRect();
+      const vp = document.getElementById("docViewport");
       return {
         overflow: document.documentElement.scrollWidth - window.innerWidth,
+        vpOverflowX: vp.scrollWidth - vp.clientWidth,
         btnW: btn ? Math.round(btn.width) : 0,
         btnH: btn ? Math.round(btn.height) : 0,
         btnRight: btn ? Math.round(btn.right) : 0,
+        zFit: dwbPdfViewer.getZoom(),
       };
     });
-    check(mob.overflow <= 2, `Poziome przewijanie na telefonie 390 px: ${mob.overflow}px`);
+    check(mob.overflow <= 2, `Poziome przewijanie strony na telefonie 390 px: ${mob.overflow}px`);
+    check(mob.vpOverflowX <= 2, `Niechciany poziomy pasek PDF przy Dopasuj na 390 px: ${mob.vpOverflowX}px`);
     check(mob.btnW > 180 && mob.btnH >= 36 && mob.btnRight <= 390, `Przycisk konwersji ucięty na 390 px: ${JSON.stringify(mob)}`);
+
+    // 2a) Szczypanie 2 palcami w PDF: przybliżenie ~3x -> pełny kanwas bez ucinania lewej i prawej krawędzi
+    const pinchPdf = async (fromD, toD, cx = 195, cy = 420) => {
+      await mPage.evaluate(([f, t, x, y]) => {
+        const vp = document.getElementById("docViewport");
+        const fire = (type, d) => {
+          const ev = new Event(type, { bubbles: true, cancelable: true });
+          const touches = type === "touchend" ? [] : [{ clientX: x - d / 2, clientY: y }, { clientX: x + d / 2, clientY: y }];
+          Object.defineProperty(ev, "touches", { value: touches });
+          vp.dispatchEvent(ev);
+        };
+        fire("touchstart", f);
+        for (let i = 1; i <= 4; i++) fire("touchmove", f + ((t - f) * i) / 4);
+        fire("touchend", t);
+      }, [fromD, toD, cx, cy]);
+      await mPage.waitForTimeout(120);
+    };
+
+    await pinchPdf(80, 240); // ~3x od zFit (~0.6 -> ~1.8)
+    const zoomedPan = await mPage.evaluate(() => {
+      const vp = document.getElementById("docViewport");
+      const pg = document.querySelector(".pdfv-page");
+      const vpR = vp.getBoundingClientRect();
+      vp.scrollLeft = 0;
+      const leftAtZero = pg.getBoundingClientRect().left - vpR.left;
+      const maxScroll = vp.scrollWidth - vp.clientWidth;
+      vp.scrollLeft = maxScroll;
+      const rightAtMax = pg.getBoundingClientRect().right - vpR.right;
+      return {
+        z: dwbPdfViewer.getZoom(),
+        tr: document.getElementById("docZoomShell")?.style.transform || "",
+        maxScroll,
+        leftAtZero: Math.round(leftAtZero),
+        rightAtMax: Math.round(rightAtMax),
+        docOverflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    check(zoomedPan.z > mob.zFit * 2.2 && zoomedPan.tr === "", `Pinch-zoom w PDF nie przybliżył: ${JSON.stringify(zoomedPan)}`);
+    check(zoomedPan.maxScroll > 200, `Brak swobodnego przewijania w poziomie po powiększeniu PDF: ${JSON.stringify(zoomedPan)}`);
+    check(zoomedPan.leftAtZero >= 0 && zoomedPan.rightAtMax <= 2, `Powiększona strona PDF ucina lewą lub prawą krawędź: ${JSON.stringify(zoomedPan)}`);
+    check(zoomedPan.docOverflow <= 2, `Powiększenie PDF rozepchnęło całą stronę poza viewport: ${zoomedPan.docOverflow}px`);
+
+    // 2b) Oddalenie poniżej 50% (swobodny zakres od 25%)
+    await pinchPdf(240, 40);
+    const zoomedOut = await mPage.evaluate(() => dwbPdfViewer.getZoom());
+    check(zoomedOut <= 0.45 && zoomedOut >= 0.25, `Oddalenie poniżej 50% w PDF nie zadziałało: ${zoomedOut}`);
+
+    // 2c) Dwukrotne stuknięcie: przybliża, a kolejne wraca do Dopasuj
+    await mPage.click("#pdfZoomFitBtn");
+    await mPage.waitForTimeout(100);
+    const doubleTapPdf = async () => {
+      await mPage.evaluate(() => {
+        const pg = document.querySelector(".pdfv-page");
+        const r = pg.getBoundingClientRect();
+        const x = r.left + r.width * 0.65;
+        const y = r.top + Math.min(180, r.height * 0.35);
+        const tap = () => {
+          const s = new Event("touchstart", { bubbles: true, cancelable: true });
+          Object.defineProperty(s, "touches", { value: [{ clientX: x, clientY: y }] });
+          pg.dispatchEvent(s);
+          const e = new Event("touchend", { bubbles: true, cancelable: true });
+          Object.defineProperty(e, "touches", { value: [] });
+          Object.defineProperty(e, "changedTouches", { value: [{ clientX: x, clientY: y }] });
+          pg.dispatchEvent(e);
+        };
+        tap();
+        tap();
+      });
+      await mPage.waitForTimeout(120);
+    };
+    await doubleTapPdf();
+    const zAfterDt1 = await mPage.evaluate(() => dwbPdfViewer.getZoom());
+    await doubleTapPdf();
+    const zAfterDt2 = await mPage.evaluate(() => dwbPdfViewer.getZoom());
+    check(zAfterDt1 >= 1.5, `Dwukrotne stuknięcie w PDF nie przybliżyło: ${zAfterDt1}`);
+    check(Math.abs(zAfterDt2 - mob.zFit) < 0.05, `Drugie dwukrotne stuknięcie w PDF nie wróciło do Dopasuj (${mob.zFit} vs ${zAfterDt2})`);
+
     check(!mErrors.length, `Błędy JS na telefonie: ${mErrors.join(" | ")}`);
     await mCtx.close();
   } finally {

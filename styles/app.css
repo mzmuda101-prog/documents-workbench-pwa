@@ -4669,6 +4669,27 @@ body.rb-on .app { padding-bottom: max(4px, var(--safe-bottom)); }
   body.rb-on:not(.kb-open) .doc-panel { flex: 1 1 auto; height: auto; min-height: 0; }
   body.rb-on:not(.kb-open) .status-bar { flex: 0 0 auto; }
 }
+/* Telefon w poziomie z otwartą klawiaturą ekranową: zostaje 1 cienki pasek formatowania (.rb-r2),
+   a wiersz zakładek (.rb-r1) znika na czas pisania — zyskujemy ~55–65 px na widoczny tekst.
+   Tylko niskie ekrany dotykowe (nie dotyczy iPada ani komputera). */
+@media (pointer: coarse) and (max-height: 500px) {
+  body.rb-on.kb-open .app { padding-bottom: 0; }
+  body.rb-on.kb-open .ribbon { margin-bottom: 2px; }
+  body.rb-on.kb-open .rb-r1 { display: none; }
+  body.rb-on.kb-open:not(.rb-classic):not(.rb-tucked) .rb-r2,
+  body.rb-on.kb-open:not(.rb-classic):not(.rb-tucked) .rb-r2 > .rb-strip { height: 36px; min-height: 36px; }
+  body.rb-on.kb-open:not(.rb-classic) .rb-r2 { padding: 0 4px; }
+  body.rb-on.kb-open:not(.rb-classic) .ribbon .rb-r2 .tb-btn { height: 32px; min-width: 34px; }
+  body.rb-on.kb-open:not(.rb-classic) .ribbon .rb-r2 .rb-btn.rb-ic { width: 34px; }
+  body.rb-on.kb-open:not(.rb-classic) .ribbon .rb-r2 .tb-select { height: 30px; }
+  body.rb-on.kb-open .doc-canvas { padding-top: 8px; padding-bottom: 36px; }
+  body.rb-on.kb-open .doc-dismiss {
+    right: 8px; bottom: 4px; min-height: 30px; padding: 0 11px 0 9px;
+    font-size: 12.5px; box-shadow: 0 4px 12px rgba(8, 14, 28, 0.16);
+  }
+  /* powiększony niewidoczny obszar trafienia (~44 px) bez zasłaniania tekstu */
+  body.rb-on.kb-open .doc-dismiss::before { content: ""; position: absolute; inset: -7px -6px; }
+}
 
 /* ── Telefon: górny pasek jak w makiecie v4 (app/phone-bar.js; etap 7 wstążki) ──────────────
    ← zamknij · Cofnij · nazwa i „N niezapisane · tryb” · tryb ▾ · ⋯. Bez pliku i szeroko — jak dotąd. */
@@ -4922,11 +4943,14 @@ body.rb-on.rb-touch .status-bar :is(.status-chip, .status-page, #focusModeBtn) {
 }
 
 .pdfv-host {
-  display: flex; flex-direction: column; align-items: center; gap: 16px;
-  padding: 18px 12px 32px; width: 100%; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 16px;
+  padding: 18px 16px 32px; min-width: 100%; width: max-content; box-sizing: border-box;
+}
+@media (max-width: 768px) {
+  .pdfv-host { padding: 14px 12px 28px; gap: 12px; }
 }
 .pdfv-page {
-  position: relative; background: #ffffff; flex: none;
+  position: relative; background: #ffffff; flex: none; margin-inline: auto;
   box-shadow: 0 2px 14px rgba(0, 0, 0, .14); border-radius: 2px; overflow: hidden;
 }
 [data-theme="dark"] .pdfv-page { box-shadow: 0 4px 20px rgba(0, 0, 0, .45); }
@@ -4979,8 +5003,15 @@ body.is-pdf-view #statusPage,
 body.is-pdf-view #statusProof,
 body.is-pdf-view #statusLang { display: none !important; }
 body.is-pdf-view .main { margin-left: 0 !important; }
-body.is-pdf-view .doc-zoom-shell,
-body.is-pdf-view .doc-canvas { transform: none !important; width: 100% !important; height: auto !important; }
+body.is-pdf-view .doc-zoom-shell {
+  min-width: 100% !important; width: max-content !important; height: auto !important; overflow: visible !important;
+}
+body.is-pdf-view .doc-canvas {
+  transform: none !important; min-width: 100% !important; width: max-content !important; height: auto !important; padding: 0 !important;
+}
+html.is-mobile body.is-pdf-view .doc-viewport { background: var(--bg) !important; }
+html.is-mobile body.is-pdf-view .doc-zoom-shell,
+html.is-mobile body.is-pdf-view .doc-canvas { background: transparent !important; }
 
 /* Drukowanie natywnego PDF */
 .pdfv-print-host { display: none; }

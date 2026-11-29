@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.01.65";
+const APP_BUILD_VERSION = "v1.01.66";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -681,9 +681,9 @@ function applyDocViewportHeight() {
   // całość mieściła się w oknie bez przewijania strony.
   const statusBar = document.querySelector(".status-bar");
   const statusH = statusBar && !kbOpen ? statusBar.getBoundingClientRect().height + (mobile ? 0 : 12) : 0;
-  const bottomGap = mobile ? 0 : 16;
+  const bottomGap = kbOpen || mobile ? 0 : 16;
   const available = Math.floor(viewportHeight - panelTop - statusH - bottomGap);
-  const minHeight = kbOpen ? 120 : mobile ? 280 : 420;
+  const minHeight = kbOpen ? 64 : mobile ? 280 : 420;
   const height = Math.max(minHeight, available);
   // zapis tej samej wartości też unieważnia układ panelu z dokumentem — a zaraz niżej
   // scrollHeight by go wymusił (drugi pełny układ przy każdym Enterze/zmianie paska)

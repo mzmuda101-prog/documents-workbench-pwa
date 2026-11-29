@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.01.65";
+const CACHE_VERSION = "v1.01.66";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;

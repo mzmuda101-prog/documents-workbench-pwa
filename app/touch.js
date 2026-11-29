@@ -42,16 +42,20 @@
     if (!r) return;
     const visibleBottom = vv ? vv.height : window.innerHeight;
     const vpRect = docViewportEl.getBoundingClientRect();
+    const shortScreen = window.innerHeight <= 500;
+    const margin = shortScreen ? 8 : MARGIN;
     // dolna granica = niższa z: dół okna dokumentu, górna krawędź klawiatury
     // pływające „Gotowe” w rogu nie może przykryć kursora
     // …ani pod wyspę u dołu (telefon, bez klawiatury — przy pisaniu wyspa się chowa)
-    const limit = Math.min(vpRect.bottom - (window.dwbDocBottomInset?.() || 0), visibleBottom) - MARGIN - (dismissShown() ? 52 : 0);
+    const dismissReserve = dismissShown() ? (shortScreen ? 32 : 52) : 0;
+    const limit = Math.min(vpRect.bottom - (window.dwbDocBottomInset?.() || 0), visibleBottom) - margin - dismissReserve;
     // na telefonie pasek leży NAD dokumentem (app-frame.js) — kursor nie może wejść pod niego
     const topCover = window.dwbDocTopInset?.() || 0;
+    const nudge = shortScreen ? 10 : 24;
     if (r.bottom > limit) {
-      docViewportEl.scrollTop += r.bottom - limit + 24;
-    } else if (r.top < vpRect.top + topCover + MARGIN) {
-      docViewportEl.scrollTop -= vpRect.top + topCover + MARGIN - r.top + 24;
+      docViewportEl.scrollTop += r.bottom - limit + nudge;
+    } else if (r.top < vpRect.top + topCover + margin) {
+      docViewportEl.scrollTop -= vpRect.top + topCover + margin - r.top + nudge;
     }
   }
   let queued = false;
@@ -106,7 +110,8 @@
   }
   function syncKeyboard() {
     if (!coarse.matches || !vv) return;
-    const open = vv.height < window.innerHeight - 120 && editingInDoc();
+    const minDrop = window.innerHeight <= 500 ? 90 : 120;
+    const open = vv.height < window.innerHeight - minDrop && editingInDoc();
     const was = document.body.classList.contains("kb-open");
     if (open === was) { if (open) checkSoon(); return; }
     document.body.classList.toggle("kb-open", open);
