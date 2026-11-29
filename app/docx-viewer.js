@@ -142,6 +142,7 @@ async function renderDocxPreview(bytes, container, opts = {}) {
   if (typeof dwbListNum !== "undefined") await dwbListNum.apply(wrapper, bytes); // numery list jak w Wordzie
   await restoreSoftHyphens(wrapper, bytes); // miękkie dywizy Worda (<w:softHyphen/> → U+00AD w DOM)
   fixPageAnchoredDrawings(wrapper);
+  await applyImageAltTexts(wrapper, bytes); // wp:docPr descr → <img alt> (okienko ALT, czytniki, podgląd, linki)
   applyJustifySpaceCompression(wrapper); // wyjustowane: łamanie jak Word (spacja ściskana o ¼)
   applyWordLineMetrics(wrapper); // odstępy między wierszami jak w Wordzie (też granice stron)
   zeroWhitespaceRuns(wrapper); // spacje/tabulatory bez tekstu nie podnoszą linijki (Word)

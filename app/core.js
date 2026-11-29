@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.01.62";
+const APP_BUILD_VERSION = "v1.01.63";
 
 const IS_LOW_POWER = (() => {
   try {

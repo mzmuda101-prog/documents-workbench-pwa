@@ -76,11 +76,15 @@ async function runA11yCheck() {
   const docXml = typeof getDocumentXmlDom === "function" ? await getDocumentXmlDom(originalFileBytes).catch(() => null) : null;
   const xParas = docXml ? collectParagraphElements(docXml.documentElement, "all") : [];
   const WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+  const PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
   const imgInfo = (paraIndex, nth) => {
-    const d = xParas[paraIndex]?.getElementsByTagNameNS(WP, "docPr")[nth];
+    const pXml = xParas[paraIndex];
+    const run = pXml && typeof composeImageRuns === "function" ? composeImageRuns(pXml)[nth] : null;
+    const d = run ? run.getElementsByTagNameNS(WP, "docPr")[0] : pXml?.getElementsByTagNameNS(WP, "docPr")[nth];
     if (!d) return null;
     const decorative = [...d.getElementsByTagName("*")].some((n) => n.localName === "decorative" && /^(1|true)$/.test(n.getAttribute("val") || ""));
-    return { described: !!(d.getAttribute("descr") || d.getAttribute("title") || "").trim(), decorative };
+    const pic = run?.getElementsByTagNameNS(PIC, "cNvPr")[0];
+    return { described: !!(d.getAttribute("descr") || pic?.getAttribute("descr") || d.getAttribute("title") || pic?.getAttribute("title") || "").trim(), decorative };
   };
   const targets = typeof docImageTargets === "function" ? docImageTargets(host) : [...host.querySelectorAll("img")].map((img) => ({ img, paraIndex: a11yParaIndex(img), nth: 0 }));
   targets.forEach(({ img, paraIndex, nth }) => {

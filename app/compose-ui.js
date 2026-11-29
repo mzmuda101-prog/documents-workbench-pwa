@@ -3585,7 +3585,11 @@ const composeUi = (() => {
     // najpierw przewinięcie — zdarzenie scroll przychodzi z opóźnieniem i zamyka okienka
     const vp = docViewportEl;
     const top0 = vp?.scrollTop;
-    img.scrollIntoView({ block: "center" });
+    if (vp) {
+      const r0 = img.getBoundingClientRect();
+      const vr = vp.getBoundingClientRect();
+      if (r0.top < vr.top + 40 || r0.bottom > vr.bottom - 40) vp.scrollTop += r0.top - vr.top - (vr.height - r0.height) / 2;
+    } else img.scrollIntoView({ block: "center" });
     if (vp && vp.scrollTop !== top0) await new Promise((r) => { let t; const done = () => { clearTimeout(t); t = setTimeout(() => { vp.removeEventListener("scroll", done); r(); }, 120); }; vp.addEventListener("scroll", done, { passive: true }); done(); });
     showImageCard(img);
     openAltForm(index, img);
@@ -3605,7 +3609,7 @@ const composeUi = (() => {
       el.querySelector(".lf-cancel").textContent = t("linkCancel");
       el.querySelector(".lf-cancel").addEventListener("click", () => closePop());
       el.querySelector(".lf-ok").textContent = t("linkSave");
-      el.querySelector(".lf-ok").addEventListener("click", () => { closePop(); imageEdit(index, { action: "alt", descr: ta.value.trim() }); });
+      el.querySelector(".lf-ok").addEventListener("click", () => { closePop(); imageEdit(index, { action: "alt", descr: ta.value.trim() }, true, img); });
     });
   }
 

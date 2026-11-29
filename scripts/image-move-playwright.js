@@ -239,6 +239,23 @@ async function readAnchors(page) {
   anchors = await readAnchors(page);
   check("front: zapis w obrebie tej samej kartki (wrapNone, behindDoc=0, quiet bez przerysowania)", anchors[0]?.wrap === "wrapNone" && anchors[0]?.behind === "0" && quietResult.isPageAnchor && quietResult.sameEl, JSON.stringify({ a: anchors[0], quietResult }));
 
+  // Tekst alternatywny (ALT): zapis → okienko pokazuje wczytany opis z pliku (wp:docPr descr → <img alt>)
+  await selectImg(0);
+  await page.click(".image-card .ic-alt");
+  await page.waitForSelector(".compose-pop-form textarea");
+  await page.fill(".compose-pop-form textarea", "Niebieski wykres testowy");
+  await page.click(".compose-pop-form .lf-ok");
+  await idle(page);
+  await selectImg(0);
+  await page.click(".image-card .ic-alt");
+  await page.waitForSelector(".compose-pop-form textarea");
+  const altCheck = await page.evaluate(() => ({
+    imgAlt: document.querySelector(".docx-preview-host img")?.getAttribute("alt") || "",
+    taVal: document.querySelector(".compose-pop-form textarea")?.value || "",
+  }));
+  await page.click(".compose-pop-form .lf-cancel");
+  check("ALT obrazu plywajacego trafia na <img alt> i wczytuje sie ponownie w okienku ALT", altCheck.imgAlt === "Niebieski wykres testowy" && altCheck.taVal === "Niebieski wykres testowy", JSON.stringify(altCheck));
+
   await pickWrap("behind");
   const cBehind = await selectImg(0);
   await page.mouse.move(cBehind.x, cBehind.y);

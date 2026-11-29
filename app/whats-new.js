@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.63",
+    pl: [
+      "Teksty alternatywne obrazów (ALT) z pliku .docx są teraz od razu widoczne w podglądzie: okienko „ALT” pokazuje istniejący opis (z Worda lub zapisany wcześniej), a opis widzą też czytniki ekranu, podgląd pełnoekranowy i linki do obrazów. Poprawiono też sprawdzanie dostępności przy polach tekstowych i zapis ALT przy wielu obrazach w jednym akapicie.",
+    ],
+    en: [
+      "Picture alternative text (ALT) from .docx files is now synced into the preview: the ALT dialog shows existing descriptions (from Word or previous edits), and screen readers, the full-screen image viewer, and picture links all see the alt text. Also improved accessibility checks alongside text boxes and ALT editing when a paragraph contains multiple pictures.",
+    ],
+  },
+  {
     v: "v1.01.62",
     pl: [
       "Oblewanie obrazów „Przyległe” w Podglądzie wydruku: kolejne akapity poniżej obrazu zachowują teraz dokładnie taki sam odstęp i zawijanie wierszy jak w widoku Edycji i w Microsoft Wordzie.",

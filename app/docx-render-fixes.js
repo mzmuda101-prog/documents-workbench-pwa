@@ -159,6 +159,42 @@ function fixPageAnchoredDrawings(host) {
   return moved;
 }
 
+// Opis alternatywny obrazu (wp:docPr descr / title, pic:cNvPr descr) oraz flaga dekoracyjności
+// (adec:decorative): docx-preview ich nie przenosi na <img alt>, przez co okienko ALT otwierało się
+// puste, a czytniki ekranu, podgląd pełnoekranowy i linki do obrazów nie widziały opisu z pliku.
+async function applyImageAltTexts(host, bytes) {
+  if (!host || !bytes || typeof getDocumentXmlDom !== "function" || typeof docImageTargets !== "function" || typeof composeImageRuns !== "function") return 0;
+  const targets = docImageTargets(host);
+  if (!targets.length) return 0;
+  const doc = await getDocumentXmlDom(bytes).catch(() => null);
+  if (!doc) return 0;
+  const xParas = collectParagraphElements(doc.documentElement, "all");
+  const WP = "http://schemas.openxmlformats.org/wordprocessingml/2006/wordprocessingDrawing";
+  const PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+  let n = 0;
+  targets.forEach(({ img, paraIndex, nth }) => {
+    const xmlP = xParas[paraIndex];
+    const run = xmlP ? composeImageRuns(xmlP)[nth] : null;
+    if (!run) return;
+    const docPr = run.getElementsByTagNameNS(WP, "docPr")[0];
+    const cNvPr = run.getElementsByTagNameNS(PIC, "cNvPr")[0];
+    const decorative = !!docPr && [...docPr.getElementsByTagName("*")].some((el) => el.localName === "decorative" && /^(1|true)$/.test(el.getAttribute("val") || ""));
+    const descr = (docPr?.getAttribute("descr") || cNvPr?.getAttribute("descr") || docPr?.getAttribute("title") || cNvPr?.getAttribute("title") || "").trim();
+    if (decorative) {
+      img.setAttribute("alt", "");
+      img.setAttribute("aria-hidden", "true");
+      img.dataset.dwbDecorative = "1";
+      n++;
+    } else if (descr) {
+      img.setAttribute("alt", descr);
+      img.removeAttribute("aria-hidden");
+      delete img.dataset.dwbDecorative;
+      n++;
+    }
+  });
+  return n;
+}
+
 // Tabulatory jak w Wordzie: docx-preview rysuje każdy tabulator jako stałą spację, a łatka w
 // vendor-libs zostawia na <span class="docx-tab"> pozycje tabulatorów akapitu. Tu liczymy
 // szerokość każdego: lewy (do pozycji), prawy/środkowy (tekst za nim kończy się/centruje na
