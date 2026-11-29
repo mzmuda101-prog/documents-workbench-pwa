@@ -155,11 +155,52 @@ const dwbPrint = (() => {
       // obrazy zakotwiczone do strony (docx-render-fixes.js: .dwb-page-anchor) — np. grafika z PDF
       // spod tekstu ze znacznikami cięcia; stoją w swoim miejscu kartki na stronie akapitu kotwicy.
       // Dawniej druk ich nie przenosił i znikały z wydruku (2026-11-08).
+      const padT = parseFloat(cs.paddingTop) || 0;
+      const padB = parseFloat(cs.paddingBottom) || 0;
       sec.querySelectorAll(":scope > .dwb-page-anchor").forEach((el) => {
         const at = el.__dwbAnchorP?.isConnected ? rel(el.__dwbAnchorP, base).top : 0;
         let page = 0;
         starts.forEach((s, j) => { if (s <= at + 1) page = j; });
-        boxes.push({ el, box: rel(el, base), flow: false, page, art: true });
+        const box = rel(el, base);
+        let pageY = el.__dwbPageY;
+        if (pageY == null && el.dataset.dwbAnchor) {
+          try {
+            const d = JSON.parse(el.dataset.dwbAnchor);
+            const img = el.querySelector("img, svg");
+            const h = img ? img.getBoundingClientRect().height / (base.width / (sec.offsetWidth || 1) || 1) : box.height;
+            const vF = d.vr === "page" ? [0, S.pageH]
+              : d.vr === "margin" ? [padT, S.pageH - padB]
+              : d.vr === "topMargin" ? [0, padT]
+              : d.vr === "bottomMargin" ? [S.pageH - padB, S.pageH]
+              : null;
+            if (vF) {
+              if (d.va === "bottom" || d.va === "outside") pageY = vF[1] - h;
+              else if (d.va === "center") pageY = (vF[0] + vF[1] - h) / 2;
+              else if (d.va === "top" || d.va === "inside") pageY = vF[0];
+              else if (typeof cssLengthPx === "function" && d.vo != null) pageY = vF[0] + (cssLengthPx(d.vo) ?? 0);
+            }
+          } catch (_) { /* zostaje box.top */ }
+        }
+        boxes.push({ el, box: pageY != null ? { ...box, top: pageY } : box, flow: false, page, art: true });
+      });
+      // obrazy pływające względem strony/marginesu (.dwb-anchor-abs w <p>): przenosimy na kartkę
+      // poza .pp-clip, żeby obraz przysunięty w margines nie był przycinany przy druku.
+      const pageRelH = /^(page|margin|leftMargin|rightMargin|insideMargin|outsideMargin)$/;
+      const pageRelV = /^(page|margin|topMargin|bottomMargin|insideMargin|outsideMargin)$/;
+      sec.querySelectorAll(":scope > article .dwb-anchor-abs").forEach((el) => {
+        if (el.closest("td, header, footer")) return;
+        let d = null;
+        try { if (el.dataset.dwbAnchor) d = JSON.parse(el.dataset.dwbAnchor); } catch (_) { return; }
+        if (!d || !(pageRelH.test(d.hr || "") || pageRelV.test(d.vr || ""))) return;
+        const p = el.closest("p");
+        const box = rel(el, base);
+        const flow = !pageRelV.test(d.vr || "");
+        const at = flow ? box.top : (p ? rel(p, base).top : 0);
+        let page = 0;
+        starts.forEach((s, j) => { if (s <= at + 1) page = j; });
+        const clone = el.cloneNode(true);
+        el.style.display = "none";
+        boxes.push({ el: clone, box: flow || el.__dwbPageY == null ? box : { ...box, top: el.__dwbPageY }, flow, page, art: true });
       });
       plan.push({
         S, sec, secH, blocks, heads, footOl, boxes,
@@ -239,6 +280,7 @@ const dwbPrint = (() => {
           if (we !== Infinity && b.box.top < we - 1 && b.box.bottom > we + 1) splitTableLine(sheet, b, we, top + headH + clipH, false);
           if (j > 0 && !head && b.box.top < ws - 1 && b.box.bottom > ws + 1) splitTableLine(sheet, b, ws, top, true);
         });
+        if (P.boxes.length) sheet.style.isolation = "isolate";
         P.boxes.forEach((b) => {
           if (b.page !== j) return;
           const y = b.flow ? b.box.top - ws + top + headH : b.box.top;

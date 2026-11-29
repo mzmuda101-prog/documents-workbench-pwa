@@ -15,6 +15,12 @@ interface Document {
 interface HTMLElement {
   webkitRequestFullscreen?: () => Promise<void> | void;
 }
+interface Element {
+  __dwbAnchorP?: HTMLElement | null;
+  __dwbAnchorEl?: HTMLElement | null;
+  __dwbBaseTop?: number;
+  __dwbPageY?: number;
+}
 interface File {
   _photos?: File[];
 }

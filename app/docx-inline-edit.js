@@ -1131,7 +1131,7 @@ function insertInternalCommentFragment(html, opts = {}) {
   if (!sel?.rangeCount) return false;
   const template = document.createElement("template");
   template.innerHTML = html;
-  template.content.querySelectorAll("br[data-dwb-ph], .dwb-page-break, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band").forEach((x) => x.remove());
+  template.content.querySelectorAll("br[data-dwb-ph], .dwb-page-break, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-anchor-slot").forEach((x) => x.remove());
   template.content.querySelectorAll("[id]").forEach((x) => x.removeAttribute("id"));
   const marks = [...template.content.querySelectorAll("[data-cm]")];
   // XML znacznika z fragmentu (doc-selection.js fragmentHtml); stary klucz tylko awaryjnie

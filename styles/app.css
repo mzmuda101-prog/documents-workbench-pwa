@@ -2466,6 +2466,8 @@ section.docx p[data-dwb-bdr][style*="--dwb-bdr-mb"] { margin-bottom: var(--dwb-b
 /* Początek nowej sekcji: odstęp „przed” minus „po” ostatniego akapitu poprzedniej strony (applySectionStartSpacing) */
 section.docx > article:first-of-type > p:first-child[style*="--dwb-sect-mt"] { margin-top: var(--dwb-sect-mt) !important; }
 .dwb-page-anchor img { max-width: none; }
+.docx-edit-root .dwb-page-anchor img { pointer-events: auto; }
+.docx-edit-root .img-anchor-selected { z-index: 6 !important; }
 
 /* Tabulatory rozłożone wg pozycji (docx-render-fixes.js → layoutTabStops): wypełnienie kropkami
    na linii bazowej jak w Wordzie, kreska/podkreślnik jako linia. */
@@ -2819,7 +2821,9 @@ p.dwb-exact img { vertical-align: baseline; }
 @media (pointer: coarse) { .table-pick { grid-template-columns: repeat(8, 32px); gap: 4px; } .table-pick button { width: 32px; height: 32px; } }
 .table-pick-size { padding: 4px 8px 8px; font-size: 12.5px; font-weight: 600; color: var(--muted-strong); text-align: center; font-variant-numeric: tabular-nums; }
 .compose-note-pad { padding: 4px 10px 8px; font-size: 12px; }
-.docx-preview-host img.img-selected { outline: 2px solid var(--accent); outline-offset: 2px; }
+.docx-preview-host img.img-selected { outline: 2px solid var(--accent); outline-offset: 2px; -webkit-user-drag: none; user-select: none; }
+.docx-edit-root img.img-selected.img-movable { cursor: grab; touch-action: none; }
+.docx-edit-root img.img-dragging, .docx-edit-root .is-dragging img.img-movable { cursor: grabbing !important; opacity: .85; }
 .doc-canvas.edit-mode .docx-preview-host img { cursor: pointer; }
 .image-card {
   position: fixed; z-index: 8900; display: flex; align-items: center; gap: 4px; max-width: calc(100vw - 16px);
@@ -2881,12 +2885,26 @@ p.dwb-exact img { vertical-align: baseline; }
 .dwb-tb-guide { position: absolute; z-index: 7; pointer-events: none; background: #e0338b; }
 .dwb-tb-guide-v { top: 0; width: 1px; margin-left: -0.5px; }
 .dwb-tb-guide-h { left: 0; height: 1px; margin-top: -0.5px; }
+.dwb-tb-guide.is-center { background: #e0338b; }
+.dwb-tb-guide.is-margin { background: #0f766e; }
+.dwb-tb-guide.is-object, .dwb-tb-guide.is-text { background: #2563eb; }
+.dwb-tb-guide.is-base { background: #d97706; }
+.dwb-snap-gap { position: absolute; z-index: 7; pointer-events: none; box-sizing: border-box; }
+.dwb-snap-gap-x { height: 1px; margin-top: -0.5px; background: #e0338b; }
+.dwb-snap-gap-x::before, .dwb-snap-gap-x::after { content: ""; position: absolute; top: -4px; width: 1px; height: 9px; background: #e0338b; }
+.dwb-snap-gap-x::before { left: 0; }
+.dwb-snap-gap-x::after { right: 0; }
+.dwb-snap-gap-y { width: 1px; margin-left: -0.5px; background: #e0338b; }
+.dwb-snap-gap-y::before, .dwb-snap-gap-y::after { content: ""; position: absolute; left: -4px; height: 1px; width: 9px; background: #e0338b; }
+.dwb-snap-gap-y::before { top: 0; }
+.dwb-snap-gap-y::after { bottom: 0; }
+.dwb-snap-badge { position: absolute; z-index: 8; pointer-events: none; transform: translateX(-50%); padding: 1px 6px; border-radius: 4px; background: rgba(20, 24, 34, 0.88); color: #fff; font: 600 10px/15px system-ui, -apple-system, sans-serif; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dwb-tb-editor { position: absolute; z-index: 8800; margin: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: break-word; }
 .dwb-tb-card .tbc-size { min-width: 30px; text-align: center; font-size: 12px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .dwb-tb-card .tbc-a { font-weight: 700; font-size: 12px; } .dwb-tb-card .tbc-a-big { font-size: 15px; } .dwb-tb-card .tbc-pm { font-size: 11px; margin-left: 1px; }
 .dwb-tb-card .tb-btn.is-on { background: var(--accent-light); color: var(--accent); }
 .dwb-tb-card .tb-btn:disabled { opacity: .4; }
-@media print { .dwb-tb-card, .dwb-tb-editor, .dwb-tb-h, .dwb-tb-guide { display: none !important; } .dwb-tb { outline: 0 !important; } .dwb-tb-body { outline: 0 !important; } }
+@media print { .dwb-tb-card, .dwb-tb-editor, .dwb-tb-h, .dwb-tb-guide, .dwb-snap-gap, .dwb-snap-badge { display: none !important; } .dwb-tb { outline: 0 !important; } .dwb-tb-body { outline: 0 !important; } }
 /* wąski ekran: karta obrazu w dwóch rzędach — suwak na całą szerokość, przyciski pod nim */
 @media (max-width: 520px) {
   .image-card { flex-wrap: wrap; justify-content: center; width: min(360px, calc(100vw - 16px)); overflow: visible; }
@@ -3887,8 +3905,8 @@ body.dwb-painting .docx-preview-host * {
 .mk-card[hidden] { display: none; }
 
 /* Uchwyty rozmiaru obrazu (compose-ui.js): rogi jak w Wordzie, przyciąganie z etykietą i linią */
-.img-handles { position: fixed; z-index: 8940; pointer-events: none; }
-.img-h {
+.img-handles { position: fixed; z-index: 8940; pointer-events: none; touch-action: none; }
+.img-h { touch-action: none;
   position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; box-sizing: border-box;
   border: 1.5px solid var(--accent); border-radius: 2px; background: #fff; pointer-events: auto; touch-action: none;
 }

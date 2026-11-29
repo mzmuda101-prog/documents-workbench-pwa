@@ -2822,8 +2822,21 @@ const composeUi = (() => {
     const id = (n) => (n ? `${n.nodeName}:${Array.prototype.indexOf.call(n.parentNode?.childNodes || [], n)}:${n.textContent?.length}` : "");
     return `${id(r.startContainer)}@${r.startOffset}|${id(r.endContainer)}@${r.endOffset}`;
   };
+  function anchorParaOf(img) {
+    if (!img) return null;
+    return img.closest?.("p") || img.closest?.(".dwb-page-anchor")?.__dwbAnchorP || null;
+  }
   function imageTarget(img) {
     return typeof docImageTargets === "function" ? docImageTargets(host()).find((x) => x.img === img) || null : null;
+  }
+  function isMovableImage(img) {
+    if (!img || readOnlyMode || !img.closest?.(".docx-edit-root")) return false;
+    if (docCanvasEl?.classList.contains("doc-reflow-mode")) return false;
+    if (!img.closest?.("section.docx")) return false;
+    if (wrapModeOf(img) === "inline") return false;
+    const p = anchorParaOf(img);
+    if (!p || p.closest?.("td, th, header, footer") || img.closest?.("td, th, header, footer")) return false;
+    return !!img.closest?.(".dwb-page-anchor, .dwb-anchor-abs, [data-dwb-anchor]");
   }
   async function fitImageToFrame(file, frameAspect, mode) {
     let bitmap;
@@ -2932,9 +2945,13 @@ const composeUi = (() => {
   // Karta obrazu: klik w obraz w Edycji — rozmiar (suwak, % szerokości tekstu), wyrównanie, podgląd
   // (imageViewer: pół / cały ekran, przybliżanie), opis, usuń.
   let imgCard = null; // { el, img, p }
+  let imgNudge = null; // aktywna seria strzałek do zapisu jako 1 krok Cofnij
   function hideImageCard() {
+    if (imgNudge) flushImageNudge();
     if (!imgCard) return;
-    imgCard.img.classList.remove("img-selected");
+    imgCard.img.classList.remove("img-selected", "img-movable", "img-dragging");
+    imgCard.img.closest?.(".img-anchor-selected")?.classList.remove("img-anchor-selected");
+    imgCard.img.closest?.(".is-dragging")?.classList.remove("is-dragging");
     imgCard.el.remove();
     imgCard.handles?.remove();
     imgCard = null;
@@ -2967,7 +2984,7 @@ const composeUi = (() => {
   // Skala dokumentu na ekranie (zoom, transform Widoku desktopowego, gest) — mierzona wprost:
   // szerokość akapitu na ekranie / jego szerokość w układzie.
   function docZoomScale(el) {
-    const p = el?.closest?.("p") || docCanvasEl?.querySelector(".docx-preview-host section.docx article p");
+    const p = anchorParaOf(el) || el?.closest?.("p") || docCanvasEl?.querySelector(".docx-preview-host section.docx article p");
     const w = p?.offsetWidth;
     return w ? p.getBoundingClientRect().width / w || 1 : 1;
   }
@@ -2994,13 +3011,16 @@ const composeUi = (() => {
     return /pt$/.test(w) ? n * 96 / 72 : /cm$/.test(w) ? n * 96 / 2.54 : n;
   }
   function showImageCard(img) {
-    const p = img.closest("p");
+    const p = anchorParaOf(img);
     if (!p) return;
     const index = resolveParaIndex(p);
     if (index < 0) return;
     hideImageCard();
     hideLinkCard();
     img.classList.add("img-selected");
+    img.classList.toggle("img-movable", isMovableImage(img));
+    img.closest?.(".dwb-page-anchor, .dwb-anchor-abs")?.classList.add("img-anchor-selected");
+    window.getSelection?.()?.removeAllRanges();
     const el = document.createElement("div");
     el.className = "image-card";
     el.setAttribute("role", "toolbar");
@@ -3098,7 +3118,7 @@ const composeUi = (() => {
     const del = el.querySelector(".ic-del");
     hint(del, "imageDelete");
     del.innerHTML = ICON('<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>');
-    del.addEventListener("click", () => { const i = imgCard.index; hideImageCard(); imageEdit(i, { action: "delete" }, false); });
+    del.addEventListener("click", () => { const { index: i, img: im } = imgCard; hideImageCard(); imageEdit(i, { action: "delete" }, false, im); });
     el.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
     document.body.appendChild(el);
     // Uchwyty w rogach (jak w Wordzie): przeciąganie zmienia szerokość z zachowaniem proporcji,
@@ -3201,6 +3221,7 @@ const composeUi = (() => {
   }
   function placeImageCard() {
     if (!imgCard || imgCard.busy || imgCard.isDragging?.()) return; // przy przesuwaniu suwaka karta stoi
+    if (!imgCard.img?.isConnected) { hideImageCard(); return; }
     const vv = window.visualViewport;
     const r = imgCard.img.getBoundingClientRect();
     const vp = docViewportEl?.getBoundingClientRect();
@@ -3249,35 +3270,314 @@ const composeUi = (() => {
     });
   }
 
+  async function syncQuietImageIsland(p, index, nth) {
+    if (!p || !originalFileBytes || typeof docIslandXml === "undefined") return;
+    const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
+    if (!doc) return;
+    const xmlP = collectParagraphElements(doc.documentElement, "all")[index];
+    if (!xmlP) return;
+    const imgRuns = composeImageRuns(xmlP);
+    const updatedRun = imgRuns[nth | 0];
+    if (!updatedRun) return;
+    const marks = [...p.querySelectorAll('[data-cm-kind="obj"], [data-cm-kind="obj-mark"]')]
+      .filter((el) => /<w:drawing\b|<w:pict\b/.test(docIslandXml.get(el.dataset.cm) || ""));
+    const mark = marks[nth | 0];
+    if (mark && mark.dataset.cm) {
+      docIslandXml.set(mark.dataset.cm, new XMLSerializer().serializeToString(updatedRun));
+    }
+    if (typeof baselineParagraphRuns !== "undefined" && baselineParagraphRuns[index]) {
+      baselineParagraphRuns[index] = extractRunsFromParagraphXml(xmlP);
+    }
+  }
+
   async function imageEdit(index, edit, reselect = true, img0 = imgCard?.index === index ? imgCard.img : null) {
     // który obraz akapitu (przy kilku obrazach / polu tekstowym obok) — ten z karty albo podany
     // (menu zawijania: wybór zamyka kartę, więc obraz przychodzi z menu)
     const tg = img0?.isConnected ? imageTarget(img0) : null;
-    const which = tg && tg.paraIndex === index ? { nth: tg.nth, count: tg.count } : {};
+    const which = edit.nth != null ? { nth: edit.nth, count: edit.count } : (tg && tg.paraIndex === index ? { nth: tg.nth, count: tg.count } : {});
     if (imgCard && reselect) imgCard.busy = true;
-    await applyDocumentEdit({ op: "image", index, ...which, ...edit }).catch((err) => log(`Obraz: ${err.message || err}`, "error"));
-    if (!reselect) return;
+    const { _quietMeta, ...opEdit } = edit;
+    const n = await applyDocumentEdit({ op: "image", index, ...which, ...opEdit }).catch((err) => { log(`Obraz: ${err.message || err}`, "error"); return 0; });
+    if (opEdit.quiet) {
+      if (n > 0 && img0?.isConnected) {
+        if (_quietMeta) _quietMeta();
+        await syncQuietImageIsland(anchorParaOf(img0), index, which.nth | 0);
+      }
+      if (imgCard && imgCard.img === img0) {
+        imgCard.busy = false;
+        placeImageCard();
+      }
+      return n;
+    }
+    if (!reselect) return n;
     await whenEditable();
-    const imgs = docImageTargets(host()).filter((x) => x.paraIndex === index);
-    const img = (imgs[which.nth | 0] || imgs[0])?.img;
-    if (!img || readOnlyMode) { hideImageCard(); return; }
+    const nextIndex = edit.toIndex != null ? edit.toIndex : index;
+    const movedPara = edit.toIndex != null && edit.toIndex !== index;
+    const imgs = docImageTargets(host()).filter((x) => x.paraIndex === nextIndex);
+    const img = (movedPara ? imgs[imgs.length - 1] : imgs[which.nth | 0] || imgs[0])?.img;
+    if (!img || readOnlyMode) { hideImageCard(); return n; }
     if (imgCard?.el.isConnected && imgCard.index === index) {
-      imgCard.img.classList.remove("img-selected");
+      imgCard.img.classList.remove("img-selected", "img-movable", "img-dragging");
+      imgCard.img.closest?.(".img-anchor-selected")?.classList.remove("img-anchor-selected");
       img.classList.add("img-selected");
+      img.classList.toggle("img-movable", isMovableImage(img));
+      img.closest?.(".dwb-page-anchor, .dwb-anchor-abs")?.classList.add("img-anchor-selected");
       imgCard.img = img;
-      imgCard.p = img.closest("p");
+      imgCard.p = anchorParaOf(img);
+      imgCard.index = nextIndex;
       imgCard.busy = false;
+      placeImageCard();
+      return n;
+    }
+    showImageCard(img);
+    return n;
+  }
+  // ── swobodne przesuwanie obrazów pływających (window.dwbSnap) + strzałki + podpowiedź „W linii” ──
+  const imgGuideLayer = typeof window.dwbSnap !== "undefined" ? window.dwbSnap.createGuideLayer() : null;
+  let imgDrag = null;
+  let lastInlineHintAt = -Infinity;
+  let swallowImgClick = false;
+  let swallowImgClickTimer = 0;
+
+  function commitImageMove(img, anchorEl, sec, x, y, tg, origIndex) {
+    const snap = window.dwbSnap;
+    if (!snap || !sec) return Promise.resolve(0);
+    const sheet = snap.sheetAt(sec, y);
+    const anchorP = anchorParaOf(img);
+    const anchorSec = anchorP?.closest?.("section.docx") || null;
+    let sameSheet = false;
+    if (anchorSec === sec && anchorP) {
+      const s = snap.scaleOf(sec);
+      const anchorY = (anchorP.getBoundingClientRect().top - sec.getBoundingClientRect().top) / s;
+      const anchorSheet = snap.sheetAt(sec, anchorY);
+      sameSheet = (anchorSheet?.top ?? 0) === (sheet?.top ?? 0);
+    }
+    let toIndex = origIndex;
+    if (!sameSheet) {
+      const targetP = snap.anchorParagraphIn(sec, y);
+      const ti = targetP ? resolveParaIndex(targetP) : -1;
+      if (ti >= 0) toIndex = ti;
+    }
+    const yOnSheet = y - (sheet?.top || 0);
+    const xPt = Math.round(x * 0.75 * 100) / 100;
+    const yPt = Math.round(yOnSheet * 0.75 * 100) / 100;
+    const which = tg && tg.paraIndex === origIndex ? { nth: tg.nth, count: tg.count } : {};
+    const quiet = sameSheet && toIndex === origIndex && anchorEl.classList.contains("dwb-page-anchor");
+    const _quietMeta = quiet
+      ? () => {
+        let oldD = {};
+        try { if (anchorEl.dataset.dwbAnchor) oldD = JSON.parse(anchorEl.dataset.dwbAnchor); } catch (_) { oldD = {}; }
+        anchorEl.dataset.dwbAnchor = JSON.stringify({ ...oldD, hr: "page", ha: null, ho: `${xPt}pt`, vr: "page", va: null, vo: `${yPt}pt` });
+        anchorEl.__dwbBaseTop = yOnSheet;
+        anchorEl.__dwbPageY = yOnSheet;
+      }
+      : null;
+    return imageEdit(origIndex, { action: "move", xPt, yPt, toIndex, quiet, _quietMeta, ...which }, true, img);
+  }
+
+  function flushImageNudge() {
+    if (!imgNudge) return null;
+    const n = imgNudge;
+    imgNudge = null;
+    clearTimeout(n.timer);
+    if (!n.img?.isConnected || !n.sec?.isConnected) return null;
+    return commitImageMove(n.img, n.anchorEl, n.sec, n.x, n.y, n.tg, n.index);
+  }
+
+  function nudgeSelectedImage(key, shift) {
+    if (!imgCard || !isMovableImage(imgCard.img) || typeof window.dwbSnap === "undefined") return;
+    const snap = window.dwbSnap;
+    const img = imgCard.img;
+    const anchorEl = img.closest(".dwb-page-anchor, .dwb-anchor-abs, [data-dwb-anchor]");
+    const sec = anchorEl?.closest("section.docx");
+    if (!anchorEl || !sec) return;
+    if (!imgNudge || imgNudge.img !== img) {
+      if (imgNudge) flushImageNudge();
+      const s = snap.scaleOf(sec);
+      const sr = sec.getBoundingClientRect();
+      const ir = img.getBoundingClientRect();
+      const ar = anchorEl.getBoundingClientRect();
+      const p = anchorEl.parentElement;
+      const pr = p && p !== sec ? p.getBoundingClientRect() : sr;
+      imgNudge = {
+        img, anchorEl, sec, index: imgCard.index, tg: imageTarget(img),
+        x: (ir.left - sr.left) / s, y: (ir.top - sr.top) / s,
+        w: ir.width / s, h: ir.height / s,
+        offX: (ir.left - ar.left) / s, offY: (ir.top - ar.top) / s,
+        pLeft: (pr.left - sr.left) / s, pTop: (pr.top - sr.top) / s,
+        m: snap.sectionMetrics(sec), timer: 0,
+      };
+    }
+    const step = (shift ? 10 : 1) / 0.75; // 1 pt / 10 pt
+    const dx = key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0;
+    const dy = key === "ArrowUp" ? -step : key === "ArrowDown" ? step : 0;
+    imgNudge.x = Math.max(-imgNudge.w + 8, Math.min(imgNudge.m.W - 8, imgNudge.x + dx));
+    imgNudge.y = Math.max(-imgNudge.h + 8, Math.min(imgNudge.m.H - 8, imgNudge.y + dy));
+    const relX = anchorEl.parentElement === sec ? imgNudge.x : imgNudge.x - imgNudge.pLeft;
+    const relY = anchorEl.parentElement === sec ? imgNudge.y : imgNudge.y - imgNudge.pTop;
+    anchorEl.style.left = `${Math.round((relX - imgNudge.offX) * 100) / 100}px`;
+    anchorEl.style.top = `${Math.round((relY - imgNudge.offY) * 100) / 100}px`;
+    placeImageCard();
+    clearTimeout(imgNudge.timer);
+    imgNudge.timer = setTimeout(flushImageNudge, 350);
+  }
+
+  function onImgPointerDown(e) {
+    swallowImgClick = false;
+    clearTimeout(swallowImgClickTimer);
+    if (e.button !== 0 || readOnlyMode || !imgCard || imgCard.busy) return;
+    if (e.target.closest?.(".img-h, .image-card, .compose-pop")) return;
+    const img = e.target.closest?.(".docx-preview-host img");
+    if (!img || img !== imgCard.img) return;
+    if (docCanvasEl?.classList.contains("doc-reflow-mode")) return;
+    const p = anchorParaOf(img);
+    if (!p || p.closest?.("td, th, header, footer") || img.closest?.("td, th, header, footer")) return;
+    const touch = e.pointerType === "touch";
+    if (wrapModeOf(img) === "inline") {
+      imgDrag = { inline: true, img, index: imgCard.index, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, hinted: false };
+      return;
+    }
+    if (!isMovableImage(img) || typeof window.dwbSnap === "undefined") return;
+    const anchorEl = img.closest(".dwb-page-anchor, .dwb-anchor-abs, [data-dwb-anchor]");
+    const sec = anchorEl?.closest("section.docx");
+    if (!anchorEl || !sec) return;
+    if (imgNudge) flushImageNudge();
+    const snap = window.dwbSnap;
+    const s = snap.scaleOf(sec);
+    const sr = sec.getBoundingClientRect();
+    const ir = img.getBoundingClientRect();
+    const ar = anchorEl.getBoundingClientRect();
+    imgDrag = {
+      inline: false, img, anchorEl, index: imgCard.index, tg: imageTarget(img),
+      pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false, touch,
+      threshold: touch ? 6 : 4,
+      section: sec, curSection: sec,
+      origParent: anchorEl.parentElement, origNext: anchorEl.nextSibling,
+      origLeft: anchorEl.style.left, origTop: anchorEl.style.top, origZ: anchorEl.style.zIndex,
+      x: (ir.left - sr.left) / s, y: (ir.top - sr.top) / s,
+      w0: ir.width / s, h0: ir.height / s,
+      offX: (ir.left - ar.left) / s, offY: (ir.top - ar.top) / s,
+      grabX: (e.clientX - ir.left) / s, grabY: (e.clientY - ir.top) / s,
+      targets: null, lock: {},
+    };
+  }
+
+  function onImgPointerMove(e) {
+    if (!imgDrag || e.pointerId !== imgDrag.pointerId) return;
+    const d = imgDrag;
+    const dist = Math.hypot(e.clientX - d.sx, e.clientY - d.sy);
+    if (d.inline) {
+      if (!d.hinted && dist > 12) {
+        d.hinted = true;
+        if (performance.now() - lastInlineHintAt > 4000) {
+          lastInlineHintAt = performance.now();
+          const capIndex = d.index;
+          const capImg = d.img;
+          toast(t("imageInlineMoveHint"), "info", {
+            action: t("imageUnlockMove"),
+            onAction: () => { if (capImg?.isConnected) imageEdit(capIndex, { action: "wrap", wrap: "square" }, true, capImg); },
+          });
+        }
+      }
+      return;
+    }
+    if (!d.moved) {
+      if (dist < d.threshold) return;
+      d.moved = true;
+      try { docCanvasEl?.setPointerCapture?.(e.pointerId); } catch (_) { /* już puszczony */ }
+      d.img.classList.add("img-dragging");
+      d.anchorEl.classList.add("is-dragging");
+      if (imgCard?.el) imgCard.el.style.visibility = "hidden";
+      if (imgCard?.handles) imgCard.handles.style.visibility = "hidden";
+      // Przenosimy tymczasowo kotwicę na section.docx, żeby współrzędne były zawsze względem strony
+      if (d.anchorEl.parentElement !== d.section) {
+        if (getComputedStyle(d.section).position === "static") d.section.style.position = "relative";
+        d.section.appendChild(d.anchorEl);
+      }
+      d.anchorEl.style.zIndex = "6";
+    }
+    e.preventDefault();
+    const snap = window.dwbSnap;
+    const sec = snap.sectionAt(e.clientY, d.curSection, docCanvasEl) || d.curSection;
+    if (sec !== d.anchorEl.parentElement) {
+      if (getComputedStyle(sec).position === "static") sec.style.position = "relative";
+      sec.appendChild(d.anchorEl);
+      d.curSection = sec;
+      d.targets = null;
+      d.lock = {};
+    }
+    const s = snap.scaleOf(sec);
+    const sr = sec.getBoundingClientRect();
+    const rawX = (e.clientX - sr.left) / s - d.grabX;
+    const rawY = (e.clientY - sr.top) / s - d.grabY;
+    const curSheetTop = snap.sheetAt(sec, rawY)?.top ?? null;
+    if (!d.targets || (d.targets.sheet?.top ?? null) !== curSheetTop) {
+      d.targets = snap.collectTargets(sec, d.anchorEl, { includeText: false, includeBases: false, yHint: rawY });
+    }
+    const { m } = d.targets;
+    const tol = (d.touch ? 12 : 6) / s;
+    const res = snap.snapMove(
+      { x: rawX, y: rawY, w: d.w0, h: d.h0 },
+      d.targets,
+      { tol, near: m.W / 3, lock: d.lock, altKey: e.altKey },
+    );
+    d.lock = res.lock;
+    d.x = Math.max(-d.w0 + 8, Math.min(m.W - 8, res.x));
+    d.y = Math.max(-d.h0 + 8, Math.min(m.H - 8, res.y));
+    d.anchorEl.style.left = `${Math.round((d.x - d.offX) * 100) / 100}px`;
+    d.anchorEl.style.top = `${Math.round((d.y - d.offY) * 100) / 100}px`;
+    imgGuideLayer?.show(sec, { ...res, sheet: d.targets.sheet }, m);
+  }
+
+  function onImgPointerUp(e) {
+    if (!imgDrag || e.pointerId !== imgDrag.pointerId) return;
+    const d = imgDrag;
+    imgDrag = null;
+    try { docCanvasEl?.releasePointerCapture?.(e.pointerId); } catch (_) { /* już zwolniony */ }
+    imgGuideLayer?.clear();
+    if (d.inline) return;
+    d.img.classList.remove("img-dragging");
+    d.anchorEl.classList.remove("is-dragging");
+    d.anchorEl.style.zIndex = d.origZ;
+    const cancelled = e.type === "pointercancel";
+    if (!d.moved || cancelled) {
+      if (d.moved && cancelled) {
+        if (d.origParent?.isConnected && d.anchorEl.parentElement !== d.origParent) {
+          d.origParent.insertBefore(d.anchorEl, d.origNext?.isConnected ? d.origNext : null);
+        }
+        d.anchorEl.style.left = d.origLeft;
+        d.anchorEl.style.top = d.origTop;
+      }
       placeImageCard();
       return;
     }
-    showImageCard(img);
+    swallowImgClick = true;
+    clearTimeout(swallowImgClickTimer);
+    swallowImgClickTimer = setTimeout(() => { swallowImgClick = false; }, 120);
+    // Przy kotwicy w akapicie (.dwb-anchor-abs) oddajemy element z powrotem do akapitu z nową
+    // pozycją na czas krótkiego przerysowania, żeby docImageTargets zawsze widziało obraz na miejscu.
+    if (d.origParent?.isConnected && d.origParent !== d.section && d.curSection === d.section) {
+      const s = window.dwbSnap.scaleOf(d.section);
+      const sr = d.section.getBoundingClientRect();
+      const pr = d.origParent.getBoundingClientRect();
+      d.origParent.insertBefore(d.anchorEl, d.origNext?.isConnected ? d.origNext : null);
+      d.anchorEl.style.left = `${Math.round((d.x - (pr.left - sr.left) / s - d.offX) * 100) / 100}px`;
+      d.anchorEl.style.top = `${Math.round((d.y - (pr.top - sr.top) / s - d.offY) * 100) / 100}px`;
+    }
+    commitImageMove(d.img, d.anchorEl, d.curSection, d.x, d.y, d.tg, d.index);
   }
+
+  window.addEventListener("pointerdown", onImgPointerDown, true);
+  window.addEventListener("pointermove", onImgPointerMove, true);
+  window.addEventListener("pointerup", onImgPointerUp, true);
+  window.addEventListener("pointercancel", onImgPointerUp, true);
+
   // „Dodaj opis” z sprawdzania ułatwień dostępu: n-ty obraz dokumentu → karta obrazu + okienko opisu
   async function openImageAlt(nth) {
     if (readOnlyMode && typeof appFrame !== "undefined") appFrame.setReadOnly(false);
     await whenEditable();
     const img = host()?.querySelectorAll("img")[nth];
-    const p = img?.closest("p");
+    const p = anchorParaOf(img);
     const index = p ? resolveParaIndex(p) : -1;
     if (!img || index < 0) return false;
     // najpierw przewinięcie — zdarzenie scroll przychodzi z opóźnieniem i zamyka okienka
@@ -4620,13 +4920,18 @@ const composeUi = (() => {
   // (w Safari/iOS preventDefault na pointerdown kasuje kliknięcie).
   docCanvasEl?.addEventListener("mousedown", (e) => {
     const img = e.target.closest?.(".docx-preview-host img");
-    if (!img || readOnlyMode || !collectPreviewParagraphElements(host()).includes(img.closest("p"))) return;
+    if (!img || readOnlyMode || !collectPreviewParagraphElements(host()).includes(anchorParaOf(img))) return;
     e.preventDefault();
     if (document.activeElement?.closest?.(".docx-edit-root")) document.activeElement.blur(); // klawiatura ekranowa chowa się
   });
-  docCanvasEl?.addEventListener("click", (e) => {
+  docCanvasEl?.addEventListener("dragstart", (e) => {
     const img = e.target.closest?.(".docx-preview-host img");
-    if (!img || readOnlyMode || !collectPreviewParagraphElements(host()).includes(img.closest("p"))) return;
+    if (img && imgCard?.img === img && !readOnlyMode) e.preventDefault();
+  });
+  docCanvasEl?.addEventListener("click", (e) => {
+    if (swallowImgClick) { swallowImgClick = false; e.preventDefault(); e.stopPropagation(); return; }
+    const img = e.target.closest?.(".docx-preview-host img");
+    if (!img || readOnlyMode || !collectPreviewParagraphElements(host()).includes(anchorParaOf(img))) return;
     e.preventDefault();
     showImageCard(img);
   });
@@ -4657,16 +4962,23 @@ const composeUi = (() => {
     imageViewer.open(img);
   });
   document.addEventListener("pointerdown", (e) => {
-    if (!imgCard || imgCard.el.contains(e.target) || imgCard.handles?.contains(e.target) || e.target === imgCard.img || pop?.el.contains(e.target) || e.target.closest?.(".image-viewer")) return;
+    if (!imgCard || imgCard.el.contains(e.target) || imgCard.handles?.contains(e.target) || e.target === imgCard.img || pop?.el.contains(e.target) || e.target.closest?.(".image-viewer, .toast")) return;
     hideImageCard();
   }, true);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && imgCard && !pop) { e.preventDefault(); hideImageCard(); }
-    if ((e.key === "Delete" || e.key === "Backspace") && imgCard && !pop && !e.target.closest?.("input, textarea")) {
+    if (e.key === "Escape" && imgCard && !pop) { e.preventDefault(); hideImageCard(); return; }
+    if ((e.key === "Delete" || e.key === "Backspace") && imgCard && !pop && !e.target.closest?.("input, textarea, select")) {
       e.preventDefault();
-      const { index } = imgCard;
+      const { index, img } = imgCard;
       hideImageCard();
-      imageEdit(index, { action: "delete" }, false);
+      imageEdit(index, { action: "delete" }, false, img);
+      return;
+    }
+    if (/^Arrow(Left|Right|Up|Down)$/.test(e.key) && imgCard && !pop && !e.ctrlKey && !e.metaKey && !e.altKey
+      && !e.target.closest?.("input, textarea, select") && isMovableImage(imgCard.img)) {
+      e.preventDefault();
+      e.stopPropagation();
+      nudgeSelectedImage(e.key, e.shiftKey);
     }
   }, true);
   document.getElementById("readMode")?.addEventListener("change", () => { hideImageCard(); hideCommentCard(); if (tableBtn) tableBtn.hidden = true; });
@@ -5036,5 +5348,5 @@ const composeUi = (() => {
     openPop(anchor, build);
   }
 
-  return { openMenuFor, alignSvg: (k) => alignSvg(k), openColorMenu: (anchor) => openPop(anchor, buildColorMenu), openTablePicker, openSymbolPicker, pickImage, insertToday, openPageSetupPart, openTabsForm, openLayoutForm, openFormFieldMenu, openTablePart, stepIndentAtCaret, openMenu, openFontForm, commentAction, commentById, showCommentById, commentRanges, richRunEl: (r) => richRunEl(r), openPageSetup, insertNote, openHeaderFooterForm, fixPreviewPageNumbers, pageNumberSelector, pageNumberText, stampPageNumbers, openImageAlt, openCommentForm, paintCommentHighlights, loadComments, applyColor, insertTable, tableAction, tableTab, insertImageFile, imageEdit, showImageCard, hideImageCard, insertToc, insertFormField, applyList, changeListLevel, endListAt, clearIndentAt, hasTextRule, clearRuleAt, plainStyleAt, isBoxParagraph, openLinkForm, openBookmarkForm, removeLink, hideLinkCard, openNewDialog, createNew, applyStyle, applyAlign, insertPageBreak, insertHrule, insertText, syncState };
+  return { openMenuFor, alignSvg: (k) => alignSvg(k), openColorMenu: (anchor) => openPop(anchor, buildColorMenu), openTablePicker, openSymbolPicker, pickImage, insertToday, openPageSetupPart, openTabsForm, openLayoutForm, openFormFieldMenu, openTablePart, stepIndentAtCaret, openMenu, openFontForm, commentAction, commentById, showCommentById, commentRanges, richRunEl: (r) => richRunEl(r), openPageSetup, insertNote, openHeaderFooterForm, fixPreviewPageNumbers, pageNumberSelector, pageNumberText, stampPageNumbers, openImageAlt, openCommentForm, paintCommentHighlights, loadComments, applyColor, insertTable, tableAction, tableTab, insertImageFile, imageEdit, showImageCard, hideImageCard, flushImageNudge, insertToc, insertFormField, applyList, changeListLevel, endListAt, clearIndentAt, hasTextRule, clearRuleAt, plainStyleAt, isBoxParagraph, openLinkForm, openBookmarkForm, removeLink, hideLinkCard, openNewDialog, createNew, applyStyle, applyAlign, insertPageBreak, insertHrule, insertText, syncState };
 })();

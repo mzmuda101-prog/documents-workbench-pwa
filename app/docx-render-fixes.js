@@ -136,7 +136,22 @@ function fixPageAnchoredDrawings(host) {
       if (d.style.position !== "absolute" || d.parentElement === section) return;
       if (!d.querySelector("img")) return;
       d.classList.add("dwb-page-anchor");
-      d.__dwbAnchorP = d.closest("p") || d.parentElement; // akapit kotwicy — strona obrazu w druku (print-preview.js)
+      const anchorP = d.closest("p") || d.parentElement;
+      d.__dwbAnchorP = anchorP; // akapit kotwicy — strona obrazu w druku i relayout
+      d.__dwbBaseTop = cssLengthPx(d.style.top) ?? 0;
+      let ancMeta = null;
+      try { if (d.dataset.dwbAnchor) ancMeta = JSON.parse(d.dataset.dwbAnchor); } catch (_) { ancMeta = null; }
+      if (!d.style.zIndex || d.style.zIndex === "auto") d.style.zIndex = ancMeta?.b ? "-1" : "1";
+      if (!section.style.isolation) section.style.isolation = "isolate";
+      // Znacznik kolejności w akapicie: docImageTargets zachowuje dokładne nth jak w XML
+      if (d.parentElement && anchorP?.tagName === "P") {
+        const slot = document.createElement("span");
+        slot.className = "dwb-anchor-slot";
+        slot.hidden = true;
+        slot.setAttribute("aria-hidden", "true");
+        slot.__dwbAnchorEl = d;
+        d.parentElement.insertBefore(slot, d);
+      }
       section.insertBefore(d, section.firstChild);
       moved++;
     });
@@ -1037,6 +1052,36 @@ function alignHeaderAnchorX(el, d) {
   if (Math.abs(next - now) > 0.2) el.style.left = `${next}px`;
 }
 
+function applyAnchorWrapPlaceholders(p, placed, pLeft, pTop, pW) {
+  p.querySelectorAll(":scope > .dwb-anchor-wrap").forEach((x) => x.remove());
+  const wraps = placed.filter((x) => x.wrapText && x.y + x.h > pTop);
+  const side = (x) => x.x + x.w / 2 > pLeft + pW / 2;
+  const make = (o, right, gap) => {
+    const ph = document.createElement("span");
+    ph.className = "dwb-anchor-wrap";
+    ph.setAttribute("aria-hidden", "true");
+    ph.style.cssText = `float:${right ? "right" : "left"};display:block;width:${o.w}px;height:${o.h}px;margin-top:${Math.round((o.y - pTop) * 100) / 100}px;`
+      + (right ? `margin-right:${Math.max(0, gap)}px;margin-left:${cssLengthPx(o.d.dl) ?? 12}px;` : `margin-left:${Math.max(0, gap)}px;margin-right:${cssLengthPx(o.d.dr) ?? 12}px;`);
+    return ph;
+  };
+  const out = [];
+  let edge = pLeft + pW;
+  wraps.filter(side).sort((a, b) => (b.x + b.w) - (a.x + a.w)).forEach((o) => { out.push(make(o, true, edge - (o.x + o.w))); edge = o.x - (cssLengthPx(o.d.dl) ?? 12); });
+  edge = pLeft;
+  wraps.filter((o) => !side(o)).sort((a, b) => a.x - b.x).forEach((o) => { out.push(make(o, false, o.x - edge)); edge = o.x + o.w + (cssLengthPx(o.d.dr) ?? 12); });
+  placed.filter((x) => x.wrapTB && x.y + x.h > pTop).forEach((o) => {
+    const ph = document.createElement("span");
+    ph.className = "dwb-anchor-wrap dwb-anchor-wrap-tb";
+    ph.setAttribute("aria-hidden", "true");
+    const dt = cssLengthPx(o.d.dt) ?? 0;
+    const db = cssLengthPx(o.d.db) ?? 0;
+    const topOff = Math.max(0, Math.round((o.y - pTop) * 100) / 100);
+    ph.style.cssText = `display:block;clear:both;width:100%;height:${Math.round((topOff + o.h + dt + db) * 100) / 100}px;pointer-events:none;`;
+    out.push(ph);
+  });
+  if (out.length) p.prepend(...out);
+}
+
 function positionAnchoredDrawings(host) {
   if (!host) return 0;
   const byPara = new Map();
@@ -1044,13 +1089,14 @@ function positionAnchoredDrawings(host) {
     let d;
     try { d = JSON.parse(el.dataset.dwbAnchor); } catch (_) { return; }
     const wrapText = /^wrap(Square|Tight|Through)$/.test(d.w);
-    if (!wrapText && !(d.w === "wrapNone" && !(d.hr === "page" && d.vr === "page"))) return; // reszta jak dotąd
+    const wrapTB = d.w === "wrapTopAndBottom";
+    if (!wrapText && !wrapTB && !(d.w === "wrapNone" && !(d.hr === "page" && d.vr === "page"))) return; // reszta jak dotąd
     if (el.closest("header, footer") && !el.closest("td")) { alignHeaderAnchorX(el, d); return; }
     if (el.closest("td, header, footer")) return; // w komórce: układ docx-preview
     const p = el.closest("p");
     if (!p || !el.closest("section.docx")) return;
     if (!byPara.has(p)) byPara.set(p, []);
-    byPara.get(p).push({ el, d, wrapText });
+    byPara.get(p).push({ el, d, wrapText, wrapTB });
   });
   let n = 0;
   byPara.forEach((items, p) => {
@@ -1068,11 +1114,11 @@ function positionAnchoredDrawings(host) {
     const bodyH = Math.max(1, pageH - padT - padB);
     const pageTop = Math.max(0, Math.floor((pTop - padT) / bodyH)) * pageH; // strona akapitu
     const off = (v) => cssLengthPx(v) ?? 0;
-    const placed = items.map(({ el, d, wrapText }) => {
-      // wrapNone: docx-preview daje kotwicy 0×0 (obraz wystaje) — rozmiar z samego obrazu
+    const placed = items.map(({ el, d, wrapText, wrapTB }) => {
+      // wrapNone / wrapTopAndBottom: docx-preview daje kotwicy 0×0 lub width:100% — rozmiar z samego obrazu
       const img = el.querySelector("img, svg");
-      const w = cssLengthPx(el.style.width) || cssLengthPx(img?.style.width) || (img ? img.getBoundingClientRect().width / scale : 0);
-      const h = cssLengthPx(el.style.height) || cssLengthPx(img?.style.height) || (img ? img.getBoundingClientRect().height / scale : 0);
+      const w = (wrapTB ? 0 : cssLengthPx(el.style.width)) || cssLengthPx(img?.style.width) || (img ? img.getBoundingClientRect().width / scale : 0);
+      const h = (wrapTB ? 0 : cssLengthPx(el.style.height)) || cssLengthPx(img?.style.height) || (img ? img.getBoundingClientRect().height / scale : 0);
       const hF = d.hr === "page" ? [0, pageW] : d.hr === "leftMargin" ? [0, padL] : d.hr === "rightMargin" ? [pageW - padR, pageW] : [padL, pageW - padR];
       let x = hF[0] + off(d.ho);
       if (d.ha === "right" || d.ha === "outside") x = hF[1] - w;
@@ -1087,10 +1133,10 @@ function positionAnchoredDrawings(host) {
       if (d.va === "bottom" || d.va === "outside") y = vF[1] - h;
       else if (d.va === "center") y = (vF[0] + vF[1] - h) / 2;
       else if (d.va === "top" || d.va === "inside") y = vF[0];
-      return { el, d, wrapText, x, y, w, h };
+      return { el, d, wrapText, wrapTB, x, y, w, h, pageY: y - pageTop };
     });
     if (getComputedStyle(p).position === "static") p.style.position = "relative";
-    placed.forEach(({ el, d, wrapText, x, y, w, h }) => {
+    placed.forEach(({ el, d, wrapText, wrapTB, x, y, w, h, pageY }) => {
       el.style.position = "absolute";
       el.style.float = "none";
       el.style.margin = "0";
@@ -1098,27 +1144,132 @@ function positionAnchoredDrawings(host) {
       el.style.top = `${Math.round((y - pTop) * 100) / 100}px`;
       el.style.zIndex = d.b ? "-1" : "1";
       el.classList.add("dwb-anchor-abs");
-      if (wrapText) { el.style.width = `${w}px`; el.style.height = `${h}px`; }
+      el.__dwbPageY = pageY;
+      if (wrapText || wrapTB) { el.style.width = `${w}px`; el.style.height = `${h}px`; }
       n++;
     });
-    // rezerwacje miejsca dla oblewanych: prawa strona od prawej krawędzi, lewa od lewej
-    const wraps = placed.filter((x) => x.wrapText && x.y + x.h > pTop);
-    const side = (x) => x.x + x.w / 2 > pLeft + pW / 2;
-    const make = (o, right, gap) => {
-      const ph = document.createElement("span");
-      ph.className = "dwb-anchor-wrap";
-      ph.setAttribute("aria-hidden", "true");
-      ph.style.cssText = `float:${right ? "right" : "left"};display:block;width:${o.w}px;height:${o.h}px;margin-top:${Math.round((o.y - pTop) * 100) / 100}px;`
-        + (right ? `margin-right:${Math.max(0, gap)}px;margin-left:${cssLengthPx(o.d.dl) ?? 12}px;` : `margin-left:${Math.max(0, gap)}px;margin-right:${cssLengthPx(o.d.dr) ?? 12}px;`);
-      return ph;
-    };
-    const out = [];
-    let edge = pLeft + pW;
-    wraps.filter(side).sort((a, b) => (b.x + b.w) - (a.x + a.w)).forEach((o) => { out.push(make(o, true, edge - (o.x + o.w))); edge = o.x - (cssLengthPx(o.d.dl) ?? 12); });
-    edge = pLeft;
-    wraps.filter((o) => !side(o)).sort((a, b) => a.x - b.x).forEach((o) => { out.push(make(o, false, o.x - edge)); edge = o.x + o.w + (cssLengthPx(o.d.dr) ?? 12); });
-    if (out.length) p.prepend(...out);
+    applyAnchorWrapPlaceholders(p, placed, pLeft, pTop, pW);
   });
+  return n;
+}
+
+// Po ułożeniu stron (page-breaks.js): obrazy zakotwiczone do strony / marginesu w wielostronicowej
+// sekcji section.docx dostają przesunięcie o górę kartki akapitu kotwicy (sheetAt) oraz aktualne
+// rezerwacje oblewania (.dwb-anchor-wrap).
+function relayoutAnchoredDrawings(wrapper) {
+  if (!wrapper || typeof window.dwbSnap === "undefined") return 0;
+  let n = 0;
+  const pageRel = /^(page|margin|topMargin|bottomMargin)$/;
+  const off = (v) => cssLengthPx(v) ?? 0;
+  const computeX = (d, pageW, padL, padR, w) => {
+    const hF = d.hr === "page" ? [0, pageW] : d.hr === "leftMargin" ? [0, padL] : d.hr === "rightMargin" ? [pageW - padR, pageW] : [padL, pageW - padR];
+    if (d.ha === "right" || d.ha === "outside") return hF[1] - w;
+    if (d.ha === "center") return (hF[0] + hF[1] - w) / 2;
+    if (d.ha === "left" || d.ha === "inside") return hF[0];
+    return hF[0] + off(d.ho);
+  };
+  const computeY = (d, sheetTop, sheetH, padT, padB, h) => {
+    const vF = d.vr === "page" ? [sheetTop, sheetTop + sheetH]
+      : d.vr === "margin" ? [sheetTop + padT, sheetTop + sheetH - padB]
+      : d.vr === "topMargin" ? [sheetTop, sheetTop + padT]
+      : [sheetTop + sheetH - padB, sheetTop + sheetH];
+    if (d.va === "bottom" || d.va === "outside") return vF[1] - h;
+    if (d.va === "center") return (vF[0] + vF[1] - h) / 2;
+    if (d.va === "top" || d.va === "inside") return vF[0];
+    return vF[0] + off(d.vo);
+  };
+
+  wrapper.querySelectorAll("section.docx > .dwb-page-anchor:not(.is-dragging)").forEach((el) => {
+    const sec = el.parentElement;
+    const p = el.__dwbAnchorP;
+    if (!sec?.matches("section.docx") || !p?.isConnected) return;
+    const s = window.dwbSnap.scaleOf(sec);
+    const sr = sec.getBoundingClientRect();
+    const pTop = (p.getBoundingClientRect().top - sr.top) / s;
+    const sheet = window.dwbSnap.sheetAt(sec, pTop);
+    const cs = getComputedStyle(sec);
+    const sheetTop = sheet ? sheet.top : 0;
+    const sheetH = (sheet && sheet.H) || parseFloat(cs.minHeight) || sec.offsetHeight;
+    const padT = (sheet && sheet.pt) || parseFloat(cs.paddingTop) || 0;
+    const padB = (sheet && sheet.pb) || parseFloat(cs.paddingBottom) || 0;
+    const padL = parseFloat(cs.paddingLeft) || 0;
+    const padR = parseFloat(cs.paddingRight) || 0;
+    let d = null;
+    try { if (el.dataset.dwbAnchor) d = JSON.parse(el.dataset.dwbAnchor); } catch (_) { d = null; }
+    const img = el.querySelector("img, svg");
+    const w = cssLengthPx(img?.style.width) || (img ? img.getBoundingClientRect().width / s : 0);
+    const h = cssLengthPx(img?.style.height) || (img ? img.getBoundingClientRect().height / s : 0);
+    const targetTop = d && pageRel.test(d.vr)
+      ? computeY(d, sheetTop, sheetH, padT, padB, h)
+      : (el.__dwbBaseTop ?? (cssLengthPx(el.style.top) || 0)) + sheetTop;
+    const curTop = cssLengthPx(el.style.top) ?? 0;
+    if (Math.abs(targetTop - curTop) > 0.5) {
+      el.style.top = `${Math.round(targetTop * 100) / 100}px`;
+      n++;
+    }
+    if (d && d.ha) {
+      const targetLeft = computeX(d, sec.offsetWidth, padL, padR, w);
+      const curLeft = cssLengthPx(el.style.left) ?? 0;
+      if (Math.abs(targetLeft - curLeft) > 0.5) {
+        el.style.left = `${Math.round(targetLeft * 100) / 100}px`;
+        n++;
+      }
+    }
+    el.__dwbPageY = targetTop - sheetTop;
+  });
+
+  const absByPara = new Map();
+  wrapper.querySelectorAll("section.docx .dwb-anchor-abs:not(.is-dragging)").forEach((el) => {
+    if (el.closest("td, header, footer")) return;
+    let d = null;
+    try { if (el.dataset.dwbAnchor) d = JSON.parse(el.dataset.dwbAnchor); } catch (_) { return; }
+    if (!d || !pageRel.test(d.vr)) return;
+    const p = el.closest("p");
+    const sec = p?.closest("section.docx");
+    if (!p || !sec) return;
+    if (!absByPara.has(p)) absByPara.set(p, { sec, items: [] });
+    absByPara.get(p).items.push({ el, d });
+  });
+
+  absByPara.forEach(({ sec, items }, p) => {
+    const s = window.dwbSnap.scaleOf(sec);
+    const sr = sec.getBoundingClientRect();
+    const pr = p.getBoundingClientRect();
+    const pTop = (pr.top - sr.top) / s;
+    const pLeft = (pr.left - sr.left) / s;
+    const pW = pr.width / s;
+    const sheet = window.dwbSnap.sheetAt(sec, pTop);
+    const cs = getComputedStyle(sec);
+    const sheetTop = sheet ? sheet.top : 0;
+    const sheetH = (sheet && sheet.H) || parseFloat(cs.minHeight) || sec.offsetHeight;
+    const padT = (sheet && sheet.pt) || parseFloat(cs.paddingTop) || 0;
+    const padB = (sheet && sheet.pb) || parseFloat(cs.paddingBottom) || 0;
+    const padL = parseFloat(cs.paddingLeft) || 0;
+    const padR = parseFloat(cs.paddingRight) || 0;
+    const pageW = sec.offsetWidth;
+    let paraChanged = false;
+    const placed = items.map(({ el, d }) => {
+      const wrapText = /^wrap(Square|Tight|Through)$/.test(d.w);
+      const wrapTB = d.w === "wrapTopAndBottom";
+      const img = el.querySelector("img, svg");
+      const w = cssLengthPx(el.style.width) || cssLengthPx(img?.style.width) || (img ? img.getBoundingClientRect().width / s : 0);
+      const h = cssLengthPx(el.style.height) || cssLengthPx(img?.style.height) || (img ? img.getBoundingClientRect().height / s : 0);
+      const y = computeY(d, sheetTop, sheetH, padT, padB, h);
+      const x = computeX(d, pageW, padL, padR, w);
+      const nextTop = Math.round((y - pTop) * 100) / 100;
+      const nextLeft = Math.round((x - pLeft) * 100) / 100;
+      const curTop = cssLengthPx(el.style.top) ?? 0;
+      const curLeft = cssLengthPx(el.style.left) ?? 0;
+      if (Math.abs(nextTop - curTop) > 0.5) { el.style.top = `${nextTop}px`; paraChanged = true; n++; }
+      if (Math.abs(nextLeft - curLeft) > 0.5) { el.style.left = `${nextLeft}px`; paraChanged = true; n++; }
+      el.__dwbPageY = y - sheetTop;
+      return { el, d, wrapText, wrapTB, x, y, w, h };
+    });
+    if (paraChanged && placed.some((x) => x.wrapText || x.wrapTB)) {
+      applyAnchorWrapPlaceholders(p, placed, pLeft, pTop, pW);
+    }
+  });
+
   return n;
 }
 

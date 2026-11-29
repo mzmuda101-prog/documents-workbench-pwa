@@ -212,6 +212,8 @@ const dwbUndo = (() => {
     // (też zapis już w toku — klik w ↶ kończy pisanie przez blur tuż przed tym wywołaniem)
     const tbPending = typeof dwbTextbox !== "undefined" ? dwbTextbox.settle?.() : null;
     if (tbPending) await tbPending.catch(() => {});
+    const imgPending = typeof composeUi !== "undefined" ? composeUi.flushImageNudge?.() : null;
+    if (imgPending) await imgPending.catch(() => {});
     const tabPending = typeof dwbTabLeaders !== "undefined" ? dwbTabLeaders.flush?.() : null;
     if (tabPending) await tabPending.catch(() => {});
     const from = direction === "undo" ? undoStack : redoStack;

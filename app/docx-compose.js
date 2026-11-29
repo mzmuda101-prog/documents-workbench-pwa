@@ -2883,7 +2883,7 @@ function composeWrapDrawing(doc, p, box, mode) {
   return anchor;
 }
 
-// op "image": { index, nth, count, action: "size" (widthPct) | "align" (align) | "alt" (descr) | "delete" | "wrap" (wrap) }
+// op "image": { index, nth, count, action: "size" (widthPct) | "align" (align) | "alt" (descr) | "delete" | "wrap" (wrap) | "move" (xPt, yPt, toIndex?) }
 // Obraz akapitu nr nth (jak w podglądzie — docImageTargets; count = ile ich tam jest; bez nth —
 // pierwszy). Dawniej zawsze pierwszy w:drawing akapitu: przy dwóch obrazach zmieniał się nie ten,
 // a pole tekstowe przed obrazem dostawało jego rozmiar / zawijanie. Także z plików z Worda.
@@ -2925,6 +2925,49 @@ function applyImageInXml(xml, edit) {
   } else if (edit.action === "alt") {
     Array.from(box.getElementsByTagNameNS(COMPOSE_NS.wp, "docPr")).forEach((d) => d.setAttribute("descr", String(edit.descr || "")));
     Array.from(box.getElementsByTagNameNS(COMPOSE_NS.pic, "cNvPr")).forEach((d) => d.setAttribute("descr", String(edit.descr || "")));
+  } else if (edit.action === "move") {
+    if (box.localName !== "anchor") return { xml, count: 0 };
+    const xPt = Number(edit.xPt), yPt = Number(edit.yPt);
+    if (!Number.isFinite(xPt) || !Number.isFinite(yPt)) return { xml, count: 0 };
+    const xEmu = Math.round(xPt * 12700);
+    const yEmu = Math.round(yPt * 12700);
+    box.setAttribute("simplePos", "0");
+    Array.from(box.childNodes).forEach((n) => {
+      if (n.nodeType !== 1) return;
+      if (n.localName === "positionH" || n.localName === "positionV" || n.localName === "pctPosHOffset" || n.localName === "pctPosVOffset") {
+        box.removeChild(n);
+      }
+    });
+    const firstEl = Array.from(box.childNodes).find((n) => n.nodeType === 1) || null;
+    let sp = Array.from(box.childNodes).find((n) => n.nodeType === 1 && n.localName === "simplePos");
+    if (!sp) {
+      sp = composeWpEl(doc, "simplePos", { x: 0, y: 0 });
+      box.insertBefore(sp, firstEl);
+    }
+    const insertOrdered = (el) => {
+      const idx = COMPOSE_ANCHOR_ORDER.indexOf(el.localName);
+      const before = Array.from(box.childNodes).find((n) => n.nodeType === 1 && COMPOSE_ANCHOR_ORDER.indexOf(n.localName) > idx) || null;
+      box.insertBefore(el, before);
+    };
+    const ph = composeWpEl(doc, "positionH", { relativeFrom: "page" });
+    ph.appendChild(composeWpEl(doc, "posOffset", null, xEmu));
+    insertOrdered(ph);
+    const pv = composeWpEl(doc, "positionV", { relativeFrom: "page" });
+    pv.appendChild(composeWpEl(doc, "posOffset", null, yEmu));
+    insertOrdered(pv);
+    if (edit.toIndex != null && edit.toIndex !== edit.index && paragraphs[edit.toIndex]) {
+      let run = drawing.parentNode;
+      while (run && run.localName !== "r") run = run.parentNode;
+      if (run) {
+        const bmStart = typeof composeBookmarkBefore === "function" ? composeBookmarkBefore(run) : null;
+        const bmId = bmStart?.getAttributeNS(W_NS, "id");
+        const bmEnd = bmId && run.nextSibling?.nodeType === 1 && run.nextSibling.localName === "bookmarkEnd"
+          && run.nextSibling.getAttributeNS(W_NS, "id") === bmId ? run.nextSibling : null;
+        if (bmStart) paragraphs[edit.toIndex].appendChild(bmStart);
+        paragraphs[edit.toIndex].appendChild(run);
+        if (bmEnd) paragraphs[edit.toIndex].appendChild(bmEnd);
+      }
+    }
   } else if (edit.action === "delete") {
     let run = drawing.parentNode;
     while (run && run.localName !== "r") run = run.parentNode;

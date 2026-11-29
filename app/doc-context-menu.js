@@ -258,16 +258,21 @@ const dwbDocMenu = (() => {
       // recenzja: komentarz pod kursorem i śledzone zmiany w akapicie (review-margin.js)
       commentId: commentAt(r),
       revisions: typeof dwbMargin !== "undefined" && p ? dwbMargin.revisionsAt(p) : [],
-      // obraz w akapicie (też „za tekstem” — tekst leży nad nim i klik go nie łapie; Word: Zaznacz obiekty)
-      image: readOnlyMode ? null : imageAt(point) || p?.querySelector("img") || null, // (p — akapit z kursorem)
+      // obraz w akapicie (też „za tekstem” i zakotwiczony do strony — tekst leży nad nim i klik go nie łapie)
+      image: readOnlyMode ? null : imageAt(point) || p?.querySelector("img") || (p && [...(host()?.querySelectorAll(".dwb-page-anchor") || [])].find((d) => d.__dwbAnchorP === p)?.querySelector("img")) || null,
     };
   }
-  // obraz pod wskazanym miejscem (także pływający pod tekstem innego akapitu)
+  // obraz pod wskazanym miejscem (także pływający pod tekstem innego akapitu lub .dwb-page-anchor z akapitem kotwicy)
   function imageAt(point) {
     if (!point || !Number.isFinite(point.x)) return null;
-    // tylko obraz w akapicie (karta obrazu działa na akapicie); tło zakotwiczone do strony (np. skan z
-    // PDF) leży w podglądzie poza akapitami — bez polecenia, które nic by nie zrobiło
-    return [...(host()?.querySelectorAll("p img") || [])].find((im) => { const b = im.getBoundingClientRect(); return b.width && point.x >= b.left && point.x <= b.right && point.y >= b.top && point.y <= b.bottom; }) || null;
+    const h = host();
+    if (!h) return null;
+    const imgs = [...h.querySelectorAll("p img, .dwb-page-anchor img")].filter((im) => {
+      if (im.closest("p")) return true;
+      const anc = im.closest(".dwb-page-anchor");
+      return !!anc?.__dwbAnchorP?.isConnected && anc.__dwbAnchorP.tagName === "P" && !anc.__dwbAnchorP.closest("td, th, header, footer");
+    });
+    return imgs.find((im) => { const b = im.getBoundingClientRect(); return b.width && point.x >= b.left && point.x <= b.right && point.y >= b.top && point.y <= b.bottom; }) || null;
   }
   function open(point, { viaKeyboard = false } = {}) {
     if (!originalFileBytes) return false;

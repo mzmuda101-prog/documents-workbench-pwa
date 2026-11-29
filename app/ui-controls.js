@@ -207,6 +207,8 @@ async function saveDocument() {
   }
   const tbText = typeof dwbTextbox !== "undefined" ? dwbTextbox.settle?.() : null; // pisanie w polu tekstowym — do pliku
   if (tbText) await tbText.catch(() => {});
+  const imgNudgePending = typeof composeUi !== "undefined" ? composeUi.flushImageNudge?.() : null;
+  if (imgNudgePending) await imgNudgePending.catch(() => {});
   // Uprawnienie PRZED budowaniem pliku: requestPermission wymaga świeżego kliknięcia,
   // a przy dużym dokumencie budowanie trwa — przeglądarka odrzuciłaby pytanie.
   const handle = await ensureWriteAccess();
@@ -274,6 +276,8 @@ async function saveDocumentAs() {
   }
   const tbText = typeof dwbTextbox !== "undefined" ? dwbTextbox.settle?.() : null; // pisanie w polu tekstowym — do pliku
   if (tbText) await tbText.catch(() => {});
+  const imgNudgePending = typeof composeUi !== "undefined" ? composeUi.flushImageNudge?.() : null;
+  if (imgNudgePending) await imgNudgePending.catch(() => {});
   const base = (currentFileName || "document.docx").replace(/\.docx$/i, "");
   // „_edited” tylko przy pliku z dysku (żeby nie nadpisać oryginału) i bez dublowania;
   // dokument nowy / z PDF-a / ze zdjęcia nie ma oryginału — sama nazwa

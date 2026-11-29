@@ -146,7 +146,7 @@ const dwbPageBreaks = (() => {
     range.selectNodeContents(el);
     const rects = [...range.getClientRects()];
     el.querySelectorAll(ATOMS).forEach((a) => {
-      if (a.closest(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-anchor-abs, .dwb-anchor-wrap")) return; // obraz postawiony na kartce nie jest linijką akapitu
+      if (a.closest(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-anchor-abs, .dwb-anchor-wrap, .dwb-anchor-slot")) return; // obraz postawiony na kartce nie jest linijką akapitu
       const r = a.getBoundingClientRect();
       if (r.height > 0 && r.width > 0) rects.push(r);
     });
@@ -743,7 +743,7 @@ const dwbPageBreaks = (() => {
     if (!h) return;
     const on = enabled() && !(typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow());
     rootEl.classList.toggle("page-breaks-on", on);
-    if (!on || docCanvasEl.classList.contains("hidden")) { clear(h); h.querySelectorAll(".dwb-col-break, .dwb-col-fill").forEach((b) => b.remove()); relayoutTextboxes(h); return; }
+    if (!on || docCanvasEl.classList.contains("hidden")) { clear(h); h.querySelectorAll(".dwb-col-break, .dwb-col-fill").forEach((b) => b.remove()); relayoutTextboxes(h); if (typeof relayoutAnchoredDrawings === "function") relayoutAnchoredDrawings(h); return; }
     await ensureKeepInfo();
     if (myRun !== run) return; // w międzyczasie zaczęło się nowsze liczenie
     let page = 1;
@@ -945,6 +945,7 @@ const dwbPageBreaks = (() => {
     });
     splits.forEach(fitSplit);
     relayoutTextboxes(h); // pola tekstowe za swoimi akapitami / na swoich kartkach
+    if (typeof relayoutAnchoredDrawings === "function") relayoutAnchoredDrawings(h); // obrazy zakotwiczone do strony na swoich kartkach
     pageHeadersFooters(h);
     restoreNoteCaret(noteCaret);
     contentMo?.takeRecords();
@@ -1186,7 +1187,7 @@ const dwbPageBreaks = (() => {
     // (ostatnia kartka ma wysokość pełnych stron) — obserwator rozmiaru milczał. Odstęp strony
     // zostawał przy starym akapicie: tekst wjeżdżał pod pas „str. N” albo zostawała pusta dziura
     // (zgłoszenie 2026-10-05). Każda zmiana akapitów → przeliczenie; własne odstępy pomijamy.
-    const ours = (n) => n.nodeType === 1 && n.matches?.(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-page-break, .dwb-page-margin-guide, .dwb-page-repeat, .dwb-page-notes");
+    const ours = (n) => n.nodeType === 1 && n.matches?.(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-page-break, .dwb-page-margin-guide, .dwb-page-repeat, .dwb-page-notes, .dwb-tb-guide, .dwb-snap-gap, .dwb-snap-badge");
     // Raz na zawsze (zgłoszenie 2026-10-06: „przy różnych manewrach coś wjeżdża, jakby nie było
     // układu strony”): obserwujemy rozmiar KAŻDEGO bloku treści kartki (akapit, tabela, obraz).
     // Cokolwiek zmieni wysokość bloku — suwak obrazu, formatowanie, pole formularza, krój, który
@@ -1215,7 +1216,7 @@ const dwbPageBreaks = (() => {
       let content = false;
       for (const r of records) {
         if (r.type === "childList") { if ([...r.addedNodes, ...r.removedNodes].some((n) => !ours(n))) content = true; }
-        else if (!ours(r.target) && !r.target.closest?.(".dwb-page-gap-band, .dwb-page-break, .dwb-page-margin-guide")) content = true; // styl obrazu, tekst
+        else if (!ours(r.target) && !r.target.closest?.(".dwb-page-gap-band, .dwb-page-break, .dwb-page-margin-guide, .dwb-tb-guide, .dwb-snap-gap, .dwb-snap-badge, .is-dragging")) content = true; // styl obrazu, tekst
         if (content) break;
       }
       if (!content) return;

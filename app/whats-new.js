@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.60",
+    pl: [
+      "Swobodne przesuwanie obrazów po stronie i między stronami: każdy obraz w trybie Przyległe, Góra i dół, Za tekstem lub Przed tekstem możesz po zaznaczeniu przeciągać myszą lub palcem oraz precyzyjnie przesuwać strzałkami (1 pt, z Shift 10 pt) — położenie zapisuje się w pliku tak jak w Wordzie i działa też w Podglądzie wydruku. Gdy spróbujesz przeciągnąć obraz „W linii z tekstem”, podpowiedź pozwala jednym kliknięciem przełączyć go na „Przyległe”.",
+      "Ulepszone prowadnice i przyciąganie dla obrazów i pól tekstowych: rozróżnienie linii środka kartki, marginesów i innych obiektów, dyskretne etykiety przyciągania oraz wykrywanie równych odstępów między obiektami (w mm); przytrzymanie Alt wyłącza przyciąganie.",
+    ],
+    en: [
+      "Free image positioning across the page and between pages: any selected floating picture (Square, Top and bottom, Behind text, or In front of text) can now be dragged by mouse or touch and nudged with arrow keys (1 pt, or 10 pt with Shift), saved as standard Word positioning and preserved in Print Preview. Trying to drag an inline picture shows a quick hint with a one-click switch to Square.",
+      "Upgraded snapping guides shared by pictures and text boxes: distinct guide lines for page center, margins, and other objects, subtle snap badges, and equal-spacing detection in mm; hold Alt to disable snapping.",
+    ],
+  },
+  {
     v: "v1.01.59",
     pl: [
       "Płynniejsza wstążka przy bardzo długich dokumentach (100–200 stron): chowanie i wysuwanie wstążki na laptopie nie wymusza już przeliczania stylów i układu całego dokumentu w każdej klatce animacji — w Safari na Macu animacja przyspieszyła nawet 20-krotnie, a w Chrome 4-krotnie.",

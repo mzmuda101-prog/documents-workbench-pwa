@@ -235,8 +235,15 @@ function docImageTargets(host) {
   const out = [];
   const perPara = new Map();
   docParagraphParts(host).forEach(({ part, p, paraIndex }) => {
-    part.querySelectorAll("img").forEach((img) => {
-      if (img.closest("p") !== part) return; // obraz w akapicie zagnieżdżonym (pole tekstowe) liczy jego akapit
+    part.querySelectorAll("img, .dwb-anchor-slot").forEach((node) => {
+      if (node.closest("p") !== part) return; // obraz w akapicie zagnieżdżonym (pole tekstowe) liczy jego akapit
+      let img = node;
+      if (node.classList.contains("dwb-anchor-slot")) {
+        const anchor = node.__dwbAnchorEl;
+        if (!anchor?.isConnected) return;
+        img = anchor.querySelector("img");
+        if (!img) return;
+      }
       const nth = perPara.get(p) || 0;
       perPara.set(p, nth + 1);
       out.push({ img, part, p, paraIndex, nth });

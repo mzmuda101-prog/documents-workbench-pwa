@@ -561,28 +561,10 @@ const dwbTextbox = (() => {
     return div;
   }
 
-  function sectionMetrics(section) {
-    const cs = getComputedStyle(section);
-    return {
-      W: section.offsetWidth, H: section.offsetHeight,
-      pl: parseFloat(cs.paddingLeft) || 0, pr: parseFloat(cs.paddingRight) || 0,
-      pt: parseFloat(cs.paddingTop) || 0, pb: parseFloat(cs.paddingBottom) || 0,
-    };
-  }
-  function scaleOf(el) {
-    return el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth || 1 : 1;
-  }
-  // Kartka, na której leży y (px sekcji bez skali): page-breaks.js stawia w sekcji prowadnice
-  // marginesów, po jednej na stronę (góra i wysokość kartki). Bez nich (jedna strona, granice
-  // wyłączone, Widok mobilny) cała sekcja to jedna kartka → null.
-  function sheetAt(section, y) {
-    let sheet = null;
-    section.querySelectorAll(":scope > .dwb-page-margin-guide").forEach((g) => {
-      const top = parseFloat(g.style.top) || 0;
-      if (top <= y + 1) sheet = { top, H: parseFloat(g.style.height) || 0 };
-    });
-    return sheet;
-  }
+  const snap = () => window.dwbSnap;
+  const sectionMetrics = (section) => snap().sectionMetrics(section);
+  const scaleOf = (el) => snap().scaleOf(el);
+  const sheetAt = (section, y) => snap().sheetAt(section, y);
   function sectionY(section, el) {
     return (el.getBoundingClientRect().top - section.getBoundingClientRect().top) / scaleOf(section);
   }
@@ -699,7 +681,7 @@ const dwbTextbox = (() => {
     let editor = null; // { ta, el, text0, finish }
     let pendingSelect = null; // { index, nth, edit, char }
     let committing = null; // zapis tekstu pola w toku (Cofnij czeka — undo.js)
-    let guides = [];
+    const guideLayer = snap().createGuideLayer();
 
     const inDoc = (el) => !!el && !!docCanvasEl?.contains(el) && !!el.closest(".docx-edit-root");
     const editable = () => typeof readOnlyMode !== "undefined" && !readOnlyMode;
@@ -878,150 +860,21 @@ const dwbTextbox = (() => {
       await edit({ action: "delete", ...id }, null);
     }
 
-    // ── przesuwanie / rozmiar z przyciąganiem ──
-    function clearGuides() { guides.forEach((g) => g.remove()); guides = []; }
-    function showGuides(section, xs, ys, m) {
-      clearGuides();
-      xs.forEach((x) => {
-        const g = document.createElement("div");
-        g.className = "dwb-tb-guide dwb-tb-guide-v";
-        g.style.left = `${x}px`;
-        g.style.height = `${m.H}px`;
-        section.appendChild(g);
-        guides.push(g);
-      });
-      ys.forEach((y) => {
-        const g = document.createElement("div");
-        g.className = "dwb-tb-guide dwb-tb-guide-h";
-        g.style.top = `${y}px`;
-        g.style.width = `${m.W}px`;
-        section.appendChild(g);
-        guides.push(g);
-      });
-    }
-    // Linie do przyciągania na kartce: marginesy, środek, krawędzie innych pól i obrazów,
-    // linijki tekstu (góra i dół wiersza — napis w polu staje „na linii” tekstu obok)
-    // Spód liter (linia bazowa) dla kroju i rozmiaru: zstępniki z metryk kroju (kanwa), jak liczy
-    // przeglądarka prostokąt tekstu (góra = wysokość wydłużeń, dół = linia bazowa + zstępniki)
-    const descents = new Map();
-    function descentOf(cs) {
-      const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-      if (!descents.has(font)) {
-        let d = parseFloat(cs.fontSize) * 0.21;
-        try {
-          const ctx = document.createElement("canvas").getContext("2d");
-          ctx.font = font;
-          const m = ctx.measureText("Hg");
-          if (Number.isFinite(m.fontBoundingBoxDescent)) d = m.fontBoundingBoxDescent;
-        } catch (_) { /* stary silnik — przybliżenie */ }
-        descents.set(font, d);
-      }
-      return descents.get(font);
-    }
-    // Wiersze tekstu w elemencie: { T, B, base, L, R } (px kartki bez skali)
-    function textLines(root, sr, s, limit = 800, own = false) {
-      const out = new Map();
-      const range = document.createRange();
-      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      let n = 0;
-      for (let t = walker.nextNode(); t && n < limit; t = walker.nextNode()) {
-        if (!t.data.trim() || !t.parentElement || t.parentElement.closest(own ? ".ff-glyph, .docx-tab" : ".dwb-tb, .ff-glyph, .docx-tab")) continue;
-        n++;
-        const cs = getComputedStyle(t.parentElement);
-        const desc = descentOf(cs);
-        range.selectNodeContents(t);
-        for (const r of range.getClientRects()) {
-          if (r.height < 4 || r.width < 1) continue;
-          const base = Math.round(((r.bottom - sr.top) / s - desc / 1) * 2) / 2;
-          const T = (r.top - sr.top) / s, B = (r.bottom - sr.top) / s, L = (r.left - sr.left) / s, R = (r.right - sr.left) / s;
-          // jeden wiersz = ta sama linia bazowa w tym samym pasie (kolumna karty) — łączymy fragmenty
-          const key = `${base}|${Math.round(L / 400)}`;
-          const cur = out.get(key);
-          if (cur) { cur.L = Math.min(cur.L, L); cur.R = Math.max(cur.R, R); cur.T = Math.min(cur.T, T); cur.B = Math.max(cur.B, B); }
-          else out.set(key, { T, B, base, L, R });
-        }
-      }
-      return [...out.values()];
-    }
-    // Linie do przyciągania na kartce (jak Affinity / Word): marginesy, środek, krawędzie i środki
-    // innych pól i obrazów, linijki tekstu — linia bazowa (napis w polu staje „w tym samym wierszu”
-    // także przy innym rozmiarze czcionki), lewy i prawy brzeg tekstu. Cel pamięta prostokąt źródła
-    // (src): dalekie obiekty nie przyciągają, bliższe wygrywają przy remisie.
-    function snapTargets(section, self) {
-      const m = sectionMetrics(section);
-      const s = scaleOf(section);
-      const sr = section.getBoundingClientRect();
-      const xs = [m.pl, m.W - m.pr, m.W / 2].map((v) => ({ v }));
-      const ys = [m.pt, m.H - m.pb, m.H / 2].map((v) => ({ v }));
-      const sizes = []; // szerokości innych obiektów (uchwyt: „ta sama szerokość”)
-      section.querySelectorAll(":scope > .dwb-tb, :scope > .dwb-page-anchor, img").forEach((o) => {
-        if (o === self || self.contains(o) || o.closest(".dwb-tb") === self) return;
-        const r = o.getBoundingClientRect();
-        if (!r.width || !r.height || r.width >= sr.width * 0.98) return; // warstwa całej strony nie jest obiektem
-        const src = { L: (r.left - sr.left) / s, T: (r.top - sr.top) / s, R: (r.right - sr.left) / s, B: (r.bottom - sr.top) / s };
-        xs.push({ v: src.L, src }, { v: src.R, src }, { v: (src.L + src.R) / 2, src });
-        ys.push({ v: src.T, src }, { v: src.B, src }, { v: (src.T + src.B) / 2, src });
-        sizes.push({ v: src.R - src.L, src });
-      });
-      const lines = [];
-      section.querySelectorAll(":scope > article").forEach((art) => lines.push(...textLines(art, sr, s)));
-      lines.forEach((l) => {
-        const src = { L: l.L, T: l.T, R: l.R, B: l.B };
-        xs.push({ v: l.L, src, kind: "text" }, { v: l.R, src, kind: "text" });
-      });
-      const bases = lines.map((l) => ({ v: l.base, src: { L: l.L, T: l.T, R: l.R, B: l.B }, kind: "base" }));
-      return { m, xs, ys, bases, lines, sizes };
-    }
+    // ── przesuwanie / rozmiar z przyciąganiem (wspólny silnik window.dwbSnap) ──
+    const clearGuides = () => guideLayer.clear();
+    const snapAxis = (...args) => snap().snapAxis(...args);
+    const sectionAt = (clientY, fallback) => snap().sectionAt(clientY, fallback, docCanvasEl);
+    const anchorParagraphIn = (section, y) => snap().anchorParagraphIn(section, y);
     // Linia bazowa 1. wiersza tekstu pola — od górnej krawędzi pola (px kartki)
     function boxBaseline(el, sr, s) {
       const top = (el.getBoundingClientRect().top - sr.top) / s;
-      const own = textLines(el, sr, s, 4, true).sort((a, b) => a.base - b.base)[0];
+      const own = snap().textLines(el, sr, s, 4, true).sort((a, b) => a.base - b.base)[0];
       if (own) return own.base - top;
       const pd = el.querySelector(".dwb-tb-p");
       const b = el.__tb;
       const cs = pd ? getComputedStyle(pd) : null;
       const lh = cs ? parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.15 : 14;
       return b.inset.t + lh * 0.8;
-    }
-    // Odległość prostokąta źródła od pola (0 = nachodzą) — w pikselach kartki
-    function gapTo(src, box) {
-      if (!src) return 0;
-      const gx = Math.max(0, src.L - box.R, box.L - src.R);
-      const gy = Math.max(0, src.T - box.B, box.T - src.B);
-      return Math.hypot(gx, gy);
-    }
-    // Najlepsze przyciągnięcie jednej osi. features: [{ f, id }] (położenia cech pola), targets: [{ v, src }].
-    // Lepkość: przyciągnięta para trzyma, dopóki odchyłka < 1,8 × tolerancja (bez skakania między
-    // bliskimi liniami). Dalekie źródła (> ⅓ szerokości kartki) pomijane; przy remisie bliższe.
-    function snapAxis(features, targets, tol, box, near, lock) {
-      let best = null;
-      for (const f of features) {
-        for (const tg of targets) {
-          const d = tg.v - f.f;
-          if (Math.abs(d) > tol) continue;
-          const gap = gapTo(tg.src, box);
-          if (gap > near) continue;
-          const score = Math.abs(d) + gap * 0.01;
-          if (!best || score < best.score) best = { d, at: tg.v, id: f.id, v: tg.v, kind: tg.kind, src: tg.src, score };
-        }
-      }
-      if (best) return best; // najbliższe w tolerancji zawsze wygrywa
-      // nic w pobliżu — przy odjeżdżaniu trzymana para jeszcze chwilę trzyma (lepkość)
-      if (lock) {
-        const f = features.find((x) => x.id === lock.id);
-        if (f && Math.abs(lock.v - f.f) <= tol * 1.8) return { d: lock.v - f.f, at: lock.v, id: lock.id, v: lock.v, kind: lock.kind, src: lock.src, held: true };
-      }
-      return null;
-    }
-    function sectionAt(clientY, fallback) {
-      const secs = [...(docCanvasEl?.querySelectorAll(".docx-preview-host section.docx") || [])];
-      let best = fallback, dist = Infinity;
-      secs.forEach((sc) => {
-        const r = sc.getBoundingClientRect();
-        const d = clientY < r.top ? r.top - clientY : clientY > r.bottom ? clientY - r.bottom : 0;
-        if (d < dist) { dist = d; best = sc; }
-      });
-      return best;
     }
 
     let drag = null;
@@ -1102,70 +955,53 @@ const dwbTextbox = (() => {
         if (sec !== el.parentElement) { sec.insertBefore(el, sec.firstChild); drag.targets = null; drag.lock = {}; }
         const s = scaleOf(sec);
         const sr = sec.getBoundingClientRect();
-        if (!drag.targets) { drag.targets = snapTargets(sec, el); drag.base = boxBaseline(el, sr, s); }
-        const { m, xs, ys, bases } = drag.targets;
-        let x = (e.clientX - sr.left) / s - drag.grabX;
-        let y = (e.clientY - sr.top) / s - drag.grabY;
+        const rawX = (e.clientX - sr.left) / s - drag.grabX;
+        const rawY = (e.clientY - sr.top) / s - drag.grabY;
+        const curSheetTop = sheetAt(sec, rawY)?.top ?? null;
+        if (!drag.targets || (drag.targets.sheet?.top ?? null) !== curSheetTop) {
+          drag.targets = snap().collectTargets(sec, el, { yHint: rawY });
+          drag.base = boxBaseline(el, sr, s);
+        }
+        const { m } = drag.targets;
         const w = drag.w0, h = drag.h0;
-        const gx = [], gy = [];
-        if (!e.altKey) {
-          const box = { L: x, R: x + w, T: y, B: y + h };
-          const near = m.W / 3;
-          // poziomo: krawędzie, środek, początek i koniec tekstu pola (po wewnętrznych marginesach)
-          const sx = snapAxis([{ f: x, id: "l" }, { f: x + w, id: "r" }, { f: x + w / 2, id: "c" }, { f: x + b.inset.l, id: "tl" }, { f: x + w - b.inset.r, id: "tr" }], xs, tol, box, near, drag.lock.x);
-          drag.lock.x = sx || null;
-          if (sx) { x += sx.d; gx.push(sx.at); }
-          // pionowo: linia bazowa tekstu pola ↔ linia bazowa wiersza obok (pierwszeństwo przy remisie),
-          // krawędzie i środek pola ↔ marginesy, środek strony, inne obiekty
-          const sb = snapAxis([{ f: y + drag.base, id: "base" }], bases, tol, box, near, drag.lock.y?.id === "base" ? drag.lock.y : null);
-          const se = snapAxis([{ f: y, id: "t" }, { f: y + h, id: "b" }, { f: y + h / 2, id: "m" }], ys, tol, box, near, drag.lock.y && drag.lock.y.id !== "base" ? drag.lock.y : null);
-          // świeże przyciągnięcie wygrywa z trzymanym; między świeżymi — linia bazowa przy remisie
-          const sy = sb && se ? (sb.held && !se.held ? se : se.held && !sb.held ? sb : Math.abs(sb.d) <= Math.abs(se.d) + 0.5 ? sb : se) : sb || se;
-          drag.lock.y = sy || null;
-          if (sy) { y += sy.d; gy.push(sy.at); }
-        } else drag.lock = {};
-        x = Math.max(-w + 8, Math.min(m.W - 8, x));
-        y = Math.max(-h + 8, Math.min(m.H - 8, y));
+        const res = snap().snapMove(
+          { x: rawX, y: rawY, w, h },
+          drag.targets,
+          {
+            tol,
+            near: m.W / 3,
+            lock: drag.lock,
+            extraX: [{ f: rawX + b.inset.l, id: "tl" }, { f: rawX + w - b.inset.r, id: "tr" }],
+            baseY: drag.base,
+            altKey: e.altKey,
+          },
+        );
+        drag.lock = res.lock;
+        const x = Math.max(-w + 8, Math.min(m.W - 8, res.x));
+        const y = Math.max(-h + 8, Math.min(m.H - 8, res.y));
         el.style.left = `${x}px`;
         el.style.top = `${y}px`;
-        showGuides(sec, gx, gy, m);
+        guideLayer.show(sec, { ...res, sheet: drag.targets.sheet }, m);
       } else {
         const sec = el.parentElement;
-        if (!drag.targets) drag.targets = snapTargets(sec, el);
-        const { m, xs, ys, lines, sizes } = drag.targets;
-        let L = drag.x0, T = drag.y0, R = drag.x0 + drag.w0, B = drag.y0 + drag.h0;
+        if (!drag.targets) drag.targets = snap().collectTargets(sec, el, { yHint: drag.y0 });
+        const { m } = drag.targets;
         const hd = drag.handle;
-        const gx = [], gy = [];
-        const box = { L, R, T, B };
-        const near = m.W / 3;
-        const yTargets = [...ys, ...lines.flatMap((l) => [{ v: l.T, src: l }, { v: l.B, src: l }])];
-        const snapY = (v, id) => { const sn = e.altKey ? null : snapAxis([{ f: v, id }], yTargets, tol, box, near, drag.lock[id]); drag.lock[id] = sn || null; if (sn) gy.push(sn.at); return sn ? sn.at : v; };
-        // krawędź w poziomie: linia (krawędź obiektu, brzeg tekstu, margines) albo ta sama szerokość
-        // co inne pole / obraz — wygrywa bliższe (przy remisie szerokość)
-        drag.sameW = null;
-        const sideX = (raw, other, moving) => {
-          if (e.altKey) return raw;
-          const id = `h${moving}`;
-          const sn = snapAxis([{ f: raw, id }], xs, tol, box, near, drag.lock[id]);
-          const width = moving === "e" ? raw - other : other - raw;
-          const sw = snapAxis([{ f: width, id: "w" }], sizes, tol, box, Infinity, drag.lock.w);
-          const useW = sw && (!sn || Math.abs(sw.d) <= Math.abs(sn.d) + 0.25);
-          drag.lock[id] = useW ? null : sn || null;
-          drag.lock.w = useW ? sw : null;
-          if (useW) { drag.sameW = sw.src || null; return moving === "e" ? other + sw.v : other - sw.v; }
-          if (sn) { gx.push(sn.at); return sn.at; }
-          return raw;
-        };
-        if (hd.includes("w")) L = Math.min(R - 12, sideX(drag.x0 + dx / drag.s, R, "w"));
-        if (hd.includes("e")) R = Math.max(L + 12, sideX(drag.x0 + drag.w0 + dx / drag.s, L, "e"));
-        if (hd.includes("n")) { T = Math.min(B - 8, snapY(drag.y0 + dy / drag.s, "hn")); drag.fixedH = true; }
-        if (hd.includes("s")) { B = Math.max(T + 8, snapY(drag.y0 + drag.h0 + dy / drag.s, "hs")); drag.fixedH = true; }
-        if (drag.sameW) gx.push(hd.includes("e") ? R : L, drag.sameW.L, drag.sameW.R); // „tej samej szerokości co…”
-        el.style.left = `${L}px`;
-        el.style.top = `${T}px`;
-        el.style.width = `${R - L}px`;
-        if (drag.fixedH || !b.autoFit) { el.style.height = `${B - T}px`; el.classList.remove("dwb-tb-fit"); }
-        showGuides(sec, gx, gy, m);
+        const res = snap().snapResize(
+          { L: drag.x0, T: drag.y0, R: drag.x0 + drag.w0, B: drag.y0 + drag.h0 },
+          { L: drag.x0 + dx / drag.s, T: drag.y0 + dy / drag.s, R: drag.x0 + drag.w0 + dx / drag.s, B: drag.y0 + drag.h0 + dy / drag.s },
+          hd,
+          drag.targets,
+          { tol, near: m.W / 3, lock: drag.lock, altKey: e.altKey },
+        );
+        drag.lock = res.lock;
+        drag.sameW = res.sameW;
+        if (hd.includes("n") || hd.includes("s")) drag.fixedH = true;
+        el.style.left = `${res.L}px`;
+        el.style.top = `${res.T}px`;
+        el.style.width = `${res.R - res.L}px`;
+        if (drag.fixedH || !b.autoFit) { el.style.height = `${res.B - res.T}px`; el.classList.remove("dwb-tb-fit"); }
+        guideLayer.show(sec, { ...res, sheet: drag.targets.sheet }, m);
       }
     }
     function onPointerUp(e) {
@@ -1252,20 +1088,6 @@ const dwbTextbox = (() => {
       const anchorSheet = sheetAt(sec, sectionY(sec, el.__tbAnchor));
       return (anchorSheet?.top ?? 0) === (sheet?.top ?? 0);
     }
-    // Akapit kotwicy na danej kartce: akapit poza tabelą najbliżej nad polem (Word kotwiczy do
-    // akapitu w pobliżu); w tabeli Word liczyłby położenie od komórki
-    function anchorParagraphIn(section, y) {
-      const ps = [...section.querySelectorAll(":scope > article p")].filter((p) => !p.dataset.dwbCont);
-      const s = scaleOf(section);
-      const sr = section.getBoundingClientRect();
-      const top = (p) => (p.getBoundingClientRect().top - sr.top) / s;
-      const body = ps.filter((p) => !p.closest("td, th"));
-      const pool = body.length ? body : ps;
-      let best = pool[0] || null;
-      pool.forEach((p) => { if (top(p) <= y + 1) best = p; });
-      return best;
-    }
-
     // ── pisanie w polu ──
     function startEdit(el, char = "") {
       if (!el || !editable()) return;
