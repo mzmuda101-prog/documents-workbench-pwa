@@ -202,8 +202,23 @@ const dwbPrint = (() => {
         el.style.display = "none";
         boxes.push({ el: clone, box: flow || el.__dwbPageY == null ? box : { ...box, top: el.__dwbPageY }, flow, page, art: true });
       });
+      // rezerwacje oblewania (Przyległe): w zwykłym układzie float z akapitu 1 opływa też kolejne
+      // akapity pod spodem; po placeAbs (position:absolute = nowy BFC) kolejne akapity tracą float
+      // sąsiada, więc zapamiętujemy geometrię rezerwacji, żeby przenieść jej wycinek do nakładających się <p>.
+      const wrapFloats = [...sec.querySelectorAll(":scope > article > p > .dwb-anchor-wrap:not(.dwb-anchor-wrap-tb)")].map((ph) => {
+        const pcs = getComputedStyle(ph);
+        const side = pcs.float;
+        if (side !== "left" && side !== "right") return null;
+        return {
+          owner: ph.parentElement,
+          side,
+          box: rel(ph, base),
+          ml: parseFloat(pcs.marginLeft) || 0,
+          mr: parseFloat(pcs.marginRight) || 0,
+        };
+      }).filter(Boolean);
       plan.push({
-        S, sec, secH, blocks, heads, footOl, boxes,
+        S, sec, secH, blocks, heads, footOl, boxes, wrapFloats,
         headerV, footerV,
         ols: [...sec.querySelectorAll(":scope > ol")],
         starts,
@@ -255,6 +270,26 @@ const dwbPrint = (() => {
           let el;
           if (!moved.has(b.el)) { el = b.el; moved.add(b.el); } else { el = b.el.cloneNode(true); el.classList.add("pp-dup"); }
           placeAbs(el, b.box);
+          if (el.tagName === "P" && P.wrapFloats.length) {
+            el.querySelectorAll(":scope > .pp-wrap-cont").forEach((x) => x.remove());
+            const extra = [];
+            P.wrapFloats.forEach((wf) => {
+              if (wf.owner === b.el) return;
+              if (b.box.top >= wf.box.bottom - 1 || b.box.bottom <= wf.box.top + 1) return;
+              const needW = wf.side === "right"
+                ? b.box.right - (wf.box.left - wf.ml)
+                : (wf.box.right + wf.mr) - b.box.left;
+              const h = Math.min(b.box.bottom, wf.box.bottom) - Math.max(b.box.top, wf.box.top);
+              if (needW <= 1 || h <= 1) return;
+              const mt = Math.max(0, wf.box.top - b.box.top);
+              const ph = document.createElement("span");
+              ph.className = "dwb-anchor-wrap pp-wrap-cont";
+              ph.setAttribute("aria-hidden", "true");
+              ph.style.cssText = `float:${wf.side};display:block;width:${Math.round(needW * 100) / 100}px;height:${Math.round(h * 100) / 100}px;margin-top:${Math.round(mt * 100) / 100}px;pointer-events:none;`;
+              extra.push(ph);
+            });
+            if (extra.length) el.prepend(...extra);
+          }
           (b.holder === "article" ? art : olClones[b.holder]).appendChild(el);
           if (b.box.left < zone || b.box.right > S.pageW - zone) near = true;
         });

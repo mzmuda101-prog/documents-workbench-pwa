@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.62",
+    pl: [
+      "Oblewanie obrazów „Przyległe” w Podglądzie wydruku: kolejne akapity poniżej obrazu zachowują teraz dokładnie taki sam odstęp i zawijanie wierszy jak w widoku Edycji i w Microsoft Wordzie.",
+    ],
+    en: [
+      "Square-wrapped pictures in Print Preview: subsequent paragraphs beneath a floating picture now preserve the exact same side margin and line wrapping as in Edit view and Microsoft Word.",
+    ],
+  },
+  {
     v: "v1.01.61",
     pl: [
       "Oblewanie tekstu przy przesuwaniu obrazów „Przyległe” i „Góra i dół” w obrębie strony: przeniesienie obrazu wyżej na wcześniejszy akapit przepina jego kotwicę tak jak w Wordzie, więc tekst poprawnie opływa obraz zamiast wchodzić pod niego.",
