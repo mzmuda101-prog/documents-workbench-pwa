@@ -3353,7 +3353,9 @@ const composeUi = (() => {
       sameSheet = (anchorSheet?.top ?? 0) === (sheet?.top ?? 0);
     }
     let toIndex = origIndex;
-    if (!sameSheet) {
+    const mode = wrapModeOf(img);
+    const wrapsText = mode === "square" || mode === "topBottom";
+    if (!sameSheet || wrapsText) {
       const targetP = snap.anchorParagraphIn(sec, y);
       const ti = targetP ? resolveParaIndex(targetP) : -1;
       if (ti >= 0) toIndex = ti;

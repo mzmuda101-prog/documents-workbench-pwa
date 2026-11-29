@@ -1060,7 +1060,9 @@ function applyAnchorWrapPlaceholders(p, placed, pLeft, pTop, pW) {
     const ph = document.createElement("span");
     ph.className = "dwb-anchor-wrap";
     ph.setAttribute("aria-hidden", "true");
-    ph.style.cssText = `float:${right ? "right" : "left"};display:block;width:${o.w}px;height:${o.h}px;margin-top:${Math.round((o.y - pTop) * 100) / 100}px;`
+    const topOff = Math.max(0, Math.round((o.y - pTop) * 100) / 100);
+    const hVis = Math.max(0, Math.round((o.y < pTop ? o.y + o.h - pTop : o.h) * 100) / 100);
+    ph.style.cssText = `float:${right ? "right" : "left"};display:block;width:${o.w}px;height:${hVis}px;margin-top:${topOff}px;`
       + (right ? `margin-right:${Math.max(0, gap)}px;margin-left:${cssLengthPx(o.d.dl) ?? 12}px;` : `margin-left:${Math.max(0, gap)}px;margin-right:${cssLengthPx(o.d.dr) ?? 12}px;`);
     return ph;
   };

@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.61",
+    pl: [
+      "Oblewanie tekstu przy przesuwaniu obrazów „Przyległe” i „Góra i dół” w obrębie strony: przeniesienie obrazu wyżej na wcześniejszy akapit przepina jego kotwicę tak jak w Wordzie, więc tekst poprawnie opływa obraz zamiast wchodzić pod niego.",
+      "Czytelniejsze menu „Zawijanie tekstu”: opisy trybów nie ucinają się już wielokropkiem i mieszczą się w całości również na wąskich ekranach.",
+    ],
+    en: [
+      "Text wrapping when dragging Square and Top and bottom pictures within the same page: moving a picture up onto an earlier paragraph now re-anchors it like Word, so surrounding text flows cleanly around the picture instead of slipping underneath.",
+      "Cleaner Text wrapping menu: wrap descriptions are more concise and no longer get clipped with an ellipsis.",
+    ],
+  },
+  {
     v: "v1.01.60",
     pl: [
       "Swobodne przesuwanie obrazów po stronie i między stronami: każdy obraz w trybie Przyległe, Góra i dół, Za tekstem lub Przed tekstem możesz po zaznaczeniu przeciągać myszą lub palcem oraz precyzyjnie przesuwać strzałkami (1 pt, z Shift 10 pt) — położenie zapisuje się w pliku tak jak w Wordzie i działa też w Podglądzie wydruku. Gdy spróbujesz przeciągnąć obraz „W linii z tekstem”, podpowiedź pozwala jednym kliknięciem przełączyć go na „Przyległe”.",

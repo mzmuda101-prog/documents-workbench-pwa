@@ -217,6 +217,10 @@ async function readAnchors(page) {
     await selectImg(0);
     await page.click(".image-card .ic-wrap");
     await page.waitForSelector(".compose-pop-wrap");
+    if (mode === "front") {
+      const clipped = await page.evaluate(() => [...document.querySelectorAll(".compose-pop-wrap .compose-item-desc")].filter((d) => d.scrollWidth > d.clientWidth + 1).map((d) => d.textContent));
+      check("menu Zawijanie tekstu: zaden opis nie jest uciety", clipped.length === 0, JSON.stringify(clipped));
+    }
     await page.click(`.compose-pop-wrap [data-wrap="${mode}"]`);
     await idle(page);
   };
