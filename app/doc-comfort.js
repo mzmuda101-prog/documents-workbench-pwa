@@ -114,7 +114,7 @@ const dwbComfort = (() => {
     return tag === "input" || tag === "textarea" || tag === "select" || (el?.isContentEditable && !docCanvasEl?.contains(el));
   }
   document.addEventListener("keydown", (e) => {
-    if (!readOnlyMode || !originalFileBytes || e.isComposing || e.defaultPrevented) return;
+    if (!readOnlyMode || !originalFileBytes || currentFileType === "pdf" || e.isComposing || e.defaultPrevented) return;
     if (e.key === "Escape") { hideReadHint(); return; }
     if (!PRINTABLE(e) && e.key !== "Enter" && e.key !== "Backspace" && e.key !== "Delete") return;
     if (e.altKey && !PRINTABLE(e)) return;

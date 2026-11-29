@@ -205,6 +205,10 @@ async function saveDocument() {
     toast(t("noFileToSave"), "warning");
     return;
   }
+  if (currentFileType === "pdf") {
+    downloadBlob(new Blob([originalFileBytes], { type: "application/pdf" }), currentFileName || "dokument.pdf");
+    return;
+  }
   const tbText = typeof dwbTextbox !== "undefined" ? dwbTextbox.settle?.() : null; // pisanie w polu tekstowym — do pliku
   if (tbText) await tbText.catch(() => {});
   const imgNudgePending = typeof composeUi !== "undefined" ? composeUi.flushImageNudge?.() : null;
@@ -272,6 +276,10 @@ async function withSavedFile(write) {
 async function saveDocumentAs() {
   if (!originalFileBytes) {
     toast(t("noFileToSave"), "warning");
+    return;
+  }
+  if (currentFileType === "pdf") {
+    downloadBlob(new Blob([originalFileBytes], { type: "application/pdf" }), currentFileName || "dokument.pdf");
     return;
   }
   const tbText = typeof dwbTextbox !== "undefined" ? dwbTextbox.settle?.() : null; // pisanie w polu tekstowym — do pliku

@@ -74,7 +74,7 @@ const fileFields = (page) => page.evaluate(async () => {
 async function run() {
   const browser = await pw[ENGINE].launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
-  await context.addInitScript(() => sessionStorage.setItem("introPlayed", "true"));
+  await context.addInitScript(() => { sessionStorage.setItem("introPlayed", "true"); localStorage.setItem("dwb-pdf-open-mode-v1", "convert"); });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));

@@ -48,6 +48,7 @@ async function run() {
   const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1600, height: 2600 }, deviceScaleFactor: 1 }); // cała kartka A4 mieści się w polu dokumentu
   await context.addInitScript(() => {
     sessionStorage.setItem("introPlayed", "true");
+    try { localStorage.setItem("dwb-pdf-open-mode-v1", "convert"); } catch (_) { /* nic */ }
     try { localStorage.setItem("dwb-page-breaks-v1", "0"); } catch (_) { /* nic */ }
     // wyróżnienie pól formularza (ramki, tło) to interfejs jak znaczniki granic stron — na wydruku znika
     try { localStorage.setItem("dwb.forms.shade", "0"); } catch (_) { /* nic */ }

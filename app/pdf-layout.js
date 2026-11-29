@@ -1372,9 +1372,11 @@
   }
 
   // ---------------------------------------------------------------- cięcie XY (kolumny, karty)
+  const isInlineAtom = (a) => a.type === "text" || a.type === "math";
+
   function rowsCount(atoms) {
-    const ys = clusterValues(atoms.filter((a) => a.type === "text").map((a) => a.y), 2);
-    return ys.length + atoms.filter((a) => a.type !== "text").length * 2;
+    const ys = clusterValues(atoms.filter(isInlineAtom).map((a) => a.y), 2);
+    return ys.length + atoms.filter((a) => !isInlineAtom(a)).length * 2;
   }
 
   // Brzeg obrazu może lekko zachodzić na tekst obok (karty: mapka przykrywa końcówki wierszy
@@ -1395,14 +1397,14 @@
 
   function xyCut(atoms, depth = 0) {
     if (atoms.length <= 1 || depth > 400) return { type: "flow", atoms };
-    const sizes = atoms.filter((a) => a.type === "text").map((a) => a.size);
+    const sizes = atoms.filter(isInlineAtom).map((a) => a.size);
     const ms = median(sizes) || 10;
     // pionowe cięcie: kolumny/karty obok siebie
     let bestV = null;
     for (const g of projectionGaps(atoms, "x")) {
       const left = atoms.filter((a) => xSpan(a)[1] <= g.at), right = atoms.filter((a) => xSpan(a)[0] >= g.at);
       // Obok obrazu/tabeli wystarczy styk (obraz i tak „wcięty”) i jeden wiersz tekstu.
-      const lObj = left.some((a) => a.type !== "text"), rObj = right.some((a) => a.type !== "text");
+      const lObj = left.some((a) => !isInlineAtom(a)), rObj = right.some((a) => !isInlineAtom(a));
       const minGap = lObj || rObj ? 0.5 : Math.max(ms * 1.4, 10);
       if (g.size < minGap) continue;
       const okL = rowsCount(left) >= 2 || (rObj && left.length > 0) || lObj;
@@ -1431,7 +1433,7 @@
   // kolumny — cięcie dawało najpierw wszystkie nazwy, potem wszystkie ceny. Dwie kolumny
   // artykułu (nawet z liniami bazowymi na jednej siatce) mają podobne szerokości — zostają.
   function labelValueRows(left, right, ms) {
-    if (left.some((a) => a.type !== "text") || right.some((a) => a.type !== "text")) return false;
+    if (left.some((a) => !isInlineAtom(a)) || right.some((a) => !isInlineAtom(a))) return false;
     const tol = Math.max(1, ms * 0.35);
     const rowsOf = (side) => clusterValues(side.map((a) => a.y), tol).map((y) => {
       const on = side.filter((a) => Math.abs(a.y - y) <= tol);
@@ -1524,10 +1526,45 @@
     };
     for (let p = 0; p < line.parts.length; p++) {
       const part = line.parts[p];
+      if (part.type === "math") {
+        if (p > 0) {
+          const prevPart = line.parts[p - 1];
+          const gap = part.x0 - prevPart.x1;
+          const prevGlyph = prevPart.glyphs?.[prevPart.glyphs.length - 1];
+          // mały odstęp w zdaniu („Oblicz <wzór>”) → spacja, większy („(a)   <wzór>”) → tabulator
+          if (prevPart.type === "text" && prevGlyph && gap < Math.max(part.size || 10, prevPart.size || 10) * 0.75) {
+            pushText(prevGlyph, " ");
+          } else {
+            toks.push({ type: "tab", pos: part.x0 - regionX0, leader: null, align: "left", startX: part.x0, endX: part.x1 });
+          }
+          prev = null;
+        }
+        const mtok = {
+          type: "math",
+          mathKey: part.mathKey,
+          region: part.region,
+          w: Math.max(1, part.x1 - part.x0),
+          h: Math.max(1, part.bottom - part.top),
+          baselineOffset: Math.max(0, part.bottom - part.y),
+          alt: part.alt || "",
+          size: part.size || line.size || 11,
+        };
+        if (part.region) part.region.tokens.push(mtok);
+        toks.push(mtok);
+        prev = null;
+        continue;
+      }
       let glyphs = part.glyphs;
       if (p > 0) {
-        // przerwa między kawałkami = tabulator do pozycji kawałka
-        toks.push({ type: "tab", pos: part.x0 - regionX0, leader: null, align: "left", startX: part.x0, endX: part.x1 });
+        const prevPart = line.parts[p - 1];
+        const gap = part.x0 - prevPart.x1;
+        // tekst tuż za wzorem w tym samym zdaniu („<wzór> dla x > 0”) → zwykła spacja zamiast tabulatora
+        if (prevPart.type === "math" && glyphs.length && gap < Math.max(part.size || 10, prevPart.size || 10) * 0.9) {
+          pushText(glyphs[0], " ");
+        } else {
+          // przerwa między kawałkami = tabulator do pozycji kawałka
+          toks.push({ type: "tab", pos: part.x0 - regionX0, leader: null, align: "left", startX: part.x0, endX: part.x1 });
+        }
         prev = null;
       }
       // Odstępy między słowami w tym kawałku (od końca litery do początku następnego słowa).
@@ -1680,6 +1717,7 @@
 
   function lineStartsList(line) {
     const first = line.parts[0];
+    if (!first || first.type !== "text") return null;
     const gl = first.glyphs.filter((g) => !g.isSpace);
     if (!gl.length) return null;
     // znacznik = pierwsze „słowo”, po nim przerwa ≥ 0,3 em albo tabulator
@@ -1690,15 +1728,20 @@
       k++;
       if (word.length > 6) break;
     }
-    const after = k < gl.length ? gl[k] : line.parts[1]?.glyphs?.find((g) => !g.isSpace);
+    const after = k < gl.length
+      ? gl[k]
+      : line.parts[1]?.type === "math"
+        ? { x: line.parts[1].x0, u: "" }
+        : line.parts[1]?.glyphs?.find((g) => !g.isSpace);
     if (!after) return null;
     const gap = after.x - gl[k - 1].x1;
     // „o”, „-”, „*” jako punktor tylko z wyraźnym odstępem (inaczej to zwykłe słowo: „o tym”)
     const weak = /^[o\-*]$/.test(word);
     // „§” z liczbą („§ 1.”, „§ 12a”) to numer paragrafu, nie punktor (kwadracik Wingdings bywa „§”)
     if (word === "§" && /\d/.test(after.u)) return null;
+    const minGap = line.parts[1]?.type === "math" ? gl[0].size * 0.14 : gl[0].size * 0.25;
     if (BULLET_RE.test(word) && gap > gl[0].size * (weak ? 0.45 : 0.2)) return { kind: "bullet", marker: word, textX: after.x, markerX: gl[0].x, markerX1: gl[k - 1].x1 };
-    if (NUMBER_RE.test(word) && gap > gl[0].size * 0.25) return { kind: "number", marker: word, textX: after.x, markerX: gl[0].x, markerX1: gl[k - 1].x1 };
+    if (NUMBER_RE.test(word) && gap > minGap) return { kind: "number", marker: word, textX: after.x, markerX: gl[0].x, markerX1: gl[k - 1].x1 };
     return null;
   }
 
@@ -1707,8 +1750,8 @@
    * box = { x0, x1, top } granice obszaru.
    */
   function flowBlocks(atoms, box) {
-    const textFrags = atoms.filter((a) => a.type === "text");
-    const others = atoms.filter((a) => a.type !== "text");
+    const textFrags = atoms.filter(isInlineAtom);
+    const others = atoms.filter((a) => !isInlineAtom(a));
     const lines = linesFromFrags(textFrags);
     const items = [
       ...lines.map((l) => ({ kind: "line", top: l.top, bottom: l.bottom, line: l })),
@@ -1761,6 +1804,7 @@
     const prev = para.lines[para.lines.length - 1];
     if (l.rotated || prev.rotated) return false;
     if (l.list) return false;
+    if (prev.parts.some((p) => p.type === "math") || l.parts.some((p) => p.type === "math")) return false;
     if (prev.parts.length > 1 || l.parts.length > 1) return false; // wiersze z tabulatorami osobno
     if (prev.parts.some((p) => p.fromField) || l.parts.some((p) => p.fromField)) return false; // wiersze pola formularza
     // skan po OCR: łączymy tylko wiersze z tego samego akapitu wg rozpoznawania
@@ -1905,7 +1949,7 @@
         // wiersz bez spacji (np. jedno słowo) — zostaw do lewej
         if (body.every((l) => !l.tokens.some((t) => t.type === "text" && / /.test(t.text)))) align = "left";
       } else if (lines.every((l) => Math.abs(l.x1 - rights[0]) < tol) && !leftsAligned) align = "right";
-    } else if (!first.tokens.some((t) => t.type === "tab")) {
+    } else if (!first.list && !first.tokens.some((t) => t.type === "tab")) {
       const c = (first.x0 + first.x1) / 2;
       const bc = (box.x0 + box.x1) / 2;
       const nearLeft = first.x0 - box.x0 < size * 1.5;
@@ -2051,6 +2095,7 @@
     for (const s of tabs.sort((a, b) => a.pos - b.pos)) {
       if (!dedupTabs.some((d) => Math.abs(d.pos - s.pos) < 1.5)) dedupTabs.push(s);
     }
+    const hasMath = tokens.some((t) => t.type === "math");
     return {
       type: "para",
       tokens,
@@ -2072,6 +2117,7 @@
       listMarker: list ? list.marker : null, // pdf-convert.js robi z tego prawdziwą listę Worda
       listSuff,
       rotated: first.rotated,
+      hasMath,
     };
   }
 
@@ -2326,6 +2372,563 @@
     return used;
   }
 
+  // ---------------------------------------------------------------- wzory matematyczne 2D
+  // Wykrywanie dwuwymiarowych wzorów (ułamki z kreską ułamkową, pierwiastki z kreską nad
+  // wyrażeniem, granice/sumy/całki ze wskaźnikami pod/nad operatorem, wysokie nawiasy z krojów
+  // rozszerzeń matematycznych). Zwykły tekst i oznaczenia podpunktów („1.”, „(a)”) zostają
+  // edytowalnym tekstem Worda, a sam wzór trafia do wiersza jako ostry obrazek inline (PNG) z
+  // tekstem alternatywnym (ALT) i wyrównaniem do linii bazowej — kreski ułamkowe znikają z tła.
+  const MATH_FONT_RE = /math|cmmi|cmsy|cmex|lmmi|lmsy|lmex|msam|msbm|eufr|eufm|eurm|eusb|stix|asana|xits|texgyre.*math|cambria.*math|latinmodern.*math|katex|mt.?extra|mathematica|esint|stmary|wasy|dsrom/i;
+  const MATH_EXT_RE = /mathextension|cmex|lmex|katex_size|stix.*size/i;
+  const MATH_OP_CH_RE = /^[√∑∏∫∮∬∭⋃⋂⋁⋀⨁⨂→←↔⇒⇐⇔∞≤≥≠≈≡∼∝±∓·×÷∂∇∆∈∉⊂⊃⊆⊇∪∩∀∃∅¬∧∨−]$/u;
+  const MATH_WORD_RE = /^(lim|limsup|liminf|sup|inf|max|min|argmax|argmin|log|ln|lg|exp|sin|cos|tan|tg|ctg|cot|sec|csc|arcsin|arccos|arctan|arctg|arcctg|sinh|cosh|tanh|ctgh|det|dim|ker|deg|gcd|lcm|mod|sgn|arg|Re|Im|rank|tr|diag|span|const)$/;
+  const STACK_WORD_RE = /^(lim|limsup|liminf|sup|inf|max|min|argmax|argmin)$/;
+  const BIG_OP_RE = /^[∑∏∫∮∬∭⋃⋂⋁⋀⨁⨂]$/u;
+  const LIST_BARRIER_RE = /^(\(?\d{1,3}[.)]|\(?[a-zA-Z][.)]|[IVXLC]{1,5}[.)]|[•▪■●○◦‣⁃])$/;
+  const PROSE_CONN_RE = /^(nr|w|z|a|i|o|u|na|do|po|od|za|we|ze|ku|by|to|of|in|on|at|as|is|or|an|if|be|it|no|so|up|vs)$/i;
+
+  function isMathFont(g) {
+    return MATH_FONT_RE.test(g.font?.raw || "");
+  }
+  function isMathExtFont(g) {
+    return MATH_EXT_RE.test(g.font?.raw || "");
+  }
+
+  function buildMathAlt(glyphs, hSegs) {
+    const ns = glyphs.filter((g) => !g.isSpace && g.u);
+    if (!ns.length) return "Wzór matematyczny";
+    // Czytelny tekst alternatywny: grupuj znaki na wspólnej linii bazowej, żeby „lim” nie
+    // przeplatało się z podpisem „n→∞” („n l → im ∞”).
+    const textOf = (arr) => {
+      if (!arr.length) return "";
+      const rows = [];
+      for (const g of arr.slice().sort((a, b) => a.y - b.y || a.x - b.x)) {
+        const row = rows.find((r) => Math.abs(r.y - g.y) <= Math.max(2, Math.min(r.size, g.size) * 0.35));
+        if (row) {
+          row.glyphs.push(g);
+          row.x0 = Math.min(row.x0, g.x);
+          row.x1 = Math.max(row.x1, g.x1);
+          row.size = Math.max(row.size, g.size);
+        } else {
+          rows.push({ y: g.y, size: g.size, x0: g.x, x1: g.x1, glyphs: [g] });
+        }
+      }
+      // posortuj pasy od lewej (główny wiersz przed jego mniejszym podpisem pod spodem)
+      rows.sort((a, b) => (Math.abs(a.x0 - b.x0) < 12 ? a.y - b.y : a.x0 - b.x0));
+      const parts = rows.map((r) => {
+        const s = r.glyphs.slice().sort((a, b) => a.x - b.x);
+        let out = "";
+        for (let i = 0; i < s.length; i++) {
+          if (i > 0 && s[i].x - s[i - 1].x1 > Math.max(s[i - 1].size, s[i].size) * 0.32) out += " ";
+          out += s[i].u;
+        }
+        return out.trim();
+      });
+      return parts.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+    };
+    const fracBars = hSegs.filter((s) => !ns.some((g) => g.u === "√" && g.x1 >= s.x0 - 4 && g.x1 <= s.x0 + 4 && g.y >= s.y - 2 && g.y <= s.y + 18));
+    if (fracBars.length === 1) {
+      const b = fracBars[0];
+      const left = ns.filter((g) => g.x1 <= b.x0 + 1);
+      const right = ns.filter((g) => g.x >= b.x1 - 1);
+      const mid = ns.filter((g) => g.x1 > b.x0 + 1 && g.x < b.x1 - 1);
+      const num = mid.filter((g) => g.y < b.y);
+      const den = mid.filter((g) => g.y >= b.y);
+      if (num.length && den.length) {
+        return [textOf(left), `(${textOf(num)}) / (${textOf(den)})`, textOf(right)].filter(Boolean).join(" ").slice(0, 240);
+      }
+    }
+    return textOf(ns).slice(0, 240) || "Wzór matematyczny";
+  }
+
+  function detectMathFormulas(frags, tables, leftovers, raw, W, H) {
+    const empty = { frags, hSegs: leftovers.hSegs, vSegs: leftovers.vSegs, usedGraphics: new Set(), regions: [] };
+    if (!frags.length) return empty;
+    const inTable = (x, y) => tables.some((t) => x >= t.x0 - 1 && x <= t.x1 + 1 && y >= t.y0 - 1 && y <= t.y1 + 1);
+    const pool = [];
+    const fragOf = new Map();
+    for (const f of frags) {
+      if (f.type !== "text" || f.rotated || f.fromField) continue;
+      if (inTable((f.x0 + f.x1) / 2, (f.top + f.bottom) / 2)) continue;
+      for (const g of f.glyphs) {
+        if (g.invisible || g.isSpace || !g.u) continue;
+        pool.push(g);
+        fragOf.set(g, f);
+      }
+    }
+    if (pool.length < 2) return empty;
+    const hPool = (leftovers.hSegs || []).filter((s) => s.w <= 1.8 && s.x1 - s.x0 >= 2.5 && s.x1 - s.x0 < W * 0.72 && !inTable((s.x0 + s.x1) / 2, s.y));
+    const hasExt = pool.some((g) => isMathExtFont(g) || BIG_OP_RE.test(g.u));
+    const hasStackHint = pool.some((g) => g.u === "→" || g.u === "∞" || g.u === "√" || isMathFont(g));
+    if (!hPool.length && !hasExt && !hasStackHint) return empty;
+
+    const bodySize = median(pool.map((g) => g.size)) || 11;
+
+    // 1) Wstępne wyznaczenie pasm kresek (ułamki/pierwiastki), żeby nie oznaczyć licznika/mianownika jako prozy
+    const nearAnyBar = (g) => hPool.some((s) => overlap1d(g.x, g.x1, s.x0 - 2, s.x1 + 2) > 0 && Math.abs(g.y - s.y) <= 18);
+
+    // 2) Bariery: oznaczenia podpunktów („1.”, „(a)”) i zwykłe słowa tekstu — nigdy nie wchłaniamy ich do wzoru
+    const barrier = new Map(); // glyph -> "list" | "prose"
+    const sortedByRow = pool.slice().sort((a, b) => a.y - b.y || a.x - b.x);
+    const rowBands = [];
+    for (const g of sortedByRow) {
+      const last = rowBands[rowBands.length - 1];
+      if (last && Math.abs(last.y - g.y) <= Math.min(last.size, g.size) * 0.25) {
+        last.glyphs.push(g);
+      } else {
+        rowBands.push({ y: g.y, size: g.size, glyphs: [g] });
+      }
+    }
+    for (const row of rowBands) {
+      row.glyphs.sort((a, b) => a.x - b.x);
+      // słowa na jednej linii bazowej
+      const words = [];
+      for (const g of row.glyphs) {
+        const last = words[words.length - 1];
+        const gap = last ? g.x - last.x1 : Infinity;
+        if (last && gap <= Math.max(last.size, g.size) * 0.25 && !isMathExtFont(g) && !isMathExtFont(last.glyphs[0])) {
+          last.glyphs.push(g);
+          last.x1 = Math.max(last.x1, g.x1);
+          last.size = Math.max(last.size, g.size);
+        } else {
+          words.push({ glyphs: [g], x0: g.x, x1: g.x1, size: g.size, text: "" });
+        }
+      }
+      for (const w of words) w.text = w.glyphs.map((g) => g.u).join("");
+      for (let wi = 0; wi < words.length; wi++) {
+        const w = words[wi];
+        const hasMath = w.glyphs.some((g) => isMathFont(g) || MATH_OP_CH_RE.test(g.u));
+        const inBar = w.glyphs.some(nearAnyBar);
+        // oznaczenie listy na lewym skraju wiersza: „(a)”, „1.”, „a)”
+        if (wi === 0 && !hasMath && !inBar && LIST_BARRIER_RE.test(w.text)) {
+          // sprawdź, czy nie ma innego znaku na lewo na podobnej wysokości (np. z innego pasma)
+          const anyLeft = pool.some((o) => !w.glyphs.includes(o) && Math.abs(o.y - row.y) < w.size * 0.6 && o.x1 < w.x0 && w.x0 - o.x1 < 36);
+          const nextW = words[wi + 1];
+          const gapAfter = nextW ? nextW.x0 - w.x1 : Infinity;
+          if (!anyLeft && gapAfter >= w.size * 0.25) {
+            for (const g of w.glyphs) barrier.set(g, "list");
+            continue;
+          }
+        }
+        // słowo prozy: ≥3 litery poza krojami matematycznymi i poza listą nazw funkcji (lim, log, sin…)
+        // Nie wyłączamy tej bariery przy kreskach — dzięki temu podkreślone słowo w akapicie
+        // wielowierszowym albo linia między akapitami nigdy nie udaje kreski ułamkowej!
+        const core = w.text.replace(/^[(["„]+|[:.,;!?)\]"”]+$/g, "");
+        const letters = (core.match(/\p{L}/gu) || []).length;
+        if (!hasMath && !/[=<>+\/]|->/.test(core) && letters >= 3 && !MATH_WORD_RE.test(core)) {
+          for (const g of w.glyphs) barrier.set(g, "prose");
+        }
+      }
+      // propaguj barierę prozy na krótkie spójniki/liczby stojące tuż obok prozy („Zestaw nr 1”)
+      for (let pass = 0; pass < 2; pass++) {
+        for (let wi = 0; wi < words.length; wi++) {
+          const w = words[wi];
+          if (w.glyphs.some((g) => barrier.has(g) || isMathFont(g) || MATH_OP_CH_RE.test(g.u))) continue;
+          if (w.glyphs.some(nearAnyBar)) continue;
+          const core = w.text.replace(/^[(["„]+|[:.,;!?)\]"”]+$/g, "");
+          if (MATH_WORD_RE.test(core)) continue;
+          if (!PROSE_CONN_RE.test(core) && !/^\d{1,4}$/.test(core)) continue;
+          const prevW = words[wi - 1], nextW = words[wi + 1];
+          const adjPrev = prevW && prevW.glyphs.some((g) => barrier.get(g) === "prose") && w.x0 - prevW.x1 <= w.size * 1.1;
+          const adjNext = nextW && nextW.glyphs.some((g) => barrier.get(g) === "prose") && nextW.x0 - w.x1 <= w.size * 1.1;
+          if (adjPrev || adjNext) for (const g of w.glyphs) barrier.set(g, "prose");
+        }
+      }
+    }
+
+    const isFree = (g) => !barrier.has(g);
+
+    // 3) Ziarna wzorów 2D
+    const seeds = [];
+    const usedH = new Set();
+
+    // 3a) Pierwiastki: pozioma kreska + znak √ przy jej lewym końcu + podpierwiastek pod kreską
+    const glyphTop = (g) => (g.u === "√" || isMathExtFont(g) ? g.y - 1 : g.y - g.asc);
+    for (const s of hPool) {
+      const rad = pool.find((g) =>
+        isFree(g) && g.u === "√" && g.x1 >= s.x0 - 3.5 && g.x1 <= s.x0 + 4.5
+        && (Math.abs(g.y - s.y) <= 3.5 || Math.abs((g.y - g.asc) - s.y) <= 3.5));
+      if (!rad) continue;
+      const under = pool.filter((g) =>
+        isFree(g) && g !== rad && overlap1d(g.x, g.x1, s.x0 - 1.5, s.x1 + 1.5) > 0
+        && g.y > s.y + 1.5 && g.y <= s.y + Math.max(14, rad.size * 1.25) && glyphTop(g) <= s.y + Math.max(10, rad.size * 0.95));
+      if (!under.length) continue;
+      // stopień pierwiastka (mała cyfra/litera nad haczykiem √: ∛, ∜)
+      const mainUnderSize = Math.max(...under.map((g) => g.size));
+      const mainUnderY = median(under.filter((g) => g.size >= mainUnderSize * 0.85).map((g) => g.y));
+      const rootIdx = pool.filter((g) =>
+        isFree(g) && g !== rad && !under.includes(g) && g.size <= rad.size * 0.8 && g.x >= rad.x - 3 && g.x1 <= s.x0 + 3 && g.y >= s.y - 3 && g.y <= mainUnderY - 1);
+      usedH.add(s);
+      seeds.push({ kind: "radical", glyphs: new Set([rad, ...under, ...rootIdx]), hSegs: new Set([s]), mainY: mainUnderY, mainSize: mainUnderSize });
+    }
+
+    // 3b) Kreski ułamkowe: cienka pozioma linia ze znakami ściśle nad nią i ściśle pod nią
+    for (const s of hPool) {
+      if (usedH.has(s)) continue;
+      const len = s.x1 - s.x0;
+      if (len < 3.5) continue;
+      // kandydaci bezpośrednio nad i pod kreską (w pasie X kreski, bez sięgania do sąsiedniego wiersza zadań)
+      const aboveRaw = pool.filter((g) => overlap1d(g.x, g.x1, s.x0 - 2.5, s.x1 + 2.5) > 0 && g.y < s.y - 0.5 && g.y >= s.y - 18);
+      const belowRaw = pool.filter((g) => overlap1d(g.x, g.x1, s.x0 - 2.5, s.x1 + 2.5) > 0 && g.y > s.y + 2.5 && glyphTop(g) <= s.y + 14);
+      if (!aboveRaw.length || !belowRaw.length) continue;
+      const closestAboveY = Math.max(...aboveRaw.map((g) => g.y));
+      const closestBelowTop = Math.min(...belowRaw.map((g) => g.y - g.asc));
+      const numBase = aboveRaw.filter((g) => Math.abs(g.y - closestAboveY) <= 4.5);
+      // mianownik: wybieramy główną linię bazową tuż pod kreską (nie sam haczyk √ albo indeks stopnia pierwiastka)
+      const belowMain = belowRaw.filter((g) => g.u !== "√" && g.y > s.y + 4);
+      const denBaseY = belowMain.length ? Math.min(...belowMain.map((g) => g.y)) : Math.min(...belowRaw.map((g) => g.y));
+      const denBase = belowRaw.filter((g) => Math.abs(g.y - denBaseY) <= 4.5);
+      // odrzuć linie oddzielające zwykłe akapity prozy albo podkreślenia bezpośrednio pod prozą
+      if (numBase.some((g) => barrier.get(g) === "prose") || denBase.some((g) => barrier.get(g) === "prose")) continue;
+      const numSz = Math.max(...numBase.map((g) => g.size));
+      const denSz = Math.max(...denBase.map((g) => g.size));
+      if (s.y - closestAboveY > Math.max(14, numSz * 1.4)) continue;
+      if (closestBelowTop - s.y > Math.max(10, denSz * 0.95)) continue;
+      // zbierz wyłącznie licznik (w pasie tuż nad kreską) i mianownik (tuż pod kreską) wraz z
+      // ich wykładnikami/indeksami i pierwiastkami — bez wspinania się w sąsiednie wiersze zadań!
+      const num = aboveRaw.filter((g) => isFree(g) && g.y >= closestAboveY - numSz * 0.95 && g.y <= s.y - 0.5);
+      const den = belowRaw.filter((g) => isFree(g) && g.y >= s.y + 0.5 && g.y <= denBaseY + denSz * 0.55);
+      if (!num.length || !den.length) continue;
+      // strażnik przed podkreśleniem w zwykłym tekście: przynajmniej licznik albo mianownik mieści się w szerokości kreski
+      const numW = Math.max(...num.map((g) => g.x1)) - Math.min(...num.map((g) => g.x));
+      const denW = Math.max(...den.map((g) => g.x1)) - Math.min(...den.map((g) => g.x));
+      if (numW > len + 16 && denW > len + 16) continue;
+      const mainSize = Math.max(numSz, denSz);
+      usedH.add(s);
+      seeds.push({ kind: "fraction", glyphs: new Set([...num, ...den]), hSegs: new Set([s]), mainY: s.y + 0.27 * mainSize, mainSize });
+    }
+
+    // 3c) Operatory z podpisem/nadpisem: lim_{n→∞}, ∑_{i=1}^n, ∫_a^b, sup, inf…
+    for (const row of rowBands) {
+      row.glyphs.sort((a, b) => a.x - b.x);
+      const runs = [];
+      for (const g of row.glyphs) {
+        if (!isFree(g)) continue;
+        const last = runs[runs.length - 1];
+        if (last && g.x - last.x1 <= Math.max(last.size, g.size) * 0.22 && !BIG_OP_RE.test(g.u) && !BIG_OP_RE.test(last.glyphs[0].u)) {
+          last.glyphs.push(g);
+          last.x1 = Math.max(last.x1, g.x1);
+          last.size = Math.max(last.size, g.size);
+        } else {
+          runs.push({ glyphs: [g], x0: g.x, x1: g.x1, size: g.size });
+        }
+      }
+      for (const r of runs) {
+        const txt = r.glyphs.map((g) => g.u).join("");
+        if (!STACK_WORD_RE.test(txt) && !BIG_OP_RE.test(txt)) continue;
+        const opY = median(r.glyphs.map((g) => g.y));
+        const opSz = r.size;
+        const scripts = pool.filter((g) =>
+          isFree(g) && !isMathExtFont(g) && g.u !== "√" && !r.glyphs.includes(g) && g.size <= opSz * 0.78
+          && overlap1d(g.x, g.x1, r.x0 - opSz * 0.75, r.x1 + opSz * 0.75) > 0
+          && ((g.y > opY + opSz * 0.22 && g.y < opY + opSz * 1.15) || (g.y < opY - opSz * 0.45 && g.y > opY - opSz * 1.35)));
+        if (!scripts.length) continue;
+        // rozszerz napis pod/nad operatorem w poziomie (np. „x → −∞”)
+        const set = new Set([...r.glyphs, ...scripts]);
+        let added = true;
+        while (added) {
+          added = false;
+          for (const g of pool) {
+            if (set.has(g) || !isFree(g) || isMathExtFont(g) || g.u === "√" || g.size > opSz * 0.78) continue;
+            for (const sc of scripts) {
+              if (Math.abs(g.y - sc.y) <= sc.size * 0.3 && (Math.abs(g.x - sc.x1) <= sc.size * 0.9 || Math.abs(sc.x - g.x1) <= sc.size * 0.9)) {
+                set.add(g);
+                scripts.push(g);
+                added = true;
+                break;
+              }
+            }
+          }
+        }
+        seeds.push({ kind: "stackop", glyphs: set, hSegs: new Set(), mainY: opY, mainSize: opSz });
+      }
+    }
+
+    // 3d) Wysokie nawiasy/ograniczniki z krojów rozszerzeń matematycznych (PLMathExtension, CMEX…)
+    for (const g of pool) {
+      if (!isFree(g) || !isMathExtFont(g)) continue;
+      if (seeds.some((sd) => sd.glyphs.has(g))) continue;
+      // znajdź sąsiedni znak matematyczny w tym samym pasie pionowym, żeby ustalić główną linię bazową
+      const near = pool.filter((o) =>
+        o !== g && isFree(o) && !isMathExtFont(o)
+        && (Math.abs(o.x - g.x1) <= 24 || Math.abs(g.x - o.x1) <= 24)
+        && o.y >= g.y + 2 && o.y <= g.y + g.size * 2.2);
+      const mainY = near.length ? median(near.map((o) => o.y)) : g.y + g.size * 1.1;
+      const mainSize = near.length ? median(near.map((o) => o.size)) : bodySize;
+      seeds.push({ kind: "delim", glyphs: new Set([g]), hSegs: new Set(), mainY, mainSize });
+    }
+
+    if (!seeds.length) return empty;
+
+    // 4) Obliczanie obwiedni klastra (z uwzględnieniem wysokich znaków CMEX/PLMathExtension!)
+    const computeBox = (cl) => {
+      const gs = [...cl.glyphs];
+      const hs = [...cl.hSegs];
+      const axis = cl.mainY - 0.27 * cl.mainSize;
+      let x0 = Infinity, x1 = -Infinity, top = Infinity, bottom = -Infinity;
+      for (const g of gs) {
+        if (g.x < x0) x0 = g.x;
+        if (g.x1 > x1) x1 = g.x1;
+        let gt, gb;
+        if (isMathExtFont(g)) {
+          gt = g.y - 1;
+          gb = Math.max(g.y + g.desc, axis + Math.max(0, axis - g.y) + 1);
+        } else if (g.u === "√") {
+          gt = g.y - g.asc * 0.25;
+          gb = g.y + g.desc + 2;
+        } else {
+          gt = g.y - g.asc;
+          gb = g.y + g.desc;
+        }
+        if (gt < top) top = gt;
+        if (gb > bottom) bottom = gb;
+      }
+      for (const s of hs) {
+        if (s.x0 < x0) x0 = s.x0;
+        if (s.x1 > x1) x1 = s.x1;
+        if (s.y - 1 < top) top = s.y - 1;
+        if (s.y + 1 > bottom) bottom = s.y + 1;
+      }
+      cl.x0 = x0; cl.x1 = x1; cl.top = top; cl.bottom = bottom;
+    };
+
+    const clusters = seeds.map((sd) => ({ ...sd }));
+    for (const cl of clusters) computeBox(cl);
+
+    const hasBarrierBetween = (xA, xB, y, sz) => {
+      const lo = Math.min(xA, xB), hi = Math.max(xA, xB);
+      for (const [g] of barrier) {
+        if (Math.abs(g.y - y) <= sz * 0.6 && g.x1 > lo && g.x < hi) return true;
+      }
+      return false;
+    };
+
+    const mergeInto = (a, b) => {
+      for (const g of b.glyphs) a.glyphs.add(g);
+      for (const s of b.hSegs) a.hSegs.add(s);
+      // zachowaj główną linię bazową silniejszego ziarna (stackop / fraction > delim / mały radical)
+      const prio = { stackop: 4, fraction: 3, radical: 2, delim: 1 };
+      if ((prio[b.kind] || 0) > (prio[a.kind] || 0) || (b.mainSize > a.mainSize * 1.15 && (prio[b.kind] || 0) >= (prio[a.kind] || 0))) {
+        a.mainY = b.mainY;
+        a.mainSize = b.mainSize;
+        a.kind = b.kind;
+      } else {
+        a.mainSize = Math.max(a.mainSize, b.mainSize);
+      }
+      computeBox(a);
+    };
+
+    // 5) Scalanie ziaren i rozrost poziomy (bez skakania w pionie między wierszami zadań!)
+    const claimed = new Set();
+    for (const cl of clusters) for (const g of cl.glyphs) claimed.add(g);
+
+    const mergeClusters = () => {
+      let mergedAny = false;
+      for (let i = 0; i < clusters.length; i++) {
+        const a = clusters[i];
+        if (!a) continue;
+        for (let j = i + 1; j < clusters.length; j++) {
+          const b = clusters[j];
+          if (!b) continue;
+          // a) wspólny znak (np. pierwiastek wewnątrz licznika ułamka)
+          let shared = false;
+          for (const g of b.glyphs) if (a.glyphs.has(g)) { shared = true; break; }
+          // b) zagnieżdżenie w obwiedni (np. pierwiastek wewnątrz licznika lub mianownika ułamka)
+          const hOver = overlap1d(a.x0 - 3, a.x1 + 3, b.x0 - 3, b.x1 + 3) > 0;
+          const bInA = a.kind === "fraction" && b.kind !== "fraction" && hOver && b.top >= a.top - 4 && b.bottom <= a.bottom + 4;
+          const aInB = b.kind === "fraction" && a.kind !== "fraction" && hOver && a.top >= b.top - 4 && a.bottom <= b.bottom + 4;
+          const nested = bInA || aInB;
+          // c) ten sam wiersz wzoru w poziomie (ta sama główna linia bazowa, mała przerwa pozioma, brak bariery)
+          const maxSz = Math.max(a.mainSize, b.mainSize);
+          const hGap = Math.max(0, Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1));
+          const sameLine = Math.abs(a.mainY - b.mainY) <= maxSz * 0.45
+            && hGap <= maxSz * 1.8
+            && !hasBarrierBetween(a.x0 < b.x0 ? a.x1 : b.x1, a.x0 < b.x0 ? b.x0 : a.x0, (a.mainY + b.mainY) / 2, maxSz);
+          // d) wykładnik (np. (...)^{5+2√n}) tuż na prawo od górnej połowy wyższego klastra
+          const isSubA = a.mainSize <= b.mainSize * 0.78 && a.x0 >= b.x1 - 3 && a.x0 <= b.x1 + b.mainSize * 2.2 && a.mainY >= b.top - 5 && a.mainY <= b.mainY;
+          const isSubB = b.mainSize <= a.mainSize * 0.78 && b.x0 >= a.x1 - 3 && b.x0 <= a.x1 + a.mainSize * 2.2 && b.mainY >= a.top - 5 && b.mainY <= a.mainY;
+          if (shared || nested || sameLine || isSubA || isSubB) {
+            mergeInto(a, b);
+            clusters[j] = null;
+            mergedAny = true;
+          }
+        }
+      }
+      return mergedAny;
+    };
+
+    for (let iter = 0; iter < 6; iter++) {
+      let progress = mergeClusters();
+      for (const cl of clusters) {
+        if (!cl) continue;
+        let clChanged = true;
+        while (clChanged) {
+          clChanged = false;
+          for (const g of pool) {
+            if (claimed.has(g) || !isFree(g)) continue;
+            // A) Znak na głównej linii bazowej klastra (albo wysoki nawias CMEX zaczynający się NAD nią)
+            const onMain = Math.abs(g.y - cl.mainY) <= cl.mainSize * 0.36;
+            const extMatch = isMathExtFont(g) && g.y >= cl.top - 6 && g.y <= cl.mainY - 1;
+            if (onMain || extMatch) {
+              const gapR = g.x - cl.x1;
+              const gapL = cl.x0 - g.x1;
+              const hGap = Math.max(0, Math.max(gapR, gapL));
+              const maxGap = cl.mainSize * 1.25;
+              if (hGap <= maxGap) {
+                const bx0 = gapR >= 0 ? cl.x1 : g.x1;
+                const bx1 = gapR >= 0 ? g.x : cl.x0;
+                if (!hasBarrierBetween(bx0, bx1, cl.mainY, cl.mainSize)) {
+                  // nie wchłaniaj kropki/przecinka kończącego zdanie, gdy za nim stoi proza
+                  const trailingPunct = /^[.,;:!?]$/.test(g.u) && gapR >= 0
+                    && pool.some((o) => barrier.get(o) === "prose" && Math.abs(o.y - g.y) <= g.size * 0.5 && o.x > g.x1 && o.x - g.x1 <= g.size * 1.5);
+                  if (!trailingPunct) {
+                    cl.glyphs.add(g);
+                    claimed.add(g);
+                    computeBox(cl);
+                    clChanged = true;
+                    progress = true;
+                    continue;
+                  }
+                }
+              }
+            }
+            // B) Wykładnik / indeks lub dalszy ciąg na sub-linii tuż obok już przejętego znaku
+            if (!isMathExtFont(g) && g.x >= cl.x0 - cl.mainSize * 0.9 && g.x1 <= cl.x1 + cl.mainSize * 1.4 && g.y >= cl.top - 4 && g.y <= cl.bottom + 3) {
+              for (const c of cl.glyphs) {
+                const sameSub = Math.abs(g.y - c.y) <= Math.min(g.size, c.size) * 0.25
+                  && ((g.x >= c.x1 - 1 && g.x - c.x1 <= Math.max(g.size, c.size) * 0.85) || (c.x >= g.x1 - 1 && c.x - g.x1 <= Math.max(g.size, c.size) * 0.85));
+                const refSz = isMathExtFont(c) ? cl.mainSize : c.size;
+                const scriptOf = g.size <= refSz * 0.78 && g.u !== "√" && g.x >= c.x - 1 && g.x <= c.x1 + refSz * 0.75
+                  && (isMathExtFont(c)
+                    ? (g.y >= c.y - 6 && g.y <= cl.mainY)
+                    : (Math.abs(g.y - c.y) <= c.size * 0.72));
+                if (sameSub || scriptOf) {
+                  cl.glyphs.add(g);
+                  claimed.add(g);
+                  computeBox(cl);
+                  clChanged = true;
+                  progress = true;
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+      if (!progress) break;
+    }
+
+    const active = clusters.filter((cl) => cl && cl.glyphs.size >= 2);
+    if (!active.length) return empty;
+    active.sort((a, b) => a.mainY - b.mainY || a.x0 - b.x0);
+
+    // 6) Oblicz bezpieczne granice przycinania (połowa drogi do sąsiadów, żeby nie uciąć sąsiedniego wiersza ani „(a)”)
+    const claimedAll = new Set();
+    const usedHAll = new Set();
+    for (const cl of active) {
+      for (const g of cl.glyphs) claimedAll.add(g);
+      for (const s of cl.hSegs) usedHAll.add(s);
+    }
+    const unclaimedPool = pool.filter((g) => !claimedAll.has(g));
+    const regions = [];
+    const mathFrags = [];
+    const usedV = new Set();
+    const usedGraphics = new Set();
+
+    active.forEach((cl, idx) => {
+      let leftNb = null, rightNb = null, topNb = null, botNb = null;
+      const checkBox = (bx0, bx1, btop, bbot) => {
+        if (overlap1d(btop, bbot, cl.top, cl.bottom) > 0) {
+          if (bx1 <= cl.x0 + 1 && (leftNb === null || bx1 > leftNb)) leftNb = bx1;
+          if (bx0 >= cl.x1 - 1 && (rightNb === null || bx0 < rightNb)) rightNb = bx0;
+        }
+        if (overlap1d(bx0, bx1, cl.x0, cl.x1) > 0) {
+          if (bbot <= cl.top + 2 && (topNb === null || bbot > topNb)) topNb = bbot;
+          if (btop >= cl.bottom - 2 && (botNb === null || btop < botNb)) botNb = btop;
+        }
+      };
+      for (const g of unclaimedPool) checkBox(g.x, g.x1, g.y - g.asc, g.y + g.desc);
+      for (const other of active) if (other !== cl) checkBox(other.x0, other.x1, other.top, other.bottom);
+
+      const clipLeft = Math.max(0, leftNb !== null ? (leftNb + cl.x0) / 2 : cl.x0 - 4);
+      const clipRight = Math.min(W, rightNb !== null ? (cl.x1 + rightNb) / 2 : cl.x1 + 4);
+      const clipTop = Math.max(0, topNb !== null ? (topNb + cl.top) / 2 : cl.top - 4);
+      const clipBottom = Math.min(H, botNb !== null ? (cl.bottom + botNb) / 2 : cl.bottom + 4);
+
+      const pad = 1.2;
+      const x0 = Math.max(clipLeft, cl.x0 - pad);
+      const x1 = Math.min(clipRight, cl.x1 + pad);
+      const top = Math.max(clipTop, cl.top - pad);
+      const bottom = Math.min(clipBottom, cl.bottom + pad);
+      const alt = buildMathAlt([...cl.glyphs], [...cl.hSegs]);
+      const mathKey = { mathRegion: true, idx };
+
+      // Usuń ewentualne pionowe kreski/krzywe wektorowe leżące w całości wewnątrz wzoru
+      for (const vs of leftovers.vSegs || []) {
+        if (vs.x >= x0 - 1 && vs.x <= x1 + 1 && vs.y0 >= top - 1 && vs.y1 <= bottom + 1) usedV.add(vs);
+      }
+      for (const gr of raw.graphics || []) {
+        if (gr.x0 >= x0 - 1 && gr.x1 <= x1 + 1 && gr.y0 >= top - 1 && gr.y1 <= bottom + 1) usedGraphics.add(gr);
+      }
+
+      const region = {
+        key: mathKey,
+        x0, x1, top, bottom,
+        clipLeft, clipRight, clipTop, clipBottom,
+        mainY: cl.mainY,
+        size: cl.mainSize,
+        alt,
+        tokens: [],
+      };
+      regions.push(region);
+      mathFrags.push({
+        type: "math",
+        mathKey,
+        region,
+        x0, x1, top, bottom,
+        y: cl.mainY,
+        size: cl.mainSize,
+        alt,
+      });
+    });
+
+    // 7) Podziel fragmenty tekstowe, z których część znaków poszła do wzorów
+    const outFrags = [];
+    for (const f of frags) {
+      if (f.type !== "text") { outFrags.push(f); continue; }
+      const hasClaimed = f.glyphs.some((g) => claimedAll.has(g));
+      if (!hasClaimed) { outFrags.push(f); continue; }
+      // zachowaj spójne kawałki nieprzejętych znaków (dzieląc tam, gdzie wycięto wzór)
+      let cur = [];
+      const flush = () => {
+        const cleaned = cur.slice();
+        while (cleaned.length && cleaned[0].isSpace) cleaned.shift();
+        while (cleaned.length && cleaned[cleaned.length - 1].isSpace) cleaned.pop();
+        if (cleaned.length) {
+          const nf = finishFrag({ glyphs: cleaned, x0: cleaned[0].x, x1: Math.max(...cleaned.map((g) => g.x1)), size: f.size });
+          if (f.fromField) nf.fromField = true;
+          if (f.fieldMarker) nf.fieldMarker = true;
+          outFrags.push(nf);
+        }
+        cur = [];
+      };
+      for (const g of f.glyphs) {
+        if (claimedAll.has(g)) flush();
+        else cur.push(g);
+      }
+      flush();
+    }
+    for (const mf of mathFrags) outFrags.push(mf);
+
+    return {
+      frags: outFrags,
+      hSegs: (leftovers.hSegs || []).filter((s) => !usedHAll.has(s)),
+      vSegs: (leftovers.vSegs || []).filter((s) => !usedV.has(s)),
+      usedGraphics,
+      regions,
+    };
+  }
+
   /**
    * Układ jednej strony.
    * @param {any} raw   wynik extractPage
@@ -2341,6 +2944,10 @@
     applyLinks(frags, raw.annotations);
     raw = applyHighlights(raw, frags);
     const { tables, leftovers } = detectTables(raw, frags, W, H);
+    const mathRes = detectMathFormulas(frags, tables, leftovers, raw, W, H);
+    frags = mathRes.frags;
+    leftovers.hSegs = mathRes.hSegs;
+    leftovers.vSegs = mathRes.vSegs;
     const rules = applyUnderlines(frags, leftovers.hSegs);
 
     // przypisanie tekstu do komórek
@@ -2461,7 +3068,7 @@
       // był ani „obok” (brak przerwy), ani „pływający”, i lądował nad tekstem
       const overlapsText = textBoxes.some((t) => overlap1d(t.x0, t.x1, ix0, ix1) > 0.3 && overlap1d(t.y0, t.y1, b.y0, b.y1) > 2);
       if (overlapsText) {
-        const firstText = Math.min(...free.filter((f) => overlap1d(f.x0, f.x1, b.x0, b.x1) > 2 && overlap1d(f.top, f.bottom, b.y0, b.y1) > 2).flatMap((f) => f.glyphs.map((g) => g.order)));
+        const firstText = Math.min(...free.filter((f) => f.type === "text" && overlap1d(f.x0, f.x1, b.x0, b.x1) > 2 && overlap1d(f.top, f.bottom, b.y0, b.y1) > 2).flatMap((f) => f.glyphs.map((g) => g.order)));
         floats.push({ ...atom, behind: im.order < firstText });
       } else imageAtoms.push(atom);
     }
@@ -2472,7 +3079,7 @@
     for (const r of leftovers.fills) if (r.color !== "ffffff" && !bulletShapes.has(r)) vectors.push({ type: "rect", x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, color: r.color, alpha: r.alpha ?? 1, order: r.order });
     for (const sg of rules) vectors.push({ type: "line", x0: sg.x0, y0: sg.y, x1: sg.x1, y1: sg.y, w: sg.w, color: sg.color });
     for (const sg of leftovers.vSegs) vectors.push({ type: "line", x0: sg.x, y0: sg.y0, x1: sg.x, y1: sg.y1, w: sg.w, color: sg.color });
-    for (const gr of raw.graphics) if (gr.cmds && !bulletShapes.has(gr) && !(gr.kind === "fill" && gr.color === "ffffff")) vectors.push({ type: "path", ...gr });
+    for (const gr of raw.graphics) if (gr.cmds && !bulletShapes.has(gr) && !mathRes.usedGraphics.has(gr) && !(gr.kind === "fill" && gr.color === "ffffff")) vectors.push({ type: "path", ...gr });
     for (const pg of paints) vectors.push({ type: "glyph", ...pg });
 
     const atoms = [...free, ...imageAtoms, ...tables];
@@ -2484,7 +3091,7 @@
         c.blocks = flowBlocks(c.frags, { x0: c.x0 + 2, x1: c.x1 - 2, top: c.y0 });
       }
     }
-    return { width: W, height: H, tree, floats, tables, vectors, glyphs, glyphCount: glyphs.length, hasText: glyphs.length > 0 };
+    return { width: W, height: H, tree, floats, tables, vectors, mathRegions: mathRes.regions, glyphs, glyphCount: glyphs.length, hasText: glyphs.length > 0 };
   }
 
   function nearestCell(t, x, y) {
@@ -2544,7 +3151,7 @@
     };
     walk(node);
     if (textOnly) {
-      atoms = atoms.filter((a) => a.type === "text");
+      atoms = atoms.filter(isInlineAtom);
       if (!atoms.length) return null;
     }
     return {

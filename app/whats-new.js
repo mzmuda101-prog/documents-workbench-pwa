@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.65",
+    pl: [
+      "Natywny podgląd PDF bez konwersji: przy otwieraniu pliku .pdf możesz wybrać szybki podgląd 1:1 (z zaznaczaniem i kopiowaniem tekstu, wyszukiwaniem, powiększaniem, drukowaniem i przełączaniem między kartami) albo od razu konwersję na Word (.docx), a wybór można zapamiętać i zmienić w menu ⋯. W podglądzie PDF w każdej chwili przekonwertujesz plik na Word jednym kliknięciem.",
+      "Konwersja wzorów matematycznych 2D z PDF na Word (.docx): ułamki, pierwiastki, granice (lim), sumy, całki i wysokie nawiasy trafiają teraz do dokumentu jako ostre obrazki w linii z tekstem (wyrównane do linii bazowej i z tekstem alternatywnym ALT), a zwykły tekst, nagłówki i numeracja podpunktów zostają w pełni edytowalne.",
+    ],
+    en: [
+      "Native PDF view mode without conversion: when opening a .pdf file, you can now choose an instant 1:1 PDF viewer (with text selection and copy, search, zoom, printing, and open-document tabs) or convert straight to Word (.docx), with an optional “Remember my choice” setting changeable in menu ⋯. You can also convert an open PDF to Word anytime with one click.",
+      "2D math formula conversion from PDF to Word (.docx): fractions, roots, limits, sums, integrals, and tall delimiters are now rendered as crisp inline pictures aligned to the text baseline with ALT text, while surrounding prose, headings, and numbered lists stay fully editable.",
+    ],
+  },
+  {
     v: "v1.01.63",
     pl: [
       "Teksty alternatywne obrazów (ALT) z pliku .docx są teraz od razu widoczne w podglądzie: okienko „ALT” pokazuje istniejący opis (z Worda lub zapisany wcześniej), a opis widzą też czytniki ekranu, podgląd pełnoekranowy i linki do obrazów. Poprawiono też sprawdzanie dostępności przy polach tekstowych i zapis ALT przy wielu obrazach w jednym akapicie.",

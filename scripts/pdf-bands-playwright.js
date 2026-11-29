@@ -51,7 +51,7 @@ function buildPdf(file) {
   try {
     for (const width of [1280, 390]) {
       const context = await browser.newContext({ serviceWorkers: "block", viewport: { width, height: 900 } });
-      await context.addInitScript(() => sessionStorage.setItem("introPlayed", "true"));
+      await context.addInitScript(() => { sessionStorage.setItem("introPlayed", "true"); localStorage.setItem("dwb-pdf-open-mode-v1", "convert"); });
       const page = await context.newPage();
       page.on("pageerror", (e) => errors.push(e.message));
       await page.goto(APP_URL, { waitUntil: "load" });

@@ -75,6 +75,14 @@ async function ingestFile(file, options = {}) {
   if (!file) return false;
   const type = detectFileType(file.name, file.type);
   if (type === "pdf") {
+    let mode = options.pdfMode || (options.photo ? "convert" : null);
+    if (!mode && window.dwbPdfViewer?.askPdfOpenMode) {
+      mode = await window.dwbPdfViewer.askPdfOpenMode(file.name);
+      if (!mode) return false;
+    }
+    if (mode === "view" && window.dwbPdfViewer?.openFile) {
+      return window.dwbPdfViewer.openFile(file, options);
+    }
     // PDF → DOCX na urządzeniu (app/pdf-import.js, ładowany dopiero teraz)
     try {
       await loadLazyScript("app/pdf-import.js");
@@ -122,6 +130,7 @@ async function ingestFile(file, options = {}) {
     const buf = await file.arrayBuffer();
     const incomingBytes = new Uint8Array(buf);
     await checkDocxZipSafety(incomingBytes);
+    window.dwbPdfViewer?.cleanup?.();
     originalFileBytes = incomingBytes;
     if (typeof dwbClipComments !== "undefined") dwbClipComments.clear(); // schowek komentarzy dotyczył poprzedniego pliku
     if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();

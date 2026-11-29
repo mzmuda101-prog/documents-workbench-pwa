@@ -543,6 +543,9 @@ const dwbPrint = (() => {
 
   async function open() {
     if (!originalFileBytes) { toast(t("noFileToSave"), "error"); return; }
+    if (currentFileType === "pdf" && window.dwbPdfViewer?.isActive?.()) {
+      return window.dwbPdfViewer.print();
+    }
     if (building) return;
     building = true;
     setLoading(true, t("ppBuilding"));

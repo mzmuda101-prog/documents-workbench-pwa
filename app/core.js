@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.01.63";
+const APP_BUILD_VERSION = "v1.01.65";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -762,6 +762,7 @@ function escHtml(s) {
 }
 
 function clearDocumentState() {
+  window.dwbPdfViewer?.cleanup?.();
   currentFileName = "";
   currentFileFresh = false;
   currentFileType = "";

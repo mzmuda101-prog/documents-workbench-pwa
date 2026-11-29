@@ -78,6 +78,10 @@
 
   // ── szukanie ───────────────────────────────────────────────────────────────
   function stepSearch(dir) {
+    if (currentFileType === "pdf" && window.dwbPdfViewer?.isActive?.()) {
+      window.dwbPdfViewer.stepSearch(dir);
+      return;
+    }
     const q = searchQueryEl?.value.trim();
     if (!q) { focusToolbar(); return; }
     ensureLazyFeature("find-replace").then(() => {
@@ -90,6 +94,12 @@
   let lastScanQuery = "";
   searchQueryEl?.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" || e.isComposing) return;
+    if (currentFileType === "pdf" && window.dwbPdfViewer?.isActive?.()) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      window.dwbPdfViewer.stepSearch(e.shiftKey ? -1 : 1);
+      return;
+    }
     const q = searchQueryEl.value.trim();
     const loaded = typeof lazyFeatureLoaded !== "undefined" && lazyFeatureLoaded.has("find-replace");
     const sameQuery = q && q === lastScanQuery && loaded && typeof frMatches !== "undefined" && frMatches.length;
@@ -142,7 +152,7 @@
         Digit1: focusPanel, Numpad1: focusPanel,
         Digit2: focusToolbar, Numpad2: focusToolbar,
         Digit3: focusDocument, Numpad3: focusDocument,
-        KeyE: () => originalFileBytes && appFrame.setReadOnly(!readOnlyMode),
+        KeyE: () => originalFileBytes && currentFileType !== "pdf" && appFrame.setReadOnly(!readOnlyMode),
         KeyF: () => originalFileBytes && dwbView.toggle(),
         KeyN: () => typeof composeUi !== "undefined" && composeUi.openNewDialog(),
       };

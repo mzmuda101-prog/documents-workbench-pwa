@@ -1630,11 +1630,37 @@ function markerGlyphHeight(b, mfs) {
 }
 
 function addMarkerLineSpace(p) {
+  // Obniżony obrazek inline (<w:position>, np. wzór matematyczny): w Wordzie nie dokłada zejścia
+  // czcionki pod dolną krawędzią rysunku (w CSS <span> dokładał ~4 px descender pod każdym wzorem).
+  let maxInlineAbove = 0;
+  const pfs0 = parseFloat(getComputedStyle(p).fontSize) || 0;
+  for (const img of p.querySelectorAll(":scope > span img")) {
+    const sp = img.closest("span");
+    const box = sp ? [...sp.children].find((el) => el.tagName === "DIV") : null;
+    if (box && getComputedStyle(box).position === "absolute") continue;
+    const va = sp ? parseFloat(getComputedStyle(sp).verticalAlign) : 0;
+    if (sp && va < -0.5 && box && sp.contains(box) && !sp.textContent?.trim()) {
+      box.style.verticalAlign = sp.style.verticalAlign;
+      sp.style.verticalAlign = "baseline";
+      sp.style.fontSize = "0";
+      sp.style.lineHeight = "0";
+    }
+    const h = parseFloat(img.style.height) ? img.getBoundingClientRect().height : 0;
+    if (pfs0 && h > pfs0 * 1.15) {
+      const above = h + (Number.isFinite(va) ? va : 0);
+      if (above > maxInlineAbove) maxInlineAbove = above;
+    }
+  }
   if (!p.style.getPropertyValue("--dwb-p-size") || p.classList.contains("dwb-exact")) return;
   const b = getComputedStyle(p, "::before");
   if (!b.content || b.content === "none") return;
   const cs = getComputedStyle(p);
   const mfs = parseFloat(b.fontSize), pfs = parseFloat(cs.fontSize), plh = parseFloat(cs.lineHeight);
+  // Wysoki obrazek inline w punkcie listy: Word trzyma punktor na linii bazowej pierwszej linijki.
+  if (pfs && p.classList.contains("dwb-list-hang") && maxInlineAbove > pfs * 0.88 + 1) {
+    p.style.setProperty("--dwb-mk-top", `${Math.round((maxInlineAbove - pfs * 0.88) * 100) / 100}px`);
+    return;
+  }
   if (!(mfs > pfs * 1.05) || !plh || !pfs) return;
   // wysokość punktora = zasięg liter JEGO kroju nad i pod linią bazową (bez odstępu kroju i bez
   // mnożnika interlinii) − linijka tekstu („WYKŁAD”: punktor Arial 11 pt przy tekście 5 pt i

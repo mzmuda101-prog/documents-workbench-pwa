@@ -348,6 +348,159 @@
     return out;
   }
 
+  // ------------------------------------------------------------------ wycinki wzorów matematycznych 2D
+  // Renderujemy stronę PDF raz na zwykłej kanwie (Safari potrzebuje document.fonts z pdf.js) w
+  // wysokiej rozdzielczości na przezroczystym tle, dopasowujemy ramkę każdego wzoru do rzeczywistego
+  // tuszu (w bezpiecznych granicach między sąsiednimi wierszami) i zapisujemy jako ostry PNG inline.
+  async function cropMathRegions(page, regions, sliceOf, norm) {
+    if (!regions || !regions.length) return [];
+    const vp1 = norm ? { width: norm.w, height: norm.h } : page.getViewport({ scale: 1 });
+    const shiftY = sliceOf ? sliceOf.y0 : 0;
+    const baseW = vp1.width, baseH = sliceOf ? (sliceOf.y1 - sliceOf.y0) : vp1.height;
+    const s = Math.min(3.5, Math.sqrt(12e6 / Math.max(1, baseW * baseH)), 8000 / Math.max(baseW, baseH));
+    const vp = norm
+      ? Object.assign(page.getViewport({ scale: s * norm.k, offsetX: -norm.x0 * s * norm.k, offsetY: -(norm.y0 * norm.k + shiftY) * s }), { width: baseW * s, height: baseH * s })
+      : sliceOf
+        ? Object.assign(page.getViewport({ scale: s, offsetY: -shiftY * s }), { width: baseW * s, height: baseH * s })
+        : page.getViewport({ scale: s });
+    const cw = Math.max(1, Math.ceil(vp.width)), ch = Math.max(1, Math.ceil(vp.height));
+    const c = document.createElement("canvas");
+    c.width = cw;
+    c.height = ch;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    try {
+      await page.render({ canvasContext: ctx, viewport: vp, background: "rgba(0,0,0,0)", annotationMode: 0 }).promise;
+      const full = ctx.getImageData(0, 0, cw, ch);
+      const data = full.data;
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      // piksel „tuszu”: nieprzezroczysty i nie czysto biały (gdy PDF sam narysował białe tło strony)
+      const isInk = (px, py) => {
+        const o = (py * cw + px) * 4;
+        const a = data[o + 3];
+        if (a <= 14) return false;
+        return data[o] < 245 || data[o + 1] < 245 || data[o + 2] < 245;
+      };
+      const rowHasInk = (py, x0, x1) => {
+        for (let px = x0; px <= x1; px++) if (isInk(px, py)) return true;
+        return false;
+      };
+      const colHasInk = (px, y0, y1) => {
+        for (let py = y0; py <= y1; py++) if (isInk(px, py)) return true;
+        return false;
+      };
+      const out = [];
+      const maxGapPx = Math.max(2, Math.round(1.6 * s));
+      const padPx = Math.max(2, Math.round(0.8 * s));
+      for (const r of regions) {
+        const clL = clamp(Math.floor(r.clipLeft * s), 0, cw - 1);
+        const clR = clamp(Math.ceil(r.clipRight * s), 0, cw - 1);
+        const clT = clamp(Math.floor(r.clipTop * s), 0, ch - 1);
+        const clB = clamp(Math.ceil(r.clipBottom * s), 0, ch - 1);
+        let x0 = clamp(Math.floor(r.x0 * s), clL, clR);
+        let x1 = clamp(Math.ceil(r.x1 * s), clL, clR);
+        let y0 = clamp(Math.floor(r.top * s), clT, clB);
+        let y1 = clamp(Math.ceil(r.bottom * s), clT, clB);
+        if (x1 <= x0 || y1 <= y0) { out.push(null); continue; }
+        // Rozszerz każdą krawędź, jeśli ciągły tusz (np. koniec wysokiego nawiasu CMEX) dotyka brzegu ramki
+        const expandEdge = (dir) => {
+          let gap = 0;
+          if (dir === "top") {
+            if (!rowHasInk(y0, x0, x1) && !rowHasInk(Math.min(y1, y0 + 1), x0, x1)) return;
+            for (let y = y0 - 1; y >= clT; y--) {
+              if (rowHasInk(y, x0, x1)) { y0 = y; gap = 0; }
+              else if (++gap > maxGapPx) break;
+            }
+          } else if (dir === "bottom") {
+            if (!rowHasInk(y1, x0, x1) && !rowHasInk(Math.max(y0, y1 - 1), x0, x1)) return;
+            for (let y = y1 + 1; y <= clB; y++) {
+              if (rowHasInk(y, x0, x1)) { y1 = y; gap = 0; }
+              else if (++gap > maxGapPx) break;
+            }
+          } else if (dir === "left") {
+            if (!colHasInk(x0, y0, y1) && !colHasInk(Math.min(x1, x0 + 1), y0, y1)) return;
+            for (let x = x0 - 1; x >= clL; x--) {
+              if (colHasInk(x, y0, y1)) { x0 = x; gap = 0; }
+              else if (++gap > maxGapPx) break;
+            }
+          } else if (dir === "right") {
+            if (!colHasInk(x1, y0, y1) && !colHasInk(Math.max(x0, x1 - 1), y0, y1)) return;
+            for (let x = x1 + 1; x <= clR; x++) {
+              if (colHasInk(x, y0, y1)) { x1 = x; gap = 0; }
+              else if (++gap > maxGapPx) break;
+            }
+          }
+        };
+        expandEdge("top"); expandEdge("bottom"); expandEdge("left"); expandEdge("right");
+        // Przytnij puste marginesy wokół rzeczywistego tuszu
+        let tx0 = x1, tx1 = x0, ty0 = y1, ty1 = y0, found = false;
+        for (let py = y0; py <= y1; py++) {
+          for (let px = x0; px <= x1; px++) {
+            if (isInk(px, py)) {
+              if (px < tx0) tx0 = px;
+              if (px > tx1) tx1 = px;
+              if (py < ty0) ty0 = py;
+              if (py > ty1) ty1 = py;
+              found = true;
+            }
+          }
+        }
+        if (!found) { out.push(null); continue; }
+        const fx0 = clamp(tx0 - padPx, clL, cw - 1);
+        const fx1 = clamp(tx1 + padPx, fx0 + 1, cw - 1);
+        const fy0 = clamp(ty0 - padPx, clT, ch - 1);
+        const fy1 = clamp(ty1 + padPx, fy0 + 1, ch - 1);
+        const sw = fx1 - fx0 + 1, sh = fy1 - fy0 + 1;
+        const sub = OffscreenCanvasOr(sw, sh);
+        try {
+          const sctx = sub.getContext("2d");
+          const imgData = sctx.createImageData(sw, sh);
+          const dst = imgData.data;
+          // sprawdź, czy PDF sam zamalował tło strony na nieprzezroczystą biel
+          const cornerWhite = (px, py) => {
+            const o = (py * cw + px) * 4;
+            return data[o + 3] > 250 && data[o] > 246 && data[o + 1] > 246 && data[o + 2] > 246;
+          };
+          const whiteBg = cornerWhite(fx0, fy0) && cornerWhite(fx1, fy0) && cornerWhite(fx0, fy1) && cornerWhite(fx1, fy1);
+          for (let row = 0; row < sh; row++) {
+            const srcRow = (fy0 + row) * cw + fx0;
+            const dstRow = row * sw;
+            for (let col = 0; col < sw; col++) {
+              const so = (srcRow + col) * 4;
+              const doff = (dstRow + col) * 4;
+              const r8 = data[so], g8 = data[so + 1], b8 = data[so + 2], a8 = data[so + 3];
+              if (whiteBg) {
+                const maxC = Math.max(r8, g8, b8), minC = Math.min(r8, g8, b8);
+                if (maxC - minC < 18) {
+                  const lum = (r8 + g8 + b8) / 3;
+                  dst[doff] = 0; dst[doff + 1] = 0; dst[doff + 2] = 0;
+                  dst[doff + 3] = lum >= 250 ? 0 : Math.round(255 - lum);
+                } else if (r8 > 248 && g8 > 248 && b8 > 248) {
+                  dst[doff] = 0; dst[doff + 1] = 0; dst[doff + 2] = 0; dst[doff + 3] = 0;
+                } else {
+                  dst[doff] = r8; dst[doff + 1] = g8; dst[doff + 2] = b8; dst[doff + 3] = a8;
+                }
+              } else {
+                dst[doff] = r8; dst[doff + 1] = g8; dst[doff + 2] = b8; dst[doff + 3] = a8;
+              }
+            }
+          }
+          sctx.putImageData(imgData, 0, 0);
+          const bytes = await canvasToBytes(sub, "image/png");
+          out.push({
+            bytes,
+            ext: "png",
+            box: { x0: fx0 / s, top: fy0 / s, x1: (fx1 + 1) / s, bottom: (fy1 + 1) / s },
+          });
+        } finally {
+          if (typeof HTMLCanvasElement !== "undefined" && sub instanceof HTMLCanvasElement) { sub.width = 0; sub.height = 0; }
+        }
+      }
+      return out;
+    } finally {
+      c.width = c.height = 0;
+    }
+  }
+
   // ------------------------------------------------------------------ grafika wektorowa
   async function renderVectors(items, W, H) {
     if (!items.length) return null;
@@ -690,6 +843,7 @@
         pdfjs,
         JSZip: window.JSZip,
         encodeImage,
+        cropMathRegions,
         renderVectors,
         rowProfile,
         glyphFixes,
@@ -781,5 +935,5 @@
     return m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
   }
 
-  window.dwbPdfImport = { convertFile, loadEngine, _glyphFixes: glyphFixes, _encodeImage: encodeImage, _renderVectors: renderVectors };
+  window.dwbPdfImport = { convertFile, loadEngine, _glyphFixes: glyphFixes, _encodeImage: encodeImage, _cropMathRegions: cropMathRegions, _renderVectors: renderVectors };
 })();

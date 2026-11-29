@@ -46,7 +46,7 @@
   }
 
   function paraText(b) {
-    return b.tokens.map((t) => (t.type === "tab" ? "\t" : t.text)).join("");
+    return b.tokens.map((t) => (t.type === "tab" ? "\t" : t.type === "math" ? t.alt || "" : t.text)).join("");
   }
 
   // Nagłówki: krótkie akapity większe od tekstu podstawowego, poziomy wg rozmiaru — jak Word przy
@@ -54,7 +54,7 @@
   // rozdziały zaczynają się od Nagłówka 1. Dawniej tytuł był Nagłówkiem 1, a rozdziały dopiero
   // trzecim poziomem; nagłówki 14 pt przy tekście 12 pt (×1,17) przepadały (próg ×1,18).
   function headingCandidate(b, inTable) {
-    if (b.type !== "para" || inTable || b.nLines > 3 || b.list) return false;
+    if (b.type !== "para" || inTable || b.nLines > 3 || b.list || b.hasMath) return false;
     const text = paraText(b).trim();
     return text.length >= 2 && text.length <= 160 && !/\t/.test(text);
   }
@@ -743,6 +743,46 @@
           } catch (_) { /* obraz pomijamy, reszta dokumentu dalej */ }
           await yieldNow();
         }
+      }
+    }
+    // Wycinki wzorów matematycznych 2D (wysoka rozdzielczość z przezroczystym tłem, wyrównane do linii bazowej).
+    if (env.cropMathRegions) {
+      for (let i = 0; i < pages.length; i++) {
+        const L = layouts[i];
+        if (!L.mathRegions || !L.mathRegions.length) continue;
+        if (env.signal?.cancelled) throw new CancelledError();
+        env.onProgress?.(i + 1, n, "images");
+        try {
+          const cropped = await env.cropMathRegions(pageObjs[i], L.mathRegions, raws[i].sliceOf, raws[i].norm);
+          if (cropped && cropped.length) {
+            for (let k = 0; k < L.mathRegions.length; k++) {
+              const reg = L.mathRegions[k];
+              const res = cropped[k];
+              if (!res || !res.bytes) continue;
+              images.set(reg.key, { bytes: res.bytes, ext: res.ext || "png" });
+              if (res.box) {
+                const bx = res.box;
+                reg.x0 = bx.x0; reg.x1 = bx.x1; reg.top = bx.top; reg.bottom = bx.bottom;
+                for (const tok of reg.tokens || []) {
+                  tok.w = Math.max(1, bx.x1 - bx.x0);
+                  tok.h = Math.max(1, bx.bottom - bx.top);
+                  tok.baselineOffset = Math.max(0, bx.bottom - reg.mainY);
+                }
+              }
+            }
+            walkBlocks(pages[i].blocks, (b) => {
+              if (b.type !== "para" || !b.hasMath) return;
+              for (const t of b.tokens) {
+                if (t.type === "math" && t.region) {
+                  b.top = Math.min(b.top, t.region.top);
+                  b.bottom = Math.max(b.bottom, t.region.bottom);
+                }
+              }
+            });
+            report.mathFormulas = (report.mathFormulas || 0) + L.mathRegions.length;
+          }
+        } catch (_) { /* bez wycinka wzoru — zostanie tekst ALT */ }
+        await yieldNow();
       }
     }
     // Warstwa grafiki wektorowej (linie, ramki, znaczniki cięcia…) — obraz pod tekstem.

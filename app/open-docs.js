@@ -80,6 +80,20 @@ const dwbOpenDocs = (() => {
   // ── odłożenie dokumentu z wierzchu ─────────────────────────────────────────
   async function park(d) {
     if (!d || !originalFileBytes) return;
+    if (currentFileType === "pdf") {
+      d.pdfRawBytes = originalFileBytes;
+      d.pdfView = true;
+      d.pdfScrollTop = docViewportEl?.scrollTop || 0;
+      d.pdfZoom = window.dwbPdfViewer?.getZoom?.() || 1;
+      d.pdfFitMode = !!window.dwbPdfViewer?.isFitMode?.();
+      d.name = currentFileName || d.name;
+      d.handle = fileHandle || null;
+      d.dirty = false;
+      d.file = null;
+      return;
+    }
+    d.pdfView = false;
+    d.pdfRawBytes = null;
     d.anchor = typeof captureDocScrollAnchor === "function" ? captureDocScrollAnchor() : null;
     d.bytes = await buildDocumentForSave();
     d.track = typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null; // śledzenie zmian tej karty
@@ -94,6 +108,7 @@ const dwbOpenDocs = (() => {
     // nowy plik się nie otworzył (Anuluj przy PDF, zły plik) — bieżący zostaje na wierzchu
     if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);
     d.bytes = null;
+    d.pdfRawBytes = null;
     d.draft = null;
   }
 
@@ -102,7 +117,16 @@ const dwbOpenDocs = (() => {
     inner++;
     try {
       let ok;
-      if (d.bytes) {
+      if (d.pdfView && d.pdfRawBytes) {
+        ok = await window.ingestFile(new File([d.pdfRawBytes], d.name, { type: "application/pdf" }), {
+          silent: true,
+          pdfMode: "view",
+          scrollTop: d.pdfScrollTop,
+          zoom: d.pdfZoom,
+          fitMode: d.pdfFitMode,
+          ...(d.handle ? { handle: d.handle } : {}),
+        });
+      } else if (d.bytes) {
         ok = await window.ingestFile(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
         if (ok) {
           if (d.dirty) {
@@ -116,8 +140,10 @@ const dwbOpenDocs = (() => {
       }
       if (ok) {
         d.bytes = null;
+        d.pdfRawBytes = null;
         d.file = null;
         d.draft = null;
+        d.pdfView = currentFileType === "pdf";
         d.name = currentFileName || d.name;
         d.handle = fileHandle || null;
         activeId = d.id;
@@ -230,7 +256,7 @@ const dwbOpenDocs = (() => {
     const cur = active();
     // W trakcie wczytywania na ekranie jest już NOWY plik, a karta na wierzchu to jeszcze
     // odłożony (bytes) — nie przepisuj jej nazwy ani „niezapisane” ze stanu ekranu.
-    if (cur && !inner && !cur.bytes) {
+    if (cur && !inner && !cur.bytes && !cur.pdfRawBytes) {
       cur.name = currentFileName || cur.name;
       cur.dirty = !!hasUnsavedChanges;
     }
@@ -281,10 +307,10 @@ const dwbOpenDocs = (() => {
         e.textContent = ext[0];
         btn.append(e);
       }
-      if (d.pdf && d.file) {
+      if ((d.pdf && d.file) || d.pdfView) {
         const badge = document.createElement("span");
         badge.className = "doc-tab-kind";
-        badge.textContent = detectFileType(d.name, d.file.type) === "image" ? "FOTO" : "PDF"; // czeka na konwersję
+        badge.textContent = d.pdfView ? "PDF" : (detectFileType(d.name, d.file?.type) === "image" ? "FOTO" : "PDF");
         badge.setAttribute("aria-hidden", "true");
         btn.append(badge);
       }
@@ -422,7 +448,7 @@ const dwbOpenDocs = (() => {
         }
         if (ok) {
           const type = detectFileType(file?.name, file?.type);
-          const d = { id: `t${++seq}`, name: currentFileName, handle: fileHandle || null, stamp: options.handle || CONVERTED.has(type) ? null : fileStamp(file), file: null, bytes: null, dirty: false, draft: null, anchor: null, pdf: CONVERTED.has(type) };
+          const d = { id: `t${++seq}`, name: currentFileName, handle: fileHandle || null, stamp: options.handle || CONVERTED.has(type) ? null : fileStamp(file), file: null, bytes: null, pdfRawBytes: null, pdfView: currentFileType === "pdf", dirty: false, draft: null, anchor: null, pdf: CONVERTED.has(type) };
           const at = prev ? docs.indexOf(prev) + 1 : docs.length;
           docs.splice(at, 0, d);
           activeId = d.id;

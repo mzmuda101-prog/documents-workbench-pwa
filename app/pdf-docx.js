@@ -29,11 +29,15 @@
   // Górna krawędź „pudełka” akapitu w modelu Worda (żeby pierwsza linia bazowa trafiła w PDF).
   function paraBoxTop(block) {
     const L = lineHeightFor(block);
-    return block.firstBaseline - BASE * L;
+    const textTop = block.firstBaseline - BASE * L;
+    if (block.hasMath && Number.isFinite(block.top)) return Math.min(textTop, block.top);
+    return textTop;
   }
   function paraBoxBottom(block) {
     const L = lineHeightFor(block);
-    return paraBoxTop(block) + L * block.nLines;
+    const textBot = block.firstBaseline - BASE * L + L * block.nLines;
+    if (block.hasMath && Number.isFinite(block.bottom)) return Math.max(textBot, block.bottom + 0.5);
+    return textBot;
   }
 
   function blockTop(b) {
@@ -113,11 +117,26 @@
       return p.length ? `<w:rPr>${p.join("")}</w:rPr>` : "";
     }
 
-    runsXml(tokens) {
+    runsXml(tokens, ctx) {
       let out = "";
       let i = 0;
       while (i < tokens.length) {
         const t = tokens[i];
+        if (t.type === "math") {
+          const img = ctx?.images?.get(t.mathKey);
+          if (img) {
+            const posHalfPt = -Math.round((t.baselineOffset || 0) * 2);
+            out += this.drawingInline(img, t.w, t.h, {
+              alt: t.alt || "",
+              name: `Wzor ${this.docPrId}`,
+              positionHalfPt: posHalfPt || 0,
+            });
+          } else if (t.alt) {
+            out += this.textRun({ type: "text", text: t.alt, size: t.size || this.bodySize });
+          }
+          i++;
+          continue;
+        }
         if (t.type === "tab") {
           // tabulator dziedziczy styl poprzedniego tekstu (wysokość wiersza)
           const prev = tokens.slice(0, i).reverse().find((x) => x.type === "text") || tokens.slice(i).find((x) => x.type === "text") || {};
@@ -240,7 +259,8 @@
       if (b.tabs && b.tabs.length) {
         pPr.push("<w:tabs>" + b.tabs.map((t) => `<w:tab w:val="${t.align === "right" ? "right" : "left"}"${t.leader ? ` w:leader="${t.leader}"` : ""} w:pos="${Math.max(0, TW(t.pos))}"/>`).join("") + "</w:tabs>");
       }
-      pPr.push(`<w:spacing w:before="${TW(before)}" w:after="0" w:line="${TW(L)}" w:lineRule="exact"/>`);
+      if (b.hasMath) pPr.push(`<w:spacing w:before="${TW(before)}" w:after="0" w:line="240" w:lineRule="auto"/>`);
+      else pPr.push(`<w:spacing w:before="${TW(before)}" w:after="0" w:line="${TW(L)}" w:lineRule="exact"/>`);
       const ind = [];
       if (b.indLeft > 0.4) ind.push(`w:left="${TW(b.indLeft)}"`);
       // W komórce z prawą linią zapas na prawo kończy się na krawędzi komórki — dalej tekst wchodził
@@ -254,10 +274,10 @@
       if (b.align && b.align !== "left") pPr.push(`<w:jc w:val="${b.align}"/>`);
       // znacznik akapitu ma rozmiar tekstu (inaczej pusty koniec akapitu zmienia wysokość wiersza)
       // Kolejność w pPr jest ścisła (schemat OOXML): … jc, rPr, sectPr — Word inaczej zgłasza błąd.
-      const firstText = tokens.find((t) => t.type === "text");
+      const firstText = tokens.find((t) => t.type === "text") || b.tokens.find((t) => t.type === "text");
       if (firstText) pPr.push(this.runProps({ font: firstText.font, size: firstText.size }));
       if (ctx.sectPr) pPr.push(ctx.sectPr);
-      let runs = this.runsXml(tokens);
+      let runs = this.runsXml(tokens, ctx);
       // spis treści: cały wpis to link do zakładki przy nagłówku (jak w Wordzie)
       if (b.tocLink) runs = `<w:hyperlink w:anchor="${b.tocLink}" w:history="1">${runs}</w:hyperlink>`;
       if (b.bookmark) {
@@ -301,11 +321,14 @@
     }
 
     // ---------------- obrazy
-    drawingInline(img, wPt, hPt) {
+    drawingInline(img, wPt, hPt, opts = {}) {
       const rid = this.addImage(img);
       const id = this.docPrId++;
       const cx = EMU(wPt), cy = EMU(hPt);
-      return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="Obraz ${id}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="image${id}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+      const name = esc(clean(opts.name || `Obraz ${id}`));
+      const descr = opts.alt ? ` descr="${esc(clean(opts.alt))}"` : "";
+      const rPr = opts.positionHalfPt ? `<w:rPr><w:position w:val="${opts.positionHalfPt}"/></w:rPr>` : "";
+      return `<w:r>${rPr}<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${id}" name="${name}"${descr}/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="image${id}"${descr}/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
     }
 
     drawingAnchor(img, f, z) {
@@ -352,7 +375,7 @@
         // Wiersze ciaśniej niż 1,17 × rozmiar (napisy w trójkącie DC-85: 11,9 pt przy 13,3 pt):
         // odstęp „przed” wyszedłby ujemny. Jednowierszowy akapit dostaje niższy wiersz tak, by
         // linia bazowa trafiła w PDF (litery mogą wystawać z wiersza — w „dokładnie” to normalne).
-        if (b.type === "para" && local.spaceBefore < -0.2 && b.nLines === 1 && b.firstBaseline > cursor) {
+        if (b.type === "para" && !b.hasMath && local.spaceBefore < -0.2 && b.nLines === 1 && b.firstBaseline > cursor) {
           const L2 = (b.firstBaseline - cursor) / BASE;
           if (L2 >= Math.max(MIN_LINE, (b.size || 0) * 0.6)) {
             b.lineOverride = L2;
