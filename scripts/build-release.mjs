@@ -77,8 +77,20 @@ async function main() {
     await minifyFile(path.join(appDir, file), path.join(DIST, "app", file));
     console.log(`  ✅  app/${file}`);
   }
+  // moduły ES (.mjs, np. worker pdf.js z łatkami) — kopiowane bez zmian; bez nich PDF nie otwierał się po wdrożeniu
+  for (const file of fs.readdirSync(appDir).filter((f) => f.endsWith(".mjs"))) {
+    fs.copyFileSync(path.join(appDir, file), path.join(DIST, "app", file));
+    console.log(`  ✅  app/${file}`);
+  }
   await minifyFile(path.join(ROOT, "styles", "app.css"), path.join(DIST, "styles", "app.css"));
-  console.log(`  ✅  styles/app.css\n🎉  Gotowe: dist/\n`);
+  console.log(`  ✅  styles/app.css`);
+  // strażnik: każdy plik, który sw.js zapamiętuje offline, musi być w dist/ (inaczej działa lokalnie, a po wdrożeniu nie)
+  const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+  const missing = [...swSrc.matchAll(/[`"']\.\/([^`"'?]+\.[a-z0-9]+)(?:\?[^`"']*)?[`"']/gi)]
+    .map((m) => m[1])
+    .filter((rel) => !rel.includes("${") && !fs.existsSync(path.join(DIST, rel))); // ${…} = nazwy składane w sw.js
+  if (missing.length) throw new Error(`brak w dist/ plików z sw.js: ${[...new Set(missing)].join(", ")}`);
+  console.log(`🎉  Gotowe: dist/\n`);
 }
 
 main().catch((err) => {

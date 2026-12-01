@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.69",
+    pl: [
+      "Naprawione otwieranie i konwersja PDF — w wersji 1.01.68 pliki PDF przestały się otwierać („Nie udało się otworzyć pliku PDF”).",
+    ],
+    en: [
+      "Fixed opening and converting PDFs — in version 1.01.68 PDF files stopped opening (“Could not open the PDF file”).",
+    ],
+  },
+  {
     v: "v1.01.68",
     pl: [
       "Otwieranie i konwersja PDF działają znowu na starszych iPadach i iPhone’ach (iPadOS/iOS 18, np. iPad 7. generacji). Wcześniej plik PDF po prostu się nie otwierał.",
