@@ -22,8 +22,10 @@
           if (window.DWPdf && window.DWPdf[{ "app/pdf-extract.js": "extractPage", "app/pdf-layout.js": "layoutPage", "app/pdf-docx.js": "buildDocx", "app/pdf-fonts.js": "buildEmbeddedFonts", "app/pdf-convert.js": "convertPdf" }[s]]) continue;
           await loadLazyScript(s);
         }
+        await import(baseUrl("app/pdfjs-polyfills.js?v=" + encodeURIComponent(assetV()))); // łatki przed pdf.js
         const pdfjs = await import(baseUrl(PDFJS_DIR + "pdf.min.mjs?v=" + encodeURIComponent(assetV())));
-        pdfjs.GlobalWorkerOptions.workerSrc = baseUrl(PDFJS_DIR + "pdf.worker.min.mjs?v=" + encodeURIComponent(assetV()));
+        // worker z łatkami dla starszego Safari (iPadOS 18) — app/pdfjs-worker.mjs
+        pdfjs.GlobalWorkerOptions.workerSrc = baseUrl("app/pdfjs-worker.mjs?v=" + encodeURIComponent(assetV()));
         return pdfjs;
       })().catch((e) => {
         enginePromise = null;

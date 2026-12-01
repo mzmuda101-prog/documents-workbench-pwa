@@ -11,6 +11,24 @@ const { APP_URL } = require("./docx-test-helpers");
 
 const ENGINE = process.env.ENGINE === "webkit" ? "webkit" : "chromium";
 
+// OLD_SAFARI=1: udaje Safari 18 (iPad 7. gen., iPadOS 18.7) — usuwa funkcje, których nie ma, a których
+// używa pdf.js 6 (na stronie i w workerze). Bez łatek z app/pdfjs-polyfills.js PDF się nie otwiera.
+// Usunięcie raz na świat (flaga): plik łatek ładuje się przed workerem i musi je potem przywrócić.
+const OLD_SAFARI_KILL = `if (!self.__dwbOldSafari) { self.__dwbOldSafari = 1;
+for (const C of [Map, WeakMap]) { delete C.prototype.getOrInsertComputed; delete C.prototype.getOrInsert; }
+delete Math.sumPrecise;
+if (typeof ReadableStream !== "undefined") { delete ReadableStream.prototype.values; delete ReadableStream.prototype[Symbol.asyncIterator]; } }
+`;
+async function emulateOldSafari(ctx) {
+  if (!process.env.OLD_SAFARI) return;
+  await ctx.addInitScript(OLD_SAFARI_KILL);
+  // w workerze nie ma addInitScript — dokładamy to samo na początek plików, które worker ładuje
+  await ctx.route(/\/(app\/pdfjs-polyfills\.js|lib\/pdfjs\/pdf\.worker\.min\.mjs)/, async (route) => {
+    const res = await route.fetch();
+    route.fulfill({ response: res, body: OLD_SAFARI_KILL + (await res.text()) });
+  });
+}
+
 // Minimalny poprawny 2-stronicowy PDF (612x792) z 2 wzorami 2D (lim + ułamek) na str. 1
 // oraz zwykłym akapitem z podkreśleniem na str. 2 (strażnik braku fałszywych wykryć).
 function buildSyntheticMathPdf() {
@@ -85,6 +103,7 @@ function buildSyntheticMathPdf() {
   try {
     // ── 1) Desktop: okno wyboru, natywny podgląd PDF, szukanie, zoom, konwersja, karty ──
     const ctx = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
+    await emulateOldSafari(ctx);
     await ctx.addInitScript(() => sessionStorage.setItem("introPlayed", "true"));
     const page = await ctx.newPage();
     const errors = [];
@@ -252,6 +271,7 @@ function buildSyntheticMathPdf() {
       sessionStorage.setItem("introPlayed", "true");
       localStorage.setItem("dwb-pdf-open-mode-v1", "view");
     });
+    await emulateOldSafari(mCtx);
     const mPage = await mCtx.newPage();
     const mErrors = [];
     mPage.on("pageerror", (e) => mErrors.push(e.message));

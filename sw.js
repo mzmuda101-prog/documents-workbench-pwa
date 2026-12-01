@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.01.67";
+const CACHE_VERSION = "v1.01.68";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -143,6 +143,9 @@ const HEAVY_ASSETS = [
   // PDF → DOCX: silnik pdf.js (bez niego konwersja nie ruszy offline); wasm i cmapy — przy użyciu
   `./lib/pdfjs/pdf.min.mjs?v=${ASSET_V}`,
   `./lib/pdfjs/pdf.worker.min.mjs?v=${ASSET_V}`,
+  // łatki starszego Safari + worker, który je ładuje (adresy jak w app/pdfjs-worker.mjs)
+  `./app/pdfjs-polyfills.js?v=${ASSET_V}`,
+  `./app/pdfjs-worker.mjs?v=${ASSET_V}`,
 ];
 
 function isStaticAsset(url) {

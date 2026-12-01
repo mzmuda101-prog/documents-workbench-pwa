@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.68",
+    pl: [
+      "Otwieranie i konwersja PDF działają znowu na starszych iPadach i iPhone’ach (iPadOS/iOS 18, np. iPad 7. generacji). Wcześniej plik PDF po prostu się nie otwierał.",
+    ],
+    en: [
+      "Opening and converting PDFs works again on older iPads and iPhones (iPadOS/iOS 18, e.g. iPad 7th generation). Previously the PDF simply would not open.",
+    ],
+  },
+  {
     v: "v1.01.67",
     pl: [
       "Nowy przycisk „Zapisz jako PDF” na górze Plik → Eksportuj. Otwiera Podgląd wydruku z podpowiedzią, co kliknąć w następnym oknie (inną dla Chrome, Safari i iPhone’a/iPada), a plik PDF dostaje od razu nazwę dokumentu — także przy zwykłym drukowaniu.",

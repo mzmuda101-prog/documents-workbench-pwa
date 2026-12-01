@@ -36,7 +36,7 @@ const VERSION_RE = /^v\d+\.\d{2}\.\d{2}$/;
 const ANY_VER = "(?:v\\d+\\.\\d{2}\\.\\d{2}|\\d{8}-\\d{2})";
 
 // Pliki, w których pilnujemy wersji buildu. Wzorce same wybiorą właściwe miejsca.
-const TARGET_FILES = ["sw.js", "app/core.js", "index.html"];
+const TARGET_FILES = ["sw.js", "app/core.js", "index.html", "app/pdfjs-worker.mjs"];
 
 // ─── Pomocnicze ───────────────────────────────────────────────────────────────
 
