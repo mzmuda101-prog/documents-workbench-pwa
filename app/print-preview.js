@@ -26,6 +26,21 @@ const dwbPrint = (() => {
   let overlay = null;
   let building = false;
   let state = null; // { zoom, fit, sheets, risky, pageStyle }
+  let pdfMode = false; // otwarty z „Zapisz jako PDF” (Eksport): inny przycisk + podpowiedź do okna druku
+  let savedTitle = null; // tytuł karty sprzed druku — z niego przeglądarka bierze nazwę pliku PDF
+
+  // co kliknąć w oknie druku, żeby powstał PDF — każda przeglądarka chowa to gdzie indziej
+  function pdfTip() {
+    const ua = navigator.userAgent;
+    const ios = /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    if (ios) return t("ppPdfTipIos");
+    if (/Safari/.test(ua) && !/Chrome|Chromium|Edg|Firefox|FxiOS|CriOS/.test(ua)) return t("ppPdfTipSafari");
+    return t("ppPdfTipOther");
+  }
+  function restoreTitle() {
+    if (savedTitle !== null) document.title = savedTitle;
+    savedTitle = null;
+  }
 
   const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
@@ -439,6 +454,7 @@ const dwbPrint = (() => {
 
   function close() {
     if (!overlay) return;
+    restoreTitle();
     if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(overlay);
     overlay.remove();
     overlay = null;
@@ -488,7 +504,14 @@ const dwbPrint = (() => {
     overlay.querySelector(".pp-zone-toggle").dataset.hint = "";
     overlay.querySelector(".pp-zone-toggle").dataset.hintPl = I18N.pl.ppZoneHint.replace("{mm}", "6,35");
     overlay.querySelector(".pp-zone-toggle").dataset.hintEn = I18N.en.ppZoneHint.replace("{mm}", "6.35");
-    overlay.querySelector(".pp-print").textContent = t("ppPrint");
+    overlay.querySelector(".pp-print").textContent = t(pdfMode ? "ppSavePdf" : "ppPrint");
+    if (pdfMode) {
+      const tip = document.createElement("div");
+      tip.className = "pp-tip";
+      tip.setAttribute("role", "note");
+      tip.textContent = pdfTip();
+      overlay.querySelector(".pp-bar").after(tip);
+    }
     overlay.querySelector(".pp-margins").textContent = t("ppMargins");
     const host = overlay.querySelector(".pp-host");
     // w tej samej kolejności co w źródle: wstawianie każdego na początek odwracało arkusze i domyślne
@@ -517,7 +540,7 @@ const dwbPrint = (() => {
       else if (act === "print") print();
       else if (act === "margins" && typeof composeUi !== "undefined") {
         // marginesy jak w Wordzie przy drukowaniu — po zmianie kartki układają się od nowa
-        composeUi.openPageSetup(e.target.closest("[data-act]"), () => { if (overlay) open(); });
+        composeUi.openPageSetup(e.target.closest("[data-act]"), () => { if (overlay) open({ pdf: pdfMode }); });
       }
       else if (act === "fit") { state.fit = true; applyZoom(); }
       else if (act === "in" || act === "out") {
@@ -538,15 +561,20 @@ const dwbPrint = (() => {
 
   function print() {
     if (!overlay) return;
+    if (savedTitle === null) savedTitle = document.title;
+    // nie exportBaseName(): export-panel.js ładuje się leniwie, a Ctrl/⌘+P działa i bez niego
+    document.title = (currentFileName || "dokument").replace(/\.docx$/i, "") || "dokument";
+    window.addEventListener("afterprint", restoreTitle, { once: true });
     try { window.print(); } catch (_) { toast(t("exportPrintFail"), "error"); }
   }
 
-  async function open() {
+  async function open(opts = {}) {
     if (!originalFileBytes) { toast(t("noFileToSave"), "error"); return; }
     if (currentFileType === "pdf" && window.dwbPdfViewer?.isActive?.()) {
       return window.dwbPdfViewer.print();
     }
     if (building) return;
+    pdfMode = !!opts.pdf;
     building = true;
     setLoading(true, t("ppBuilding"));
     const src = document.createElement("div");

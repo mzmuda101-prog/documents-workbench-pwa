@@ -3204,6 +3204,10 @@ html.iv-side .app { margin-right: var(--iv-side-app, 50vw); }
   color: var(--warning); background: var(--warning-bg); border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
 }
 .pp-warn[hidden] { display: none; }
+.pp-tip {
+  margin: 10px 16px 0; padding: 9px 12px; border-radius: var(--r-sm); font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere;
+  color: var(--ink); background: color-mix(in srgb, var(--accent) 10%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+}
 .pp-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; outline: none; }
 .pp-canvas { min-height: 0; padding: 18px 16px 40px; text-size-adjust: none; -webkit-text-size-adjust: none; }
 .pp-host { max-width: none !important; }
@@ -3244,7 +3248,7 @@ body:not(.has-document) #printPreviewMenuItem, body:not(.has-document) #pageSetu
   html, body { height: auto !important; min-height: 0 !important; overflow: visible !important; background: #fff !important; }
   body.pp-open > *:not(.pp-overlay) { display: none !important; }
   body.pp-open .pp-overlay { position: static; display: block; background: #fff; }
-  body.pp-open .pp-bar, body.pp-open .pp-warn, body.pp-open .pp-unprintable, body.pp-open .pp-page-label { display: none !important; }
+  body.pp-open .pp-bar, body.pp-open .pp-warn, body.pp-open .pp-tip, body.pp-open .pp-unprintable, body.pp-open .pp-page-label { display: none !important; }
   body.pp-open .pp-scroll { overflow: visible; }
   body.pp-open .pp-canvas { padding: 0 !important; }
   body.pp-open .pp-host .docx-wrapper { padding: 0 !important; }

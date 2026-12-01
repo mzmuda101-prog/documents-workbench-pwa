@@ -5,7 +5,7 @@
 const exTxtBtn = document.getElementById("exTxtBtn");
 const exMdBtn = document.getElementById("exMdBtn");
 const exHtmlBtn = document.getElementById("exHtmlBtn");
-const exPrintBtn = document.getElementById("exPrintBtn");
+const exPdfBtn = document.getElementById("exPdfBtn");
 const exStatusEl = document.getElementById("exStatus");
 
 function exportBaseName() {
@@ -164,5 +164,5 @@ function printDocument() {
 exTxtBtn?.addEventListener("click", () => runExport("txt"));
 exMdBtn?.addEventListener("click", () => runExport("md"));
 exHtmlBtn?.addEventListener("click", () => runExport("html"));
-// Drukuj / PDF: najpierw podgląd wydruku z prawdziwymi stronami (print-preview.js), jak w Wordzie
-exPrintBtn?.addEventListener("click", () => (typeof dwbPrint !== "undefined" ? dwbPrint.open() : printDocument()));
+// Zapisz jako PDF: podgląd wydruku z prawdziwymi stronami (print-preview.js) + podpowiedź, co wybrać w oknie druku
+exPdfBtn?.addEventListener("click", () => (typeof dwbPrint !== "undefined" ? dwbPrint.open({ pdf: true }) : printDocument()));

@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.67",
+    pl: [
+      "Nowy przycisk „Zapisz jako PDF” na górze Plik → Eksportuj. Otwiera Podgląd wydruku z podpowiedzią, co kliknąć w następnym oknie (inną dla Chrome, Safari i iPhone’a/iPada), a plik PDF dostaje od razu nazwę dokumentu — także przy zwykłym drukowaniu.",
+    ],
+    en: [
+      "New “Save as PDF” button at the top of File → Export. It opens Print Preview with a tip on what to pick in the next window (different for Chrome, Safari and iPhone/iPad), and the PDF is named after your document — also when printing normally.",
+    ],
+  },
+  {
     v: "v1.01.66",
     pl: [
       "Podgląd PDF działa jak swobodne płótno: powiększoną stronę przesuniesz palcem w każdą stronę i nic się nie ucina. Przybliżasz szczypaniem (od 25% do 400%), gładzikiem albo Ctrl/⌘ + kółkiem — dokładnie w miejscu pod palcami — a dwukrotne stuknięcie przełącza między dopasowaniem do szerokości a ok. 200%.",

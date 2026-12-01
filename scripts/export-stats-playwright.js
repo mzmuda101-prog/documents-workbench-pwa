@@ -56,9 +56,31 @@ async function run() {
   });
   check("eksport: prawdziwe numery list (TXT „1. raz”, MD „1. raz” i „- a) pod”)", numbered.txt.includes("1. raz\n  a) pod\n• kropka") && numbered.md.includes("1. raz\n  - a) pod\n- kropka") && numbered.html.includes(">1. raz<"), JSON.stringify(numbered));
   // Druk / PDF → najpierw Podgląd wydruku z kartkami (print-preview.js; szczegóły w test:layout)
-  await page.click("#exPrintBtn");
+  check("Eksport: brak starego przycisku druku (drukowanie tylko w Plik → Drukuj)", !(await page.$("#exPrintBtn")));
+  await page.click("#exPdfBtn");
   await page.waitForSelector(".pp-overlay .pp-sheet", { timeout: 20000 }).catch(() => {});
-  check("Druk: podgląd wydruku z kartkami dokumentu", await page.evaluate(() => [...document.querySelectorAll(".pp-sheet")].some((s) => s.textContent.includes("Umowa najmu"))));
+  check("Zapisz jako PDF: podgląd wydruku z kartkami dokumentu", await page.evaluate(() => [...document.querySelectorAll(".pp-sheet")].some((s) => s.textContent.includes("Umowa najmu"))));
+  const pdfUi = await page.evaluate(() => ({
+    btn: document.querySelector(".pp-overlay .pp-print")?.textContent?.trim(),
+    tip: document.querySelector(".pp-overlay .pp-tip")?.textContent || "",
+    tipShown: !!document.querySelector(".pp-overlay .pp-tip")?.offsetHeight,
+  }));
+  check("Zapisz jako PDF: przycisk „Zapisz jako PDF” i podpowiedź", pdfUi.btn === "Zapisz jako PDF" && pdfUi.tipShown && /Zapisz jako PDF|Zachowaj w Plikach/.test(pdfUi.tip), JSON.stringify(pdfUi));
+  const titles = await page.evaluate(() => {
+    const before = document.title;
+    window.print = () => { window.__ppTitle = document.title; };
+    document.querySelector(".pp-overlay .pp-print").click();
+    const during = window.__ppTitle;
+    window.dispatchEvent(new Event("afterprint"));
+    return { before, during, after: document.title, base: exportBaseName() };
+  });
+  check("Zapisz jako PDF: nazwa pliku = nazwa dokumentu, tytuł wraca po druku", titles.during === titles.base && titles.after === titles.before, JSON.stringify(titles));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.querySelector(".pp-overlay"), null, { timeout: 5000 }).catch(() => {});
+  await page.evaluate(() => dwbPrint.open());
+  await page.waitForSelector(".pp-overlay .pp-sheet", { timeout: 20000 }).catch(() => {});
+  const printUi = await page.evaluate(() => ({ btn: document.querySelector(".pp-overlay .pp-print")?.textContent?.trim(), tip: !!document.querySelector(".pp-overlay .pp-tip") }));
+  check("Drukuj po zapisie PDF: zwykły przycisk „Drukuj…” bez podpowiedzi", printUi.btn === "Drukuj…" && !printUi.tip, JSON.stringify(printUi));
   await page.keyboard.press("Escape");
   await page.waitForFunction(() => !document.querySelector(".pp-overlay"), null, { timeout: 5000 }).catch(() => {});
 

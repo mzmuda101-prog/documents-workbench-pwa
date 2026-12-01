@@ -119,6 +119,16 @@ async function fixture() {
 
   await page.evaluate(() => dwbPrint.open());
   await page.waitForSelector(".pp-sheet", { timeout: 30000 });
+  // Ctrl/⌘+P bez otwierania panelu Eksport (moduł eksportu ładuje się leniwie): PDF i tak dostaje nazwę dokumentu
+  const ppTitle = await page.evaluate(() => {
+    const orig = window.print;
+    window.print = () => { window.__ppTitle = document.title; };
+    dwbPrint.print();
+    window.print = orig;
+    window.dispatchEvent(new Event("afterprint"));
+    return { during: window.__ppTitle, file: currentFileName };
+  });
+  check("druk: tytuł karty = nazwa dokumentu bez .docx (nazwa pliku PDF)", !!ppTitle.file && ppTitle.during === ppTitle.file.replace(/\.docx$/i, ""), JSON.stringify(ppTitle));
   await page.evaluate(async () => { const st = dwbPrint._state(); if (st) { st.fit = false; st.zoom = 1; } document.querySelector(".pp-pages").style.setProperty("--pp-zoom", "1"); await document.fonts.ready; });
   await page.waitForTimeout(300);
   const pp = await page.evaluate(() => {
