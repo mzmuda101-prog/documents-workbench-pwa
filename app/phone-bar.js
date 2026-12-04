@@ -31,8 +31,11 @@ const dwbPhoneBar = (() => {
     modeBtn.setAttribute("aria-label", t("phModeAria", { mode: t(NAME[m]) }));
     const saveBtn = $("heroSaveBtn");
     const dirty = !!saveBtn?.classList.contains("is-dirty");
-    const n = dirty ? $("heroSaveCount")?.textContent || "1" : "";
-    status.textContent = m === "read" ? t(NAME.read) : [n ? t("phUnsaved", { n, w: countWord("unsaved", Number(n)) }) : "", t(NAME[m])].filter(Boolean).join(" · ");
+    const countEl = $("heroSaveCount");
+    const n = dirty ? countEl?.textContent || "1" : "";
+    const parsedN = dirty ? Number(countEl?.dataset.count || parseInt(n, 10) || 1) : 0;
+    const safeN = Number.isFinite(parsedN) && parsedN > 0 ? parsedN : 1;
+    status.textContent = m === "read" ? t(NAME.read) : [n ? t("phUnsaved", { n, w: countWord("unsaved", safeN) }) : "", t(NAME[m])].filter(Boolean).join(" · ");
     const src = $("undoBtn");
     undo.disabled = !src || src.disabled;
     if (islMode) {
@@ -71,17 +74,7 @@ const dwbPhoneBar = (() => {
   islMode?.addEventListener("click", () => openModeMenu(islMode));
   islSave?.addEventListener("mousedown", (e) => e.preventDefault());
   islSave?.addEventListener("click", () => $("heroSaveBtn")?.click());
-  modeBtn.addEventListener("click", () => {
-    if (typeof composeUi === "undefined") return;
-    const cur = mode();
-    modeBtn.setAttribute("aria-expanded", "true");
-    composeUi.openMenu(modeBtn, ["edit", "suggest", "read"].map((m) => ({
-      label: t(NAME[m]), desc: t(DESC[m]), icon: svg(ICONS[m], 16), checked: m === cur,
-      onPick: () => document.querySelector(`.mode-btn[data-mode="${m}"]`)?.click(),
-    })));
-    // menu zamyka się samo (compose-ui) — stan przycisku wraca przy najbliższej zmianie
-    setTimeout(() => modeBtn.setAttribute("aria-expanded", "false"), 0);
-  });
+  modeBtn.addEventListener("click", () => openModeMenu(modeBtn));
 
   readModeEl?.addEventListener("change", soon);
   document.addEventListener("dwb:track", soon);

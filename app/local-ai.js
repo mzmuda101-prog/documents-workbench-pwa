@@ -372,11 +372,16 @@ const LocalAI = (() => {
 
   function buildDialog() {
     dialog = el("dialog", "lai-dialog");
+    let returnFocusTo = null;
     dialog.setAttribute("aria-labelledby", "laiTitle");
     dialog.addEventListener("close", () => {
+      const target = returnFocusTo;
+      returnFocusTo = null;
+      if (target && target.isConnected && typeof target.focus === "function") target.focus({ preventScroll: true });
       dialogWaiter?.(isReady());
       dialogWaiter = null;
     });
+    dialog._setReturnFocus = (el) => { returnFocusTo = el; };
     dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
     document.body.appendChild(dialog);
     listeners.add(() => { if (dialog.open) renderDialog(); });
@@ -384,6 +389,11 @@ const LocalAI = (() => {
 
   function renderDialog() {
     const L = lang();
+    const prevFocus = dialog.contains(document.activeElement) ? document.activeElement : null;
+    const prevRadio = prevFocus instanceof HTMLInputElement && prevFocus.name === "laiChoice" ? prevFocus.value : null;
+    const prevBtnIdx = prevFocus instanceof HTMLButtonElement && prevFocus.closest(".lai-actions")
+      ? [...dialog.querySelectorAll(".lai-actions button")].indexOf(prevFocus)
+      : -1;
     dialog.replaceChildren();
     const box = el("div", "lai-box");
     const title = el("h2", "lai-title", tx("title"));
@@ -471,15 +481,26 @@ const LocalAI = (() => {
     row.append(startBtn, releaseBtn, removeBtn, closeBtn);
     box.append(row);
     dialog.append(box);
+    if (prevRadio) {
+      dialog.querySelector(`input[name="laiChoice"][value="${CSS.escape(prevRadio)}"]`)?.focus({ preventScroll: true });
+    } else if (prevBtnIdx >= 0) {
+      const btns = dialog.querySelectorAll(".lai-actions button");
+      const btn = btns[prevBtnIdx];
+      if (btn && !btn.disabled) btn.focus({ preventScroll: true });
+    }
   }
 
   async function openSettings(reason = "") {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     await probe();
     if (!dialog) buildDialog();
     dialogReason = reason;
     refreshCache();
     renderDialog();
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      dialog._setReturnFocus?.(opener);
+      dialog.showModal();
+    }
   }
 
   // Funkcja potrzebuje modelu: gotowy → od razu; inaczej okno ze zgodą (nic nie pobiera się samo).

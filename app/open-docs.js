@@ -283,18 +283,22 @@ const dwbOpenDocs = (() => {
       btn.setAttribute("aria-selected", on ? "true" : "false");
       btn.tabIndex = on ? 0 : -1;
       const extra = [d.dirty ? t("docTabUnsaved") : "", d.file ? t("docTabNotLoaded") : ""].filter(Boolean).join(", ");
-      btn.setAttribute("aria-label", extra ? `${d.name} — ${extra}` : d.name);
+      const fullLabel = extra ? `${d.name} — ${extra}` : d.name;
+      btn.setAttribute("aria-label", fullLabel);
+      btn.title = fullLabel;
       btn.setAttribute("data-hint", "");
-      btn.setAttribute("data-hint-pl", extra ? `${d.name} — ${extra}` : d.name);
-      btn.setAttribute("data-hint-en", extra ? `${d.name} — ${extra}` : d.name);
+      btn.setAttribute("data-hint-pl", fullLabel);
+      btn.setAttribute("data-hint-en", fullLabel);
       btn.setAttribute("data-hint-delay", "0.6");
       const dot = document.createElement("span");
       dot.className = "doc-tab-dot";
       dot.setAttribute("aria-hidden", "true");
       const name = document.createElement("span");
       name.className = "doc-tab-name";
+      name.dir = "auto";
       const ext = d.name.match(/\.(docx|pdf|jpe?g|png|webp|heic|heif)$/i);
-      name.textContent = ext ? d.name.slice(0, -ext[0].length) : d.name;
+      const baseName = ext ? d.name.slice(0, -ext[0].length) : d.name;
+      name.textContent = typeof dwbMiddleTruncate === "function" ? dwbMiddleTruncate(baseName, 26) : baseName;
       // rozszerzenie i ikona pliku widać tylko na dolnym pasku przy wstążce (makieta)
       const ico = document.createElement("span");
       ico.className = "doc-tab-ico";

@@ -186,7 +186,7 @@ const dwbShortcuts = (() => {
     const panel = /** @type {HTMLDetailsElement | null} */ (document.getElementById(panelId));
     if (!panel) return;
     panel.open = true;
-    requestAnimationFrame(() => panel.scrollIntoView({ block: "start", behavior: "smooth" }));
+    requestAnimationFrame(() => panel.scrollIntoView({ block: "start", behavior: dwbScrollBehavior() }));
     if (focusEl && lastInputModality === "keyboard") setTimeout(() => { focusEl.focus(); focusEl.select?.(); }, 120);
   }
   // Ctrl/⌘+H jak w Wordzie: panel „Znajdź i zamień”, kursor w „Zamień na”. Zaznaczony w dokumencie

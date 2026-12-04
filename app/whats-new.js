@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.70",
+    pl: [
+      "Poprawki interfejsu, dostępności i skrajnych danych: pusty panel Konspektu pokazuje teraz czytelną informację, długie nazwy plików na kartach skracają się w środku (widać numer wersji i rozszerzenie), liczniki nie skaczą przy zmianie cyfr, a listy komentarzy i korekty obsługują setki pozycji bez przycinania.",
+      "Płynniejsze gesty i szacunek dla ustawienia „Ogranicz ruch”: dymki na telefonie zamykają się teraz gestem w górę (zgodnie z krawędzią, z której wchodzą), podpowiedzi dymkowe nie znikają przy włączonym ograniczaniu ruchu, a nawigacja klawiaturą po formularzach i oknie lokalnego AI nie gubi fokusu.",
+      "Poprawione marginesy bezpiecznych stref (notch / Dynamic Island) na iPhonie w poziomie, większe cele kliknięcia przycisków na wstążce i szynie iPada oraz wyższy kontrast etykiet porównywarki w trybie ciemnym.",
+    ],
+    en: [
+      "UI, accessibility, and edge-case fixes: an empty Outline panel now shows a clear message, long filenames in document tabs truncate in the middle (keeping version numbers visible), live counters stay aligned, and review/grammar lists handle hundreds of entries smoothly.",
+      "Better gestures and Reduced Motion support: mobile top toasts now dismiss with an upward swipe (matching their entry edge), tooltips stay visible when Reduced Motion is enabled, and keyboard focus is preserved in compose forms and the Local AI dialog.",
+      "Fixed landscape safe-area insets on iPhone, enlarged small ribbon and iPad rail touch targets, and improved dark-mode contrast for comparison badges.",
+    ],
+  },
+  {
     v: "v1.01.69",
     pl: [
       "Naprawione otwieranie i konwersja PDF — w wersji 1.01.68 pliki PDF przestały się otwierać („Nie udało się otworzyć pliku PDF”).",

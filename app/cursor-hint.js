@@ -187,10 +187,11 @@ window.MateuszCursorHint = (() => {
     }
 
     // Zwraca true gdy hint ma być zablokowany — np. brak elementu dymka w DOM,
-    // użytkownik preferuje reduced motion, albo dotyk bez jawnego zezwolenia,
-    // albo urządzenie z grubym wskaźnikiem (tablet) bez myszy
+    // dotyk bez jawnego zezwolenia, albo urządzenie z grubym wskaźnikiem (tablet) bez myszy.
+    // Reduced motion NIE wyłącza samych podpowiedzi — wyłącza tylko płynne doganianie (lerp).
+    const isReducedMotion = () => prefersReducedMotion || !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     function isDisabled(el, pointerType = "") {
-      if (!cursorHint || prefersReducedMotion) return true;
+      if (!cursorHint) return true;
       if (pointerType === "touch") return !allowsTouchHint(el);
       // (pointer: coarse) = ekran dotykowy bez myszy — tam hint myszowy nie ma sensu
       return pointerType !== "mouse" && window.matchMedia("(pointer: coarse)").matches;
@@ -308,13 +309,30 @@ window.MateuszCursorHint = (() => {
       cursorHintTargetX = tx;
       cursorHintTargetY = ty;
 
+      // Reduced motion: dymek staje od razu w docelowym miejscu bez pętli rAF
+      if (isReducedMotion()) {
+        if (cursorHintFrame !== null) {
+          window.cancelAnimationFrame(cursorHintFrame);
+          cursorHintFrame = null;
+        }
+        cursorHintX = tx;
+        cursorHintY = ty;
+        cursorHint.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+        return;
+      }
+
       // Nie startuj nowej pętli animacji jeśli już działa
       if (cursorHintFrame !== null) return;
 
-      const animateHint = () => {
-        // Lerp 24% per klatka — hint "goni" kursor z lekkim opóźnieniem
-        cursorHintX += (cursorHintTargetX - cursorHintX) * 0.24;
-        cursorHintY += (cursorHintTargetY - cursorHintY) * 0.24;
+      let lastTs = nowMs();
+      const animateHint = (ts) => {
+        const now = Number.isFinite(ts) ? ts : nowMs();
+        const dt = Math.min(Math.max((now - lastTs) / 1000, 0.001), 0.1);
+        lastTs = now;
+        // Wygładzanie niezależne od częstotliwości ekranu (60 Hz i 120 Hz dają to samo tempo)
+        const alpha = 1 - Math.exp(-16 * dt);
+        cursorHintX += (cursorHintTargetX - cursorHintX) * alpha;
+        cursorHintY += (cursorHintTargetY - cursorHintY) * alpha;
 
         // Snap do celu gdy różnica jest sub-pikselowa — zatrzymuje pętlę rAF
         if (Math.abs(cursorHintTargetX - cursorHintX) < 0.2) cursorHintX = cursorHintTargetX;
@@ -413,14 +431,20 @@ window.MateuszCursorHint = (() => {
       }, delayMs);
     }
 
-    // Finalizuje ukrycie — usuwa klasy, kasuje zmienną fade i wysyła dymek poza ekran
+    // Finalizuje ukrycie — usuwa klasy, kasuje zmienną fade i zatrzymuje pętlę rAF poza ekranem
     function finishHide() {
       if (!cursorHint) return;
+      if (cursorHintFrame !== null) {
+        window.cancelAnimationFrame(cursorHintFrame);
+        cursorHintFrame = null;
+      }
       cursorHint.classList.remove("is-fading", "is-visible");
       cursorHint.style.removeProperty("--hint-fade-ms");
+      cursorHintX = -999;
+      cursorHintY = -999;
       cursorHintTargetX = -999;
       cursorHintTargetY = -999;
-      moveCursorHint(-999, -999);
+      cursorHint.style.transform = "translate3d(-999px, -999px, 0)";
     }
 
     // Chowa hint i anuluje wszystkie aktywne timery i stany.
@@ -436,7 +460,7 @@ window.MateuszCursorHint = (() => {
       activePointerType = "";
       if (!cursorHint) return;
 
-      const slowFade = fadingEl && fadingEl.dataset.hintFade !== undefined
+      const slowFade = !isReducedMotion() && fadingEl && fadingEl.dataset.hintFade !== undefined
         && cursorHint.classList.contains("is-visible");
 
       if (slowFade) {
@@ -444,7 +468,7 @@ window.MateuszCursorHint = (() => {
         const parsedFade = parseFloat(String(rawFade).replace(",", "."));
         const fadeDurationMs = Number.isFinite(parsedFade) && parsedFade > 0
           ? Math.round(parsedFade * 1000)
-          : 460;
+          : 180;
         cursorHint.style.setProperty("--hint-fade-ms", `${fadeDurationMs}ms`);
         cursorHint.classList.add("is-fading");
         fadingOutTimer = window.setTimeout(() => {

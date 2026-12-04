@@ -37,7 +37,7 @@ const dwbMargin = (() => {
     if (!authors.has(name)) authors.set(name, authors.size % COLORS);
     return authors.get(name);
   };
-  const initials = (c) => (c.initials || String(c.author || "?").trim().split(/\s+/).map((w) => w[0] || "").join("").slice(0, 2)).toUpperCase();
+  const initials = (c) => (c.initials || (typeof dwbInitials === "function" ? dwbInitials(c.author, 2) : String(c.author || "?").trim().slice(0, 2))).toUpperCase();
   const ICONS = {
     ok: '<polyline points="20 6 9 17 4 12"/>',
     up: '<path d="m18 15-6-6-6 6"/>',
@@ -54,14 +54,14 @@ const dwbMargin = (() => {
   function when(iso) {
     const d = iso ? new Date(iso) : null;
     if (!d || Number.isNaN(d.getTime())) return "";
-    const locale = currentLang === "en" ? "en-GB" : "pl-PL";
+    const locale = (typeof I18N !== "undefined" && I18N[currentLang]?.locale) || (currentLang === "en" ? "en-US" : "pl-PL");
     const s = (Date.now() - d.getTime()) / 1000;
     if (s >= 0 && s < 7 * 86400 && typeof Intl.RelativeTimeFormat === "function") {
       const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
       if (s < 60) return rtf.format(0, "second");
-      if (s < 3600) return rtf.format(-Math.round(s / 60), "minute");
-      if (s < 86400) return rtf.format(-Math.round(s / 3600), "hour");
-      return rtf.format(-Math.round(s / 86400), "day");
+      if (s < 3600) return rtf.format(-Math.max(1, Math.floor(s / 60)), "minute");
+      if (s < 86400) return rtf.format(-Math.max(1, Math.floor(s / 3600)), "hour");
+      return rtf.format(-Math.max(1, Math.floor(s / 86400)), "day");
     }
     return d.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
   }

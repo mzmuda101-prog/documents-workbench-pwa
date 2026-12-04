@@ -1570,7 +1570,7 @@ function jumpToHeading(delta) {
   const el = paras[targetIdx];
   if (!el) return false;
   focusParagraphStart(targetIdx);
-  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.scrollIntoView({ behavior: dwbScrollBehavior(), block: "center" });
   return true;
 }
 

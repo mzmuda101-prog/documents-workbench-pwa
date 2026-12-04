@@ -15,6 +15,9 @@ const grammarSuggestionsEl = document.getElementById("grammarSuggestions");
 const grammarSpellEl = /** @type {HTMLInputElement | null} */ (document.getElementById("grammarSpell"));
 const GRAMMAR_SPELL_KEY = "dwb.grammarSpell";
 const GRAMMAR_SPELL_SUGGEST_BATCH = 40;
+const GRAMMAR_LIST_LIMIT = 80;
+let grammarShowAllSpell = false;
+const grammarShowAllRules = new Set();
 try { if (grammarSpellEl && localStorage.getItem(GRAMMAR_SPELL_KEY) === "0") grammarSpellEl.checked = false; } catch (_) {}
 
 function grammarScanOpts() {
@@ -43,15 +46,16 @@ function syncGrammarStatus() {
   if (typeof appFrame !== "undefined") appFrame.syncPanelCounts();
   if (!grammarStatusEl) return;
   const spelling = grammarScan?.spelling?.length || 0;
-  const spellNote = spelling ? ` ${t("spellFound", { n: spelling })}` : grammarScan?.spellError ? ` ${t("spellFailed")}` : "";
+  const spellNote = spelling ? ` ${t("spellFound", { n: fmtNum(spelling), w: countWord("checkWords", spelling) })}` : grammarScan?.spellError ? ` ${t("spellFailed")}` : "";
   if (!grammarScan?.hits?.length) {
     grammarStatusEl.textContent = grammarScan ? (spelling ? spellNote.trim() : t("grammarNoHits") + spellNote) : "";
     return;
   }
   const ruleCount = Object.keys(grammarScan.byRule || {}).length;
   grammarStatusEl.textContent = t("grammarFound", {
-    hits: grammarScan.hits.length,
-    rules: ruleCount,
+    hits: fmtNum(grammarScan.hits.length),
+    rules: fmtNum(ruleCount),
+    rw: countWord("rules", ruleCount),
   }) + spellNote;
 }
 
@@ -65,11 +69,11 @@ function renderSpellingGroup() {
   details.open = true;
   const summary = document.createElement("summary");
   summary.className = "grammar-rule-summary";
-  summary.innerHTML = `<span class="grammar-rule-name">${escHtml(t("spellGroup"))}</span><span class="grammar-rule-count">(${list.length})</span>`;
+  summary.innerHTML = `<span class="grammar-rule-name">${escHtml(t("spellGroup"))}</span><span class="grammar-rule-count">(${fmtNum(list.length)})</span>`;
   details.appendChild(summary);
   const box = document.createElement("div");
   box.className = "fr-preview-list grammar-hit-list";
-  list.forEach((entry) => {
+  (grammarShowAllSpell ? list : list.slice(0, GRAMMAR_LIST_LIMIT)).forEach((entry) => {
     const row = document.createElement("div");
     row.className = "spell-row";
     const word = document.createElement("button");
@@ -120,6 +124,14 @@ function renderSpellingGroup() {
     row.appendChild(actions);
     box.appendChild(row);
   });
+  if (!grammarShowAllSpell && list.length > GRAMMAR_LIST_LIMIT) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "btn";
+    more.textContent = t("reviewShowMore", { count: fmtNum(list.length - GRAMMAR_LIST_LIMIT) });
+    more.addEventListener("click", () => { grammarShowAllSpell = true; renderGrammarSuggestions(); });
+    box.appendChild(more);
+  }
   details.appendChild(box);
   return details;
 }
@@ -168,7 +180,7 @@ function renderGrammarSuggestions() {
 
     const summary = document.createElement("summary");
     summary.className = "grammar-rule-summary";
-    summary.innerHTML = `<span class="grammar-rule-name">${escHtml(ruleLabel(ruleId))}</span><span class="grammar-rule-count">(${hits.length})</span>`;
+    summary.innerHTML = `<span class="grammar-rule-name">${escHtml(ruleLabel(ruleId))}</span><span class="grammar-rule-count">(${fmtNum(hits.length)})</span>`;
     details.appendChild(summary);
 
     const applyRuleBtn = document.createElement("button");
@@ -185,7 +197,8 @@ function renderGrammarSuggestions() {
     const list = document.createElement("div");
     list.className = "fr-preview-list grammar-hit-list";
 
-    hits.forEach((hit) => {
+    const showAllRule = grammarShowAllRules.has(ruleId);
+    (showAllRule ? hits : hits.slice(0, GRAMMAR_LIST_LIMIT)).forEach((hit) => {
       const row = document.createElement("div");
       row.className = "grammar-hit-row";
       if (hit.id === grammarActiveHitId) row.classList.add("is-active");
@@ -211,6 +224,14 @@ function renderGrammarSuggestions() {
 
       list.appendChild(row);
     });
+    if (!showAllRule && hits.length > GRAMMAR_LIST_LIMIT) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.className = "btn";
+      more.textContent = t("reviewShowMore", { count: fmtNum(hits.length - GRAMMAR_LIST_LIMIT) });
+      more.addEventListener("click", () => { grammarShowAllRules.add(ruleId); renderGrammarSuggestions(); });
+      list.appendChild(more);
+    }
 
     details.appendChild(list);
     grammarSuggestionsEl.appendChild(details);
@@ -223,12 +244,14 @@ function scrollToGrammarParagraph(paraIndex) {
   if (!el) return;
   docCanvasEl.querySelectorAll(".search-hit-active").forEach((n) => n.classList.remove("search-hit-active"));
   el.classList.add("search-hit", "search-hit-active");
-  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.scrollIntoView({ behavior: dwbScrollBehavior(), block: "center" });
 }
 
 function clearGrammarState() {
   grammarScan = null;
   grammarActiveHitId = null;
+  grammarShowAllSpell = false;
+  grammarShowAllRules.clear();
   if (grammarSuggestionsEl) grammarSuggestionsEl.replaceChildren();
   docCanvasEl?.querySelectorAll(".search-hit, .search-hit-active").forEach((el) => {
     el.classList.remove("search-hit", "search-hit-active");
@@ -242,6 +265,8 @@ async function runGrammarScan() {
     return;
   }
   grammarActiveHitId = null;
+  grammarShowAllSpell = false;
+  grammarShowAllRules.clear();
   // tekst wpisany w podglądzie musi być w pliku — inaczej „Popraw” liczyłoby poprawkę ze
   // starej wersji akapitu i nadpisało nią świeżo dopisany tekst
   if (typeof mergeInlineEditsIntoBytes === "function") await mergeInlineEditsIntoBytes();

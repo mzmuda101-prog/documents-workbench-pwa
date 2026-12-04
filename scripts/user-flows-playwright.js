@@ -103,7 +103,7 @@ async function run() {
   await page.click("#phScanBtn");
   await page.waitForSelector('#phForm input[data-ph-name="klient"]', { timeout: 4000 }).catch(() => {});
   const phField = await page.$('#phForm input[data-ph-name="klient"]');
-  check("placeholder: „Skanuj” widzi nowe pole {{klient}}", !!phField, await page.textContent("#phStatus"));
+  check("placeholder: „Skanuj” widzi nowe pole {{klient}}", !!phField, await page.textContent("#placeholdersStatus"));
   if (phField) {
     await phField.fill("ACME sp. z o.o.");
     await page.click("#phFillBtn");

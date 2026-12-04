@@ -189,8 +189,8 @@ const dwbRibbon = (() => {
       sc.scrollLeft += e.deltaY;
       e.preventDefault();
     }, { passive: false });
-    left?.addEventListener("click", () => sc.scrollBy({ left: -sc.clientWidth * 0.7, behavior: "smooth" }));
-    right?.addEventListener("click", () => sc.scrollBy({ left: sc.clientWidth * 0.7, behavior: "smooth" }));
+    left?.addEventListener("click", () => sc.scrollBy({ left: -sc.clientWidth * 0.7, behavior: dwbScrollBehavior() }));
+    right?.addEventListener("click", () => sc.scrollBy({ left: sc.clientWidth * 0.7, behavior: dwbScrollBehavior() }));
     // fokus z klawiatury na schowanym przycisku — rząd sam do niego dojeżdża
     sc.addEventListener("focusin", (e) => { reveal(e.target.closest(".rb-tab") || e.target); });
     let rq = 0;

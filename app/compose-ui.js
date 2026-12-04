@@ -486,21 +486,42 @@ const composeUi = (() => {
     const el = document.createElement("div");
     el.className = "compose-pop";
     el.setAttribute("role", "menu");
+    const syncRole = () => {
+      if (el.classList.contains("compose-pop-form") || el.querySelector("input, select, textarea, [contenteditable]")) {
+        el.setAttribute("role", "dialog");
+        const cap = el.querySelector(".compose-cap");
+        if (cap && !el.getAttribute("aria-label") && !el.getAttribute("aria-labelledby")) {
+          if (!cap.id) cap.id = "composePopTitle";
+          el.setAttribute("aria-labelledby", cap.id);
+        }
+      }
+    };
     const built = build(el);
+    syncRole();
     // okienko budowane asynchronicznie (czyta plik, np. Układ strony) — położenie po zbudowaniu
-    if (built?.then) built.then(() => { if (pop?.el === el) placePop(el, anchor); }).catch(() => {});
+    if (built?.then) built.then(() => { if (pop?.el === el) { syncRole(); placePop(el, anchor); } }).catch(() => {});
     // przyciski nie zabierają fokusu z dokumentu (kursor i klawiatura ekranowa zostają)
     el.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
     el.addEventListener("keydown", (e) => {
       const items = Array.from(el.querySelectorAll("button"));
       const i = items.indexOf(document.activeElement);
+      const hasFields = !!el.querySelector("input, select, textarea, [contenteditable]");
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePop(true); }
+      // w okienku z polami Tab krąży wewnątrz formularza, żeby fokus nie uciekł pod spód
+      else if (e.key === "Tab" && hasFields) {
+        const focusables = Array.from(el.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])'))
+          .filter((node) => !node.hidden && node.offsetParent !== null);
+        if (focusables.length) {
+          const cur = focusables.indexOf(document.activeElement);
+          if (e.shiftKey && cur <= 0) { e.preventDefault(); focusables[focusables.length - 1].focus(); }
+          else if (!e.shiftKey && cur === focusables.length - 1) { e.preventDefault(); focusables[0].focus(); }
+        }
+      }
       // pole formularza (też edytor komentarza .cf-rich) — strzałki przesuwają kursor w polu
       else if (e.target.closest("input, select, textarea, [contenteditable]")) { /* pole formularza — strzałki dla pola */ }
       else if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
       else if (e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
-      // w okienku z polami Tab chodzi między polami — zamknięcie gubiłoby wpisany tekst
-      else if (e.key === "Tab" && !el.querySelector("input, select, textarea, [contenteditable]")) closePop();
+      else if (e.key === "Tab") closePop();
     });
     // pole rośnie przy pisaniu — okienko nad przyciskiem nie może urosnąć w dół na przycisk
     el.addEventListener("input", () => { if (pop?.el === el) placePop(el, anchor); });
@@ -3954,7 +3975,7 @@ const composeUi = (() => {
   // ── komentarze ────────────────────────────────────────────────────────────
   const AUTHOR_KEY = "dwb.authorName";
   function authorName() { try { return localStorage.getItem(AUTHOR_KEY) || ""; } catch (_) { return ""; } }
-  function initialsOf(name) { return String(name || "").trim().split(/\s+/).map((w) => w[0] || "").join("").slice(0, 3).toUpperCase(); }
+  function initialsOf(name) { return typeof dwbInitials === "function" ? dwbInitials(name, 3) : String(name || "").trim().slice(0, 3).toUpperCase(); }
 
   // dane komentarzy (autor, treść, odpowiedzi, „rozwiązany”) — z panelu Recenzja, raz na wersję pliku
   let commentData = { bytes: null, byId: new Map(), job: null };
@@ -4147,7 +4168,7 @@ const composeUi = (() => {
     more.querySelector("span").textContent = t("commentMore");
     more.setAttribute("aria-hidden", "true");
     more.addEventListener("mousedown", (e) => e.preventDefault());
-    more.addEventListener("click", () => scroller.scrollBy({ top: Math.max(40, scroller.clientHeight * 0.8), behavior: "smooth" }));
+    more.addEventListener("click", () => scroller.scrollBy({ top: Math.max(40, scroller.clientHeight * 0.8), behavior: dwbScrollBehavior() }));
     host.appendChild(more);
     const sync = () => {
       const max = scroller.scrollHeight - scroller.clientHeight;

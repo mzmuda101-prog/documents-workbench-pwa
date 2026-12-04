@@ -19,8 +19,8 @@
     <link rel="apple-touch-icon" href="assets/images/apple-touch-icon.png?v=20261114-logo" />
     <link rel="preload" as="font" type="font/woff2" href="assets/fonts/space-grotesk-latin.woff2" crossorigin />
     <link rel="preload" as="font" type="font/woff2" href="assets/fonts/space-grotesk-latin-ext.woff2" crossorigin />
-    <link rel="stylesheet" href="styles/app.css?v=v1.01.69" />
-    <script src="app/theme-boot.js?v=v1.01.69"></script>
+    <link rel="stylesheet" href="styles/app.css?v=v1.01.70" />
+    <script src="app/theme-boot.js?v=v1.01.70"></script>
   </head>
   <body>
     <!-- Pierwszy przystanek Tab: skok prosto do dokumentu (panel to kilkadziesiąt kontrolek). -->
@@ -303,7 +303,7 @@
                   <button class="btn primary" id="metaApplyBtn" type="button" data-i18n="metadataApply">Zastosuj</button>
                 </div>
                 <button class="btn" id="metaScrubBtn" type="button" data-i18n="metadataScrub" data-hint data-hint-pl="Czyści autora, ostatnio zmieniającego, opis i temat — przed wysłaniem pliku dalej" data-hint-en="Clears author, last modified by, description and subject — before sharing the file">Usuń dane osobowe</button>
-                <div class="hint" id="metaStatus"></div>
+                <div class="hint" id="metaStatus" aria-live="polite"></div>
               </div>
             </details>
 
@@ -361,7 +361,7 @@
                   <button class="btn" id="exMdBtn" type="button">Markdown</button>
                   <button class="btn" id="exHtmlBtn" type="button">HTML</button>
                 </div>
-                <div class="hint" id="exStatus"></div>
+                <div class="hint" id="exStatus" aria-live="polite"></div>
               </div>
             </details>
 
@@ -440,8 +440,8 @@
                   <button class="btn" id="frReplaceOneBtn" type="button" data-i18n="frReplaceOne">Zamień bieżące</button>
                   <button class="btn" id="frReplaceAllBtn" type="button" data-i18n="frReplaceAll">Zamień wszystkie</button>
                 </div>
-                <div class="hint" id="frStatus"></div>
-                <div class="hint" id="searchCount"></div>
+                <div class="hint" id="frStatus" aria-live="polite"></div>
+                <div class="hint" id="searchCount" aria-live="polite"></div>
                 <div id="frPreview" class="fr-preview"></div>
               </div>
             </details>
@@ -473,7 +473,7 @@
                 <div class="btn-row">
                   <button class="btn primary" id="grammarScanBtn" type="button" data-i18n="grammarScan">Skanuj dokument</button>
                 </div>
-                <div class="hint" id="grammarStatus"></div>
+                <div class="hint" id="grammarStatus" aria-live="polite"></div>
                 <div id="grammarSuggestions" class="fr-preview grammar-suggestions"></div>
                 <div class="btn-row">
                   <button class="btn" id="grammarApplyAllBtn" type="button" data-i18n="grammarApplyAll">Zastosuj wszystkie</button>
@@ -706,7 +706,7 @@
                   <button class="btn" id="phImportBtn" type="button" data-i18n="phImportValues">Wczytaj wartości</button>
                 </div>
                 <input id="phImportFile" type="file" accept=".json,application/json" hidden />
-                <div class="hint" id="phStatus"></div>
+                <div class="hint" id="placeholdersStatus" aria-live="polite"></div>
                 <div id="phForm" class="stack stack-tight ph-form"></div>
                 <div class="btn-row">
                   <button class="btn" id="phFillBtn" type="button" data-i18n="placeholdersFill">Wypełnij</button>
@@ -790,7 +790,7 @@
                   <button class="btn" id="snImportBtn" type="button" data-i18n="snImportAll">Import snippetów</button>
                 </div>
                 <input id="snImportFile" type="file" accept=".json,application/json" hidden />
-                <div class="hint" id="snStatus"></div>
+                <div class="hint" id="snStatus" aria-live="polite"></div>
               </div>
             </details>
           </section>
@@ -999,7 +999,7 @@
               </summary>
               <div class="panel-body stack stack-tight help-panel">
                 <section class="help-section">
-                  <h4 class="help-heading" data-i18n="helpPhTitle">Placeholdery</h4>
+                  <h3 class="help-heading" data-i18n="helpPhTitle">Placeholdery</h3>
                   <p class="help-text" data-i18n="helpPhIntro">Szablony z polami do wypełnienia — bez ręcznego szukania w tekście.</p>
                   <ul class="help-list">
                     <li data-i18n="helpPhItem1">Składnia: {{nazwa}} — litery, cyfry, _, -, . (spacje w nawiasach są OK)</li>
@@ -1012,7 +1012,7 @@
                   </ul>
                 </section>
                 <section class="help-section">
-                  <h4 class="help-heading" data-i18n="helpSnTitle">Snippety !nazwa</h4>
+                  <h3 class="help-heading" data-i18n="helpSnTitle">Snippety !nazwa</h3>
                   <p class="help-text" data-i18n="helpSnIntro">Wstawiane bloki tekstu — bezpieczniejsze z prefiksem ! niż zwykłe słowo.</p>
                   <ul class="help-list">
                     <li data-i18n="helpSnItem1">W dokumencie wpisz !testowysnippet + spacja — przy trybie Auto rozwija się od razu</li>
@@ -1023,24 +1023,24 @@
                   </ul>
                 </section>
                 <section class="help-section">
-                  <h4 class="help-heading" data-i18n="helpEditTitle">Edycja w podglądzie</h4>
+                  <h3 class="help-heading" data-i18n="helpEditTitle">Edycja w podglądzie</h3>
                   <p class="help-text" data-i18n="inlineEditHint">Enter — akapit · Shift+Enter — linia · Backspace — scal · Tab — lista · Ctrl+Tab — nagłówek · Ctrl+B/I/U — styl</p>
                 </section>
                 <button class="btn" id="shortcutsHelpBtn" type="button"><span data-i18n="shortcutsMenu">Skróty klawiszowe</span> <span class="app-menu-kbd" data-shortcut="shortcuts">Ctrl/⌘+/</span></button>
                 <section class="help-section">
-                  <h4 class="help-heading" data-i18n="helpKeysTitle">Klawiatura</h4>
+                  <h3 class="help-heading" data-i18n="helpKeysTitle">Klawiatura</h3>
                   <p class="help-text" data-i18n="helpKeysText">Ctrl/⌘+F — szukaj · Enter / Shift+Enter (albo F3) — następne / poprzednie · Ctrl/⌘+S — zapisz · Ctrl/⌘+Shift+= / Ctrl/⌘+= — indeks górny / dolny · Ctrl/⌘+Enter — podział strony · Ctrl/⌘+Alt+N — nowy dokument · Ctrl/⌘+Alt+E — Czytanie ⇄ Edycja · Ctrl/⌘+Alt+F — tryb skupienia · Ctrl/⌘+Alt+1 / 2 / 3 — panel / pasek / dokument (F6 — po kolei) · Esc — krok wstecz</p>
                 </section>
                 <section class="help-section">
-                  <h4 class="help-heading" data-i18n="helpUndoTitle">Cofnij / Ponów</h4>
+                  <h3 class="help-heading" data-i18n="helpUndoTitle">Cofnij / Ponów</h3>
                   <p class="help-text" data-i18n="helpUndoText">Ctrl/⌘+Z — cofnij · Ctrl/⌘+Shift+Z lub Ctrl+Y — ponów · przyciski ↶ ↷ na pasku. Cofa operacje z panelu, formatowanie i pisanie (ciągłe pisanie = jeden krok, przerwa lub kliknięcie zaczyna nowy).</p>
                 </section>
                 <section class="help-section">
-                  <h4 class="help-heading" data-i18n="helpFrTitle">Znajdź i zamień</h4>
+                  <h3 class="help-heading" data-i18n="helpFrTitle">Znajdź i zamień</h3>
                   <p class="help-text" data-i18n="helpFrText">Skanuj trafienia przed zamianą; „Zamień bieżące” lub „Zamień wszystkie”.</p>
                 </section>
                 <section class="help-section">
-                  <h4 class="help-heading" data-i18n="helpGrammarTitle">Korekta</h4>
+                  <h3 class="help-heading" data-i18n="helpGrammarTitle">Korekta</h3>
                   <p class="help-text" data-i18n="helpGrammarText">Offline — podwójne spacje, interpunkcja, cudzysłowy PL i inne reguły typografii.</p>
                 </section>
               </div>
@@ -1280,7 +1280,7 @@
           <footer class="status-bar">
             <span class="rb-slot" data-rb="#docTabs"></span>
             <span class="status-dirty" id="statusDirty" hidden></span>
-            <span id="status">Brak pliku</span>
+            <span id="status" aria-live="polite">Brak pliku</span>
             <button type="button" class="status-track" id="statusTrack" hidden data-i18n="statusTrack" data-hint data-hint-pl="Śledzenie zmian włączone — kliknij, aby zobaczyć Recenzję (Ctrl/⌘+Shift+E wyłącza)" data-hint-en="Track changes is on — click to open Review (Ctrl/⌘+Shift+E turns it off)" data-hint-delay="0.5">Śledzenie zmian</button>
             <button type="button" class="status-page" id="statusPage" hidden data-hint data-hint-pl="Przejdź do strony… (Ctrl/⌘+Alt+G)" data-hint-en="Go to page… (Ctrl/⌘+Alt+G)" data-hint-delay="0.6"></button>
             <span class="status-words" id="statusWords"></span>
@@ -1341,75 +1341,75 @@
         <p class="newdoc-foot" data-i18n="newDocFoot">Plik powstaje na tym urządzeniu. „Zapisz” zapyta, gdzie go zapisać.</p>
       </form>
     </dialog>
-    <script defer src="app/core.js?v=v1.01.69"></script>
-    <script defer src="app/language.js?v=v1.01.69"></script>
-    <script defer src="app/docx-metadata.js?v=v1.01.69"></script>
-    <script defer src="app/docx-compare.js?v=v1.01.69"></script>
-    <script defer src="app/docx-redline.js?v=v1.01.69"></script>
-    <script defer src="app/track-changes.js?v=v1.01.69"></script>
-    <script defer src="app/docx-revisions.js?v=v1.01.69"></script>
-    <script defer src="app/review-margin.js?v=v1.01.69"></script>
-    <script defer src="app/docx-forms.js?v=v1.01.69"></script>
-    <script defer src="app/doc-links.js?v=v1.01.69"></script>
-    <script defer src="app/docx-patch.js?v=v1.01.69"></script>
-    <script defer src="app/docx-compose.js?v=v1.01.69"></script>
-    <script defer src="app/snap-guides.js?v=v1.01.69"></script>
-    <script defer src="app/textboxes.js?v=v1.01.69"></script>
-    <script defer src="app/tab-leaders.js?v=v1.01.69"></script>
-    <script defer src="app/template-tokens.js?v=v1.01.69"></script>
-    <script defer src="app/docx-run-styles.js?v=v1.01.69"></script>
-    <script defer src="app/docx-inline-edit.js?v=v1.01.69"></script>
-    <script defer src="app/doc-notes.js?v=v1.01.69"></script>
-    <script defer src="app/paste-rich.js?v=v1.01.69"></script>
-    <script defer src="app/document.js?v=v1.01.69"></script>
-    <script defer src="app/docx-render-fixes.js?v=v1.01.69"></script>
-    <script defer src="app/list-numbering.js?v=v1.01.69"></script>
-    <script defer src="app/docx-viewer.js?v=v1.01.69"></script>
-    <script defer src="app/analysis.js?v=v1.01.69"></script>
-    <script defer src="app/structure-panel.js?v=v1.01.69"></script>
-    <script defer src="app/semantic-search.js?v=v1.01.69"></script>
-    <script defer src="app/local-ai.js?v=v1.01.69"></script>
-    <script defer src="app/doc-ask.js?v=v1.01.69"></script>
-    <script defer src="app/doc-rewrite.js?v=v1.01.69"></script>
-    <script defer src="app/grammar-style.js?v=v1.01.69"></script>
-    <script defer src="app/placeholders.js?v=v1.01.69"></script>
-    <script defer src="app/snippets.js?v=v1.01.69"></script>
-    <script defer src="app/snippet-suggest.js?v=v1.01.69"></script>
-    <script defer src="app/doc-caret-nav.js?v=v1.01.69"></script>
-    <script defer src="app/doc-selection.js?v=v1.01.69"></script>
-    <script defer src="app/print-preview.js?v=v1.01.69"></script>
-    <script defer src="app/bug-report.js?v=v1.01.69"></script>
-    <script defer src="app/edit-tools.js?v=v1.01.69"></script>
-    <script defer src="app/mobile-doc-zoom.js?v=v1.01.69"></script>
-    <script defer src="app/ui-controls.js?v=v1.01.69"></script>
-    <script defer src="app/offline-status.js?v=v1.01.69"></script>
-    <script defer src="app/lazy-features.js?v=v1.01.69"></script>
-    <script defer src="app/app-frame.js?v=v1.01.69"></script>
-    <script defer src="app/touch.js?v=v1.01.69"></script>
-    <script defer src="app/pinch-zoom.js?v=v1.01.69"></script>
-    <script defer src="app/page-breaks.js?v=v1.01.69"></script>
-    <script defer src="app/format-marks.js?v=v1.01.69"></script>
-    <script defer src="app/undo.js?v=v1.01.69"></script>
-    <script defer src="app/compose-ui.js?v=v1.01.69"></script>
-    <script defer src="app/autocorrect.js?v=v1.01.69"></script>
-    <script defer src="app/self-check.js?v=v1.01.69"></script>
-    <script defer src="app/image-viewer.js?v=v1.01.69"></script>
-    <script defer src="app/drafts.js?v=v1.01.69"></script>
-    <script defer src="app/open-docs.js?v=v1.01.69"></script>
-    <script defer src="app/view-mode.js?v=v1.01.69"></script>
-    <script defer src="app/keyboard.js?v=v1.01.69"></script>
-    <script defer src="app/shortcuts.js?v=v1.01.69"></script>
-    <script defer src="app/whats-new.js?v=v1.01.69"></script>
-    <script defer src="app/ribbon-classic.js?v=v1.01.69"></script>
-    <script defer src="app/ribbon.js?v=v1.01.69"></script>
-    <script defer src="app/backstage.js?v=v1.01.69"></script>
-    <script defer src="app/rail.js?v=v1.01.69"></script>
-    <script defer src="app/mini-bar.js?v=v1.01.69"></script>
-    <script defer src="app/phone-bar.js?v=v1.01.69"></script>
-    <script defer src="app/doc-context-menu.js?v=v1.01.69"></script>
-    <script defer src="app/doc-comfort.js?v=v1.01.69"></script>
-    <script defer src="app/launch-files.js?v=v1.01.69"></script>
-    <script defer src="app/pdf-viewer.js?v=v1.01.69"></script>
-    <script defer src="app/bootstrap.js?v=v1.01.69"></script>
+    <script defer src="app/core.js?v=v1.01.70"></script>
+    <script defer src="app/language.js?v=v1.01.70"></script>
+    <script defer src="app/docx-metadata.js?v=v1.01.70"></script>
+    <script defer src="app/docx-compare.js?v=v1.01.70"></script>
+    <script defer src="app/docx-redline.js?v=v1.01.70"></script>
+    <script defer src="app/track-changes.js?v=v1.01.70"></script>
+    <script defer src="app/docx-revisions.js?v=v1.01.70"></script>
+    <script defer src="app/review-margin.js?v=v1.01.70"></script>
+    <script defer src="app/docx-forms.js?v=v1.01.70"></script>
+    <script defer src="app/doc-links.js?v=v1.01.70"></script>
+    <script defer src="app/docx-patch.js?v=v1.01.70"></script>
+    <script defer src="app/docx-compose.js?v=v1.01.70"></script>
+    <script defer src="app/snap-guides.js?v=v1.01.70"></script>
+    <script defer src="app/textboxes.js?v=v1.01.70"></script>
+    <script defer src="app/tab-leaders.js?v=v1.01.70"></script>
+    <script defer src="app/template-tokens.js?v=v1.01.70"></script>
+    <script defer src="app/docx-run-styles.js?v=v1.01.70"></script>
+    <script defer src="app/docx-inline-edit.js?v=v1.01.70"></script>
+    <script defer src="app/doc-notes.js?v=v1.01.70"></script>
+    <script defer src="app/paste-rich.js?v=v1.01.70"></script>
+    <script defer src="app/document.js?v=v1.01.70"></script>
+    <script defer src="app/docx-render-fixes.js?v=v1.01.70"></script>
+    <script defer src="app/list-numbering.js?v=v1.01.70"></script>
+    <script defer src="app/docx-viewer.js?v=v1.01.70"></script>
+    <script defer src="app/analysis.js?v=v1.01.70"></script>
+    <script defer src="app/structure-panel.js?v=v1.01.70"></script>
+    <script defer src="app/semantic-search.js?v=v1.01.70"></script>
+    <script defer src="app/local-ai.js?v=v1.01.70"></script>
+    <script defer src="app/doc-ask.js?v=v1.01.70"></script>
+    <script defer src="app/doc-rewrite.js?v=v1.01.70"></script>
+    <script defer src="app/grammar-style.js?v=v1.01.70"></script>
+    <script defer src="app/placeholders.js?v=v1.01.70"></script>
+    <script defer src="app/snippets.js?v=v1.01.70"></script>
+    <script defer src="app/snippet-suggest.js?v=v1.01.70"></script>
+    <script defer src="app/doc-caret-nav.js?v=v1.01.70"></script>
+    <script defer src="app/doc-selection.js?v=v1.01.70"></script>
+    <script defer src="app/print-preview.js?v=v1.01.70"></script>
+    <script defer src="app/bug-report.js?v=v1.01.70"></script>
+    <script defer src="app/edit-tools.js?v=v1.01.70"></script>
+    <script defer src="app/mobile-doc-zoom.js?v=v1.01.70"></script>
+    <script defer src="app/ui-controls.js?v=v1.01.70"></script>
+    <script defer src="app/offline-status.js?v=v1.01.70"></script>
+    <script defer src="app/lazy-features.js?v=v1.01.70"></script>
+    <script defer src="app/app-frame.js?v=v1.01.70"></script>
+    <script defer src="app/touch.js?v=v1.01.70"></script>
+    <script defer src="app/pinch-zoom.js?v=v1.01.70"></script>
+    <script defer src="app/page-breaks.js?v=v1.01.70"></script>
+    <script defer src="app/format-marks.js?v=v1.01.70"></script>
+    <script defer src="app/undo.js?v=v1.01.70"></script>
+    <script defer src="app/compose-ui.js?v=v1.01.70"></script>
+    <script defer src="app/autocorrect.js?v=v1.01.70"></script>
+    <script defer src="app/self-check.js?v=v1.01.70"></script>
+    <script defer src="app/image-viewer.js?v=v1.01.70"></script>
+    <script defer src="app/drafts.js?v=v1.01.70"></script>
+    <script defer src="app/open-docs.js?v=v1.01.70"></script>
+    <script defer src="app/view-mode.js?v=v1.01.70"></script>
+    <script defer src="app/keyboard.js?v=v1.01.70"></script>
+    <script defer src="app/shortcuts.js?v=v1.01.70"></script>
+    <script defer src="app/whats-new.js?v=v1.01.70"></script>
+    <script defer src="app/ribbon-classic.js?v=v1.01.70"></script>
+    <script defer src="app/ribbon.js?v=v1.01.70"></script>
+    <script defer src="app/backstage.js?v=v1.01.70"></script>
+    <script defer src="app/rail.js?v=v1.01.70"></script>
+    <script defer src="app/mini-bar.js?v=v1.01.70"></script>
+    <script defer src="app/phone-bar.js?v=v1.01.70"></script>
+    <script defer src="app/doc-context-menu.js?v=v1.01.70"></script>
+    <script defer src="app/doc-comfort.js?v=v1.01.70"></script>
+    <script defer src="app/launch-files.js?v=v1.01.70"></script>
+    <script defer src="app/pdf-viewer.js?v=v1.01.70"></script>
+    <script defer src="app/bootstrap.js?v=v1.01.70"></script>
   </body>
 </html>

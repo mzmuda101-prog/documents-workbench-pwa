@@ -417,7 +417,7 @@ function onDocScrollForLinkBack() {
 function linkGoBack() {
   if (!linkUi.back || linkUi.back.hidden || linkUi.back.classList.contains("is-leaving") || !docViewportEl) return false;
   const top = linkUi.backTop;
-  docViewportEl.scrollTo({ top, behavior: "smooth" });
+  docViewportEl.scrollTo({ top, behavior: dwbScrollBehavior() });
   hideLinkBack();
   const token = ++linkUi.backToken;
   const settle = () => {
@@ -433,7 +433,7 @@ function jumpToLinkTarget(id) {
   // „Początek dokumentu” (Word: w:anchor="_top" — bez zakładki w pliku)
   if (id === "_top") {
     const before = docViewportEl?.scrollTop || 0;
-    docViewportEl?.scrollTo({ top: 0, behavior: "smooth" });
+    docViewportEl?.scrollTo({ top: 0, behavior: dwbScrollBehavior() });
     showLinkBack(before);
     return;
   }

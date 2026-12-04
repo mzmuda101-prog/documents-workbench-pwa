@@ -14,6 +14,8 @@ const rvRemoveCommentsBtn = document.getElementById("rvRemoveCommentsBtn");
 const RV_LIST_LIMIT = 150;
 let reviewScan = null;
 let rvShowAll = false;
+let rvShowAllComments = false;
+let rvShowAllNotes = false;
 
 const RV_KIND_KEY = {
   ins: "reviewKindIns", del: "reviewKindDel", moveFrom: "reviewKindMoveFrom", moveTo: "reviewKindMoveTo",
@@ -102,8 +104,11 @@ function rvChangeRow(c) {
 function rvCommentRow(c) {
   const row = rvEl("div", "rv-row rv-comment");
   const head = rvEl("div", "rv-head");
-  head.append(rvEl("span", "rv-chip", c.initials || c.author.slice(0, 2).toUpperCase()));
-  head.append(rvEl("span", "rv-meta", [c.author, rvDate(c.date), c.done ? t("reviewResolved") : ""].filter(Boolean).join(" · ")));
+  const chipText = c.initials || (typeof dwbInitials === "function" ? dwbInitials(c.author, 2) : c.author.slice(0, 2).toUpperCase());
+  head.append(rvEl("span", "rv-chip", chipText));
+  const meta = rvEl("span", "rv-meta", [c.author, rvDate(c.date), c.done ? t("reviewResolved") : ""].filter(Boolean).join(" · "));
+  meta.dir = "auto";
+  head.append(meta);
   const actions = rvEl("span", "rv-actions");
   const del = rvEl("button", "rv-act rv-reject", "✗");
   del.type = "button";
@@ -161,14 +166,19 @@ function renderReviewPanel() {
   const { changes, comments, notes, authors } = reviewScan;
   const replies = comments.reduce((n, c) => n + c.replies.length, 0);
   if (rvSummaryEl) {
-    rvSummaryEl.textContent = t("reviewSummary", { changes: changes.length, authors: authors.size, comments: comments.length + replies, notes: notes.length });
+    rvSummaryEl.textContent = t("reviewSummary", {
+      changes: fmtNum(changes.length),
+      authors: fmtNum(authors.size),
+      comments: fmtNum(comments.length + replies),
+      notes: fmtNum(notes.length),
+    });
   }
 
   // autorzy: zachowaj wybór, jeśli autor nadal ma zmiany
   if (rvAuthorEl) {
     const keep = rvAuthorEl.value;
-    rvAuthorEl.replaceChildren(new Option(t("reviewAllAuthors", { count: changes.length }), ""));
-    [...authors.entries()].sort((a, b) => b[1] - a[1]).forEach(([name, n]) => rvAuthorEl.add(new Option(`${name} (${n})`, name)));
+    rvAuthorEl.replaceChildren(new Option(t("reviewAllAuthors", { count: fmtNum(changes.length) }), ""));
+    [...authors.entries()].sort((a, b) => b[1] - a[1]).forEach(([name, n]) => rvAuthorEl.add(new Option(`${name} (${fmtNum(n)})`, name)));
     rvAuthorEl.value = authors.has(keep) ? keep : "";
     rvAuthorEl.closest(".field")?.classList.toggle("hidden", authors.size < 2);
   }
@@ -177,26 +187,49 @@ function renderReviewPanel() {
   if (!list.length) rvChangesEl.append(rvEmpty("reviewNoChanges"));
   (rvShowAll ? list : list.slice(0, RV_LIST_LIMIT)).forEach((c) => rvChangesEl.append(rvChangeRow(c)));
   if (!rvShowAll && list.length > RV_LIST_LIMIT) {
-    const more = rvEl("button", "btn", t("reviewShowMore", { count: list.length - RV_LIST_LIMIT }));
+    const more = rvEl("button", "btn", t("reviewShowMore", { count: fmtNum(list.length - RV_LIST_LIMIT) }));
     more.type = "button";
     more.addEventListener("click", () => { rvShowAll = true; renderReviewPanel(); });
     rvChangesEl.append(more);
   }
   if (!comments.length) rvCommentsEl.append(rvEmpty("reviewNoComments"));
-  comments.forEach((c) => rvCommentsEl.append(rvCommentRow(c)));
+  (rvShowAllComments ? comments : comments.slice(0, RV_LIST_LIMIT)).forEach((c) => rvCommentsEl.append(rvCommentRow(c)));
+  if (!rvShowAllComments && comments.length > RV_LIST_LIMIT) {
+    const more = rvEl("button", "btn", t("reviewShowMore", { count: fmtNum(comments.length - RV_LIST_LIMIT) }));
+    more.type = "button";
+    more.addEventListener("click", () => { rvShowAllComments = true; renderReviewPanel(); });
+    rvCommentsEl.append(more);
+  }
   if (!notes.length) rvNotesEl.append(rvEmpty("reviewNoNotes"));
-  notes.forEach((n) => rvNotesEl.append(rvNoteRow(n)));
+  (rvShowAllNotes ? notes : notes.slice(0, RV_LIST_LIMIT)).forEach((n) => rvNotesEl.append(rvNoteRow(n)));
+  if (!rvShowAllNotes && notes.length > RV_LIST_LIMIT) {
+    const more = rvEl("button", "btn", t("reviewShowMore", { count: fmtNum(notes.length - RV_LIST_LIMIT) }));
+    more.type = "button";
+    more.addEventListener("click", () => { rvShowAllNotes = true; renderReviewPanel(); });
+    rvNotesEl.append(more);
+  }
 
   if (rvAcceptAllBtn) rvAcceptAllBtn.disabled = !list.length;
   if (rvRejectAllBtn) rvRejectAllBtn.disabled = !list.length;
   if (rvRemoveCommentsBtn) rvRemoveCommentsBtn.disabled = !comments.length;
-  const label = rvAuthorEl?.value ? "reviewAcceptAuthor" : "reviewAcceptAll";
-  if (rvAcceptAllBtn) rvAcceptAllBtn.textContent = t(label, { author: rvAuthorEl?.value || "" });
-  if (rvRejectAllBtn) rvRejectAllBtn.textContent = t(rvAuthorEl?.value ? "reviewRejectAuthor" : "reviewRejectAll", { author: rvAuthorEl?.value || "" });
+  const fullAuthor = rvAuthorEl?.value || "";
+  const shortAuthor = rvShort(fullAuthor, 24);
+  const label = fullAuthor ? "reviewAcceptAuthor" : "reviewAcceptAll";
+  if (rvAcceptAllBtn) {
+    rvAcceptAllBtn.textContent = t(label, { author: shortAuthor });
+    rvAcceptAllBtn.title = fullAuthor ? t(label, { author: fullAuthor }) : "";
+  }
+  if (rvRejectAllBtn) {
+    const rejKey = fullAuthor ? "reviewRejectAuthor" : "reviewRejectAll";
+    rvRejectAllBtn.textContent = t(rejKey, { author: shortAuthor });
+    rvRejectAllBtn.title = fullAuthor ? t(rejKey, { author: fullAuthor }) : "";
+  }
 }
 
 async function runReviewScan() {
   rvShowAll = false;
+  rvShowAllComments = false;
+  rvShowAllNotes = false;
   reviewScan = originalFileBytes ? await scanDocxRevisions(originalFileBytes) : null;
   renderReviewPanel();
 }

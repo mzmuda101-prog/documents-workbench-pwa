@@ -115,19 +115,20 @@ const dwbWalk = (() => {
   }
 
   // przesunięcie palcem: karta idzie za palcem 1:1, po puszczeniu — decyzja albo powrót
+  const SWIPE_VELOCITY = 0.6; // px/ms — szybkie machnięcie (>55 px), krótkie 40 px zawsze wraca
   function bindSwipe() {
-    let x0 = null, y0 = 0, dx = 0, id = null, horizontal = null;
+    let x0 = null, y0 = 0, t0 = 0, dx = 0, id = null, horizontal = null;
     const hint = () => card.querySelector(".walk-swipe");
     const reset = () => {
-      card.style.transition = reduced() ? "" : "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)";
+      card.style.transition = reduced() ? "" : "transform 200ms cubic-bezier(0.23, 1, 0.32, 1)";
       card.style.transform = "";
       card.classList.remove("is-ok", "is-no");
       hint().textContent = "";
       x0 = null; id = null; horizontal = null;
     };
     card.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "mouse" || busy) return;
-      x0 = e.clientX; y0 = e.clientY; dx = 0; id = e.pointerId; horizontal = null;
+      if (e.pointerType === "mouse" || busy || id !== null) return; // drugi palec ignorujemy
+      x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); dx = 0; id = e.pointerId; horizontal = null;
       card.style.transition = "none";
     });
     card.addEventListener("pointermove", (e) => {
@@ -146,16 +147,19 @@ const dwbWalk = (() => {
     });
     const end = (e) => {
       if (x0 == null || e.pointerId !== id) return;
-      const decision = horizontal && Math.abs(dx) >= SWIPE ? (dx > 0 ? "accept" : "reject") : null;
+      const velocity = Math.abs(dx) / Math.max(performance.now() - t0, 1);
+      const decision = horizontal && (Math.abs(dx) >= SWIPE || (Math.abs(dx) >= 55 && velocity > SWIPE_VELOCITY))
+        ? (dx > 0 ? "accept" : "reject")
+        : null;
       if (!decision) { reset(); return; }
       card.style.transition = reduced() ? "" : "transform 160ms cubic-bezier(0.23, 1, 0.32, 1), opacity 160ms cubic-bezier(0.23, 1, 0.32, 1)";
       card.style.transform = `translateX(${dx > 0 ? "" : "-"}110%)`;
       card.style.opacity = "0";
-      x0 = null;
+      x0 = null; id = null;
       decide(decision).finally(() => { card.style.transition = "none"; card.style.opacity = ""; reset(); });
     };
     card.addEventListener("pointerup", end);
-    card.addEventListener("pointercancel", () => reset());
+    card.addEventListener("pointercancel", (e) => { if (e.pointerId === id) reset(); });
   }
 
   // ── stan ─────────────────────────────────────────────────────────────────

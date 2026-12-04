@@ -102,7 +102,7 @@ function jumpToStructureItem(item, options = {}) {
   structureSelectionId = item.id;
   if (typeof fixHangingBox === "function") fixHangingBox(item.el); // obrys obejmuje też wysunięty 1. wiersz
   item.el.classList.add("search-hit", "search-hit-active");
-  item.el.scrollIntoView({ behavior: "smooth", block: "center" });
+  item.el.scrollIntoView({ behavior: dwbScrollBehavior(), block: "center" });
   if (!options.silentSelect) {
     syncStructureQuickEdit(item);
     renderStructureOutline(documentStructure);
@@ -187,6 +187,7 @@ function renderStructureOutline(structure) {
     const empty = document.createElement("p");
     empty.className = "hint";
     empty.textContent = t("structureNoOutline");
+    structureOutlineEl.appendChild(empty);
     syncStructurePager(0);
     return;
   }

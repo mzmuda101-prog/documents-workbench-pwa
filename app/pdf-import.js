@@ -797,7 +797,11 @@
       }, 0);
     };
     cancelBtn.addEventListener("click", onCancel);
-    d.querySelector("#pdfConvFile").textContent = options.photo?.name || file.name || "dokument.pdf";
+    const pdfConvFileEl = d.querySelector("#pdfConvFile");
+    const shownName = options.photo?.name || file.name || "dokument.pdf";
+    pdfConvFileEl.textContent = shownName;
+    pdfConvFileEl.title = shownName;
+    pdfConvFileEl.dir = "auto";
     d.querySelector("#pdfConvPass").classList.add("hidden");
     setProgress(0.02, T("Wczytywanie silnika PDF…", "Loading the PDF engine…"));
     if (!d.open) {

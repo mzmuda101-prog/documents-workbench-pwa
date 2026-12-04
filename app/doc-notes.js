@@ -503,7 +503,7 @@ const dwbNotes = (() => {
   function scrollToEl(el) {
     const vp = docViewportEl;
     const before = vp?.scrollTop || 0;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.scrollIntoView({ behavior: dwbScrollBehavior(), block: "center" });
     if (typeof showLinkBack === "function") showLinkBack(before);
     flash(el);
   }

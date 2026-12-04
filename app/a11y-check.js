@@ -177,7 +177,7 @@ function a11yJump(item) {
   a11yClearMarks();
   const target = item.el.matches("img") ? item.el.closest("p") || item.el : item.el;
   target.classList.add("search-hit", "search-hit-active");
-  target.scrollIntoView({ behavior: "smooth", block: "center" });
+  target.scrollIntoView({ behavior: dwbScrollBehavior(), block: "center" });
 }
 
 async function a11yFix(item) {
@@ -189,7 +189,7 @@ async function a11yFix(item) {
       await new Promise((r) => setTimeout(r, 300)); // ekran wjeżdża — fokus po przejściu
     } else {
       if (typeof setSidebarOpen === "function") setSidebarOpen(true);
-      if (panel) { panel.open = true; panel.scrollIntoView({ block: "start", behavior: "smooth" }); }
+      if (panel) { panel.open = true; panel.scrollIntoView({ block: "start", behavior: dwbScrollBehavior() }); }
     }
     // po doładowaniu sekcji (lazy) — inaczej w tłoku fokus trafiał przed jej gotowością
     if (typeof ensureLazyFeature === "function") await ensureLazyFeature("metadata").catch(() => {});

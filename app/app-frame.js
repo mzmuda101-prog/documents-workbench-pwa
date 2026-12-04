@@ -118,7 +118,7 @@ const appFrame = (() => {
     if (heroMetaEl) {
       const parts = [];
       if (hasFile && s) {
-        parts.push(words, t("metaParas", { n: s.paragraphs.toLocaleString(I18N[currentLang].locale) }));
+        parts.push(words, t("metaParas", { n: s.paragraphs.toLocaleString(I18N[currentLang].locale), w: countWord("paras", s.paragraphs) }));
       }
       if (hasFile) parts.push(fileHandle ? t("metaInPlace") : t("metaSaveAs"));
       heroMetaEl.replaceChildren(...parts.map((txt, i) => {
@@ -160,6 +160,7 @@ const appFrame = (() => {
       heroSaveBtn.classList.toggle("is-dirty", dirty);
       if (heroSaveCount) {
         heroSaveCount.hidden = !dirty;
+        heroSaveCount.dataset.count = String(n);
         heroSaveCount.textContent = n > 99 ? "99+" : String(n);
       }
       heroSaveBtn.setAttribute("aria-label", dirty ? t("heroSaveDirty", { changes: formatChangesCount(n) }) : t("heroSave"));
@@ -668,7 +669,7 @@ const appFrame = (() => {
     const c = currentChip;
     const left = c.offsetLeft - chipsEl.offsetLeft;
     if (left < chipsEl.scrollLeft + 24 || left + c.offsetWidth > chipsEl.scrollLeft + chipsEl.clientWidth - 24) {
-      chipsEl.scrollTo({ left: Math.max(0, left - 32), behavior: "smooth" });
+      chipsEl.scrollTo({ left: Math.max(0, left - 32), behavior: dwbScrollBehavior() });
     }
   }
   stripHideBtn?.addEventListener("click", () => setStripEnabled(false, { announce: true }));

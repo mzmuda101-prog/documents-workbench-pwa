@@ -275,6 +275,7 @@ const dwbDrafts = (() => {
   // ── karta na ekranie startowym ─────────────────────────────────────────────
   function when(ts) {
     const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return "";
     const loc = (typeof I18N !== "undefined" && I18N[currentLang]?.locale) || "pl-PL";
     const time = d.toLocaleTimeString(loc, { hour: "2-digit", minute: "2-digit" });
     const today = new Date();

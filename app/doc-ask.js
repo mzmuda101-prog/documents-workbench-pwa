@@ -95,7 +95,7 @@ function docAskCitations(answer, count) {
 
 function docAskJump(result) {
   if (typeof jumpToSemanticResult === "function") jumpToSemanticResult(result);
-  else result.item?.el?.scrollIntoView({ behavior: "smooth", block: "center" });
+  else result.item?.el?.scrollIntoView({ behavior: dwbScrollBehavior(), block: "center" });
 }
 
 // ── Odpowiedź bez dużego modelu: najlepsze ZDANIE z dokumentu ────────────────

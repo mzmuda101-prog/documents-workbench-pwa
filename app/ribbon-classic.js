@@ -238,8 +238,8 @@ const dwbRibbonClassic = (() => {
       return b;
     };
     more.append(
-      mk("up", "rbStylesPrev", () => list.scrollBy({ left: -list.clientWidth, behavior: "smooth" })),
-      mk("down", "rbStylesNext", () => list.scrollBy({ left: list.clientWidth, behavior: "smooth" })),
+      mk("up", "rbStylesPrev", () => list.scrollBy({ left: -list.clientWidth, behavior: dwbScrollBehavior() })),
+      mk("down", "rbStylesNext", () => list.scrollBy({ left: list.clientWidth, behavior: dwbScrollBehavior() })),
       mk("more", "rbStylesAll", (e) => allStyles(e.currentTarget)),
     );
     wrap.append(list, more);

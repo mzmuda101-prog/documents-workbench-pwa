@@ -161,12 +161,12 @@ function focusFrMatch(index, opts = {}) {
     const r = m.range.getBoundingClientRect();
     const vr = docViewportEl.getBoundingClientRect();
     if (scroll && (r.top < vr.top + 40 || r.bottom > vr.bottom - 40)) {
-      docViewportEl.scrollTo({ top: docViewportEl.scrollTop + r.top - vr.top - vr.height / 2, behavior: "smooth" });
+      docViewportEl.scrollTo({ top: docViewportEl.scrollTop + r.top - vr.top - vr.height / 2, behavior: "auto" });
     }
   } else {
     if (frHighlightApi) CSS.highlights.delete("dwb-find-active");
     m.el?.classList.add("search-hit", "search-hit-active");
-    if (scroll) m.el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (scroll) m.el?.scrollIntoView({ behavior: "auto", block: "center" });
   }
   frPreviewEl?.querySelectorAll(".fr-preview-item").forEach((b) => b.classList.toggle("is-active", Number(b.dataset.index) === i));
   syncFrStatus();

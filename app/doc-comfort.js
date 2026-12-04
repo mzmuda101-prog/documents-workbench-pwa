@@ -359,6 +359,7 @@ const dwbComfort = (() => {
   }
   function whenText(ts, withTime) {
     const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return "";
     const loc = I18N[currentLang]?.locale || "pl-PL";
     const today = new Date();
     const time = d.toLocaleTimeString(loc, { hour: "numeric", minute: "2-digit" });

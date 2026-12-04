@@ -504,9 +504,9 @@
     if (docViewportEl && h.rects.length) {
       const pTop = p.el.offsetTop;
       const targetY = pTop + h.rects[0].y * zoom - docViewportEl.clientHeight * 0.35;
-      docViewportEl.scrollTo({ top: Math.max(0, targetY), behavior: "smooth" });
+      docViewportEl.scrollTo({ top: Math.max(0, targetY), behavior: dwbScrollBehavior() });
     } else {
-      p.el.scrollIntoView({ block: "center", behavior: "smooth" });
+      p.el.scrollIntoView({ block: "center", behavior: dwbScrollBehavior() });
     }
     scheduleVisibleRender(true);
   }

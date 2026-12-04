@@ -127,7 +127,7 @@ function jumpToSemanticResult(result) {
   clearSemanticHighlights();
   result.item.el?.classList.add("semantic-hit", "semantic-hit-active");
   if (semanticClearSelectionBtn) semanticClearSelectionBtn.hidden = false;
-  result.item.el?.scrollIntoView({ behavior: "smooth", block: "center" });
+  result.item.el?.scrollIntoView({ behavior: dwbScrollBehavior(), block: "center" });
 }
 
 function renderSemanticResults(results) {

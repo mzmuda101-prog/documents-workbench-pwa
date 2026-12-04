@@ -7,7 +7,7 @@ const phScanBtn = document.getElementById("phScanBtn");
 const phFillBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("phFillBtn"));
 const phClearBtn = document.getElementById("phClearBtn");
 const phScopeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("phScope"));
-const phStatusEl = document.getElementById("phStatus");
+const phStatusEl = document.getElementById("placeholdersStatus") || document.getElementById("phStatus");
 const phFormEl = document.getElementById("phForm");
 const phInsertNameEl = /** @type {HTMLInputElement | null} */ (document.getElementById("phInsertName"));
 const phExportBtn = document.getElementById("phExportBtn");
@@ -23,8 +23,10 @@ function syncPlaceholderStatus() {
     return;
   }
   phStatusEl.textContent = t("placeholdersFound", {
-    count: placeholderScan.fields.length,
-    total: placeholderScan.total,
+    count: fmtNum(placeholderScan.fields.length),
+    fw: countWord("fields", placeholderScan.fields.length),
+    total: fmtNum(placeholderScan.total),
+    ow: countWord("occurrences", placeholderScan.total),
   });
 }
 

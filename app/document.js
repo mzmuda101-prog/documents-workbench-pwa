@@ -165,8 +165,10 @@ async function ingestFile(file, options = {}) {
       toast(typeof currentLang !== "undefined" && currentLang === "en"
         ? "This file is damaged or too large after unpacking."
         : "Plik jest uszkodzony lub zbyt duży po rozpakowaniu.", "error");
-    } else {
+    } else if (!window.JSZip || !window.docx?.renderAsync) {
       toast(t("libsMissingToast"), "error");
+    } else {
+      toast(t("docxOpenFailed"), "error");
     }
     return false;
   } finally {

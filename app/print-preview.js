@@ -496,7 +496,7 @@ const dwbPrint = (() => {
     overlay.querySelector(".pp-close").textContent = `← ${t("ppClose")}`;
     overlay.querySelector(".pp-close").setAttribute("aria-label", t("ppClose"));
     overlay.querySelector(".pp-title strong").textContent = t("ppTitle");
-    overlay.querySelector(".pp-count").textContent = t("ppPages", { n: result.total });
+    overlay.querySelector(".pp-count").textContent = t("ppPages", { n: fmtNum(result.total), w: countWord("pages", result.total) });
     overlay.querySelector('[data-act="out"]').setAttribute("aria-label", t("zoomOut"));
     overlay.querySelector('[data-act="in"]').setAttribute("aria-label", t("zoomIn"));
     overlay.querySelector('[data-act="fit"]').setAttribute("aria-label", t("zoomFit"));

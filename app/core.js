@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.01.69";
+const APP_BUILD_VERSION = "v1.01.70";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -207,16 +207,17 @@ function dismissToast(toastEl) {
   setTimeout(() => toastEl.remove(), 200);
 }
 
-// Palcem: dymek wjeżdża od dołu, więc w dół go zamykamy. Póki palec na nim — idzie 1:1 za palcem
-// (bez przejścia), w górę z oporem; po puszczeniu: 40 px albo szybkie machnięcie = zamknij, inaczej
-// szybki powrót. Przechwyt wskaźnika dopiero po 6 px, żeby stuknięcie w „Cofnij” / ✕ dalej było klikiem.
+// Palcem: dymek zamykamy w stronę krawędzi, z której wjechał (komputer: dół, telefon: góra).
+// Póki palec na nim — idzie 1:1 w stronę zamknięcia, w przeciwną z oporem; po puszczeniu:
+// 40 px albo szybkie machnięcie = zamknij, inaczej szybki powrót. Przechwyt wskaźnika dopiero
+// po 6 px, żeby stuknięcie w „Cofnij” / ✕ dalej było klikiem.
 const TOAST_SWIPE_SLOP = 6, TOAST_SWIPE_DIST = 40, TOAST_SWIPE_VELOCITY = 0.11; // px/ms
 function attachToastSwipe(toastEl) {
-  let id = null, y0 = 0, t0 = 0, dy = 0, dragging = false;
+  let id = null, y0 = 0, t0 = 0, dy = 0, dir = 1, dragging = false;
   const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   toastEl.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" || id !== null || toastEl.classList.contains("out")) return; // drugi palec ignorujemy
-    id = e.pointerId; y0 = e.clientY; t0 = performance.now(); dy = 0; dragging = false;
+    id = e.pointerId; y0 = e.clientY; t0 = performance.now(); dy = 0; dir = toastTopEdge.matches ? -1 : 1; dragging = false;
   });
   toastEl.addEventListener("pointermove", (e) => {
     if (e.pointerId !== id) return;
@@ -228,19 +229,21 @@ function attachToastSwipe(toastEl) {
       toastEl.style.transition = "none";
       try { toastEl.setPointerCapture(id); } catch (_) {}
     }
-    dy = raw > 0 ? raw : raw * 0.2; // w górę nie ma dokąd: opór zamiast ściany
+    const along = raw * dir;
+    dy = along > 0 ? raw : raw * 0.2; // w przeciwną stronę: opór zamiast ściany
     toastEl.style.setProperty("--swipe", `${dy}px`);
-    toastEl.style.opacity = String(1 - Math.min(Math.max(dy, 0) / toastEl.offsetHeight, 1) * 0.6);
+    toastEl.style.opacity = String(1 - Math.min(Math.max(along, 0) / Math.max(toastEl.offsetHeight, 1), 1) * 0.6);
   });
   const end = (e) => {
     if (e.pointerId !== id) return;
     id = null;
     if (!dragging) return;
     dragging = false;
-    const velocity = dy / Math.max(performance.now() - t0, 1);
-    if (e.type === "pointerup" && (dy >= TOAST_SWIPE_DIST || (dy > 0 && velocity > TOAST_SWIPE_VELOCITY))) {
+    const along = dy * dir;
+    const velocity = along / Math.max(performance.now() - t0, 1);
+    if (e.type === "pointerup" && (along >= TOAST_SWIPE_DIST || (along > 0 && velocity > TOAST_SWIPE_VELOCITY))) {
       toastEl.style.transition = "opacity 150ms var(--ease-out), transform 150ms var(--ease-out)";
-      if (!reduce()) toastEl.style.setProperty("--swipe", `calc(${Math.max(dy, 0)}px + 100%)`);
+      if (!reduce()) toastEl.style.setProperty("--swipe", `calc(${dy}px + ${dir * 100}%)`);
       toastEl.style.opacity = "0"; // styl w linii przebija .out — wygaszamy wprost
       dismissToast(toastEl);
       return;
@@ -610,6 +613,40 @@ document.addEventListener("visibilitychange", () => {
     try { activeViewTransition.skipTransition(); } catch (_) {}
   }
 });
+
+function dwbScrollBehavior() {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+}
+
+// Bezpieczne inicjały dla emoji, znaków złożonych (ZWJ), polskich/wietnamskich znaków
+// i dopisków typu Jr/Sr/III — bez rozcinania par surogatowych UTF-16.
+const _dwbInitialsSeg = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function"
+  ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+  : null;
+const _dwbNameSuffix = /^(jr\.?|sr\.?|ii|iii|iv|v)$/i;
+function dwbInitials(name, max = 2) {
+  const words = String(name || "").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "?";
+  const clean = words.length > 1 && _dwbNameSuffix.test(words[words.length - 1]) ? words.slice(0, -1) : words;
+  const pick = clean.length > 2 && max === 2 ? [clean[0], clean[clean.length - 1]] : clean.slice(0, max);
+  const firstGrapheme = (w) => {
+    const trimmed = w.replace(/^[^A-Za-z0-9\p{L}\p{N}\p{Extended_Pictographic}]+/u, "") || w;
+    if (_dwbInitialsSeg) {
+      for (const s of _dwbInitialsSeg.segment(trimmed)) return s.segment;
+    }
+    return Array.from(trimmed)[0] || "";
+  };
+  return pick.map(firstGrapheme).join("").toUpperCase() || "?";
+}
+
+// Skracanie w środku dla długich nazw plików (zachowuje końcówkę / numer wersji, np. „Q3…v12”).
+function dwbMiddleTruncate(text, max = 26) {
+  const chars = Array.from(String(text || ""));
+  if (chars.length <= max || max < 8) return String(text || "");
+  const head = Math.ceil((max - 1) * 0.62);
+  const tail = max - 1 - head;
+  return `${chars.slice(0, head).join("").trimEnd()}…${chars.slice(-tail).join("").trimStart()}`;
+}
 
 function isSidebarOpen() {
   return rootEl.classList.contains("sidebar-open");

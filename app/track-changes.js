@@ -302,7 +302,7 @@ const dwbTrack = (() => {
     statusEl()?.addEventListener("click", () => {
       if (typeof setSidebarOpen === "function") setSidebarOpen(true);
       const panel = /** @type {HTMLDetailsElement | null} */ (document.getElementById("panel-review"));
-      if (panel) { panel.open = true; panel.scrollIntoView({ block: "start", behavior: "smooth" }); }
+      if (panel) { panel.open = true; panel.scrollIntoView({ block: "start", behavior: dwbScrollBehavior() }); }
     });
     // Ctrl/⌘+Shift+E — jak w Wordzie
     document.addEventListener("keydown", (e) => {

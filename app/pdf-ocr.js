@@ -27,7 +27,7 @@
       const s = document.createElement("script");
       s.src = src;
       s.onload = () => resolve(undefined);
-      s.onerror = () => reject(new Error("Nie udało się wczytać silnika OCR"));
+      s.onerror = () => reject(new Error(typeof t === "function" ? t("ocrEngineFailed") : "Could not load OCR engine"));
       document.head.appendChild(s);
     });
   }
