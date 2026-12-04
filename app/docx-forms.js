@@ -1132,31 +1132,17 @@ document.addEventListener("DOMContentLoaded", () => {
   if (typeof readModeEl !== "undefined") readModeEl?.addEventListener("change", () => closeFormPop());
   docViewportEl?.addEventListener("scroll", () => { if (formUi.pop && !formUi.pop.contains(document.activeElement)) closeFormPop(); }, { passive: true });
   // Po każdym narysowaniu dokumentu (otwarcie, edycja z panelu, Cofnij): pola od nowa.
-  const origRender = window.renderStructurePanel;
-  if (typeof origRender === "function") {
-    window.renderStructurePanel = function renderStructureAndForms(...args) {
-      const r = origRender.apply(this, args);
-      refreshFormScan().catch(() => {});
-      return r;
-    };
-  }
-  const origIngest = window.ingestFile;
-  if (typeof origIngest === "function") {
-    window.ingestFile = async function ingestFileForms(...args) {
-      formNoticePending = !args[1]?.silent; // przykład / przewodnik sam opisuje pola — bez komunikatu
-      closeFormPop();
-      return origIngest.apply(this, args);
-    };
-  }
-  const origClear = window.clearDocumentState;
-  if (typeof origClear === "function") {
-    window.clearDocumentState = function clearDocumentStateForms(...args) {
-      const r = origClear.apply(this, args);
-      formScan = null;
-      docFormCounts = { fields: 0, empty: 0 };
-      closeFormPop();
-      paintFormFields();
-      return r;
-    };
-  }
+  document.addEventListener("dwb:structure", () => {
+    refreshFormScan().catch(() => {});
+  });
+  document.addEventListener("dwb:doc-loading", (e) => {
+    formNoticePending = !e.detail?.options?.silent; // przykład / przewodnik sam opisuje pola — bez komunikatu
+    closeFormPop();
+  });
+  document.addEventListener("dwb:doc-cleared", () => {
+    formScan = null;
+    docFormCounts = { fields: 0, empty: 0 };
+    closeFormPop();
+    paintFormFields();
+  });
 });

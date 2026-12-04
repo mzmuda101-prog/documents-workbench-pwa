@@ -68,10 +68,7 @@ const dwbOffline = (() => {
   window.addEventListener("load", () => setTimeout(check, 2500));
   // przy otwarciu menu ⋯ — stan aktualny (np. pliki dograły się w tle)
   document.getElementById("appMenuBtn")?.addEventListener("click", check);
-  if (typeof window.applyLanguage === "function") {
-    const orig = window.applyLanguage;
-    window.applyLanguage = function applyLanguageOffline(...args) { const r = orig.apply(this, args); render(); return r; };
-  }
+  document.addEventListener("dwb:lang", render);
 
   return { check, state: () => state };
 })();

@@ -523,14 +523,9 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => {
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowLeft" && linkGoBack()) e.preventDefault();
   });
-  const origRender = window.renderStructurePanel;
-  if (typeof origRender === "function") {
-    window.renderStructurePanel = function renderStructureAndLinks(...args) {
-      const r = origRender.apply(this, args);
-      hideLinkBack();
-      paintDocLinks().catch(() => {});
-      docBookmarksFresh();
-      return r;
-    };
-  }
+  document.addEventListener("dwb:structure", () => {
+    hideLinkBack();
+    paintDocLinks().catch(() => {});
+    docBookmarksFresh();
+  });
 });

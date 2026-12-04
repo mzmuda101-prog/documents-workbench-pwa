@@ -324,13 +324,10 @@ const dwbUndo = (() => {
 
   // Zapis/wczytanie: setDirtyState(false) poza cofaniem = „ten stan jest zapisany”.
   let cleanBytes = null; // bajty pliku w chwili zapisu/wczytania (bez poprawek w podglądzie)
-  const origSetDirty = window.setDirtyState;
-  window.setDirtyState = function setDirtyStateUndo(isDirty, ...rest) {
-    if (!isDirty && !applying) { savedPos = undoStack.length; endBurst(); cleanBytes = originalFileBytes; }
-    const r = origSetDirty.call(this, isDirty, ...rest);
+  document.addEventListener("dwb:dirty", (e) => {
+    if (!/** @type {CustomEvent} */ (e).detail?.dirty && !applying) { savedPos = undoStack.length; endBurst(); cleanBytes = originalFileBytes; }
     sync();
-    return r;
-  };
+  });
 
   // Powrót do zapisanej treści BEZ Cofnij (zgłoszenie 2026-10-17): wpisane i skasowane słowo,
   // Enter + Backspace, pogrubienie włączone i wyłączone — dawniej licznik pokazywał np.
@@ -382,18 +379,8 @@ const dwbUndo = (() => {
   // B / I / U, rozmiar itd. — zmiana w podglądzie bez zdarzenia „input”
   document.addEventListener("selectionchange", () => { if (hasUnsavedChanges) scheduleCleanCheck(); });
   // Nowy dokument = nowa historia.
-  const origIngest = window.ingestFile;
-  window.ingestFile = async function ingestFileUndo(...args) {
-    const ok = await origIngest.apply(this, args);
-    if (ok) clear();
-    return ok;
-  };
-  const origClear = window.clearDocumentState;
-  window.clearDocumentState = function clearDocumentStateUndo(...args) {
-    const r = origClear.apply(this, args);
-    clear();
-    return r;
-  };
+  document.addEventListener("dwb:doc-loaded", (e) => { if (/** @type {CustomEvent} */ (e).detail?.ok) clear(); });
+  document.addEventListener("dwb:doc-cleared", () => { clear(); });
 
   undoBtn?.addEventListener("click", () => step("undo"));
   redoBtn?.addEventListener("click", () => step("redo"));

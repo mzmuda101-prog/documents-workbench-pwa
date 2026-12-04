@@ -554,16 +554,11 @@ const dwbRibbon = (() => {
   syncMode();
   syncTableTab();
   syncExtras();
-  // zmiana języka: napis trybu i podpowiedzi strzałek (jak doc-comfort.js — owinięcie applyLanguage)
-  if (typeof window.applyLanguage === "function") {
-    const orig = window.applyLanguage;
-    window.applyLanguage = function applyLanguageRibbon(...args) {
-      const r = orig.apply(this, args);
-      syncMode();
-      strips.forEach((s) => s.sync());
-      return r;
-    };
-  }
+  // zmiana języka: napis trybu i podpowiedzi strzałek
+  document.addEventListener("dwb:lang", () => {
+    syncMode();
+    strips.forEach((s) => s.sync());
+  });
 
   // przełącza na kartę, na której stoi kontrolka (np. skrót klawiszowy otwiera jej okienko)
   function reveal(target) {

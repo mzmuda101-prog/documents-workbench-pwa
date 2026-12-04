@@ -908,15 +908,10 @@
     }, true);
 
     syncResetMenuItem();
-    if (typeof applyLanguage === "function") {
-      const origLang = window.applyLanguage;
-      window.applyLanguage = function applyLanguagePdfViewer(...args) {
-        const r = origLang.apply(this, args);
-        syncBarText();
-        syncResetMenuItem();
-        return r;
-      };
-    }
+    document.addEventListener("dwb:lang", () => {
+      syncBarText();
+      syncResetMenuItem();
+    });
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initUi);

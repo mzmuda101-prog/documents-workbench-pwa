@@ -480,10 +480,11 @@ const dwbComfort = (() => {
   }
 
   // wczytanie pliku przez użytkownika (nie przełączenie karty, nie szkic, nie przykład — te są „silent”)
-  const origIngest = window.ingestFile;
-  window.ingestFile = async function ingestFileComfort(file, options = {}) {
+  document.addEventListener("dwb:doc-loading", () => {
     rememberPlace(); // poprzedni dokument: zapamiętaj, gdzie skończyłeś
-    const ok = await origIngest.call(this, file, options);
+  });
+  document.addEventListener("dwb:doc-loaded", (e) => {
+    const { file, options = {}, ok } = /** @type {CustomEvent} */ (e).detail || {};
     if (ok && !options.silent && file) {
       const type = detectFileType(file.name, file.type);
       if (type === "docx") {
@@ -494,18 +495,16 @@ const dwbComfort = (() => {
       resumeId = file ? `${file.name}|${file.size}` : null;
     }
     schedulePage();
-    return ok;
-  };
-  const origClear = window.clearDocumentState;
-  window.clearDocumentState = function clearDocumentStateComfort(...args) {
+  });
+  document.addEventListener("dwb:doc-clearing", () => {
     rememberPlace();
     resumeId = null;
     hideReadHint();
-    const r = origClear.apply(this, args);
+  });
+  document.addEventListener("dwb:doc-cleared", () => {
     if (statusPageEl) statusPageEl.hidden = true;
     renderRecent();
-    return r;
-  };
+  });
 
   // ── D23: rozwinięte sekcje panelu ──────────────────────────────────────────
   const PANELS_KEY = "dwb-panel-open-v1";
@@ -530,16 +529,11 @@ const dwbComfort = (() => {
     watchPanels();
     applySavedMode();
     renderRecent();
-    if (typeof applyLanguage === "function") {
-      const orig = window.applyLanguage;
-      window.applyLanguage = function applyLanguageComfort(...args) {
-        const r = orig.apply(this, args);
-        syncSelectionWords();
-        schedulePage();
-        renderRecent();
-        return r;
-      };
-    }
+    document.addEventListener("dwb:lang", () => {
+      syncSelectionWords();
+      schedulePage();
+      renderRecent();
+    });
   }
   document.addEventListener("DOMContentLoaded", init);
 

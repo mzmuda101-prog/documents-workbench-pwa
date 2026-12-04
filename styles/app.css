@@ -98,6 +98,28 @@
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
+
+  /* warstwy UI (od najniższej do najwyższej — jedno źródło prawdy, bez kolizji) */
+  --z-markup: 20;
+  --z-scrim: 25;
+  --z-toolbar: 26;
+  --z-float: 27;
+  --z-phone-bar: 28;
+  --z-chrome: 30;
+  --z-handle: 31;
+  --z-backstage: 32;
+  --z-menu: 60;
+  --z-suggest: 75;
+  --z-canvas-ui: 8900;
+  --z-popover: 9000;
+  --z-preview: 9200;
+  --z-viewer: 9500;
+  --z-hint: 9998;
+  --z-loading: 10000;
+  --z-toast: 10001;
+  --z-context: 10002;
+  --z-splash: 20000;
+  --z-skip: 20001;
 }
 
 [data-theme="dark"] {
@@ -225,7 +247,7 @@ body.splashing {
 /* Intro splash */
 .hero-overlay {
   position: fixed;
-  z-index: 20000;
+  z-index: var(--z-splash);
   inset: 0;
   width: 100vw;
   height: 100vh;
@@ -391,7 +413,7 @@ body.splashing {
   width: min(clamp(288px, 5.5vw + 255px, 368px), calc(100vw - 24px));
   max-height: calc(100dvh - 95px); overflow-y: auto; overscroll-behavior: contain;
   padding: 2px 4px 12px 2px; scroll-padding-bottom: 12px;
-  z-index: 30; transform: translateX(calc(-100% - 24px)); opacity: 0; pointer-events: none;
+  z-index: var(--z-chrome); transform: translateX(calc(-100% - 24px)); opacity: 0; pointer-events: none;
   transition: transform 280ms var(--ease-drawer), opacity var(--t);
 }
 /* Bez content-visibility w panelu: w wysuwanym panelu iOS malował sekcje na biało
@@ -410,7 +432,7 @@ body.splashing {
 }
 .sidebar-open .sidebar { transform: translateX(0); opacity: 1; pointer-events: auto; }
 /* Lekkie rozmycie (jak w Sheet): ma się dać cokolwiek przeczytać pod spodem. */
-.sidebar-scrim { position: fixed; inset: 0; border: 0; background: rgba(12, 20, 36, 0.12); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); z-index: 25; cursor: pointer; transition: opacity 200ms var(--ease-out); }
+.sidebar-scrim { position: fixed; inset: 0; border: 0; background: rgba(12, 20, 36, 0.12); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); z-index: var(--z-scrim); cursor: pointer; transition: opacity 200ms var(--ease-out); }
 @starting-style { .sidebar-scrim { opacity: 0; } }
 .sidebar-scrim.hidden { display: none; }
 
@@ -435,7 +457,7 @@ body.splashing {
   opacity: 0.76;
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
-  z-index: 31;
+  z-index: var(--z-handle);
   overflow: hidden;
   transition:
     left 280ms var(--ease-drawer),
@@ -1032,7 +1054,7 @@ html.is-mobile .dwb-page-margin-guide { display: none; }
 #log { max-height: 120px; overflow: auto; margin-top: 8px; font-size: 11px; font-family: var(--font-mono); }
 
 .loading-overlay {
-  position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center; justify-content: center;
+  position: fixed; inset: 0; z-index: var(--z-loading); display: flex; align-items: center; justify-content: center;
   background: rgba(10, 16, 28, 0.32); backdrop-filter: blur(6px);
   /* łapie kliknięcia od razu, ale pokazuje się po 150 ms: szybkie wczytanie nie mruga ekranem */
   animation: dwb-fade-in 150ms var(--ease-out) 150ms backwards;
@@ -1051,7 +1073,7 @@ html.is-mobile .dwb-page-margin-guide { display: none; }
 
 /* stos dymków jak Sonner (core.js layoutToasts): dymki leżą absolutnie od dołu kontenera (telefon:
    od góry), kontener ma wysokość przedniego dymka albo całej rozłożonej listy */
-.toast-container { position: fixed; right: 16px; bottom: 16px; z-index: 10001; width: min(360px, calc(100vw - 32px)); transition: height 300ms var(--ease-out); }
+.toast-container { position: fixed; right: 16px; bottom: 16px; z-index: var(--z-toast); width: min(360px, calc(100vw - 32px)); transition: height 300ms var(--ease-out); }
 .toast {
   position: absolute; left: 0; right: 0; bottom: 0; box-sizing: border-box;
   display: flex; gap: 10px; align-items: flex-start;
@@ -1334,7 +1356,7 @@ html.is-mobile body.has-document .doc-panel {
 /* Menu ⋯ (przeniesione do <body>, pozycja z przycisku). Pełne tło bez backdrop-filter —
    to popover nad dokumentem, rozmycie nic tu nie wnosi. */
 .app-menu {
-  position: fixed; z-index: 60; display: grid; gap: 2px; padding: 6px;
+  position: fixed; z-index: var(--z-menu); display: grid; gap: 2px; padding: 6px;
   border-radius: 16px; border: 1px solid var(--border); background: var(--surface);
   box-shadow: 0 18px 40px rgba(16, 32, 64, 0.22); overflow-y: auto; overscroll-behavior: contain;
 }
@@ -1629,7 +1651,7 @@ details.panel > summary .panel-title { flex: 1; }
 .vl-desc { font-size: 11.5px; color: var(--ink-2); line-height: 1.3; }
 .view-layout-note { margin: 6px 2px 0; }
 .view-pop {
-  position: fixed; z-index: 60; display: grid; gap: 6px; padding: 10px;
+  position: fixed; z-index: var(--z-menu); display: grid; gap: 6px; padding: 10px;
   border-radius: 16px; border: 1px solid var(--border); background: var(--surface);
   box-shadow: 0 18px 40px rgba(16, 32, 64, 0.22);
   transform-origin: top right;
@@ -1763,7 +1785,7 @@ body.drag-active .doc-panel { outline: 2px dashed var(--accent); outline-offset:
    Klasy ustawia JS (wąskie okno + otwarty dokument). Pasek leży NAD obszarem dokumentu,
    a dokument ma u góry odstęp jego wysokości — chowanie to tylko transform (bez skoku tekstu).
    scroll-padding: skoki przez scrollIntoView (szukanie, Struktura, Korekta) nie lądują pod paskiem. */
-body.tb-float .doc-toolbar { position: absolute; top: 0; left: 0; right: 0; z-index: 26; }
+body.tb-float .doc-toolbar { position: absolute; top: 0; left: 0; right: 0; z-index: var(--z-toolbar); }
 /* scroll-padding-top = stałe --tb-h (nie zmienne --tb-cover): w WebKit/Safari zmiana
    scroll-padding-top na przewiniętym kontenerze sama przesuwa scrollTop o różnicę px pod palcem. */
 body.tb-float .doc-viewport { padding-top: var(--tb-h, 0px); scroll-padding-top: var(--tb-h, 0px); }
@@ -1965,7 +1987,7 @@ body.kb-open .section-strip, body.kb-open .status-bar { display: none !important
    ===================================================================== */
 /* link „Przejdź do dokumentu” — niewidoczny, dopóki nie dostanie fokusu z Tab */
 .skip-link {
-  position: fixed; top: 8px; left: 8px; z-index: 20001; transform: translateY(-160%);
+  position: fixed; top: 8px; left: 8px; z-index: var(--z-skip); transform: translateY(-160%);
   padding: 10px 16px; border-radius: 12px; background: var(--accent-fill); color: #fff;
   font-weight: 700; font-size: 13px; text-decoration: none; box-shadow: var(--shadow-lg);
   transition: transform var(--t);
@@ -1982,7 +2004,7 @@ body.kb-open .section-strip, body.kb-open .status-bar { display: none !important
 .app-menu-kbd { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* ── podpowiedzi (cursor-hint, silnik z Sheet) ── */
-.cursor-hint { position: fixed; top: 0; left: 0; z-index: 9998; display: inline-flex; pointer-events: none; opacity: 0; transition: opacity 140ms var(--ease-out); }
+.cursor-hint { position: fixed; top: 0; left: 0; z-index: var(--z-hint); display: inline-flex; pointer-events: none; opacity: 0; transition: opacity 140ms var(--ease-out); }
 .cursor-hint.is-fading { opacity: 0 !important; transition: opacity var(--hint-fade-ms, 180ms) var(--ease-out) !important; }
 .cursor-hint.is-visible { opacity: 1; visibility: visible; will-change: transform, opacity; }
 .cursor-hint-scaler {
@@ -2339,7 +2361,7 @@ textarea.ff-pop-input { min-height: 4.5em; resize: vertical; }
 
 /* okienko „Wstaw” / wyrównanie — nad dokumentem, kotwiczone pod przyciskiem */
 .compose-pop {
-  position: fixed; z-index: 9000; min-width: 236px; max-width: min(320px, calc(100vw - 16px));
+  position: fixed; z-index: var(--z-popover); min-width: 236px; max-width: min(320px, calc(100vw - 16px));
   overflow-y: auto; overscroll-behavior: contain; padding: 6px;
   border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--ink);
   box-shadow: 0 14px 40px rgba(8, 14, 28, 0.22);
@@ -2933,7 +2955,7 @@ p.dwb-exact img { vertical-align: baseline; }
 .ic-view svg { width: 17px; height: 17px; }
 .doc-canvas:not(.edit-mode) .docx-preview-host img:not(a img) { cursor: zoom-in; }
 .image-viewer {
-  position: fixed; inset: 0; z-index: 9500; display: flex; flex-direction: column;
+  position: fixed; inset: 0; z-index: var(--z-viewer); display: flex; flex-direction: column;
   background: rgba(8, 11, 18, 0.94); color: #eef2f8; opacity: 0; transition: opacity 140ms ease-out;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
@@ -3194,7 +3216,7 @@ html.iv-side .app { margin-right: var(--iv-side-app, 50vw); }
 /* Render w tle pełnego przerysowania (document.js: makeRenderBuffer) — kopia płótna poza ekranem */
 .doc-canvas.dwb-render-buffer { position: fixed !important; left: -40000px !important; top: 0 !important; visibility: hidden !important; pointer-events: none !important; }
 .pp-overlay {
-  position: fixed; inset: 0; z-index: 9000; display: flex; flex-direction: column;
+  position: fixed; inset: 0; z-index: var(--z-preview); display: flex; flex-direction: column;
   background: var(--bg, #e9edf3); color: var(--ink);
 }
 .pp-bar {
@@ -3726,7 +3748,7 @@ body.dwb-painting .docx-preview-host * {
 /* ── Menu kontekstowe dokumentu (doc-context-menu.js) — jak menu komórki w Sheet ── */
 .doc-menu {
   position: fixed;
-  z-index: 10002; /* nad dymkami (10001) — na telefonie dymek u góry zasłaniał B/I/U */
+  z-index: var(--z-context); /* nad dymkami (--z-toast) — na telefonie dymek u góry zasłaniał B/I/U */
   min-width: 230px;
   max-width: min(320px, calc(100vw - 16px));
   padding: 5px;
@@ -3826,7 +3848,7 @@ body.dwb-painting .docx-preview-host * {
 ::highlight(dwb-rev-5) { color: #b3236e; text-decoration: underline; text-decoration-thickness: 1.5px; }
 ::highlight(dwb-mk-focus) { background-color: rgba(255, 196, 0, 0.55); }
 
-.dwb-markup { position: fixed; z-index: 20; overflow: hidden; pointer-events: none; contain: strict; }
+.dwb-markup { position: fixed; z-index: var(--z-markup); overflow: hidden; pointer-events: none; contain: strict; }
 .dwb-markup-inner { position: absolute; left: 0; top: 0; width: 1px; height: 1px; will-change: transform; }
 .mk-wire { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 .mk-wire polyline { fill: none; stroke: var(--mk-c, var(--mk-wire)); stroke-width: 1; stroke-dasharray: 3 3; opacity: .55; }
@@ -4135,7 +4157,7 @@ body.rb-on .doc-toolbar { padding: 0; border-bottom: 0; gap: 0; }
 body.rb-on .doc-toolbar .section-strip:not([hidden]) { padding: 6px 12px; border-bottom: 1px solid var(--border-subtle); }
 .rb-slot { display: contents; }
 .ribbon {
-  position: relative; z-index: 30; margin-bottom: 12px; border-radius: var(--r-xl);
+  position: relative; z-index: var(--z-chrome); margin-bottom: 12px; border-radius: var(--r-xl);
   background: var(--glass-sheen), var(--glass-bg);
   -webkit-backdrop-filter: var(--glass); backdrop-filter: var(--glass);
   border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
@@ -4280,7 +4302,8 @@ body.rb-on .status-bar .zoom-group .zg-i { display: block; }
 }
 /* prawa strona rzędu 1: Szukaj · tryb · Zapisz · ⋯ */
 .rb-act { display: flex; align-items: center; gap: 4px; flex: none; margin-left: auto; }
-.rb-act .doc-search { width: 248px; height: 30px; }
+.rb-act .doc-search { width: 230px; height: 30px; }
+.rb-act .doc-search:focus-within { width: 280px; }
 .rb-act .doc-search-nav .tb-btn { height: 30px; min-width: 30px; }
 .rb-act .hero-save { height: 30px; }
 .rb-mode {
@@ -4330,7 +4353,8 @@ body.rb-reading .rb-act .hero-save:not(.is-dirty) { display: none; }
   .rb-mode-txt, .rb-act .hero-save-label { display: none; }
   .rb-act .hero-save-icon { display: block; }
   .rb-act .hero-save { padding: 0 10px; }
-  .rb-act .doc-search { width: 184px; }
+  .rb-act .doc-search { width: 168px; }
+  .rb-act .doc-search:focus-within { width: 210px; }
 }
 /* tryb skupienia: tylko dokument — rząd poleceń znika, rząd 1 (karty, Zapisz, ⋯) zostaje */
 :root.focus-mode body.rb-on .rb-r2 { display: none; }
@@ -4341,7 +4365,7 @@ body.rb-reading .rb-act .hero-save:not(.is-dirty) { display: none; }
 /* ── Ekran Plik (app/backstage.js; etap 2 wstążki) ──────────────────────────────────────────
    Wjeżdża pod rzędem kart tym samym ruchem co dawny panel boczny (280 ms, --ease-drawer). */
 .backstage {
-  position: fixed; left: 0; right: 0; bottom: 0; top: 56px; z-index: 32; /* nad panelem bocznym (30) */
+  position: fixed; left: 0; right: 0; bottom: 0; top: 56px; z-index: var(--z-backstage); /* nad panelem bocznym (--z-chrome) */
   display: grid; grid-template-columns: 232px minmax(0, 1fr);
   background: var(--surface); border-top: 1px solid var(--border-subtle);
   transform: translateX(-24px); opacity: 0; visibility: hidden;
@@ -4770,7 +4794,7 @@ body.tb-float.ph-bar-on .doc-viewport {
   scroll-padding-bottom: calc(var(--island-h, 0px) + var(--ph-bar-h, 0px) + 18px);
 }
 .ph-cmd {
-  position: absolute; left: 10px; right: 10px; z-index: 28;
+  position: absolute; left: 10px; right: 10px; z-index: var(--z-phone-bar);
   border: 1px solid var(--border); border-radius: 18px; background: var(--surface);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent);
 }

@@ -73,6 +73,16 @@ async function checkDocxZipSafety(bytes) {
 
 async function ingestFile(file, options = {}) {
   if (!file) return false;
+  document.dispatchEvent(new CustomEvent("dwb:doc-loading", { detail: { file, options } }));
+  if (typeof dwbDrafts !== "undefined" && typeof dwbDrafts.beforeIngest === "function") {
+    await dwbDrafts.beforeIngest();
+  }
+  const ok = await ingestFileCore(file, options);
+  document.dispatchEvent(new CustomEvent("dwb:doc-loaded", { detail: { file, options, ok: !!ok } }));
+  return ok;
+}
+
+async function ingestFileCore(file, options = {}) {
   const type = detectFileType(file.name, file.type);
   if (type === "pdf") {
     let mode = options.pdfMode || (options.photo ? "convert" : null);

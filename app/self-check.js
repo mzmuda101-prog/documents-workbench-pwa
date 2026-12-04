@@ -212,12 +212,7 @@ async function dwbSelfCheckNew(opts = {}) {
   };
   document.addEventListener("dwb:saved", runAfterSave); // ui-controls.js — po udanym zapisie
   // otwarty plik = punkt odniesienia (jego własne wady się nie liczą)
-  const origIngest = window.ingestFile;
-  if (typeof origIngest === "function") {
-    window.ingestFile = async function ingestFileSelfCheck(...args) {
-      const ok = await origIngest.apply(this, args);
-      if (ok) Object.assign(selfCheckBase, { bytes: originalFileBytes, keys: null });
-      return ok;
-    };
-  }
+  document.addEventListener("dwb:doc-loaded", (e) => {
+    if (/** @type {CustomEvent} */ (e).detail?.ok) Object.assign(selfCheckBase, { bytes: originalFileBytes, keys: null });
+  });
 })();

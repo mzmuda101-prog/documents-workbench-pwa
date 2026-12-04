@@ -346,26 +346,17 @@ const dwbDrafts = (() => {
   }
 
   // ── podpięcie pod aplikację ────────────────────────────────────────────────
+  async function beforeIngest() {
+    if (!suspended) { await dropOwn(); sessionId = newDraftId(); }
+  }
   function init() {
-    const origSetDirty = window.setDirtyState;
-    window.setDirtyState = function setDirtyStateDrafts(isDirty, ...rest) {
-      const r = origSetDirty.call(this, isDirty, ...rest);
-      if (isDirty) save();
+    document.addEventListener("dwb:dirty", (e) => {
+      if (/** @type {CustomEvent} */ (e).detail?.dirty) save();
       else if (!suspended) dropOwn(); // zapisane / cofnięte do stanu z pliku / nowy dokument
-      return r;
-    };
-    // nowy plik albo zamknięcie: aplikacja już zapytała o porzucenie zmian → szkic tej sesji precz
-    const origIngest = window.ingestFile;
-    window.ingestFile = async function ingestFileDrafts(...args) {
-      if (!suspended) { await dropOwn(); sessionId = newDraftId(); }
-      return origIngest.apply(this, args);
-    };
-    const origClear = window.clearDocumentState;
-    window.clearDocumentState = function clearDocumentStateDrafts(...args) {
-      const r = origClear.apply(this, args);
+    });
+    document.addEventListener("dwb:doc-cleared", () => {
       dropOwn().then(() => { sessionId = newDraftId(); renderRecovery(); });
-      return r;
-    };
+    });
     // pisanie w podglądzie (bez setDirtyState przy każdej literze)
     docCanvasEl?.addEventListener("input", () => { if (hasUnsavedChanges) save(); }, true);
     // ostatnia chwila przed ewentualnym zabiciem karty przez system
@@ -375,7 +366,7 @@ const dwbDrafts = (() => {
   }
 
   return {
-    init, save, saveImmediately, renderRecovery, restore, recoverable, park, unpark, drop, carryOverReload,
+    init, beforeIngest, save, saveImmediately, renderRecovery, restore, recoverable, park, unpark, drop, carryOverReload,
     setHeldIds(fn) { heldIds = typeof fn === "function" ? fn : () => []; },
     _id: () => sessionId, _flush: () => (saving || Promise.resolve()),
   };

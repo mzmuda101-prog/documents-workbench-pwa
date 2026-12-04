@@ -465,9 +465,7 @@ const dwbOpenDocs = (() => {
     };
 
     // Zamknięcie dokumentu na wierzchu: jego karta znika, na wierzch wchodzi poprzednia.
-    const origClear = window.clearDocumentState;
-    window.clearDocumentState = function clearDocumentStateTabs(...args) {
-      const r = origClear.apply(this, args);
+    document.addEventListener("dwb:doc-cleared", () => {
       const cur = active();
       if (cur) {
         const i = docs.indexOf(cur);
@@ -477,24 +475,11 @@ const dwbOpenDocs = (() => {
         if (next) queue(() => load(next).then((ok) => { if (!ok) docs.splice(docs.indexOf(next), 1); render(); }));
       }
       render();
-      return r;
-    };
+    });
 
-    // „niezapisane” na karcie na bieżąco
-    const origSetDirty = window.setDirtyState;
-    window.setDirtyState = function setDirtyStateTabs(...args) {
-      const r = origSetDirty.apply(this, args);
-      renderSoon();
-      return r;
-    };
-    if (typeof applyLanguage === "function") {
-      const origLang = window.applyLanguage;
-      window.applyLanguage = function applyLanguageTabs(...args) {
-        const r = origLang.apply(this, args);
-        renderSoon();
-        return r;
-      };
-    }
+    // „niezapisane” na karcie na bieżąco i zmiana języka
+    document.addEventListener("dwb:dirty", renderSoon);
+    document.addEventListener("dwb:lang", renderSoon);
   }
 
   return { init, openFiles, switchTo, closeTab, list: () => docs.map((d) => ({ id: d.id, name: d.name, dirty: d.id === activeId ? !!hasUnsavedChanges : d.dirty, active: d.id === activeId, waiting: !!d.file })), _idle: () => job };

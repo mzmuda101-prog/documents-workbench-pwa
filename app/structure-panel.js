@@ -267,13 +267,14 @@ function renderStructurePanel(structure) {
     if (structureOutlineEl) structureOutlineEl.replaceChildren();
     syncStructurePager(0);
     syncStructureQuickEdit(null);
-    return;
+  } else {
+    if (structureSelectionId && !structure.outline?.some((i) => i.id === structureSelectionId)) {
+      structureSelectionId = null;
+    }
+    renderStructureOutline(structure);
+    syncStructureQuickEdit(getStructureSelection());
   }
-  if (structureSelectionId && !structure.outline?.some((i) => i.id === structureSelectionId)) {
-    structureSelectionId = null;
-  }
-  renderStructureOutline(structure);
-  syncStructureQuickEdit(getStructureSelection());
+  document.dispatchEvent(new CustomEvent("dwb:structure", { detail: { structure } }));
 }
 
 function resetStructurePanelUi() {

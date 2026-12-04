@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.71",
+    pl: [
+      "Porządki pod maską dla stabilności: moduły aplikacji reagują teraz na wspólne zdarzenia zamiast nadpisywać sobie nawzajem globalne funkcje, co zmniejsza ryzyko kolizji przy przełączaniu kart, zmianie języka i zamykaniu dokumentów.",
+      "Uporządkowana kolejność warstw okien: podgląd wydruku zawsze otwiera się nad wyskakującymi okienkami edycji, a pasek wyszukiwania w nagłówku wraca do swojej szerokości bez zacinania przy Esc.",
+    ],
+    en: [
+      "Under-the-hood stability cleanup: app modules now listen to shared lifecycle events instead of wrapping each other’s global functions, reducing edge-case conflicts across tab switches, language changes, and closing documents.",
+      "Unified overlay layering: Print Preview now always sits above compose popovers, and the ribbon search field expands and collapses cleanly on Esc without layout jitter.",
+    ],
+  },
+  {
     v: "v1.01.70",
     pl: [
       "Poprawki interfejsu, dostępności i skrajnych danych: pusty panel Konspektu pokazuje teraz czytelną informację, długie nazwy plików na kartach skracają się w środku (widać numer wersji i rozszerzenie), liczniki nie skaczą przy zmianie cyfr, a listy komentarzy i korekty obsługują setki pozycji bez przycinania.",

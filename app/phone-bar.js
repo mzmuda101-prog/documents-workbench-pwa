@@ -82,10 +82,7 @@ const dwbPhoneBar = (() => {
     const el = $(id);
     if (el) new MutationObserver(soon).observe(el, { attributes: true, childList: true, characterData: true, subtree: true });
   }
-  if (typeof window.applyLanguage === "function") {
-    const orig = window.applyLanguage;
-    window.applyLanguage = function applyLanguagePhone(...args) { const r = orig.apply(this, args); sync(); return r; };
-  }
+  document.addEventListener("dwb:lang", sync);
   sync();
 
   // ── 7b: rząd poleceń karty u dołu (nad klawiaturą) i arkusz kart (makieta v4 .acc / .sheet) ──
@@ -317,10 +314,7 @@ const dwbPhoneBar = (() => {
   });
   syncIsland();
 
-  if (typeof window.applyLanguage === "function") {
-    const orig2 = window.applyLanguage;
-    window.applyLanguage = function applyLanguagePhoneBar(...args) { const r = orig2.apply(this, args); render(); return r; };
-  }
+  document.addEventListener("dwb:lang", render);
   render();
   place();
   return { sync, place, openSheet, tab: () => tab, el: bar };

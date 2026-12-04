@@ -247,12 +247,7 @@
     sidebar.inert = !open;
     sidebar.setAttribute("aria-hidden", open ? "false" : "true");
   }
-  const origSetOpen = window.setSidebarOpen;
-  window.setSidebarOpen = function setSidebarOpenInert(...args) {
-    const r = origSetOpen.apply(this, args);
-    syncInert();
-    return r;
-  };
+  document.addEventListener("dwb:sidebar", syncInert);
 
   // skip-link: Enter → dokument (a nie samo przewinięcie do kotwicy)
   document.getElementById("skipToDoc")?.addEventListener("click", (e) => { e.preventDefault(); focusDocument(); });

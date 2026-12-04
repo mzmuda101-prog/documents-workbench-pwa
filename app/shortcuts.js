@@ -259,15 +259,10 @@ const dwbShortcuts = (() => {
     on("appMenuBuild", copyVersion);
     // menu ⋯ otwiera się → aktualne „wymaga dokumentu”; język → nowe napisy
     document.getElementById("appMenuBtn")?.addEventListener("click", () => { syncNeedsDoc(); syncVersion(); }, true);
-    if (typeof applyLanguage === "function") {
-      const orig = window.applyLanguage;
-      window.applyLanguage = function applyLanguageShortcuts(...args) {
-        const r = orig.apply(this, args);
-        syncVersion();
-        syncLabels();
-        return r;
-      };
-    }
+    document.addEventListener("dwb:lang", () => {
+      syncVersion();
+      syncLabels();
+    });
   }
   init();
 

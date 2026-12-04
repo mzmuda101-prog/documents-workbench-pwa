@@ -499,11 +499,6 @@ async function refreshReviewCounts() {
   }
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  const orig = window.ingestFile;
-  if (typeof orig !== "function") return;
-  window.ingestFile = async function ingestFileReview(...args) {
-    reviewNoticePending = true;
-    return orig.apply(this, args);
-  };
+document.addEventListener("dwb:doc-loading", () => {
+  reviewNoticePending = true;
 });

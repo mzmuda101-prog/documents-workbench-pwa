@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.01.70";
+const APP_BUILD_VERSION = "v1.01.71";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -561,6 +561,7 @@ function setDirtyState(isDirty) {
   statusEl.classList.toggle("unsaved", hasUnsavedChanges);
   document.title = hasUnsavedChanges ? `* ${BASE_TITLE}` : BASE_TITLE;
   if (typeof syncActionButtons === "function") syncActionButtons();
+  document.dispatchEvent(new CustomEvent("dwb:dirty", { detail: { dirty: hasUnsavedChanges } }));
 }
 
 function showEmptyState(title, sub) {
@@ -653,15 +654,18 @@ function isSidebarOpen() {
 }
 
 function setSidebarOpen(open) {
-  rootEl.classList.toggle("sidebar-open", !!open);
-  if (sidebarScrim) sidebarScrim.classList.toggle("hidden", !open);
+  const next = !!open;
+  document.dispatchEvent(new CustomEvent("dwb:sidebar-before", { detail: { open: next } }));
+  rootEl.classList.toggle("sidebar-open", next);
+  if (sidebarScrim) sidebarScrim.classList.toggle("hidden", !next);
   const mobile = window.matchMedia("(max-width: 768px)").matches;
-  document.body.style.overflow = open && mobile ? "hidden" : "";
+  document.body.style.overflow = next && mobile ? "hidden" : "";
   if (typeof syncSidebarHandle === "function") {
     syncSidebarHandle();
     requestAnimationFrame(() => syncSidebarHandle());
     window.setTimeout(() => syncSidebarHandle(), 270);
   }
+  document.dispatchEvent(new CustomEvent("dwb:sidebar", { detail: { open: next } }));
 }
 
 function toggleSidebar() {
@@ -692,6 +696,7 @@ function syncDocumentShellClass() {
     const el = document.getElementById(id);
     if (el) el.disabled = !originalFileBytes;
   });
+  document.dispatchEvent(new CustomEvent("dwb:shell", { detail: { hasDocument: !!originalFileBytes } }));
 }
 
 function applyDocViewportHeight() {
@@ -799,6 +804,7 @@ function escHtml(s) {
 }
 
 function clearDocumentState() {
+  document.dispatchEvent(new CustomEvent("dwb:doc-clearing"));
   window.dwbPdfViewer?.cleanup?.();
   currentFileName = "";
   currentFileFresh = false;
@@ -829,4 +835,5 @@ function clearDocumentState() {
   showEmptyState();
   syncDocumentShellClass();
   if (typeof syncActionButtons === "function") syncActionButtons();
+  document.dispatchEvent(new CustomEvent("dwb:doc-cleared"));
 }

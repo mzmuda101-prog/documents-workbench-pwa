@@ -199,14 +199,11 @@ const appFrame = (() => {
     }
   }, true);
 
-  // Jedno miejsce „stan zmian”: setDirtyState. false = zapisane / nowy plik → zeruj licznik.
-  const origSetDirty = window.setDirtyState;
-  window.setDirtyState = function setDirtyStateAndCount(isDirty, ...rest) {
-    if (!isDirty) { opCount = 0; touchedParas.clear(); }
-    const r = origSetDirty.call(this, isDirty, ...rest);
+  // Jedno miejsce „stan zmian”: zdarzenie dwb:dirty. false = zapisane / nowy plik → zeruj licznik.
+  document.addEventListener("dwb:dirty", (e) => {
+    if (!e.detail?.dirty) { opCount = 0; touchedParas.clear(); }
     syncSave();
-    return r;
-  };
+  });
   // Operacje na dokumencie przechodzą przez applyDocumentEdit albo (Enter/Backspace/Tab
   // w podglądzie) applyInlineStructuralEdit — tam liczymy +1 za udaną operację.
   ["applyDocumentEdit", "applyInlineStructuralEdit"].forEach((name) => {
@@ -502,21 +499,28 @@ const appFrame = (() => {
     if (isDocked()) { try { localStorage.setItem(DOCK_KEY, isSidebarOpen() ? "1" : "0"); } catch (_) {} }
     return r;
   };
-  const origSetOpen = window.setSidebarOpen;
-  window.setSidebarOpen = function setSidebarOpenDocked(open, ...rest) {
-    syncDock();
-    const r = origSetOpen.call(this, open, ...rest);
-    panelToggle?.setAttribute("aria-expanded", String(!!open));
-    panelToggle?.classList.toggle("is-on", !!open);
+  let inDockChange = false;
+  document.addEventListener("dwb:sidebar-before", () => { if (!inDockChange) syncDock(); });
+  document.addEventListener("dwb:sidebar", (e) => {
+    const open = !!e.detail?.open;
+    panelToggle?.setAttribute("aria-expanded", String(open));
+    panelToggle?.classList.toggle("is-on", open);
     // Szerokość dokumentu zmienia się bez zmiany okna — przelicz dopasowanie po przejściu.
     if (isDocked()) setTimeout(() => { if (typeof onViewportChange === "function") onViewportChange(); }, 320);
-    return r;
-  };
+  });
   document.getElementById("sidebarCloseBtn")?.addEventListener("click", () => {
     if (isSidebarOpen()) window.toggleSidebar();
     panelToggle?.focus();
   });
-  const onDockChange = () => { syncDock(); if (!isDocked() && isSidebarOpen()) origSetOpen(false); };
+  const onDockChange = () => {
+    inDockChange = true;
+    try {
+      syncDock();
+      if (!isDocked() && isSidebarOpen()) setSidebarOpen(false);
+    } finally {
+      inDockChange = false;
+    }
+  };
   dockMq.addEventListener("change", onDockChange);
   tabletDockMq.addEventListener("change", onDockChange);
   window.addEventListener("resize", () => syncDock(), { passive: true });
@@ -678,28 +682,21 @@ const appFrame = (() => {
     stripOpt.addEventListener("change", () => setStripEnabled(stripOpt.checked));
   }
 
-  // Każdy render dokumentu kończy się renderStructurePanel(documentStructure) — tu
-  // odświeżamy nagłówek (słowa, akapity) i skróty sekcji.
-  const origRenderStructure = window.renderStructurePanel;
-  window.renderStructurePanel = function renderStructureAndFrame(...args) {
-    const r = origRenderStructure.apply(this, args);
+  // Każdy render dokumentu kończy się zdarzeniem dwb:structure — tu odświeżamy nagłówek i skróty sekcji.
+  document.addEventListener("dwb:structure", () => {
     renderSectionChips();
     syncFile();
     syncToolbarFloat();
     if (typeof refreshReviewCounts === "function") refreshReviewCounts();
-    return r;
-  };
-  const origClear = window.clearDocumentState;
-  window.clearDocumentState = function clearDocumentStateAndFrame(...args) {
-    const r = origClear.apply(this, args);
+  });
+  document.addEventListener("dwb:doc-cleared", () => {
     manualExpandAt = null;
     if (!originalFileBytes) setHeroCollapsed(false);
     renderSectionChips();
     syncFile();
     syncToolbarFloat();
     syncPanelCounts();
-    return r;
-  };
+  });
 
   // ── telefon: nagłówek zwija się przy przewijaniu dokumentu ─────────────────
   // Zwija się po zjechaniu w dół. Rozwija się TYLKO świadomie (jak w Sheet Workbench,

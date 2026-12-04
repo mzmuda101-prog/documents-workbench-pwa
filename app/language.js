@@ -3559,6 +3559,7 @@ function applyLanguage() {
   if (typeof dwbPageBreaks !== "undefined") dwbPageBreaks.schedule(0); // „str. N” / „p. N”
   if (typeof refreshFontFamilyList === "function") refreshFontFamilyList(); // grupy listy krojów
   if (typeof syncSidebarHandle === "function") syncSidebarHandle();
+  document.dispatchEvent(new CustomEvent("dwb:lang", { detail: { lang: currentLang } }));
 }
 
 function setLanguage(lang) {

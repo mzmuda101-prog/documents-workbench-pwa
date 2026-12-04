@@ -115,19 +115,9 @@ const dwbView = (() => {
   fsItem?.addEventListener("click", () => (fsElement() ? exitFullscreen() : enterFullscreen()));
 
   // Zamknięcie dokumentu = koniec trybu.
-  const origClear = window.clearDocumentState;
-  window.clearDocumentState = function clearDocumentStateView(...args) {
-    set(false, { silent: true });
-    const r = origClear.apply(this, args);
-    syncMenu();
-    return r;
-  };
-  const origSyncShell = window.syncDocumentShellClass;
-  window.syncDocumentShellClass = function syncDocumentShellClassView(...args) {
-    const r = origSyncShell.apply(this, args);
-    syncMenu();
-    return r;
-  };
+  document.addEventListener("dwb:doc-clearing", () => { set(false, { silent: true }); });
+  document.addEventListener("dwb:doc-cleared", syncMenu);
+  document.addEventListener("dwb:shell", syncMenu);
 
   syncMenu();
   return { set, toggle, isActive: () => active, enterFullscreen, syncMenu };
