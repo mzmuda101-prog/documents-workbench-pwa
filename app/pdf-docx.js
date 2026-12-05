@@ -406,14 +406,16 @@
         // Równanie Worda (wiersz „dokładnie”): ciasna ramka = wycinek wzoru + litery tekstu w wierszu, od
         // niej też odstęp „przed”. Luźna ramka akapitu przelewała slajdy (treść PDF schodzi pod stopkę),
         // a sama wysokość wycinku bez przesunięcia odstępów ściągała kolejne wiersze w górę.
-        // Wiersze wzorów w PDF nachodzą na siebie (kolumna ułamków) — wiersz kończy się na górze
-        // następnego wzoru, nie niżej niż w połowie własnej ramki.
+        // Wiersze wzorów w PDF nachodzą na siebie (kolumna ułamków) — gdy następny wzór to kolejny wiersz
+        // (linia bazowa wyraźnie niżej), ten ma wysokość odstępu linii bazowych; wzory obok siebie — pełna ramka.
         b.mathBox = null;
         const mb = ommlBox(b);
         if (mb) {
           const tTop = Math.max(mb.top, cursor);
-          const nx = blocks[i + 1] ? ommlBox(blocks[i + 1]) : null;
-          const t1 = nx && nx.top > tTop + (mb.bottom - tTop) / 2 ? Math.min(mb.bottom, nx.top) : mb.bottom;
+          const nb = blocks[i + 1];
+          const nx = nb ? ommlBox(nb) : null;
+          const pitch = nx ? nb.firstBaseline - b.firstBaseline : 0; // odstęp linii bazowych — ramki z PDF bywają przesunięte
+          const t1 = pitch > (mb.bottom - mb.top) * 0.3 ? Math.min(mb.bottom, tTop + pitch) : mb.bottom;
           b.mathBox = { top: tTop, h: Math.max(t1 - tTop, 1) };
           local.spaceBefore = tTop - cursor;
         }

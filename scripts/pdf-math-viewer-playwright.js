@@ -91,6 +91,12 @@ function buildSlideMathPdf() {
     hel(222, 120, "n + 1"),
     `q 1.2 w 0 0 0 RG 110 ${y(244)} m 220 ${y(244)} l S Q`,
     hel(276, 140, "2n"),
+    // e^{3/2} = x: ułamek w wykładniku (16 pt, kreska wysoko nad linią bazową) — ma być indeksem górnym
+    hel(400, 110, "e"),
+    `BT /F1 16 Tf 1 0 0 1 130 ${y(370)} Tm (3) Tj ET`,
+    `q 0.8 w 0 0 0 RG 128 ${y(375)} m 142 ${y(375)} l S Q`,
+    `BT /F1 16 Tf 1 0 0 1 130 ${y(388)} Tm (2) Tj ET`,
+    hel(400, 160, "= x"),
   ].join("\n");
   const widths = Array(52).fill(0);
   widths[0] = 60; // kropka (kod 46)
@@ -440,12 +446,14 @@ function pdfFromObjects(objs) {
         sizes: [...xml.replace(/<m:oMath>[\s\S]*?<\/m:oMath>/g, "").matchAll(/<w:sz w:val="(\d+)"/g)].map((m) => +m[1]),
         text: [...xml.matchAll(/<w:t[^>]*>([^<]*)</g)].map((m) => m[1]).join(""),
         math: window.__conv.report?.mathFormulas || 0,
+        omml: [...xml.matchAll(/<m:oMath>[\s\S]*?<\/m:oMath>/g)].map((m) => m[0]),
       };
     });
     // 30 pt = 60 półpunktów; z dopasowaniem szerokości zastępczego fontu zostaje zapas do 35 pt
     check(slide.sizes.length && Math.max(...slide.sizes) <= 70, `Type 3: tekst powyżej 35 pt (kropka 120 pt?): ${JSON.stringify([...new Set(slide.sizes)])}`);
     check(/aaaa aaa/.test(slide.text) && /aaa aaaa/.test(slide.text), `Type 3: wiersze tekstu sklejone lub zgubione: ${slide.text}`);
     check(slide.math >= 1, `Ułamek 30 pt nie został rozpoznany jako wzór (mathFormulas=${slide.math})`);
+    check(slide.omml.some((x) => /<m:sSup>[\s\S]*<m:sup><m:f>/.test(x)), `Ułamek w wykładniku (e^{3/2}) nie jest indeksem górnym: ${JSON.stringify(slide.omml.map((x) => x.replace(/<w:rPr>[\s\S]*?<\/w:rPr>/g, "")))}`);
     check(!sErrors.length, `Błędy JS (slajd): ${sErrors.join(" | ")}`);
     await sCtx.close();
   } finally {

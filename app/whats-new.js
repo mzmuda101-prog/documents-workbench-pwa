@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.76",
+    pl: [
+      "Wzory z PDF: ułamek w wykładniku (np. e^(3/2)) trafia do Worda jako wykładnik, a nie obok podstawy.",
+      "Kolumna ułamków jeden pod drugim (np. kolejne ilorazy w wykładzie) nie nachodzi już na siebie: wiersze mają równe odstępy jak w PDF, a zbyt wysokie ułamki są proporcjonalnie zmniejszane.",
+    ],
+    en: [
+      "PDF formulas: a fraction in an exponent (e.g. e^(3/2)) now goes into Word as an exponent instead of next to the base.",
+      "A column of stacked fractions (e.g. successive ratios in a lecture) no longer overlaps: rows are evenly spaced as in the PDF, and fractions that are too tall are scaled down proportionally.",
+    ],
+  },
+  {
     v: "v1.01.75",
     pl: [
       "Wzory z PDF (ułamki, pierwiastki, granice „lim”, potęgi i indeksy) trafiają do Worda jako prawdziwe równania, które można poprawiać, a nie jako obrazki. Gdy wzoru nie da się odczytać w całości, zostaje obrazkiem jak dotąd.",

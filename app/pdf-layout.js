@@ -2511,12 +2511,26 @@
       // kreski od najdłuższej: zewnętrzny ułamek zabiera wewnętrzne kreski razem z licznikiem
       const pending = bars.slice().sort((a, b) => (b.x1 - b.x0) - (a.x1 - a.x0));
       const inner = (s, below) => pending.filter((o) => !barTaken.has(o) && (below ? o.y > s.y : o.y < s.y) && o.x0 >= s.x0 - 1 && o.x1 <= s.x1 + 1);
+      // Ułamek w wykładniku/indeksie (e^{3/2}): mały, kreska wyraźnie nad osią wzoru albo pod linią bazową.
+      // Jego znaki zostają dla indeksu w seq (groups), ułamkiem staje się poziom niżej. Ułamek „tekstowy”
+      // (\tfrac) ma kreskę na osi wzoru i zostaje tutaj.
+      const plain0 = gs.filter((g) => !isMathDelimGlyph(g) && !isOpen(g) && !isClose(g));
+      const big0 = plain0.length ? Math.max(...plain0.map((g) => g.size)) : 0;
+      const base0 = big0 ? median(plain0.filter((g) => g.size >= big0 * 0.85).map((g) => g.y)) : 0;
+      const groups = new Map(); // znak → kreska ułamka-indeksu
       for (const s of pending) {
         if (barTaken.has(s)) continue;
         barTaken.add(s);
         const inSpan = (g) => (g.x + g.x1) / 2 >= s.x0 - 1 && (g.x + g.x1) / 2 <= s.x1 + 1;
         const free = (g) => !taken.has(g);
         const rad = gs.find((g) => free(g) && isRadSign(g) && g.x1 >= s.x0 - 4 && g.x1 <= s.x0 + 4 && g.y >= s.y - 2);
+        if (!rad && big0 && (s.y < base0 - big0 * 0.4 || s.y > base0 + big0 * 0.1)) {
+          const grp = gs.filter((g) => free(g) && inSpan(g) && Math.abs(g.y - s.y) <= big0);
+          if (grp.some((g) => g.y < s.y) && grp.some((g) => g.y > s.y) && grp.every((g) => g.size < big0 * 0.85)) {
+            for (const g of grp) groups.set(g, s);
+            continue;
+          }
+        }
         if (rad) {
           const body = gs.filter((g) => g !== rad && free(g) && inSpan(g) && g.y > s.y);
           const deg = gs.filter((g) => g !== rad && free(g) && !body.includes(g) && g.x1 <= s.x0 + 2 && g.x >= rad.x - rad.size && g.y < rad.y && g.size < rad.size * 0.8);
@@ -2546,11 +2560,11 @@
       const pool = plain.length ? plain : rest;
       const big = Math.max(...pool.map((g) => g.size));
       const baseY = median(pool.filter((g) => g.size >= big * 0.85).map((g) => g.y));
-      return seq(items, baseY, big, rest);
+      return seq(items, baseY, big, rest, groups);
     };
 
     // Elementy poziomu od lewej: znaki na linii bazowej, indeksy za podstawą, nawiasy w parach
-    const seq = (items, baseY, big, rest) => {
+    const seq = (items, baseY, big, rest, groups) => {
       const onBase = (g) => Math.abs(g.y - baseY) <= big * 0.3 && g.size >= big * 0.85;
       const tallOpen = (g) => isOpen(g) && (isMathDelimGlyph(g) || g.size > big * 1.15);
       // „lim”, „max”… (prosty krój) z podpisem pod spodem — podpis bywa szerszy od słowa, więc jego
@@ -2593,7 +2607,7 @@
             if (j >= items.length) fail();
             used.add(g);
             used.add(items[j].g);
-            host = { xml: `<m:d><m:dPr><m:begChr m:val="${xe(OMML_CHAR[g.u] || g.u)}"/><m:endChr m:val="${xe(want)}"/></m:dPr><m:e>${seq(items.slice(i + 1, j), baseY, big, rest)}</m:e></m:d>`, x1: items[j].x1 };
+            host = { xml: `<m:d><m:dPr><m:begChr m:val="${xe(OMML_CHAR[g.u] || g.u)}"/><m:endChr m:val="${xe(want)}"/></m:dPr><m:e>${seq(items.slice(i + 1, j), baseY, big, rest, groups)}</m:e></m:d>`, x1: items[j].x1 };
             i = j + 1;
           } else {
             if (!onBase(g) || isMathDelimGlyph(g)) fail();
@@ -2603,10 +2617,22 @@
           }
         }
         // indeksy: mniejsze albo przesunięte znaki tuż za podstawą
-        const sup = [], sub = [];
+        const sup = [], sub = [], supBars = [], subBars = [];
         let last = host.x1;
-        while (i < items.length && items[i].g && !onBase(items[i].g) && !isMathDelimGlyph(items[i].g) && items[i].x0 <= last + big * 0.6) {
+        while (i < items.length && items[i].g && (groups.has(items[i].g) || (!onBase(items[i].g) && !isMathDelimGlyph(items[i].g))) && items[i].x0 <= last + big * 0.6) {
           const s = items[i].g;
+          const bar = groups.get(s);
+          if (bar) {
+            // cały ułamek do indeksu (jego znaki mogą przeplatać się po x z dalszymi)
+            const grp = new Set([...groups].filter(([, b]) => b === bar).map(([g]) => g));
+            const up = bar.y < baseY;
+            (up ? sup : sub).push(...grp);
+            (up ? supBars : subBars).push(bar);
+            items = items.filter((it, j) => j <= i || !it.g || !grp.has(it.g));
+            last = Math.max(last, bar.x1, ...[...grp].map((g) => g.x1));
+            i++;
+            continue;
+          }
           if (s.y < baseY - big * 0.1) sup.push(s);
           else if (s.y > baseY + big * 0.05) sub.push(s);
           else break;
@@ -2615,8 +2641,8 @@
         }
         if (sup.length || sub.length) {
           const e = `<m:e>${host.xml}</m:e>`;
-          const supX = sup.length ? `<m:sup>${down(() => level(sup, []))}</m:sup>` : "";
-          const subX = sub.length ? `<m:sub>${down(() => level(sub, []))}</m:sub>` : "";
+          const supX = sup.length ? `<m:sup>${down(() => level(sup, supBars))}</m:sup>` : "";
+          const subX = sub.length ? `<m:sub>${down(() => level(sub, subBars))}</m:sub>` : "";
           host.xml = sup.length && sub.length ? `<m:sSubSup>${e}${subX}${supX}</m:sSubSup>` : sup.length ? `<m:sSup>${e}${supX}</m:sSup>` : `<m:sSub>${e}${subX}</m:sSub>`;
         }
         out.push(host.xml);
@@ -2625,7 +2651,20 @@
     };
     try {
       const xml = level(glyphs, [...cl.hSegs]);
-      return xml && glyphs.every((g) => used.has(g)) ? `<m:oMath>${xml}</m:oMath>` : null;
+      if (!xml || !glyphs.every((g) => used.has(g))) return null;
+      // Ułamek z Cambria Math jest wyższy niż z LaTeX-a (wykład s.13: a₂/a₁ = 1/1 — 46 pt w Wordzie przy
+      // 38 pt w PDF, wiersze nachodziły). Szacunek wysokości w Wordzie: ułamki (z zagnieżdżeniem),
+      // wykładnik, lim z podpisem; gdy nie mieści się w wysokości z PDF — cały wzór mniejszy.
+      let d = 0, fracDepth = 0;
+      for (const m of xml.matchAll(/<(\/?)m:f>/g)) { d += m[1] ? -1 : 1; fracDepth = Math.max(fracDepth, d); }
+      const est = (hp / 2) * (1 + 0.6 * fracDepth + (/<m:sSup>|<m:sSubSup>/.test(xml) ? 0.25 : 0) + (/<m:limLow>/.test(xml) ? 0.5 : 0));
+      const room = (cl.bottom - cl.top) * 0.75; // ramka z pełnych wysokości znaków (nachodzą na sąsiednie wiersze); z zapasem
+      // tylko ułamki „tekstowe” (\tfrac, licznik mniejszy niż reszta) — wystawione w PDF mają swoje miejsce
+      const display = [...xml.matchAll(/<w:sz w:val="(\d+)"/g)].some((m) => +m[1] > hp * 1.05);
+      if (!fracDepth || display || est <= room * 1.08) return `<m:oMath>${xml}</m:oMath>`;
+      const fit = room / est;
+      if (fit < 0.6) return null; // tak mały wzór byłby nieczytelny — zostaje obrazek
+      return `<m:oMath>${xml.replace(/(<w:sz(?:Cs)? w:val=")(\d+)"/g, (_, pre, v) => `${pre}${Math.max(12, Math.round(+v * fit))}"`)}</m:oMath>`;
     } catch (_) {
       return null;
     }
