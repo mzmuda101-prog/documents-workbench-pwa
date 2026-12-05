@@ -2590,16 +2590,24 @@
       if (usedH.has(s)) continue;
       const len = s.x1 - s.x0;
       if (len < 3.5) continue;
-      // kandydaci bezpośrednio nad i pod kreską (w pasie X kreski, bez sięgania do sąsiedniego wiersza zadań)
-      const aboveRaw = pool.filter((g) => overlap1d(g.x, g.x1, s.x0 - 2.5 * sc, s.x1 + 2.5 * sc) > 0 && g.y < s.y - 0.5 && g.y >= s.y - 18 * sc);
+      // kandydaci bezpośrednio nad i pod kreską (w pasie X kreski, bez sięgania do sąsiedniego wiersza zadań).
+      // Zasięg w górę od wielkości samego znaku, nie strony: przy ciasnych wierszach małych ułamków
+      // (a₂/a₁ jeden pod drugim) zasięg 18·sc łapał mianownik z wiersza wyżej i sklejał całą kolumnę.
+      const aboveRaw = pool.filter((g) => overlap1d(g.x, g.x1, s.x0 - 2.5 * sc, s.x1 + 2.5 * sc) > 0 && g.y < s.y - 0.5 && g.y >= s.y - Math.max(18, g.size));
       const belowRaw = pool.filter((g) => overlap1d(g.x, g.x1, s.x0 - 2.5 * sc, s.x1 + 2.5 * sc) > 0 && g.y > s.y + 2.5 && glyphTop(g) <= s.y + 14 * sc);
       if (!aboveRaw.length || !belowRaw.length) continue;
       const closestAboveY = Math.max(...aboveRaw.map((g) => g.y));
       const closestBelowTop = Math.min(...belowRaw.map((g) => g.y - g.asc));
       const numBase = aboveRaw.filter((g) => Math.abs(g.y - closestAboveY) <= 4.5 * sc);
       // mianownik: wybieramy główną linię bazową tuż pod kreską (nie sam haczyk √ albo indeks stopnia pierwiastka)
-      const belowMain = belowRaw.filter((g) => g.u !== "√" && g.y > s.y + 4 * sc);
-      const denBaseY = belowMain.length ? Math.min(...belowMain.map((g) => g.y)) : Math.min(...belowRaw.map((g) => g.y));
+      // (z największych znaków: wykładnik w n² stoi wyżej niż samo n i nie może wyznaczać linii mianownika)
+      // Tylko znaki ze środkiem nad kreską: „+” z „1 + ułamek” obok kreski ma linię bazową wiersza, nie mianownika.
+      // Tylko pierwszy rząd pod kreską (góra znaku blisko najwyższego) — większe znaki niżej to już następny wiersz.
+      const belowCand = belowRaw.filter((g) => g.u && g.u !== "√" && g.y > s.y + 4 * sc && !isMathDelimGlyph(g) && (g.x + g.x1) / 2 >= s.x0 && (g.x + g.x1) / 2 <= s.x1);
+      const belowTop0 = Math.min(...belowCand.map((g) => g.y - g.asc));
+      const belowMain = belowCand.filter((g) => g.y - g.asc <= belowTop0 + g.size * 0.5);
+      const belowBigSz = belowMain.length ? Math.max(...belowMain.map((g) => g.size)) : 0;
+      const denBaseY = belowMain.length ? Math.min(...belowMain.filter((g) => g.size >= belowBigSz * 0.85).map((g) => g.y)) : Math.min(...belowRaw.map((g) => g.y));
       const denBase = belowRaw.filter((g) => Math.abs(g.y - denBaseY) <= 4.5 * sc);
       // odrzuć linie oddzielające zwykłe akapity prozy albo podkreślenia bezpośrednio pod prozą
       if (numBase.some((g) => barrier.get(g) === "prose") || denBase.some((g) => barrier.get(g) === "prose")) continue;
@@ -2796,7 +2804,15 @@
       for (const s of b.hSegs) a.hSegs.add(s);
       // zachowaj główną linię bazową silniejszego ziarna (cases / stackop / fraction > delim / mały radical)
       const prio = { cases: 5, stackop: 4, fraction: 3, radical: 2, delim: 1 };
-      if ((prio[b.kind] || 0) > (prio[a.kind] || 0) || (b.mainSize > a.mainSize * 1.15 && (prio[b.kind] || 0) >= (prio[a.kind] || 0))) {
+      // Składane nawiasy (cases) wygrywają tylko, gdy obejmują resztę (są wyższe), a przy remisie
+      // rodzaju i wielkości wygrywa wyższe ziarno: małe 1/n w liczniku nie może narzucić linii
+      // bazowej całemu ułamkowi (inaczej „A(x) =” obok ląduje w innym wierszu niż wzór).
+      const hA = a.bottom - a.top, hB = b.bottom - b.top;
+      const pa = prio[a.kind] || 0, pb = prio[b.kind] || 0;
+      const bWins = (a.kind === "cases" || b.kind === "cases") && a.kind !== b.kind
+        ? hB > hA
+        : pb > pa || (pb === pa && (b.mainSize > a.mainSize * 1.15 || (b.mainSize >= a.mainSize * 0.87 && hB > hA * 1.15)));
+      if (bWins) {
         a.mainY = b.mainY;
         a.mainSize = b.mainSize;
         a.kind = b.kind;

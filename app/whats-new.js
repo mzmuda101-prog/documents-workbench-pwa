@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.73",
+    pl: [
+      "Wzory z PDF w Wordzie trzymają się swojego wiersza: tekst przed wzorem („A(x) =”) stoi w tej samej linii co wzór, kolumna ułamków jeden pod drugim nie skleja się w jeden obrazek, a mianowniki typu n² + n + 1 nie gubią liter.",
+    ],
+    en: [
+      "PDF formulas stay on their own line in Word: text before a formula (“A(x) =”) sits on the same line as the formula, a column of stacked fractions no longer merges into one image, and denominators like n² + n + 1 keep all their characters.",
+    ],
+  },
+  {
     v: "v1.01.72",
     pl: [
       "Lepsza konwersja PDF z LaTeX-a (wykłady, slajdy) do Worda: kropki i przecinki nie wychodzą już jako ogromne znaki, które sklejały sąsiednie wiersze, a słowa z ligaturami („definicja”, „oficjalny”) nie gubią liter.",

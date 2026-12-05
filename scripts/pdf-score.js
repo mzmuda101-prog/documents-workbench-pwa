@@ -387,6 +387,7 @@ async function run() {
       ms,
     };
     results[name] = r;
+    if (process.env.PAGES) console.log(`  strony: ${pagesF1.map((f, i) => `${i + 1}:${Math.round(f * 100)}`).join(" ")}`);
     if (process.env.IMAGES) scores.forEach((s, i) => s.img && fs.writeFileSync(path.join(IMG_DIR, `${name.replace(/\//g, " - ")}-s${i + 1}.png`), Buffer.from(s.img.split(",")[1], "base64")));
     const p = prev[name];
     const delta = (k) => (p && p[k] != null && r[k] != null ? ` (${r[k] - p[k] >= 0 ? "+" : ""}${(r[k] - p[k]).toFixed(1)})` : "");
