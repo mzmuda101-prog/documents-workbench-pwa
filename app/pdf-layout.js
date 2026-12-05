@@ -107,12 +107,24 @@
       const d = (a.orig - a.pred) / a.em; // em na znak (ujemne = zagęścić)
       if (Math.abs(d) >= 0.004 && Math.abs(d) < 0.25) perEm.set(k, d);
     }
-    if (!perEm.size) return;
     for (const g of glyphs) {
       const d = perEm.get(g.fontRef + "|" + (g.bold ? 1 : 0));
       if (d !== undefined) g.fitSpacing = Math.round(d * g.size * 20); // dwudzieste punktu (twips)
     }
+    // Pojedyncze symbole matematyczne z kroju bez dopasowania (za mało liter obok siebie): „→”,
+    // „−∞” z MnSymbol/CMSY są w Arialu nawet o 1/4 em węższe. Tylko symbole — dopasowanie
+    // pojedynczych liter psuło „Granice ciągów” (−5 pp: szerokość z PDF to nie szerokość litery).
+    for (const g of glyphs) {
+      if (g.fitSpacing !== undefined || !g.font?.substituted || g.isSpace || g.symbol || g.ocrLayer || !g.size || !g.adv) continue;
+      if (Math.abs(g.angle || 0) > 0.01 || (g.xScale && Math.abs(g.xScale - 1) > 0.05)) continue;
+      const w = SUB_MATH_WIDTHS[g.u];
+      if (w === undefined) continue;
+      const d = g.adv - (w / 1000) * g.size; // pt
+      if (Math.abs(d) >= g.size * 0.02 && Math.abs(d) < g.size * 0.6) g.fitSpacing = Math.round(d * 20);
+    }
   }
+  // Szerokości symboli matematycznych w Arialu (/1000 em; w Times prawie takie same).
+  const SUB_MATH_WIDTHS = { "−": 584, "→": 1000, "←": 1000, "↔": 1000, "∞": 713, "≤": 549, "≥": 549, "≠": 549, "≈": 549, "±": 584, "·": 278, "∈": 713, "∑": 713 };
 
   function prepareGlyphs(raw, opts = {}) {
     const W = raw.width, H = raw.height;
@@ -1518,7 +1530,15 @@
   function lineTokens(line, regionX0) {
     const toks = [];
     let prev = null;
-    const pushText = (g, text) => {
+    const pushText = (g, text, gap) => {
+      // Spacja wstawiona za przerwę nie dziedziczy całego ścisku liter kroju zastępczego
+      // (fitSubstitutedFonts liczy go z odstępów między literami): ma szerokość przerwy z PDF, ale
+      // nie mniej niż ścisk liter i nie więcej niż zwykła spacja. Pełne −2,7 pt na każdej spacji
+      // skracało wyjustowany wiersz z LaTeX-a o ~1 słowo i akapit zawijał się inaczej niż w PDF.
+      if (text === " " && gap != null && g.font?.substituted && g.fitSpacing < 0) {
+        const natural = g.size * (g.font.serif ? 0.25 : 0.278);
+        g = { ...g, fitSpacing: Math.round(Math.max(g.fitSpacing, Math.min(0, (gap - natural) * 20))) };
+      }
       const style = styleKey(g);
       const last = toks[toks.length - 1];
       if (last && last.type === "text" && last.key === style.key && last.link === (g.link || null) && last.field === (g.field || null) && !g.fieldMarker && !last.fieldMarker) last.text += text;
@@ -1533,7 +1553,7 @@
           const prevGlyph = prevPart.glyphs?.[prevPart.glyphs.length - 1];
           // mały odstęp w zdaniu („Oblicz <wzór>”) → spacja, większy („(a)   <wzór>”) → tabulator
           if (prevPart.type === "text" && prevGlyph && gap < Math.max(part.size || 10, prevPart.size || 10) * 0.75) {
-            pushText(prevGlyph, " ");
+            pushText(prevGlyph, " ", gap);
           } else {
             toks.push({ type: "tab", pos: part.x0 - regionX0, leader: null, align: "left", startX: part.x0, endX: part.x1 });
           }
@@ -1560,7 +1580,7 @@
         const gap = part.x0 - prevPart.x1;
         // tekst tuż za wzorem w tym samym zdaniu („<wzór> dla x > 0”) → zwykła spacja zamiast tabulatora
         if (prevPart.type === "math" && glyphs.length && gap < Math.max(part.size || 10, prevPart.size || 10) * 0.9) {
-          pushText(glyphs[0], " ");
+          pushText(glyphs[0], " ", gap);
         } else {
           // przerwa między kawałkami = tabulator do pozycji kawałka
           toks.push({ type: "tab", pos: part.x0 - regionX0, leader: null, align: "left", startX: part.x0, endX: part.x1 });
@@ -1656,7 +1676,7 @@
           if (!g.isSpace && !prev.isSpace && gap > sp) {
             if (gap > Math.max(prev.size, g.size) * 1.6) {
               toks.push({ type: "tab", pos: g.x - regionX0, leader: null, align: "left", startX: g.x });
-            } else pushText(g.field && prev.field !== g.field ? prev : g, " "); // odstęp przed polem — poza polem
+            } else pushText(g.field && prev.field !== g.field ? prev : g, " ", gap); // odstęp przed polem — poza polem
           }
         }
         if (g.isSpace) {

@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.74",
+    pl: [
+      "PDF ze stopką tuż pod tekstem (np. slajdy z LaTeX-a) nie rozrasta się już w Wordzie: ostatni wiersz strony nie spada na nową kartkę, więc wykład z 58 stron ma po konwersji 68 zamiast 83.",
+      "Akapity z wstawkami matematycznymi (x → −∞, x < 0) zawijają się bliżej oryginału: spacje między słowami nie są już ściskane razem z literami, a strzałki i symbole mają szerokość jak w PDF.",
+    ],
+    en: [
+      "PDFs with a footer right below the text (e.g. LaTeX slides) no longer grow in Word: the last line of a page doesn’t spill onto a new page, so a 58-page lecture now converts to 68 pages instead of 83.",
+      "Paragraphs with inline math (x → −∞, x < 0) wrap closer to the original: word spaces are no longer condensed along with letters, and arrows and symbols keep their PDF width.",
+    ],
+  },
+  {
     v: "v1.01.73",
     pl: [
       "Wzory z PDF w Wordzie trzymają się swojego wiersza: tekst przed wzorem („A(x) =”) stoi w tej samej linii co wzór, kolumna ułamków jeden pod drugim nie skleja się w jeden obrazek, a mianowniki typu n² + n + 1 nie gubią liter.",

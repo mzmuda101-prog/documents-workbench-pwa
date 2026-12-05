@@ -531,7 +531,7 @@
       let refs = "";
       if (sec.footerRel) refs += `<w:footerReference w:type="default" r:id="${sec.footerRel}"/>`;
       if (sec.headerRel) refs += `<w:headerReference w:type="default" r:id="${sec.headerRel}"/>`;
-      return `<w:sectPr>${refs}<w:pgSz w:w="${TW(sec.width)}" w:h="${TW(sec.height)}"${orient}/><w:pgMar w:top="${TW(sec.mt)}" w:right="${TW(sec.mr)}" w:bottom="${TW(sec.mb)}" w:left="${TW(sec.ml)}" w:header="${TW(sec.headerDist || 18)}" w:footer="${TW(sec.footerDist || 18)}" w:gutter="0"/><w:cols w:space="708"/><w:docGrid w:linePitch="360"/></w:sectPr>`;
+      return `<w:sectPr>${refs}<w:pgSz w:w="${TW(sec.width)}" w:h="${TW(sec.height)}"${orient}/><w:pgMar w:top="${TW(sec.mt)}" w:right="${TW(sec.mr)}" w:bottom="${TW(sec.mb)}" w:left="${TW(sec.ml)}" w:header="${TW(sec.headerDist ?? 18)}" w:footer="${TW(sec.footerDist ?? 18)}" w:gutter="0"/><w:cols w:space="708"/><w:docGrid w:linePitch="360"/></w:sectPr>`;
     }
 
     stylesXml() {

@@ -201,7 +201,9 @@
       if (sfnt.weight >= 600 || /bold|black|heavy/i.test(sfnt.subfamily || "")) bold = true;
       if ((sfnt.fsSelection & 1) || /italic|oblique/i.test(sfnt.subfamily || "")) italic = true;
     }
-    const mono = !!fontObj?.isMonospace || !!sfnt?.isFixedPitch;
+    // Kroje matematyczne LaTeX-a pdf.js bywa oznacza jako stałej szerokości (równe szerokości
+    // strzałek w MnSymbol) — to nie maszynopis: Courier New zamiast Ariala psuł szerokość wiersza.
+    const mono = (!!fontObj?.isMonospace || !!sfnt?.isFixedPitch) && !/mn ?symbol|^(cm|lm)(sy|mi|ex)|^ms(am|bm)/i.test(parsed.raw || family);
     let serif = !!fontObj?.isSerifFont;
     if (sfnt?.panoseSerif >= 11 && sfnt?.panoseSerif <= 13) serif = false;
     if (!family || BAD_FAMILY.test(family)) family = mono ? "Courier New" : serif ? "Times New Roman" : "Arial";
@@ -210,7 +212,10 @@
     // szerokości). Bierzemy powszechny krój tego samego rodzaju.
     let substituted = false;
     const trueType = data && data.length > 4 && (() => { const b = data instanceof Uint8Array ? data : new Uint8Array(data); const t = String.fromCharCode(b[0], b[1], b[2], b[3]); return t === "\0\x01\0\0" || t === "true"; })();
-    if ((parsed.ghostscript || !trueType) && !COMMON_FAMILIES.has(family.toLowerCase()) && !/symbol|wingdings|dingbats|webdings/i.test(family)) {
+    // „Symbol” = krój Windowsa z własnym kodowaniem (zostaje); MnSymbol z LaTeX-a to zwykłe znaki
+    // Unicode (→ − ∞ <) — bez zamiennika Word i podgląd brały przypadkowy krój o innych szerokościach.
+    const msSymbol = /symbol|wingdings|dingbats|webdings/i.test(family) && !/mn ?symbol/i.test(family);
+    if ((parsed.ghostscript || !trueType) && !COMMON_FAMILIES.has(family.toLowerCase()) && !msSymbol) {
       const l = family.toLowerCase();
       if (!/times|helvetica|arial|courier/.test(l)) {
         family = mono ? "Courier New" : serif ? "Times New Roman" : "Arial";
@@ -230,7 +235,7 @@
     // „Prosimy…” zawijały się inaczej). Gdy szerokości się zgadzają, dopasowanie wychodzi zerowe.
     // (Tylko bezszeryfowe: dla „WtTimes” rozstrzelenie psuło zawijanie akapitu — miernik −1,7 pp.)
     if (parsed.ghostscript && !trueType && !mono && !/times|symbol|wingdings|dingbats|webdings/i.test(family)) substituted = true;
-    const symbolic = /symbol|wingdings|dingbats|webdings/i.test(family);
+    const symbolic = /symbol|wingdings|dingbats|webdings/i.test(family) && !/mn ?symbol/i.test(family);
     const asc = Number.isFinite(fontObj?.ascent) && fontObj.ascent > 0.3 && fontObj.ascent < 1.6 ? fontObj.ascent : 0.86;
     let desc = Number.isFinite(fontObj?.descent) ? Math.abs(fontObj.descent) : 0.22;
     if (desc > 0.6 || desc < 0.05) desc = 0.22;

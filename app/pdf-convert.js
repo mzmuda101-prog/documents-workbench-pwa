@@ -934,13 +934,16 @@
           }
         }
       });
-      const L1 = size * 1.17;
+      // Stopka: wiersz ciasno (1,05 × rozmiar) i bez minimalnej odległości — Word i podgląd odsuwają
+      // treść od stopki o odległość + wysokość wiersza. Slajdy LaTeX-a (FoilTeX) mają tekst do
+      // samej stopki: przy 4 + 14 pt ostatni wiersz co drugiej strony spadał na nową kartkę (58 → 83 s.).
+      const L1 = size * (zone === "bottom" ? 1.05 : 1.17);
       // odstęp przed wierszem = przerwa między liniami bazowymi ponad wysokość wiersza
       const before = prevBase != null ? Math.max(0, row.y - prevBase - L1) : 0;
       prevBase = row.y;
       const ind = align === "left" ? `<w:ind w:left="${Math.round(Math.max(0, x0 - m.ml) * 20)}"/>` : "";
       xml += `<w:p><w:pPr><w:spacing w:before="${before > 0.3 ? Math.round(before * 20) : 0}" w:after="0" w:line="${Math.round(L1 * 20)}" w:lineRule="exact"/>${ind}<w:jc w:val="${align}"/></w:pPr>${runs}</w:p>`;
-      if (zone === "bottom") dist = Math.max(4, H - (row.y + (1 - NS.DOCX_BASE) * L1));
+      if (zone === "bottom") dist = Math.max(0, H - (row.y + (1 - NS.DOCX_BASE) * L1));
       else if (ri === 0) dist = Math.max(4, row.y - NS.DOCX_BASE * L1);
     });
     // sam obraz (logo bez tekstu) — nagłówek Worda musi mieć akapit, w nim kotwica obrazu
