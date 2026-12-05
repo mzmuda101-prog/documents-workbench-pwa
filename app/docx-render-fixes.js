@@ -1802,6 +1802,48 @@ function withGenericFontFallback(value) {
   return generic ? `${v}, ${generic}` : null;
 }
 
+// Równania (m:oMath): docx-preview robi z każdego m:r element <ms> ze stałym rozmiarem i min-height,
+// więc licznik/mianownik/indeksy się nie zmniejszają, a wzór rozpycha wiersz. Jak w Wordzie: litery
+// <mi> (kursywa), liczby <mn>, reszta <mo>; rozmiar i krój raz na <math>, niżej zmniejsza MathML.
+function fixMathRuns(host) {
+  if (!host) return 0;
+  const NS = "http://www.w3.org/1998/Math/MathML";
+  let n = 0;
+  host.querySelectorAll("math").forEach((m) => {
+    const runs = [...m.querySelectorAll("ms")];
+    const first = runs[0];
+    if (!first) return;
+    // rozmiar bazowy: znak poza ułamkiem/indeksem (tam MathML zmniejsza sam, jak Word we wzorze w tekście)
+    const top = runs.find((r) => !r.parentElement?.closest("mfrac, msub, msup, msubsup, munder, mover, munderover, mroot")) || first;
+    const base = parseFloat(top.style.fontSize);
+    if (!m.style.fontSize) m.style.fontSize = top.style.fontSize;
+    m.style.fontFamily = `${first.style.fontFamily || '"Cambria Math"'}, "STIX Two Math", math`;
+    // <mn> jako pojemnik indeksu (docx-preview) — w MathML to znacznik na sam tekst
+    for (const c of [...m.querySelectorAll("mn")]) {
+      if (!c.children.length) continue;
+      const row = document.createElementNS(NS, "mrow");
+      row.append(...c.childNodes);
+      c.replaceWith(row);
+    }
+    for (const ms of runs) {
+      const t = ms.textContent || "";
+      const el = document.createElementNS(NS, /^[\d.,]+$/.test(t) ? "mn" : /^\p{L}+$/u.test(t) ? "mi" : "mo");
+      el.textContent = t;
+      // inny rozmiar przebiegu (pdf-layout buildOmml wyrównuje zmniejszenie Worda) — względem rodzica
+      const fs = parseFloat(ms.style.fontSize);
+      if (base && fs && Math.abs(fs - base) > 0.1) el.style.fontSize = `${+(fs / base).toFixed(3)}em`;
+      ms.replaceWith(el);
+      n++;
+    }
+    // w indeksach i podpisach (n→∞ pod lim) Word nie dodaje odstępów wokół znaków działań
+    for (const mo of m.querySelectorAll("mo")) {
+      const s = mo.parentElement?.closest("msub, msup, msubsup, munder, mover, munderover");
+      if (s && !s.firstElementChild?.contains(mo)) { mo.setAttribute("lspace", "0"); mo.setAttribute("rspace", "0"); }
+    }
+  });
+  return n;
+}
+
 function addGenericFontFallbacks(host) {
   if (!host) return 0;
   let n = 0;

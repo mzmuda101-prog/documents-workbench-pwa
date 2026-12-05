@@ -40,6 +40,17 @@
     return textBot;
   }
 
+  // Ciasna ramka akapitu z równaniem Worda: wycinek wzoru + litery tekstu w wierszu; null = zwykły akapit
+  function ommlBox(b) {
+    if (b.type !== "para" || !b.hasMath || b.nLines !== 1 || !b.tokens.some((t) => t.type === "math" && t.region?.omml)) return null;
+    let top = Infinity, bottom = -Infinity;
+    for (const t of b.tokens) {
+      if (t.type === "math" && t.region) { top = Math.min(top, t.region.top); bottom = Math.max(bottom, t.region.bottom); }
+      else if (t.type === "text" && t.text.trim()) { top = Math.min(top, b.firstBaseline - 0.8 * (t.size || 11)); bottom = Math.max(bottom, b.firstBaseline + 0.25 * (t.size || 11)); }
+    }
+    return Number.isFinite(top) ? { top, bottom } : null;
+  }
+
   function blockTop(b) {
     if (b.type === "para") return paraBoxTop(b);
     if (b.type === "table") return b.y0;
@@ -124,7 +135,9 @@
         const t = tokens[i];
         if (t.type === "math") {
           const img = ctx?.images?.get(t.mathKey);
-          if (img) {
+          if (t.region?.omml) {
+            out += t.region.omml; // edytowalne równanie Worda (pdf-layout buildOmml)
+          } else if (img) {
             const posHalfPt = -Math.round((t.baselineOffset || 0) * 2);
             out += this.drawingInline(img, t.w, t.h, {
               alt: t.alt || "",
@@ -259,7 +272,11 @@
       if (b.tabs && b.tabs.length) {
         pPr.push("<w:tabs>" + b.tabs.map((t) => `<w:tab w:val="${t.align === "right" ? "right" : "left"}"${t.leader ? ` w:leader="${t.leader}"` : ""} w:pos="${Math.max(0, TW(t.pos))}"/>`).join("") + "</w:tabs>");
       }
-      if (b.hasMath) pPr.push(`<w:spacing w:before="${TW(before)}" w:after="0" w:line="240" w:lineRule="auto"/>`);
+      // Równanie Worda: wiersz „dokładnie” = ciasna ramka wzoru (b.mathBox, pętla bloków) — przy „auto”
+      // Cambria Math (ogromne metryki kroju) dokładała nad i pod każdym wzorem wolne miejsce.
+      const omml = !!ommlBox(b);
+      if (omml) pPr.push(`<w:spacing w:before="${TW(before)}" w:after="0" w:line="${TW(b.mathBox ? b.mathBox.h : Math.max(L, paraBoxBottom(b) - paraBoxTop(b)))}" w:lineRule="exact"/>`);
+      else if (b.hasMath) pPr.push(`<w:spacing w:before="${TW(before)}" w:after="0" w:line="240" w:lineRule="auto"/>`);
       else pPr.push(`<w:spacing w:before="${TW(before)}" w:after="0" w:line="${TW(L)}" w:lineRule="exact"/>`);
       const ind = [];
       if (b.indLeft > 0.4) ind.push(`w:left="${TW(b.indLeft)}"`);
@@ -278,6 +295,9 @@
       if (firstText) pPr.push(this.runProps({ font: firstText.font, size: firstText.size }));
       if (ctx.sectPr) pPr.push(ctx.sectPr);
       let runs = this.runsXml(tokens, ctx);
+      // Sam wzór w akapicie Word składa jako wystawiony: ignoruje interlinię „dokładnie” i przelewa slajdy
+      // (wykład: 91 stron zamiast 69). Znak zerowej szerokości czyni go wzorem w tekście.
+      if (omml && !tokens.some((t) => t.type === "text")) runs = `<w:r><w:t>​</w:t></w:r>${runs}`;
       // spis treści: cały wpis to link do zakładki przy nagłówku (jak w Wordzie)
       if (b.tocLink) runs = `<w:hyperlink w:anchor="${b.tocLink}" w:history="1">${runs}</w:hyperlink>`;
       if (b.bookmark) {
@@ -383,6 +403,20 @@
             local.spaceBefore = top - cursor;
           }
         }
+        // Równanie Worda (wiersz „dokładnie”): ciasna ramka = wycinek wzoru + litery tekstu w wierszu, od
+        // niej też odstęp „przed”. Luźna ramka akapitu przelewała slajdy (treść PDF schodzi pod stopkę),
+        // a sama wysokość wycinku bez przesunięcia odstępów ściągała kolejne wiersze w górę.
+        // Wiersze wzorów w PDF nachodzą na siebie (kolumna ułamków) — wiersz kończy się na górze
+        // następnego wzoru, nie niżej niż w połowie własnej ramki.
+        b.mathBox = null;
+        const mb = ommlBox(b);
+        if (mb) {
+          const tTop = Math.max(mb.top, cursor);
+          const nx = blocks[i + 1] ? ommlBox(blocks[i + 1]) : null;
+          const t1 = nx && nx.top > tTop + (mb.bottom - tTop) / 2 ? Math.min(mb.bottom, nx.top) : mb.bottom;
+          b.mathBox = { top: tTop, h: Math.max(t1 - tTop, 1) };
+          local.spaceBefore = tTop - cursor;
+        }
         // Odstęp „przed” na górze nowej strony Word/LibreOffice pomijają — zamiast niego pusty
         // akapit o dokładnej wysokości (podział strony idzie z nim).
         if (local.pageBreakBefore && local.spaceBefore > 0.5 && b.type !== "table" && b.type !== "columns") {
@@ -412,7 +446,7 @@
         // wiedzieć, inaczej przesunięcie ciągnęło się do końca strony (następne bloki go nie odrabiały).
         // Kursor nie może też cofnąć się wstecz, gdyby dwa bloki nakładały się w pionie.
         const prevCursor = cursor;
-        cursor = blockBottom(b) + (b.type === "para" ? Math.max(0, -local.spaceBefore) : 0);
+        cursor = b.mathBox ? b.mathBox.top + b.mathBox.h : blockBottom(b) + (b.type === "para" ? Math.max(0, -local.spaceBefore) : 0);
         if (b.type === "table" || b.type === "columns") cursor = Math.max(cursor, top) + tailExtra(b);
         cursor = Math.max(prevCursor, cursor);
       }

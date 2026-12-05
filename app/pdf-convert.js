@@ -576,6 +576,10 @@
       const rows = new Map();
       for (const g of raw.glyphs) {
         if (g.invisible) continue;
+        // poza kartką (FoilTeX: „Typeset by FoilTEX” 30 pt pod dolną krawędzią) — w PDF niewidoczne;
+        // ten sam test co dla treści w pdf-layout prepareGlyphs
+        const cy = g.y - g.size * 0.3;
+        if (cy < -2 || cy > H + 2) continue;
         const zone = NS.runningZone(g.y, H);
         if (!zone) continue;
         const k = zone.replace("+", "") + ":" + Math.round(g.y);

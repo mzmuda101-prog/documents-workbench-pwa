@@ -2550,6 +2550,11 @@ section.docx p[style*="--dwb-fs"] .dwb-ws-hide .docx-tab-laid, section.docx p[st
    miał 10 pt (i min-height 10 pt) i podnosił linijkę o 3 pt (dolny rząd kart z PDF zjeżdżał). */
 .docx span.docx-tab { font-size: inherit; font-family: inherit; min-height: 0; }
 p.dwb-exact img { vertical-align: baseline; }
+/* równanie w interlinii „dokładnie”: Word nie podnosi linijki (wzór najwyżej wystaje) — ujemny margines
+   odejmuje jego wysokość od linijki, położenie dalej wg linii bazowej */
+p.dwb-exact math { margin-block: -10em; }
+/* tabulator obok wzoru (overflow: hidden — linia bazowa na dolnej krawędzi, ujemny margines go przesuwał) */
+section.docx p.dwb-exact:has(math) .docx-tab.docx-tab-laid { height: 0; vertical-align: top; }
 
 /* PDF → DOCX: okno postępu konwersji (app/pdf-import.js) */
 .pdfconv-dialog {

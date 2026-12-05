@@ -226,6 +226,8 @@ function pdfFromObjects(objs) {
 
     const convInfo = await page.evaluate(async () => {
       const imgs = [...document.querySelectorAll("section.docx img")];
+      const maths = [...document.querySelectorAll("section.docx math")];
+      const xml = await (await JSZip.loadAsync(originalFileBytes)).file("word/document.xml").async("string");
       const paras = [...document.querySelectorAll("section.docx p")].map((p) => p.textContent.replace(/\s+/g, " ").trim()).filter(Boolean);
       let docxB64 = null;
       if (originalFileBytes) {
@@ -238,6 +240,8 @@ function pdfFromObjects(objs) {
         isPdf: document.body.classList.contains("is-pdf-view"),
         report: window.__conv?.report,
         imgCount: imgs.length,
+        maths: maths.map((m) => ({ text: m.textContent, ms: m.querySelectorAll("ms").length, h: Math.round(m.getBoundingClientRect().height) })),
+        omml: [...xml.matchAll(/<m:oMath>[\s\S]*?<\/m:oMath>/g)].map((m) => m[0]),
         alts: imgs.map((im) => im.getAttribute("alt") || ""),
         imgSizes: imgs.map((im) => ({ w: Math.round(im.getBoundingClientRect().width), h: Math.round(im.getBoundingClientRect().height) })),
         paras,
@@ -248,9 +252,11 @@ function pdfFromObjects(objs) {
     check(!convInfo.isPdf, "Po konwersji do Worda nadal aktywna klasa is-pdf-view");
     check(convInfo.report?.mathFormulas === 2, `Oczekiwano 2 wzorów 2D, wykryto: ${convInfo.report?.mathFormulas}`);
     check(!convInfo.report?.vectorPages, `Kreski ułamkowe nie powinny zostać w vectorLayer (vectorPages=${convInfo.report?.vectorPages})`);
-    check(convInfo.imgCount === 2, `Oczekiwano 2 obrazów inline wzorów (bez podkreślenia ze str. 2!), jest: ${convInfo.imgCount}`);
-    check(convInfo.alts.every((a) => /lim/.test(a) && /\//.test(a)), `Brak czytelnego ALT na wzorach: ${JSON.stringify(convInfo.alts)}`);
-    check(convInfo.imgSizes.every((s) => s.w > 40 && s.h > 18), `Zbyt małe rozmiary obrazów wzorów: ${JSON.stringify(convInfo.imgSizes)}`);
+    // oba wzory jako edytowalne równania Worda (lim z podpisem, ułamek), nie obrazki; bez podkreślenia ze str. 2
+    check(convInfo.imgCount === 0, `Wzory powinny być równaniami Worda, a jest ${convInfo.imgCount} obrazków`);
+    check(convInfo.omml.length === 2 && convInfo.omml.every((x) => /<m:limLow>/.test(x) && /<m:f>/.test(x)), `Oczekiwano 2 równań z lim i ułamkiem: ${JSON.stringify(convInfo.omml.map((x) => x.replace(/<[^>]+>/g, "")))}`);
+    // podgląd: MathML bez <ms> (stały rozmiar rozpychał wiersze), wzór widoczny
+    check(convInfo.maths.length === 2 && convInfo.maths.every((m) => /lim/.test(m.text) && !m.ms && m.h > 18), `Podgląd równań: ${JSON.stringify(convInfo.maths)}`);
     check(convInfo.paras.some((p) => /Zadania matematyczne/.test(p)) && convInfo.paras.some((p) => /podkreslonym/.test(p)), `Brak edytowalnego tekstu prozy: ${JSON.stringify(convInfo.paras)}`);
     check(convInfo.tabs.length === 2, `Oczekiwano 2 kart (PDF + DOCX), jest: ${JSON.stringify(convInfo.tabs)}`);
 
@@ -430,7 +436,8 @@ function pdfFromObjects(objs) {
     const slide = await sPage.evaluate(async () => {
       const xml = await (await JSZip.loadAsync(originalFileBytes)).file("word/document.xml").async("string");
       return {
-        sizes: [...xml.matchAll(/<w:sz w:val="(\d+)"/g)].map((m) => +m[1]),
+        // tekst poza równaniami — w równaniu licznik ma celowo większy rozmiar (Word zmniejsza go do ~73%)
+        sizes: [...xml.replace(/<m:oMath>[\s\S]*?<\/m:oMath>/g, "").matchAll(/<w:sz w:val="(\d+)"/g)].map((m) => +m[1]),
         text: [...xml.matchAll(/<w:t[^>]*>([^<]*)</g)].map((m) => m[1]).join(""),
         math: window.__conv.report?.mathFormulas || 0,
       };

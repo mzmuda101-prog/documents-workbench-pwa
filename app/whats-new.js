@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.75",
+    pl: [
+      "Wzory z PDF (ułamki, pierwiastki, granice „lim”, potęgi i indeksy) trafiają do Worda jako prawdziwe równania, które można poprawiać, a nie jako obrazki. Gdy wzoru nie da się odczytać w całości, zostaje obrazkiem jak dotąd.",
+      "Równania w podglądzie wyglądają jak w Wordzie: litery kursywą, mniejsze indeksy, rozmiar jak w PDF. Wzór nie rozpycha już wiersza, więc dokument w aplikacji nie rośnie o dodatkowe strony.",
+      "Napis ukryty poza kartką PDF (np. „Typeset by FoilTEX” pod slajdem) nie trafia już do stopki Worda. Wykład z 58 slajdów ma po konwersji 59 stron zamiast 68.",
+    ],
+    en: [
+      "PDF formulas (fractions, roots, “lim” limits, powers and subscripts) now come into Word as real, editable equations instead of pictures. A formula that can’t be read completely stays a picture as before.",
+      "Equations in the preview look as they do in Word: italic letters, smaller subscripts, the same size as in the PDF. A formula no longer stretches its line, so the document doesn’t grow extra pages in the app.",
+      "Text hidden outside the PDF page (e.g. “Typeset by FoilTEX” below a slide) no longer ends up in the Word footer. A 58-slide lecture now converts to 59 pages instead of 68.",
+    ],
+  },
+  {
     v: "v1.01.74",
     pl: [
       "PDF ze stopką tuż pod tekstem (np. slajdy z LaTeX-a) nie rozrasta się już w Wordzie: ostatni wiersz strony nie spada na nową kartkę, więc wykład z 58 stron ma po konwersji 68 zamiast 83.",

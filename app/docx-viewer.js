@@ -129,6 +129,7 @@ async function renderDocxPreview(bytes, container, opts = {}) {
     renderAltChunks: false,
     dwbAltHeaderFooter: !!opts.altHeaderFooter, // wydruk: wszystkie wersje nagłówka/stopki (łatka 23)
   });
+  fixMathRuns(wrapper); // równania: litery/liczby/znaki zamiast <ms> o stałym rozmiarze
   addGenericFontFallbacks(wrapper); // brak kroju na urządzeniu → systemowy bezszeryfowy/szeryfowy z prawdziwym pogrubieniem
   applyRunDefaultsToParagraphs(wrapper); // pusty / nowy akapit: krój i rozmiar dokumentu, nie aplikacji
   lowerTableStylePrecedence(wrapper); // styl akapitu wygrywa ze stylem tabeli (kolejność Worda)

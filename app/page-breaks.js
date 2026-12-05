@@ -143,6 +143,13 @@ const dwbPageBreaks = (() => {
   // obrazu; liczymy też to, co w środku: obraz, blok inline-block)
   const ATOMS = "img, svg, canvas, video, object, iframe, [contenteditable=false], [contenteditable=false] > *";
   function textLines(el, range = document.createRange()) {
+    // interlinia „dokładnie” z równaniem: wzór wystaje z wiersza (jak w Wordzie, styles/app.css
+    // p.dwb-exact math) — linijki z wysokości wiersza, nie z prostokątów znaków wzoru
+    if (el.classList?.contains("dwb-exact") && el.querySelector("math")) {
+      const r = el.getBoundingClientRect();
+      const lh = parseFloat(getComputedStyle(el).lineHeight) * (el.offsetHeight ? r.height / el.offsetHeight : 1);
+      if (lh > 0 && r.height > 0) return Array.from({ length: Math.max(1, Math.round(r.height / lh)) }, (_, i) => [r.top + i * lh, Math.min(r.bottom, r.top + (i + 1) * lh)]);
+    }
     range.selectNodeContents(el);
     const rects = [...range.getClientRects()];
     el.querySelectorAll(ATOMS).forEach((a) => {

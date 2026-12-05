@@ -2468,6 +2468,170 @@
     return textOf(ns).slice(0, 240) || "Wzór matematyczny";
   }
 
+  // ---------------------------------------------------------------- wzór → równanie Worda (OMML)
+  // Drzewo z geometrii: kreska ułamkowa (licznik nad, mianownik pod), kreska ze znakiem √ po lewej
+  // (pierwiastek), mniejsze / przesunięte znaki za elementem (indeksy), wysokie nawiasy w parach
+  // (m:d — Word sam je rozciąga), „lim” z podpisem (m:limLow). Każdy znak musi zostać użyty
+  // dokładnie raz — inaczej null i wzór zostaje obrazkiem (gorzej niż dziś nie będzie).
+  // Nawiasy z MnSymbol bez ToUnicode: 0x89/0x8B otwierający, 0x8E/0x90 zamykający (wykład FoilTeX).
+  const OMML_OPEN = { "(": ")", "[": "]", "{": "}", "\u0089": ")", "\u008b": ")" };
+  const OMML_CLOSE = new Set([")", "]", "}", "\u008e", "\u0090"]);
+  const OMML_CHAR = { "\u0089": "(", "\u008b": "(", "\u008e": ")", "\u0090": ")", "⋅": "·" };
+  const OMML_STACK_RE = /^(lim|limsup|liminf|max|min|sup|inf)$/;
+  function buildOmml(cl) {
+    const xe = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const glyphs = [...cl.glyphs].filter((g) => !g.isSpace);
+    if (!glyphs.length || glyphs.length > 400) return null;
+    // rozmiar = największy zwykły znak: przy ułamku „tekstowym” (\tfrac) licznik i mianownik są
+    // mniejsze od „= 1” obok, a mainSize klastra bierze się z nich (wykład s.13: 20,5 zamiast 26 pt)
+    const hp = Math.round(Math.max(cl.mainSize, ...glyphs.filter((g) => !isMathDelimGlyph(g) && !BIG_OP_RE.test(g.u)).map((g) => g.size)) * 2);
+    const used = new Set();
+    const isOpen = (g) => !!OMML_OPEN[g.u];
+    const isClose = (g) => OMML_CLOSE.has(g.u);
+    const isRadSign = (g) => g.u === "√" || (isMathFont(g) && /^[¾\u0080-\u009f]$/u.test(g.u) && !isOpen(g) && !isClose(g));
+    const italicOf = (g) => g.font?.italic || /cmmi|lmmi|mathit|-italic|oblique/i.test(g.font?.raw || "");
+    // Wzór w tekście Word zmniejsza licznik/mianownik/indeksy (~73%, głębiej ~60%), a LaTeX w wystawionym
+    // wzorze daje im pełny rozmiar — rozmiar przebiegu = rozmiar z PDF podzielony przez to zmniejszenie
+    const WORD_SCALE = [1, 0.73, 0.6];
+    let depth = 0;
+    const down = (fn) => { depth++; try { return fn(); } finally { depth--; } };
+    const szOf = (g) => {
+      if (!g || isMathDelimGlyph(g) || BIG_OP_RE.test(g.u)) return hp;
+      return Math.max(12, Math.min(hp * 2, Math.round((g.size * 2) / WORD_SCALE[Math.min(depth, 2)])));
+    };
+    const run = (text, upright, g) => { const sz = szOf(g); return `<m:r>${upright ? '<m:rPr><m:sty m:val="p"/></m:rPr>' : ""}<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr><m:t xml:space="preserve">${xe(text)}</m:t></m:r>`; };
+    const fail = () => { throw new Error("omml"); };
+
+    // Jeden poziom wzoru (cały wzór, licznik, mianownik, wnętrze pierwiastka, indeks)
+    const level = (gs, bars) => {
+      gs = gs.filter((g) => !used.has(g));
+      const items = []; // węzeł: { x0, x1, xml } albo znak: { x0, x1, g }
+      const taken = new Set();
+      const barTaken = new Set();
+      // kreski od najdłuższej: zewnętrzny ułamek zabiera wewnętrzne kreski razem z licznikiem
+      const pending = bars.slice().sort((a, b) => (b.x1 - b.x0) - (a.x1 - a.x0));
+      const inner = (s, below) => pending.filter((o) => !barTaken.has(o) && (below ? o.y > s.y : o.y < s.y) && o.x0 >= s.x0 - 1 && o.x1 <= s.x1 + 1);
+      for (const s of pending) {
+        if (barTaken.has(s)) continue;
+        barTaken.add(s);
+        const inSpan = (g) => (g.x + g.x1) / 2 >= s.x0 - 1 && (g.x + g.x1) / 2 <= s.x1 + 1;
+        const free = (g) => !taken.has(g);
+        const rad = gs.find((g) => free(g) && isRadSign(g) && g.x1 >= s.x0 - 4 && g.x1 <= s.x0 + 4 && g.y >= s.y - 2);
+        if (rad) {
+          const body = gs.filter((g) => g !== rad && free(g) && inSpan(g) && g.y > s.y);
+          const deg = gs.filter((g) => g !== rad && free(g) && !body.includes(g) && g.x1 <= s.x0 + 2 && g.x >= rad.x - rad.size && g.y < rad.y && g.size < rad.size * 0.8);
+          if (!body.length) fail();
+          const ib = inner(s, true);
+          for (const g of [rad, ...body, ...deg]) taken.add(g);
+          for (const o of ib) barTaken.add(o);
+          used.add(rad);
+          const degXml = deg.length ? down(() => level(deg, [])) : "";
+          items.push({ x0: rad.x, x1: s.x1, xml: `<m:rad><m:radPr>${degXml ? "" : '<m:degHide m:val="1"/>'}</m:radPr><m:deg>${degXml}</m:deg><m:e>${level(body, ib)}</m:e></m:rad>` });
+          continue;
+        }
+        const num = gs.filter((g) => free(g) && inSpan(g) && g.y < s.y);
+        const den = gs.filter((g) => free(g) && inSpan(g) && g.y > s.y);
+        if (!num.length || !den.length) fail();
+        const nb = inner(s, false), db = inner(s, true);
+        for (const g of [...num, ...den]) taken.add(g);
+        for (const o of [...nb, ...db]) barTaken.add(o);
+        items.push({ x0: s.x0, x1: s.x1, xml: `<m:f><m:num>${down(() => level(num, nb))}</m:num><m:den>${down(() => level(den, db))}</m:den></m:f>` });
+      }
+      const rest = gs.filter((g) => !taken.has(g));
+      for (const g of rest) items.push({ x0: g.x, x1: g.x1, g });
+      items.sort((a, b) => a.x0 - b.x0);
+      if (!rest.length) return items.map((it) => it.xml).join("");
+      // linia bazowa poziomu: największe zwykłe znaki (bez wysokich nawiasów)
+      const plain = rest.filter((g) => !isMathDelimGlyph(g) && !isOpen(g) && !isClose(g));
+      const pool = plain.length ? plain : rest;
+      const big = Math.max(...pool.map((g) => g.size));
+      const baseY = median(pool.filter((g) => g.size >= big * 0.85).map((g) => g.y));
+      return seq(items, baseY, big, rest);
+    };
+
+    // Elementy poziomu od lewej: znaki na linii bazowej, indeksy za podstawą, nawiasy w parach
+    const seq = (items, baseY, big, rest) => {
+      const onBase = (g) => Math.abs(g.y - baseY) <= big * 0.3 && g.size >= big * 0.85;
+      const tallOpen = (g) => isOpen(g) && (isMathDelimGlyph(g) || g.size > big * 1.15);
+      // „lim”, „max”… (prosty krój) z podpisem pod spodem — podpis bywa szerszy od słowa, więc jego
+      // znaki przeplatają się po x z literami („n l → i m ∞”): litery zbieramy z pominięciem podpisu
+      const isWordCh = (o) => /\p{L}/u.test(o.u) && onBase(o) && !italicOf(o);
+      for (let a = 0; a < items.length; a++) {
+        if (!items[a].g || !isWordCh(items[a].g)) continue;
+        const idx = [a];
+        for (let b = a + 1; b < items.length && items[b].g; b++) {
+          const o = items[b].g;
+          if (isWordCh(o)) idx.push(b);
+          else if (onBase(o) || o.y <= baseY) break;
+        }
+        const word = idx.map((j) => items[j].g.u).join("");
+        if (!OMML_STACK_RE.test(word)) continue;
+        const x0 = items[a].x0, x1 = items[idx[idx.length - 1]].x1;
+        const under = rest.filter((o) => !used.has(o) && o.y > baseY + big * 0.25 && o.size < big * 0.85 && o.x1 > x0 - big && o.x < x1 + big);
+        for (const j of idx) used.add(items[j].g);
+        const drop = new Set([...idx.map((j) => items[j].g), ...under]);
+        const node = { x0: Math.min(x0, ...under.map((o) => o.x)), x1: Math.max(x1, ...under.map((o) => o.x1)), xml: under.length ? `<m:limLow><m:e>${run(word, true, items[a].g)}</m:e><m:lim>${down(() => level(under, []))}</m:lim></m:limLow>` : run(word, true, items[a].g) };
+        items = items.filter((it) => !it.g || !drop.has(it.g) || it.g === items[a].g).map((it) => (it.g === items[a].g ? node : it));
+      }
+      const out = [];
+      let i = 0;
+      while (i < items.length) {
+        let host;
+        const it = items[i];
+        if (!it.g) { host = { xml: it.xml, x1: it.x1 }; i++; }
+        else {
+          const g = it.g;
+          if (tallOpen(g)) {
+            const want = OMML_OPEN[g.u];
+            let depth = 0, j = i + 1;
+            for (; j < items.length; j++) {
+              const o = items[j].g;
+              if (!o) continue;
+              if (tallOpen(o)) depth++;
+              else if (isClose(o) && (OMML_CHAR[o.u] || o.u) === want && o.size >= g.size * 0.8) { if (depth === 0) break; depth--; }
+            }
+            if (j >= items.length) fail();
+            used.add(g);
+            used.add(items[j].g);
+            host = { xml: `<m:d><m:dPr><m:begChr m:val="${xe(OMML_CHAR[g.u] || g.u)}"/><m:endChr m:val="${xe(want)}"/></m:dPr><m:e>${seq(items.slice(i + 1, j), baseY, big, rest)}</m:e></m:d>`, x1: items[j].x1 };
+            i = j + 1;
+          } else {
+            if (!onBase(g) || isMathDelimGlyph(g)) fail();
+            used.add(g);
+            host = { xml: run(OMML_CHAR[g.u] || g.u, !italicOf(g) && /\p{L}/u.test(g.u), g), x1: g.x1 };
+            i++;
+          }
+        }
+        // indeksy: mniejsze albo przesunięte znaki tuż za podstawą
+        const sup = [], sub = [];
+        let last = host.x1;
+        while (i < items.length && items[i].g && !onBase(items[i].g) && !isMathDelimGlyph(items[i].g) && items[i].x0 <= last + big * 0.6) {
+          const s = items[i].g;
+          if (s.y < baseY - big * 0.1) sup.push(s);
+          else if (s.y > baseY + big * 0.05) sub.push(s);
+          else break;
+          last = Math.max(last, s.x1);
+          i++;
+        }
+        if (sup.length || sub.length) {
+          const e = `<m:e>${host.xml}</m:e>`;
+          const supX = sup.length ? `<m:sup>${down(() => level(sup, []))}</m:sup>` : "";
+          const subX = sub.length ? `<m:sub>${down(() => level(sub, []))}</m:sub>` : "";
+          host.xml = sup.length && sub.length ? `<m:sSubSup>${e}${subX}${supX}</m:sSubSup>` : sup.length ? `<m:sSup>${e}${supX}</m:sSup>` : `<m:sSub>${e}${subX}</m:sSub>`;
+        }
+        out.push(host.xml);
+      }
+      return out.join("");
+    };
+    try {
+      const xml = level(glyphs, [...cl.hSegs]);
+      return xml && glyphs.every((g) => used.has(g)) ? `<m:oMath>${xml}</m:oMath>` : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+
   function detectMathFormulas(frags, tables, leftovers, raw, W, H) {
     const empty = { frags, hSegs: leftovers.hSegs, vSegs: leftovers.vSegs, usedGraphics: new Set(), regions: [] };
     if (!frags.length) return empty;
@@ -2638,7 +2802,8 @@
       // zbierz wyłącznie licznik (w pasie tuż nad kreską) i mianownik (tuż pod kreską) wraz z
       // ich wykładnikami/indeksami i pierwiastkami — bez wspinania się w sąsiednie wiersze zadań!
       const num = aboveRaw.filter((g) => isFree(g) && g.y >= closestAboveY - numSz * 0.95 && g.y <= s.y - 0.5);
-      const den = belowRaw.filter((g) => isFree(g) && g.y >= s.y + 0.5 && g.y <= denBaseY + denSz * 0.55);
+      // √ pod linią bazową mianownika to pierwiastek następnego wiersza (wykład: 5/(3+n!) nad √3/(n³+n⁵))
+      const den = belowRaw.filter((g) => isFree(g) && g.y >= s.y + 0.5 && g.y <= denBaseY + denSz * 0.55 && !(g.u === "√" && g.y > denBaseY + denSz * 0.1));
       if (!num.length || !den.length) continue;
       // strażnik przed podkreśleniem w zwykłym tekście: przynajmniej licznik albo mianownik mieści się w szerokości kreski
       const numW = Math.max(...num.map((g) => g.x1)) - Math.min(...num.map((g) => g.x));
@@ -2829,7 +2994,10 @@
       // bazowej całemu ułamkowi (inaczej „A(x) =” obok ląduje w innym wierszu niż wzór).
       const hA = a.bottom - a.top, hB = b.bottom - b.top;
       const pa = prio[a.kind] || 0, pb = prio[b.kind] || 0;
-      const bWins = (a.kind === "cases" || b.kind === "cases") && a.kind !== b.kind
+      // klaster w całości wewnątrz drugiego (lim w mianowniku ułamka) nie narzuca mu linii bazowej
+      const bInside = b.top >= a.top - 2 && b.bottom <= a.bottom + 2 && hB < hA * 0.8;
+      const aInside = a.top >= b.top - 2 && a.bottom <= b.bottom + 2 && hA < hB * 0.8;
+      const bWins = bInside || aInside ? aInside : (a.kind === "cases" || b.kind === "cases") && a.kind !== b.kind
         ? hB > hA
         : pb > pa || (pb === pa && (b.mainSize > a.mainSize * 1.15 || (b.mainSize >= a.mainSize * 0.87 && hB > hA * 1.15)));
       if (bWins) {
@@ -3002,6 +3170,7 @@
         mainY: cl.mainY,
         size: cl.mainSize,
         alt,
+        omml: buildOmml(cl), // równanie Worda; null = zostaje obrazek
         tokens: [],
       };
       regions.push(region);
