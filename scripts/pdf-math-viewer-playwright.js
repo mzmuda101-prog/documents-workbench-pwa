@@ -74,7 +74,42 @@ function buildSyntheticMathPdf() {
     `7 0 obj << /Length ${Buffer.byteLength(p1, "ascii")} >> stream\n${p1}\nendstream endobj`,
     `8 0 obj << /Length ${Buffer.byteLength(p2, "ascii")} >> stream\n${p2}\nendstream endobj`,
   ];
+  return pdfFromObjects(objs);
+}
 
+// Slajd w stylu LaTeX-a (FoilTeX/dvips): font Type 3 z macierzą 0,004 (glif 250 jedn. = 1 em) i tekst
+// 30 pt. Osobna kropka dawniej wychodziła jako 120 pt i wciągała sąsiednie wiersze w indeksy;
+// ułamek 30 pt z licznikiem 22 pt nad kreską nie mieścił się w progach liczonych pod tekst 11 pt.
+function buildSlideMathPdf() {
+  const H = 595;
+  const y = (top) => (H - top).toFixed(2);
+  const t3 = (top, x, str) => `BT /T3 30 Tf 1 0 0 1 ${x} ${y(top)} Tm (${str}) Tj ET`;
+  const hel = (top, x, str) => `BT /F1 30 Tf 1 0 0 1 ${x} ${y(top)} Tm (${str}) Tj ET`;
+  const p = [
+    t3(100, 60, "aaaa aaa"), t3(100, 300, "."),
+    t3(150, 60, "aaa aaaa"), t3(150, 300, "."),
+    hel(222, 120, "n + 1"),
+    `q 1.2 w 0 0 0 RG 110 ${y(244)} m 220 ${y(244)} l S Q`,
+    hel(276, 140, "2n"),
+  ].join("\n");
+  const widths = Array(52).fill(0);
+  widths[0] = 60; // kropka (kod 46)
+  widths[51] = 150; // a (kod 97)
+  const procA = "150 0 10 0 140 180 d1 10 0 130 180 re f";
+  const procDot = "60 0 10 0 50 40 d1 10 0 40 40 re f";
+  return pdfFromObjects([
+    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
+    "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj",
+    "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 4 0 R /T3 5 0 R >> >> /Contents 6 0 R >> endobj",
+    "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj",
+    `5 0 obj << /Type /Font /Subtype /Type3 /FontBBox [0 0 250 250] /FontMatrix [0.004 0 0 0.004 0 0] /CharProcs << /a 7 0 R /period 8 0 R >> /Encoding << /Type /Encoding /Differences [46 /period 97 /a] >> /FirstChar 46 /LastChar 97 /Widths [${widths.join(" ")}] /Resources << >> >> endobj`,
+    `6 0 obj << /Length ${p.length} >> stream\n${p}\nendstream endobj`,
+    `7 0 obj << /Length ${procA.length} >> stream\n${procA}\nendstream endobj`,
+    `8 0 obj << /Length ${procDot.length} >> stream\n${procDot}\nendstream endobj`,
+  ]);
+}
+
+function pdfFromObjects(objs) {
   let out = "%PDF-1.4\n";
   const offsets = [0];
   for (const o of objs) {
@@ -374,6 +409,38 @@ function buildSyntheticMathPdf() {
 
     check(!mErrors.length, `Błędy JS na telefonie: ${mErrors.join(" | ")}`);
     await mCtx.close();
+
+    // ── 3) Slajd LaTeX (Type 3, 30 pt): bez olbrzymich kropek i z ułamkiem jako wzorem ──
+    const slidePath = path.join(tmpDir, "synthetic-slide.pdf");
+    fs.writeFileSync(slidePath, buildSlideMathPdf());
+    const sCtx = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
+    await emulateOldSafari(sCtx);
+    await sCtx.addInitScript(() => {
+      sessionStorage.setItem("introPlayed", "true");
+      localStorage.setItem("dwb-pdf-open-mode-v1", "convert");
+      window.addEventListener("dwb:pdf-converted", (e) => (window.__conv = e.detail), { once: true });
+    });
+    const sPage = await sCtx.newPage();
+    const sErrors = [];
+    sPage.on("pageerror", (e) => sErrors.push(e.message));
+    await sPage.goto(APP_URL, { waitUntil: "load" });
+    await sPage.evaluate(() => document.getElementById("heroSplash")?.remove());
+    await sPage.setInputFiles("#fileInput", slidePath);
+    await sPage.waitForFunction(() => window.__conv && originalFileBytes && window.JSZip, null, { timeout: 45000 });
+    const slide = await sPage.evaluate(async () => {
+      const xml = await (await JSZip.loadAsync(originalFileBytes)).file("word/document.xml").async("string");
+      return {
+        sizes: [...xml.matchAll(/<w:sz w:val="(\d+)"/g)].map((m) => +m[1]),
+        text: [...xml.matchAll(/<w:t[^>]*>([^<]*)</g)].map((m) => m[1]).join(""),
+        math: window.__conv.report?.mathFormulas || 0,
+      };
+    });
+    // 30 pt = 60 półpunktów; z dopasowaniem szerokości zastępczego fontu zostaje zapas do 35 pt
+    check(slide.sizes.length && Math.max(...slide.sizes) <= 70, `Type 3: tekst powyżej 35 pt (kropka 120 pt?): ${JSON.stringify([...new Set(slide.sizes)])}`);
+    check(/aaaa aaa/.test(slide.text) && /aaa aaaa/.test(slide.text), `Type 3: wiersze tekstu sklejone lub zgubione: ${slide.text}`);
+    check(slide.math >= 1, `Ułamek 30 pt nie został rozpoznany jako wzór (mathFormulas=${slide.math})`);
+    check(!sErrors.length, `Błędy JS (slajd): ${sErrors.join(" | ")}`);
+    await sCtx.close();
   } finally {
     await browser.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

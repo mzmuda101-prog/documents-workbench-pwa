@@ -2378,8 +2378,10 @@
   // rozszerzeń matematycznych). Zwykły tekst i oznaczenia podpunktów („1.”, „(a)”) zostają
   // edytowalnym tekstem Worda, a sam wzór trafia do wiersza jako ostry obrazek inline (PNG) z
   // tekstem alternatywnym (ALT) i wyrównaniem do linii bazowej — kreski ułamkowe znikają z tła.
-  const MATH_FONT_RE = /math|cmmi|cmsy|cmex|lmmi|lmsy|lmex|msam|msbm|eufr|eufm|eurm|eusb|stix|asana|xits|texgyre.*math|cambria.*math|latinmodern.*math|katex|mt.?extra|mathematica|esint|stmary|wasy|dsrom/i;
+  const MATH_FONT_RE = /math|cmmi|cmsy|cmex|lmmi|lmsy|lmex|msam|msbm|mnsymbol|eufr|eufm|eurm|eusb|stix|asana|xits|texgyre.*math|cambria.*math|latinmodern.*math|katex|mt.?extra|mathematica|esint|stmary|wasy|dsrom/i;
   const MATH_EXT_RE = /mathextension|cmex|lmex|katex_size|stix.*size/i;
+  // Składane kawałki wysokich nawiasów/klamer (MnSymbol, STIX, TeX: ⎧⎪⎨⎩, ⎡⎢⎣, ⎛⎜⎝…)
+  const DELIM_PIECE_RE = /^[⎧⎨⎩⎪⎫⎬⎭⎡⎢⎣⎤⎥⎦⎛⎜⎝⎞⎟⎠]$/u;
   const MATH_OP_CH_RE = /^[√∑∏∫∮∬∭⋃⋂⋁⋀⨁⨂→←↔⇒⇐⇔∞≤≥≠≈≡∼∝±∓·×÷∂∇∆∈∉⊂⊃⊆⊇∪∩∀∃∅¬∧∨−]$/u;
   const MATH_WORD_RE = /^(lim|limsup|liminf|sup|inf|max|min|argmax|argmin|log|ln|lg|exp|sin|cos|tan|tg|ctg|cot|sec|csc|arcsin|arccos|arctan|arctg|arcctg|sinh|cosh|tanh|ctgh|det|dim|ker|deg|gcd|lcm|mod|sgn|arg|Re|Im|rank|tr|diag|span|const)$/;
   const STACK_WORD_RE = /^(lim|limsup|liminf|sup|inf|max|min|argmax|argmin)$/;
@@ -2392,6 +2394,11 @@
   }
   function isMathExtFont(g) {
     return MATH_EXT_RE.test(g.font?.raw || "");
+  }
+  // Wysoki ogranicznik z kroju rozszerzeń, składany kawałek (⎧⎪⎨⎩⎛⎝) lub niestandardowo zakodowany
+  // glif dużego nawiasu/pierwiastka z kroju matematycznego bez ToUnicode (np. MnSymbol 0x8B/0x91/0xBE).
+  function isMathDelimGlyph(g) {
+    return isMathExtFont(g) || DELIM_PIECE_RE.test(g.u) || (isMathFont(g) && g.u.length === 1 && /[\u0080-\u009f\u00be\u2039\u203a]/u.test(g.u));
   }
 
   function buildMathAlt(glyphs, hSegs) {
@@ -2457,15 +2464,17 @@
       }
     }
     if (pool.length < 2) return empty;
-    const hPool = (leftovers.hSegs || []).filter((s) => s.w <= 1.8 && s.x1 - s.x0 >= 2.5 && s.x1 - s.x0 < W * 0.72 && !inTable((s.x0 + s.x1) / 2, s.y));
-    const hasExt = pool.some((g) => isMathExtFont(g) || BIG_OP_RE.test(g.u));
+    const bodySize = median(pool.map((g) => g.size)) || 11;
+    // Skala progów geometrycznych względem zwykłego tekstu 11 pt (na slajdach 28–32 pt ułamki i
+    // podpisy granic mają proporcjonalnie większe odstępy i grubsze kreski ułamkowe).
+    const sc = Math.max(1, bodySize / 11);
+    const hPool = (leftovers.hSegs || []).filter((s) => s.w <= 1.8 * Math.max(1, bodySize / 12) && s.x1 - s.x0 >= 2.5 && s.x1 - s.x0 < W * 0.72 && !inTable((s.x0 + s.x1) / 2, s.y));
+    const hasExt = pool.some((g) => isMathExtFont(g) || BIG_OP_RE.test(g.u) || DELIM_PIECE_RE.test(g.u));
     const hasStackHint = pool.some((g) => g.u === "→" || g.u === "∞" || g.u === "√" || isMathFont(g));
     if (!hPool.length && !hasExt && !hasStackHint) return empty;
 
-    const bodySize = median(pool.map((g) => g.size)) || 11;
-
     // 1) Wstępne wyznaczenie pasm kresek (ułamki/pierwiastki), żeby nie oznaczyć licznika/mianownika jako prozy
-    const nearAnyBar = (g) => hPool.some((s) => overlap1d(g.x, g.x1, s.x0 - 2, s.x1 + 2) > 0 && Math.abs(g.y - s.y) <= 18);
+    const nearAnyBar = (g) => hPool.some((s) => overlap1d(g.x, g.x1, s.x0 - 2 * sc, s.x1 + 2 * sc) > 0 && Math.abs(g.y - s.y) <= 18 * sc);
 
     // 2) Bariery: oznaczenia podpunktów („1.”, „(a)”) i zwykłe słowa tekstu — nigdy nie wchłaniamy ich do wzoru
     const barrier = new Map(); // glyph -> "list" | "prose"
@@ -2542,22 +2551,36 @@
     const seeds = [];
     const usedH = new Set();
 
-    // 3a) Pierwiastki: pozioma kreska + znak √ przy jej lewym końcu + podpierwiastek pod kreską
+    // 3a) Pierwiastki: pozioma kreska + znak √ (lub niestandardowy glif pierwiastka z kroju math
+    // bez ToUnicode, np. MnSymbol 0xBE) przy lewym końcu + podpierwiastek pod kreską
     const glyphTop = (g) => (g.u === "√" || isMathExtFont(g) ? g.y - 1 : g.y - g.asc);
+    const isRadicalGlyph = (g, s) => {
+      if (!isFree(g)) return false;
+      const atLeft = g.x1 >= s.x0 - 4 * sc && g.x1 <= s.x0 + 5 * sc;
+      if (!atLeft) return false;
+      if (g.u === "√") return Math.abs(g.y - s.y) <= 3.5 * sc || Math.abs((g.y - g.asc) - s.y) <= 3.5 * sc;
+      // Niekodowany glif pierwiastka z kroju matematycznego (np. MnSymbol): stoi przed lewym końcem
+      // belki nad wyrażeniem (brak licznika nad belką) i sięga pionowo od belki w dół
+      if (!isMathFont(g) || /^[\p{L}\p{N}.,;:+\-=()[\]{}]$/u.test(g.u)) return false;
+      const touchesBar = g.y >= s.y - 3 * sc && (g.y - g.asc) <= s.y + 8 * sc && g.y <= s.y + Math.max(22 * sc, g.size * 1.6);
+      if (!touchesBar) return false;
+      const hasAbove = pool.some((o) => o !== g && overlap1d(o.x, o.x1, s.x0, s.x1) > 0 && o.y < s.y - 1 && o.y >= s.y - 18 * sc);
+      return !hasAbove;
+    };
     for (const s of hPool) {
-      const rad = pool.find((g) =>
-        isFree(g) && g.u === "√" && g.x1 >= s.x0 - 3.5 && g.x1 <= s.x0 + 4.5
-        && (Math.abs(g.y - s.y) <= 3.5 || Math.abs((g.y - g.asc) - s.y) <= 3.5));
+      const rad = pool.find((g) => isRadicalGlyph(g, s));
       if (!rad) continue;
       const under = pool.filter((g) =>
-        isFree(g) && g !== rad && overlap1d(g.x, g.x1, s.x0 - 1.5, s.x1 + 1.5) > 0
-        && g.y > s.y + 1.5 && g.y <= s.y + Math.max(14, rad.size * 1.25) && glyphTop(g) <= s.y + Math.max(10, rad.size * 0.95));
+        isFree(g) && g !== rad && overlap1d(g.x, g.x1, s.x0 - 1.5 * sc, s.x1 + 1.5 * sc) > 0
+        && g.y > s.y + 1.5 && g.y <= s.y + Math.max(18 * sc, rad.size * 1.8) && glyphTop(g) <= s.y + Math.max(12 * sc, rad.size * 1.15));
       if (!under.length) continue;
-      // stopień pierwiastka (mała cyfra/litera nad haczykiem √: ∛, ∜)
+      // stopień pierwiastka (mała cyfra/wyrażenie nad haczykiem √: ∛, ∜, ^{n+1}√…)
       const mainUnderSize = Math.max(...under.map((g) => g.size));
       const mainUnderY = median(under.filter((g) => g.size >= mainUnderSize * 0.85).map((g) => g.y));
       const rootIdx = pool.filter((g) =>
-        isFree(g) && g !== rad && !under.includes(g) && g.size <= rad.size * 0.8 && g.x >= rad.x - 3 && g.x1 <= s.x0 + 3 && g.y >= s.y - 3 && g.y <= mainUnderY - 1);
+        isFree(g) && g !== rad && !under.includes(g) && g.size <= rad.size * 0.8
+        && g.x >= rad.x - rad.size * 1.8 && g.x1 <= s.x0 + 4 * sc
+        && g.y >= s.y - 4 * sc && g.y <= mainUnderY - 1);
       usedH.add(s);
       seeds.push({ kind: "radical", glyphs: new Set([rad, ...under, ...rootIdx]), hSegs: new Set([s]), mainY: mainUnderY, mainSize: mainUnderSize });
     }
@@ -2568,22 +2591,22 @@
       const len = s.x1 - s.x0;
       if (len < 3.5) continue;
       // kandydaci bezpośrednio nad i pod kreską (w pasie X kreski, bez sięgania do sąsiedniego wiersza zadań)
-      const aboveRaw = pool.filter((g) => overlap1d(g.x, g.x1, s.x0 - 2.5, s.x1 + 2.5) > 0 && g.y < s.y - 0.5 && g.y >= s.y - 18);
-      const belowRaw = pool.filter((g) => overlap1d(g.x, g.x1, s.x0 - 2.5, s.x1 + 2.5) > 0 && g.y > s.y + 2.5 && glyphTop(g) <= s.y + 14);
+      const aboveRaw = pool.filter((g) => overlap1d(g.x, g.x1, s.x0 - 2.5 * sc, s.x1 + 2.5 * sc) > 0 && g.y < s.y - 0.5 && g.y >= s.y - 18 * sc);
+      const belowRaw = pool.filter((g) => overlap1d(g.x, g.x1, s.x0 - 2.5 * sc, s.x1 + 2.5 * sc) > 0 && g.y > s.y + 2.5 && glyphTop(g) <= s.y + 14 * sc);
       if (!aboveRaw.length || !belowRaw.length) continue;
       const closestAboveY = Math.max(...aboveRaw.map((g) => g.y));
       const closestBelowTop = Math.min(...belowRaw.map((g) => g.y - g.asc));
-      const numBase = aboveRaw.filter((g) => Math.abs(g.y - closestAboveY) <= 4.5);
+      const numBase = aboveRaw.filter((g) => Math.abs(g.y - closestAboveY) <= 4.5 * sc);
       // mianownik: wybieramy główną linię bazową tuż pod kreską (nie sam haczyk √ albo indeks stopnia pierwiastka)
-      const belowMain = belowRaw.filter((g) => g.u !== "√" && g.y > s.y + 4);
+      const belowMain = belowRaw.filter((g) => g.u !== "√" && g.y > s.y + 4 * sc);
       const denBaseY = belowMain.length ? Math.min(...belowMain.map((g) => g.y)) : Math.min(...belowRaw.map((g) => g.y));
-      const denBase = belowRaw.filter((g) => Math.abs(g.y - denBaseY) <= 4.5);
+      const denBase = belowRaw.filter((g) => Math.abs(g.y - denBaseY) <= 4.5 * sc);
       // odrzuć linie oddzielające zwykłe akapity prozy albo podkreślenia bezpośrednio pod prozą
       if (numBase.some((g) => barrier.get(g) === "prose") || denBase.some((g) => barrier.get(g) === "prose")) continue;
       const numSz = Math.max(...numBase.map((g) => g.size));
       const denSz = Math.max(...denBase.map((g) => g.size));
-      if (s.y - closestAboveY > Math.max(14, numSz * 1.4)) continue;
-      if (closestBelowTop - s.y > Math.max(10, denSz * 0.95)) continue;
+      if (s.y - closestAboveY > Math.max(14 * sc, numSz * 1.4)) continue;
+      if (closestBelowTop - s.y > Math.max(10 * sc, denSz * 0.95)) continue;
       // zbierz wyłącznie licznik (w pasie tuż nad kreską) i mianownik (tuż pod kreską) wraz z
       // ich wykładnikami/indeksami i pierwiastkami — bez wspinania się w sąsiednie wiersze zadań!
       const num = aboveRaw.filter((g) => isFree(g) && g.y >= closestAboveY - numSz * 0.95 && g.y <= s.y - 0.5);
@@ -2592,7 +2615,7 @@
       // strażnik przed podkreśleniem w zwykłym tekście: przynajmniej licznik albo mianownik mieści się w szerokości kreski
       const numW = Math.max(...num.map((g) => g.x1)) - Math.min(...num.map((g) => g.x));
       const denW = Math.max(...den.map((g) => g.x1)) - Math.min(...den.map((g) => g.x));
-      if (numW > len + 16 && denW > len + 16) continue;
+      if (numW > len + 16 * sc && denW > len + 16 * sc) continue;
       const mainSize = Math.max(numSz, denSz);
       usedH.add(s);
       seeds.push({ kind: "fraction", glyphs: new Set([...num, ...den]), hSegs: new Set([s]), mainY: s.y + 0.27 * mainSize, mainSize });
@@ -2644,18 +2667,83 @@
       }
     }
 
-    // 3d) Wysokie nawiasy/ograniczniki z krojów rozszerzeń matematycznych (PLMathExtension, CMEX…)
+    // 3d) Wysokie nawiasy/ograniczniki (CMEX/PLMathExtension oraz składane kawałki MnSymbol: ⎧⎪⎨⎩, ⎡⎢⎣…)
     for (const g of pool) {
       if (!isFree(g) || !isMathExtFont(g)) continue;
       if (seeds.some((sd) => sd.glyphs.has(g))) continue;
       // znajdź sąsiedni znak matematyczny w tym samym pasie pionowym, żeby ustalić główną linię bazową
       const near = pool.filter((o) =>
         o !== g && isFree(o) && !isMathExtFont(o)
-        && (Math.abs(o.x - g.x1) <= 24 || Math.abs(g.x - o.x1) <= 24)
+        && (Math.abs(o.x - g.x1) <= 24 * sc || Math.abs(g.x - o.x1) <= 24 * sc)
         && o.y >= g.y + 2 && o.y <= g.y + g.size * 2.2);
       const mainY = near.length ? median(near.map((o) => o.y)) : g.y + g.size * 1.1;
       const mainSize = near.length ? median(near.map((o) => o.size)) : bodySize;
       seeds.push({ kind: "delim", glyphs: new Set([g]), hSegs: new Set(), mainY, mainSize });
+    }
+    // 3e) Składane wysokie klamry/nawiasy z kawałków Unicode (⎧⎪⎨⎩, ⎡⎢⎣, ⎛⎜⎝) — np. układy równań /
+    // definicje klamrowe i macierze z MnSymbol12. Łączymy pionową kolumnę kawałków w jeden blok
+    // razem z wierszami wzoru mieszczącymi się w jej wysokości.
+    const delimPieces = pool.filter((g) => isFree(g) && DELIM_PIECE_RE.test(g.u) && !seeds.some((sd) => sd.glyphs.has(g)));
+    if (delimPieces.length) {
+      const usedPiece = new Set();
+      delimPieces.sort((a, b) => a.x - b.x || a.y - b.y);
+      for (const p0 of delimPieces) {
+        if (usedPiece.has(p0)) continue;
+        const col = [p0];
+        usedPiece.add(p0);
+        let grew = true;
+        while (grew) {
+          grew = false;
+          for (const p of delimPieces) {
+            if (usedPiece.has(p)) continue;
+            if (col.some((c) => Math.abs(p.x - c.x) <= Math.max(p.size, c.size) * 0.65 && Math.abs(p.y - c.y) <= Math.max(p.size, c.size) * 1.9)) {
+              col.push(p);
+              usedPiece.add(p);
+              grew = true;
+            }
+          }
+        }
+        const topY = Math.min(...col.map((c) => c.y - c.asc));
+        const botY = Math.max(...col.map((c) => c.y + c.desc));
+        const midY = (topY + botY) / 2;
+        const colSz = Math.max(...col.map((c) => c.size));
+        const colX0 = Math.min(...col.map((c) => c.x));
+        const colX1 = Math.max(...col.map((c) => c.x1));
+        const isOpen = col.some((c) => /[⎧⎨⎩⎡⎢⎣⎛⎜⎝]/.test(c.u));
+        const isClose = col.some((c) => /[⎫⎬⎭⎤⎥⎦⎞⎟⎠]/.test(c.u));
+        const set = new Set(col);
+        // Jeśli kolumna ma ≥2 kawałki (wielowierszowa klamra/macierz), dołącz sąsiednie wiersze wzoru
+        // wewnątrz pionowego zakresu klamry (bez prozy i bez przeskakiwania bariery).
+        if (col.length >= 2) {
+          const spanTop = topY - colSz * 0.25;
+          const spanBot = botY + colSz * 0.25;
+          const insideRows = pool.filter((g) =>
+            isFree(g) && !set.has(g) && g.y >= spanTop && g.y <= spanBot
+            && ((isOpen && !isClose && g.x >= colX0 - colSz * 0.4)
+              || (isClose && !isOpen && g.x1 <= colX1 + colSz * 0.4)
+              || (!isOpen && !isClose && Math.abs(g.x - colX1) <= colSz * 2)));
+          // Zbieraj od klamry w głąb wiersza (max przerwa 3.5*colSz)
+          const rowBuckets = [];
+          for (const g of insideRows.sort((a, b) => a.y - b.y || a.x - b.x)) {
+            const rb = rowBuckets.find((r) => Math.abs(r.y - g.y) <= colSz * 0.45);
+            if (rb) rb.gs.push(g);
+            else rowBuckets.push({ y: g.y, gs: [g] });
+          }
+          for (const rb of rowBuckets) {
+            rb.gs.sort((a, b) => (isClose && !isOpen ? b.x - a.x : a.x - b.x));
+            let edge = isClose && !isOpen ? colX0 : colX1;
+            for (const g of rb.gs) {
+              const gap = isClose && !isOpen ? edge - g.x1 : g.x - edge;
+              if (gap > colSz * 3.5) break;
+              set.add(g);
+              edge = isClose && !isOpen ? Math.min(edge, g.x) : Math.max(edge, g.x1);
+            }
+          }
+        }
+        const nonPiece = [...set].filter((g) => !DELIM_PIECE_RE.test(g.u));
+        const mainSize = nonPiece.length ? median(nonPiece.map((g) => g.size)) : colSz;
+        seeds.push({ kind: col.length >= 2 ? "cases" : "delim", glyphs: set, hSegs: new Set(), mainY: midY + 0.27 * mainSize, mainSize });
+      }
     }
 
     if (!seeds.length) return empty;
@@ -2706,8 +2794,8 @@
     const mergeInto = (a, b) => {
       for (const g of b.glyphs) a.glyphs.add(g);
       for (const s of b.hSegs) a.hSegs.add(s);
-      // zachowaj główną linię bazową silniejszego ziarna (stackop / fraction > delim / mały radical)
-      const prio = { stackop: 4, fraction: 3, radical: 2, delim: 1 };
+      // zachowaj główną linię bazową silniejszego ziarna (cases / stackop / fraction > delim / mały radical)
+      const prio = { cases: 5, stackop: 4, fraction: 3, radical: 2, delim: 1 };
       if ((prio[b.kind] || 0) > (prio[a.kind] || 0) || (b.mainSize > a.mainSize * 1.15 && (prio[b.kind] || 0) >= (prio[a.kind] || 0))) {
         a.mainY = b.mainY;
         a.mainSize = b.mainSize;
@@ -2766,9 +2854,9 @@
           clChanged = false;
           for (const g of pool) {
             if (claimed.has(g) || !isFree(g)) continue;
-            // A) Znak na głównej linii bazowej klastra (albo wysoki nawias CMEX zaczynający się NAD nią)
+            // A) Znak na głównej linii bazowej klastra (albo wysoki nawias CMEX / składany kawałek / MnSymbol w tym samym pasie pionowym)
             const onMain = Math.abs(g.y - cl.mainY) <= cl.mainSize * 0.36;
-            const extMatch = isMathExtFont(g) && g.y >= cl.top - 6 && g.y <= cl.mainY - 1;
+            const extMatch = isMathDelimGlyph(g) && overlap1d(g.y - g.asc, g.y + g.desc, cl.top, cl.bottom) > 0 && g.y >= cl.top - 2 && g.y <= cl.bottom + 2;
             if (onMain || extMatch) {
               const gapR = g.x - cl.x1;
               const gapL = cl.x0 - g.x1;
@@ -2793,14 +2881,14 @@
               }
             }
             // B) Wykładnik / indeks lub dalszy ciąg na sub-linii tuż obok już przejętego znaku
-            if (!isMathExtFont(g) && g.x >= cl.x0 - cl.mainSize * 0.9 && g.x1 <= cl.x1 + cl.mainSize * 1.4 && g.y >= cl.top - 4 && g.y <= cl.bottom + 3) {
+            if (!isMathExtFont(g) && g.x >= cl.x0 - cl.mainSize * 0.9 && g.x1 <= cl.x1 + cl.mainSize * 1.8 && g.y >= cl.top - 6 * sc && g.y <= cl.bottom + 5 * sc) {
               for (const c of cl.glyphs) {
                 const sameSub = Math.abs(g.y - c.y) <= Math.min(g.size, c.size) * 0.25
                   && ((g.x >= c.x1 - 1 && g.x - c.x1 <= Math.max(g.size, c.size) * 0.85) || (c.x >= g.x1 - 1 && c.x - g.x1 <= Math.max(g.size, c.size) * 0.85));
-                const refSz = isMathExtFont(c) ? cl.mainSize : c.size;
-                const scriptOf = g.size <= refSz * 0.78 && g.u !== "√" && g.x >= c.x - 1 && g.x <= c.x1 + refSz * 0.75
-                  && (isMathExtFont(c)
-                    ? (g.y >= c.y - 6 && g.y <= cl.mainY)
+                const refSz = isMathDelimGlyph(c) ? cl.mainSize : c.size;
+                const scriptOf = g.size <= refSz * 0.78 && g.u !== "√" && g.x >= c.x - 1 && g.x <= c.x1 + refSz * 0.9
+                  && (isMathDelimGlyph(c)
+                    ? (g.y >= cl.top - 6 * sc && g.y <= cl.bottom + 4 * sc)
                     : (Math.abs(g.y - c.y) <= c.size * 0.72));
                 if (sameSub || scriptOf) {
                   cl.glyphs.add(g);

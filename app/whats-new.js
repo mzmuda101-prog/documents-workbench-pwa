@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.72",
+    pl: [
+      "Lepsza konwersja PDF z LaTeX-a (wykłady, slajdy) do Worda: kropki i przecinki nie wychodzą już jako ogromne znaki, które sklejały sąsiednie wiersze, a słowa z ligaturami („definicja”, „oficjalny”) nie gubią liter.",
+      "Wzory na slajdach z dużą czcionką: ułamki, pierwiastki i układy równań z klamrą rozpoznają się jako całe wzory, a symbole zbiorów ℕ, ℤ, ℚ, ℝ zostają w tekście jak w oryginale.",
+    ],
+    en: [
+      "Better conversion of LaTeX PDFs (lectures, slides) to Word: periods and commas no longer come out as huge characters that merged neighbouring lines, and words with ligatures (“definition”, “official”) keep all their letters.",
+      "Formulas on large-print slides: fractions, roots and brace-delimited systems of equations are recognised as whole formulas, and set symbols ℕ, ℤ, ℚ, ℝ stay in the text as in the original.",
+    ],
+  },
+  {
     v: "v1.01.71",
     pl: [
       "Porządki pod maską dla stabilności: moduły aplikacji reagują teraz na wspólne zdarzenia zamiast nadpisywać sobie nawzajem globalne funkcje, co zmniejsza ryzyko kolizji przy przełączaniu kart, zmianie języka i zamykaniu dokumentów.",

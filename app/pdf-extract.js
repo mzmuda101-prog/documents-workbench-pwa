@@ -480,15 +480,22 @@
           // Macierz tekst → strona: CTM × Tm × przesunięcie (tx, ty+rise).
           const base = mul(gs.ctm, tm);
           let emH = size * (fontMatrix[3] ? Math.abs(fontMatrix[3]) * 1000 : 1);
-          // Type3 (np. bitmapowe fonty LaTeX-a z dvips: macierz 0,00403) — skala macierzy nie mówi,
-          // ile ma „em”: tekst 30 pt wychodził jako 120 pt (spacje i wiersze z rozmiaru — „Wnaszym”).
-          // Bierzemy ten rozmiar, przy którym litery mają zwykłą szerokość (0,3–1 em), jak pdf.js.
+          // Type3 (np. bitmapowe fonty LaTeX-a z dvips/pdfTeX: macierz 0,00403) — wg specyfikacji PDF
+          // FontMatrix mapuje glif bezpośrednio na 1 em. Jeśli wysokość bbox * |fontMatrix[3]| ≈ 1 em
+          // (0,4–2,2), rozmiar to `size` dla KAŻDEGO znaku fontu (też wąskich kropek i przecinków, które
+          // wcześniej wpadały w 120 pt i sklejały sąsiednie wiersze w indeksy górne/dolne).
           if (font.isType3Font && fontMatrix[3] && Math.abs(Math.abs(fontMatrix[3]) - 0.001) > 1e-6) {
-            const advs = args[0].filter((g) => typeof g !== "number" && !g.isSpace && g.width > 0).map((g) => g.width * Math.abs(fontMatrix[0]) * size);
-            if (advs.length) {
-              const avg = advs.reduce((a, b) => a + b, 0) / advs.length;
-              const fits = (em) => avg / em >= 0.3 && avg / em <= 1;
-              if (!fits(emH) && fits(size)) emH = size;
+            const bb = font.bbox;
+            const bbEm = bb && bb.length === 4 ? Math.abs(bb[3] - bb[1]) * Math.abs(fontMatrix[3]) : 0;
+            if (bbEm >= 0.4 && bbEm <= 2.2) {
+              emH = size;
+            } else {
+              const advs = args[0].filter((g) => typeof g !== "number" && !g.isSpace && g.width > 0).map((g) => g.width * Math.abs(fontMatrix[0]) * size);
+              if (advs.length) {
+                const avg = advs.reduce((a, b) => a + b, 0) / advs.length;
+                const fits = (em) => avg / em >= 0.3 && avg / em <= 1;
+                if (!fits(emH) && fits(size)) emH = size;
+              }
             }
           }
           // Rozmiar na stronie = długość wektora osi Y tekstu.
@@ -513,9 +520,12 @@
             const p0 = apply(base, gx, ty + gs.rise);
             const p1 = apply(base, gx + adv * hs, ty + gs.rise);
             let u = g.unicode || "";
+            // Font tablicowy (dsrom / msbm / bbm — zbiory ℕ, ℤ, ℚ, ℝ, ℂ): zachowaj znak Unicode
+            // tablicowy w prozie zamiast zwykłego N/Z/Q/R/C.
+            if (u.length === 1 && BB_FONT_RE.test(desc.raw || "") && BB_MAP[u]) u = BB_MAP[u];
             // Font w kodowaniu T1 (LaTeX, „Cork”) bez własnej mapy znaków: pdf.js czyta polskie litery jak
-            // Latin-1 („Mo»emy”, „wi¦c”). Kandydat do zamiany — rozstrzyga sąsiedztwo liter (fixT1Polish).
-            const t1 = T1_PL[u] || null;
+            // Latin-1 („Mo»emy”, „wi¦c”) i ligatury jako kody 0x1B–0x1F („O\u001ccyna”).
+            const t1 = T1_PL[u] || T1_LIG[u] || null;
             // Znak o kodzie sterującym, ale WIDOCZNY: albo rysunek (szare tła etykiet malowane
             // tysiącami „\n” co 0,2 pt — formularz DC-85), albo litera z zepsutym kodem (ą/Ę
             // w tym samym PDF). Rozstrzyga pdf-layout po rozpoznaniu kształtu (glyphFixes):
@@ -703,18 +713,40 @@
     };
   }
 
-  // Kodowanie T1 (Cork) z LaTeX-a: polskie litery na miejscach znaków Latin-1.
+  // Symbole tablicowe (Blackboard Bold: dsrom, msbm, bbm) → prawdziwe znaki Unicode (ℕ, ℤ, ℚ, ℝ, ℂ…).
+  const BB_FONT_RE = /dsrom|msbm|bbm|bbold/i;
+  const BB_MAP = {
+    A: "𝔸", B: "𝔹", C: "ℂ", D: "𝔻", E: "𝔼", F: "𝔽", G: "𝔾", H: "ℍ", I: "𝕀", J: "𝕁", K: "𝕂", L: "𝕃", M: "𝕄",
+    N: "ℕ", O: "𝕆", P: "ℙ", Q: "ℚ", R: "ℝ", S: "𝕊", T: "𝕋", U: "𝕌", V: "𝕍", W: "𝕎", X: "𝕏", Y: "𝕐", Z: "ℤ",
+  };
+  // Kodowanie T1 (Cork) z LaTeX-a: polskie litery na miejscach Latin-1 oraz ligatury 0x1B–0x1F.
   const T1_PL = { "\u00a1": "ą", "\u00a2": "ć", "\u00a6": "ę", "\u00aa": "ł", "\u00ab": "ń", "\u00b1": "ś", "\u00b9": "ź", "\u00bb": "ż",
     "\u0081": "Ą", "\u0082": "Ć", "\u0086": "Ę", "\u008a": "Ł", "\u008b": "Ń", "\u0091": "Ś", "\u0099": "Ź", "\u009b": "Ż" };
+  const T1_LIG = { "\u001b": "ff", "\u001c": "fi", "\u001d": "fl", "\u001e": "ffi", "\u001f": "ffl" };
   // Zamiana tylko wewnątrz słowa (litera obok, ten sam font) — prawdziwy cudzysłów » czy znak ± stoi
-  // przy spacji albo cyfrze i zostaje bez zmian.
+  // przy spacji albo cyfrze i zostaje bez zmian. Ligatury 0x1B–0x1F tylko w foncie Type 3 / T1
+  // albo między literami, żeby nigdy nie tknąć grafiki kodów sterujących.
   function fixT1Polish(glyphs) {
     const isL = (g) => g && /\p{L}/u.test(g.u) && !g.t1;
+    const t1Fonts = new Set();
     for (let i = 0; i < glyphs.length; i++) {
       const g = glyphs[i];
-      if (!g.t1) continue;
+      if (!g.t1 || T1_LIG[g.u]) continue;
       const near = (k) => glyphs[k] && glyphs[k].fontRef === g.fontRef && Math.abs(glyphs[k].y - g.y) < g.size * 0.3 && (isL(glyphs[k]) || glyphs[k].t1);
-      if (near(i - 1) || near(i + 1)) g.u = g.t1;
+      if (near(i - 1) || near(i + 1)) {
+        g.u = g.t1;
+        t1Fonts.add(g.fontRef);
+      }
+    }
+    for (let i = 0; i < glyphs.length; i++) {
+      const g = glyphs[i];
+      if (!g.t1 || !T1_LIG[g.u]) continue;
+      const near = (k) => glyphs[k] && glyphs[k].fontRef === g.fontRef && Math.abs(glyphs[k].y - g.y) < g.size * 0.3 && isL(glyphs[k]);
+      const l = near(i - 1), r = near(i + 1);
+      if ((l && r) || ((l || r) && (g.font?.type3 || t1Fonts.has(g.fontRef)))) {
+        g.u = g.t1;
+        g.paint = null;
+      }
     }
     for (const g of glyphs) delete g.t1;
   }
