@@ -22,6 +22,11 @@
       pdfjsPromise = (async () => {
         await import(baseUrl("app/pdfjs-polyfills.js?v=" + encodeURIComponent(assetV()))); // łatki przed pdf.js
         const mod = await import(baseUrl(PDFJS_DIR + "pdf.min.mjs?v=" + encodeURIComponent(assetV())));
+        const win = /** @type {any} */ (window);
+        if (mod.PDFWorker && !win.__dwbPdfFakeWorkerDesc) {
+          const d = Object.getOwnPropertyDescriptor(mod.PDFWorker, "_setupFakeWorkerGlobal");
+          if (d?.get) win.__dwbPdfFakeWorkerDesc = d;
+        }
         // worker z łatkami dla starszego Safari (iPadOS 18) — app/pdfjs-worker.mjs
         mod.GlobalWorkerOptions.workerSrc = baseUrl("app/pdfjs-worker.mjs?v=" + encodeURIComponent(assetV()));
         return mod;
@@ -694,33 +699,55 @@
       const bytes = new Uint8Array(buf);
       if (mySeq !== loadSeq) return false;
 
-      const task = pdfjs.getDocument({
-        data: bytes.slice(), // kopia: pdf.js przenosi bufor do workera
-        isEvalSupported: false,
-        cMapUrl: baseUrl(PDFJS_DIR + "cmaps/"),
-        cMapPacked: true,
-        wasmUrl: baseUrl(PDFJS_DIR + "wasm/"),
-        enableXfa: false,
-        stopAtErrors: false,
-        verbosity: 0,
-      });
-      loadingTask = task;
-      let wrongPw = false;
-      task.onPassword = async (update) => {
-        setLoading(false);
-        const pw = await askPdfPassword(wrongPw);
-        wrongPw = true;
-        if (!pw) {
-          try { task.destroy(); } catch (_) {}
-          return;
-        }
-        setLoading(true, T("Otwieranie pliku PDF…", "Opening PDF file…"));
-        update(pw);
+      const openDoc = () => {
+        const task = pdfjs.getDocument({
+          data: bytes.slice(), // kopia: pdf.js przenosi bufor do workera
+          isEvalSupported: false,
+          cMapUrl: baseUrl(PDFJS_DIR + "cmaps/"),
+          cMapPacked: true,
+          wasmUrl: baseUrl(PDFJS_DIR + "wasm/"),
+          enableXfa: false,
+          stopAtErrors: false,
+          verbosity: 0,
+        });
+        loadingTask = task;
+        let wrongPw = false;
+        task.onPassword = async (update) => {
+          setLoading(false);
+          const pw = await askPdfPassword(wrongPw);
+          wrongPw = true;
+          if (!pw) {
+            try { task.destroy(); } catch (_) {}
+            return;
+          }
+          setLoading(true, T("Otwieranie pliku PDF…", "Opening PDF file…"));
+          update(pw);
+        };
+        return { task, promise: task.promise };
       };
 
-      const doc = await task.promise;
+      let opened = openDoc();
+      let doc;
+      try {
+        doc = await opened.promise;
+      } catch (wErr) {
+        if (mySeq === loadSeq && /Setting up fake worker failed|Failed to fetch dynamically imported module|Importing a module script failed/i.test(String(wErr?.message || wErr))) {
+          try { opened.task.destroy(); } catch (_) {}
+          const desc = /** @type {any} */ (window).__dwbPdfFakeWorkerDesc;
+          if (desc && pdfjs.PDFWorker) {
+            try { Object.defineProperty(pdfjs.PDFWorker, "_setupFakeWorkerGlobal", desc); } catch (_) {}
+          }
+          pdfjs.GlobalWorkerOptions.workerSrc = baseUrl("app/pdfjs-worker.mjs?v=" + encodeURIComponent(assetV()) + "&r=" + Date.now());
+          await new Promise((r) => setTimeout(r, 250));
+          if (mySeq !== loadSeq) return false;
+          opened = openDoc();
+          doc = await opened.promise;
+        } else {
+          throw wErr;
+        }
+      }
       if (mySeq !== loadSeq) {
-        try { task.destroy(); } catch (_) {}
+        try { opened.task.destroy(); } catch (_) {}
         return false;
       }
       pdfDoc = doc;

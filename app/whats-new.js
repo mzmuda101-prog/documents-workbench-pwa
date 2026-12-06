@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.81",
+    pl: [
+      "Niezawodniejsze otwieranie i konwersja PDF tuż po aktualizacji aplikacji: pliki startowe silnika PDF trafiają od razu do pamięci offline, tryb awaryjny workera działa poprawnie, a przy chwilowym błędzie sieci aplikacja sama ponawia próbę zamiast blokować PDF do odświeżenia karty.",
+    ],
+    en: [
+      "More reliable PDF opening and conversion right after an app update: PDF worker startup files are now cached immediately with the app shell, the fallback fake-worker path exports cleanly, and transient worker load errors automatically retry instead of getting stuck until reload.",
+    ],
+  },
+  {
     v: "v1.01.80",
     pl: [
       "Wszystko, co aplikacja potrafi wyświetlić w pliku Worda, da się teraz stworzyć od pustej kartki: doszedł edytor równań matematycznych (ułamki, pierwiastki, indeksy, granice, sumy, całki i macierze z podglądem na żywo; kliknięcie istniejącego równania otwiera je do poprawki).",

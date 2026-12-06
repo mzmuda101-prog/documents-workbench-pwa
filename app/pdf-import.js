@@ -24,6 +24,13 @@
         }
         await import(baseUrl("app/pdfjs-polyfills.js?v=" + encodeURIComponent(assetV()))); // łatki przed pdf.js
         const pdfjs = await import(baseUrl(PDFJS_DIR + "pdf.min.mjs?v=" + encodeURIComponent(assetV())));
+        // Zachowaj oryginalny getter _setupFakeWorkerGlobal, żeby po jednorazowym błędzie sieci/SW
+        // móc go odtruć zamiast zostawiać zatrutą sesję do odświeżenia strony.
+        const win = /** @type {any} */ (window);
+        if (pdfjs.PDFWorker && !win.__dwbPdfFakeWorkerDesc) {
+          const d = Object.getOwnPropertyDescriptor(pdfjs.PDFWorker, "_setupFakeWorkerGlobal");
+          if (d?.get) win.__dwbPdfFakeWorkerDesc = d;
+        }
         // worker z łatkami dla starszego Safari (iPadOS 18) — app/pdfjs-worker.mjs
         pdfjs.GlobalWorkerOptions.workerSrc = baseUrl("app/pdfjs-worker.mjs?v=" + encodeURIComponent(assetV()));
         return pdfjs;
@@ -816,27 +823,49 @@
     try {
       const pdfjs = await race(loadEngine());
       if (signal.cancelled) throw new window.DWPdf.CancelledError();
-      const data = new Uint8Array(await race(file.arrayBuffer()));
+      const rawData = new Uint8Array(await race(file.arrayBuffer()));
       setProgress(0.05, T("Otwieranie pliku…", "Opening the file…"));
-      loadingTask = pdfjs.getDocument({
-        data,
-        isEvalSupported: false,
-        fontExtraProperties: true,
-        cMapUrl: baseUrl(PDFJS_DIR + "cmaps/"),
-        cMapPacked: true,
-        wasmUrl: baseUrl(PDFJS_DIR + "wasm/"),
-        enableXfa: false,
-        stopAtErrors: false,
-        verbosity: 0,
-      });
-      let wrong = false;
-      loadingTask.onPassword = async (update) => {
-        setProgress(0.05, "");
-        const pw = await askPassword(wrong);
-        wrong = true;
-        update(pw);
+      const openDoc = () => {
+        const task = pdfjs.getDocument({
+          data: rawData.slice(), // kopia: pdf.js przenosi bufor do workera (potrzebne też przy ponowieniu)
+          isEvalSupported: false,
+          fontExtraProperties: true,
+          cMapUrl: baseUrl(PDFJS_DIR + "cmaps/"),
+          cMapPacked: true,
+          wasmUrl: baseUrl(PDFJS_DIR + "wasm/"),
+          enableXfa: false,
+          stopAtErrors: false,
+          verbosity: 0,
+        });
+        loadingTask = task;
+        let wrong = false;
+        task.onPassword = async (update) => {
+          setProgress(0.05, "");
+          const pw = await askPassword(wrong);
+          wrong = true;
+          update(pw);
+        };
+        return race(task.promise);
       };
-      const pdfDoc = await race(loadingTask.promise);
+      let pdfDoc;
+      try {
+        pdfDoc = await openDoc();
+      } catch (wErr) {
+        if (!signal.cancelled && /Setting up fake worker failed|Failed to fetch dynamically imported module|Importing a module script failed/i.test(String(wErr?.message || wErr))) {
+          try { loadingTask?.destroy(); } catch (_) {}
+          const desc = /** @type {any} */ (window).__dwbPdfFakeWorkerDesc;
+          if (desc && pdfjs.PDFWorker) {
+            try { Object.defineProperty(pdfjs.PDFWorker, "_setupFakeWorkerGlobal", desc); } catch (_) {}
+          }
+          // Nowy parametr adresu omija zatruty wpis w mapie modułów ES po wcześniejszym błędzie import()
+          pdfjs.GlobalWorkerOptions.workerSrc = baseUrl("app/pdfjs-worker.mjs?v=" + encodeURIComponent(assetV()) + "&r=" + Date.now());
+          await new Promise((r) => setTimeout(r, 250));
+          if (signal.cancelled) throw new window.DWPdf.CancelledError();
+          pdfDoc = await openDoc();
+        } else {
+          throw wErr;
+        }
+      }
       let title = "";
       try {
         const meta = await pdfDoc.getMetadata();
@@ -905,9 +934,10 @@
         return false;
       }
       const msg = String(e?.message || e);
+      const shortMsg = msg.replace(location.origin + "/", "/").slice(0, 140);
       if (e?.name === "InvalidPDFException" || /Invalid PDF/i.test(msg)) toast(T("To nie jest poprawny plik PDF (albo jest uszkodzony).", "This is not a valid PDF file (or it is damaged)."), "error");
       else if (e?.name === "PasswordException") toast(T("Nie udało się otworzyć PDF-a chronionego hasłem.", "Could not open the password-protected PDF."), "error");
-      else toast(T("Nie udało się przekonwertować PDF-a.", "Could not convert the PDF.") + " " + msg.slice(0, 120), "error");
+      else toast(T("Nie udało się przekonwertować PDF-a.", "Could not convert the PDF.") + " " + shortMsg, "error");
       if (typeof log === "function") log("PDF → DOCX: " + msg, "error");
       return false;
     } finally {

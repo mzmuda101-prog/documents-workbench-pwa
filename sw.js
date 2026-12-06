@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.01.80";
+const CACHE_VERSION = "v1.01.81";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -134,6 +134,9 @@ const SHELL_ASSETS = [
   `./app/pdf-ocr.js?v=${ASSET_V}`,
   `./app/photo-import.js?v=${ASSET_V}`,
   `./app/pdf-convert.js?v=${ASSET_V}`,
+  // lekkie łatki starszego Safari + wrapper workera pdf.js (~1,5 KB): w powłoce od pierwszej sekundy
+  `./app/pdfjs-polyfills.js?v=${ASSET_V}`,
+  `./app/pdfjs-worker.mjs?v=${ASSET_V}`,
 ];
 
 // Ciężkie biblioteki + film intro — osobny kubełek, dogrywany PO aktywacji (niżej).
@@ -144,9 +147,6 @@ const HEAVY_ASSETS = [
   // PDF → DOCX: silnik pdf.js (bez niego konwersja nie ruszy offline); wasm i cmapy — przy użyciu
   `./lib/pdfjs/pdf.min.mjs?v=${ASSET_V}`,
   `./lib/pdfjs/pdf.worker.min.mjs?v=${ASSET_V}`,
-  // łatki starszego Safari + worker, który je ładuje (adresy jak w app/pdfjs-worker.mjs)
-  `./app/pdfjs-polyfills.js?v=${ASSET_V}`,
-  `./app/pdfjs-worker.mjs?v=${ASSET_V}`,
 ];
 
 function isStaticAsset(url) {
@@ -341,7 +341,7 @@ self.addEventListener("fetch", (event) => {
           caches.open(cacheNameForUrl(reqUrl)).then((cache) => cache.put(request, copy)).catch(() => {});
         }
         return response;
-      }))
+      }).catch(() => caches.match(request, { ignoreSearch: true }).then((fb) => fb || Response.error())))
     );
     return;
   }
