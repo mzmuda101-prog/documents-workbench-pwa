@@ -75,12 +75,53 @@ const INLINE_LOCK_TAGS = [
   ["rPrChange", "lockTracked"],
   ["drawing", "lockObject"], ["pict", "lockObject"], ["object", "lockObject"],
   ["fldChar", "lockField"], ["fldSimple", "lockField"],
-  // model akapitu zna w:t / w:br / w:tab / w:softHyphen — zapis kasował twardy dywiz („e‑mail” → „email”)
-  ["noBreakHyphen", "lockSpecialChar"], ["ptab", "lockSpecialChar"],
+  // model akapitu zna w:t / w:br / w:tab / w:softHyphen / w:noBreakHyphen; ptab zostaje chroniony
+  ["ptab", "lockSpecialChar"],
 ];
-// Równanie (m:oMath) — inna przestrzeń nazw: podgląd czyta je jako zwykły tekst, więc akapit
-// zawsze wyglądał na zmieniony, a zapis przesuwał równanie na początek i dublował jego treść.
-const MATH_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math";
+// Równanie (m:oMath / m:oMathPara) jako wyspa w akapicie: bezpośrednie dzieci akapitu dostają
+// opakowanie <span class="dwb-math-island" data-cm data-cm-kind="math">, więc można pisać obok
+// wzoru i klikać wzór, żeby go edytować. Zagnieżdżone (np. w polu/hiperłączu) blokują akapit.
+function paragraphMathLock(xp) {
+  const om = Array.from(xp.getElementsByTagNameNS(MATH_NS, "oMath"));
+  const omp = Array.from(xp.getElementsByTagNameNS(MATH_NS, "oMathPara"));
+  if (!om.length && !omp.length) return null;
+  for (const el of omp) {
+    if (el.parentNode !== xp) return "lockObject";
+    const inner = Array.from(el.childNodes).filter((c) => c.nodeType === 1 && c.namespaceURI === MATH_NS && c.localName === "oMath");
+    if (inner.length !== 1) return "lockObject";
+  }
+  for (const el of om) {
+    const par = el.parentNode;
+    if (par !== xp && !(par?.namespaceURI === MATH_NS && par.localName === "oMathPara" && par.parentNode === xp)) return "lockObject";
+  }
+  return null;
+}
+
+function stampMathIslands(xp, el, nextKey) {
+  const mathParts = Array.from(xp.childNodes).filter((n) => n.nodeType === 1 && n.namespaceURI === MATH_NS && (n.localName === "oMath" || n.localName === "oMathPara"));
+  if (!mathParts.length) return null;
+  const mathEls = Array.from(el.querySelectorAll("math")).filter((m) => !m.parentElement?.closest("math"));
+  if (mathEls.length !== mathParts.length) return "lockObject";
+  mathParts.forEach((part, idx) => {
+    const m = mathEls[idx];
+    const key = nextKey();
+    docIslandXml.set(key, new XMLSerializer().serializeToString(part));
+    let wrap = m.parentElement?.classList?.contains("dwb-math-island") ? m.parentElement : null;
+    if (!wrap) {
+      wrap = document.createElement("span");
+      wrap.className = "dwb-math-island";
+      if (part.localName === "oMathPara") wrap.classList.add("is-display");
+      m.replaceWith(wrap);
+      wrap.appendChild(m);
+    }
+    wrap.dataset.cm = key;
+    wrap.dataset.cmKind = "math";
+    wrap.dataset.mathIdx = String(idx);
+    wrap.contentEditable = "false";
+    wrap.title = typeof t === "function" ? t("mathEditHint") : "";
+  });
+  return null;
+}
 // Linki (w:hyperlink) z samym tekstem są edytowalne — model akapitu je zachowuje
 // (docx-run-styles.js). Fragment tekstu GŁĘBIEJ niż akapit/link (np. w smartTag, customXml,
 // kontrolce) zapis akapitu by zgubił — taki akapit zostaje tylko do odczytu.
@@ -141,6 +182,25 @@ function previewInlineObjects(el) {
   return out;
 }
 
+function stampXrefIslands(xp, el, nextKey) {
+  const xfs = Array.from(xp.childNodes).filter((n) => typeof isXrefFldSimple === "function" && isXrefFldSimple(n));
+  if (!xfs.length) return null;
+  const anchors = Array.from(el.querySelectorAll("a.doc-xref"));
+  let at = 0;
+  for (const xf of xfs) {
+    const txt = ffText(xf);
+    while (at < anchors.length && (anchors[at].dataset.cm || (anchors[at].textContent || "") !== txt)) at++;
+    if (at >= anchors.length) return "lockField";
+    const a = anchors[at++];
+    const key = nextKey();
+    docIslandXml.set(key, new XMLSerializer().serializeToString(xf));
+    a.dataset.cm = key;
+    a.dataset.cmKind = "xref";
+    a.contentEditable = "false";
+  }
+  return null;
+}
+
 // Symbole (w:sym) jako wyspy: <span> ze znakiem w podglądzie dostaje XML fragmentu z pliku.
 // Kolejność i znaki muszą się zgadzać — inaczej akapit tylko do odczytu (bezpiecznie).
 function stampSymbolIslands(xp, el, nextKey) {
@@ -182,6 +242,7 @@ function modelDomRange(el, at) {
       pos += 1;
       continue;
     }
+    if (n.parentElement?.closest('[data-cm-kind="math"]')) continue;
     const len = n.data.length;
     if (at <= pos + len) { const r = document.createRange(); r.setStart(n, at - pos); r.collapse(true); return r; }
     pos += len;
@@ -196,7 +257,7 @@ function modelDomRange(el, at) {
 function stampCommentMarks(xp, el, nextKey, noteLabels = []) {
   const parts = paragraphXmlParts(xp);
   if (!parts.some((n) => n.localName !== "r" || isCommentReferenceRun(n) || isObjectRun(n))) return;
-  el.querySelectorAll('span[data-cm]:not([data-cm-kind="note"]):not([data-cm-kind="obj"]):not([data-cm-kind="sym"])').forEach((x) => x.remove());
+  el.querySelectorAll('span[data-cm]:not([data-cm-kind="note"]):not([data-cm-kind="obj"]):not([data-cm-kind="sym"]):not([data-cm-kind="math"]):not([data-cm-kind="xref"])').forEach((x) => x.remove());
   // rysunki w linii: wyspą jest sam obraz w podglądzie (usunięcie go usuwa go z pliku, jak w Wordzie),
   // o ile liczba się zgadza; inaczej pusty znacznik w miejscu fragmentu (rysunek zostaje w pliku)
   const inlineRuns = parts.filter((n) => isObjectRun(n) && isInlineObjectRun(n));
@@ -212,6 +273,8 @@ function stampCommentMarks(xp, el, nextKey, noteLabels = []) {
   // i zapis przenosił zakładkę za obraz (link do obrazu prowadził w złe miejsce).
   let afterObj = null; // { el: ostatni węzeł za obrazem, offset }
   parts.forEach((n) => {
+    if (n.namespaceURI === MATH_NS) return; // wyspa-równanie (stampMathIslands)
+    if (typeof isXrefFldSimple === "function" && isXrefFldSimple(n)) { offset += ffText(n).length; return; }
     if (n.localName === "sdt") { offset += ffText(ffKid(n, "sdtContent")).length; return; }
     if (noteRunKind(n)) { offset += noteLabels[noteAt++] || 0; return; }
     if (isSymRun(n)) { offset += symRunText(n).length; return; } // wyspa-symbol (stampSymbolIslands)
@@ -387,6 +450,7 @@ function paragraphNestedRunLock(xp) {
     if (REV_WRAP.has(parent.localName) && parent.parentNode === xp) continue; // śledzona zmiana — paragraphRevisionLock
     const sdt = parent.localName === "sdtContent" ? parent.parentNode : null;
     if (sdt && sdt.parentNode === xp && typeof formIslandSdt === "function" && formIslandSdt(sdt)) continue; // pole-wyspa
+    if (typeof isXrefFldSimple === "function" && isXrefFldSimple(parent) && parent.parentNode === xp) continue; // odsyłacz-wyspa
     return parent.localName === "hyperlink" ? "lockLink" : "lockField";
   }
   return null;
@@ -445,6 +509,11 @@ async function markLockedParagraphs(bytes) {
     await dwbNotes.prepare(bytes).catch((e) => log(`Przypisy: ${e.message || e}`, "error"));
     if (bytes !== originalFileBytes) return;
   }
+  // odsyłacze-pola (doc-links.js): opakowanie <a class="doc-xref"> PRZED stampXrefIslands
+  if (typeof paintDocLinks === "function") {
+    await paintDocLinks().catch(() => {});
+    if (bytes !== originalFileBytes) return;
+  }
   const previews = collectPreviewParagraphElements(host);
   const boxes = new Map(); // rodzic akapitu w pliku → numer „pojemnika”
   let commentKey = 0;
@@ -456,8 +525,13 @@ async function markLockedParagraphs(bytes) {
     el.dataset.box = boxes.get(xp.parentNode);
     // rysunki: wyspy, gdy się da (paragraphObjectLock) — wtedy blokują tylko inne powody
     const objLock = paragraphObjectLock(xp);
-    const hit = INLINE_LOCK_TAGS.find(([tag, why]) => (why !== "lockObject" || objLock) && xp.getElementsByTagNameNS(W_NS, tag).length);
-    const mathLock = xp.getElementsByTagNameNS(MATH_NS, "oMath").length || xp.getElementsByTagNameNS(MATH_NS, "oMathPara").length ? "lockObject" : null;
+    const hasLockedFldSimple = Array.from(xp.getElementsByTagNameNS(W_NS, "fldSimple")).some((fs) => !(fs.parentNode === xp && typeof isXrefFldSimple === "function" && isXrefFldSimple(fs)));
+    const hit = INLINE_LOCK_TAGS.find(([tag, why]) => {
+      if (why === "lockObject" && !objLock) return false;
+      if (tag === "fldSimple") return hasLockedFldSimple;
+      return xp.getElementsByTagNameNS(W_NS, tag).length;
+    });
+    const mathLock = paragraphMathLock(xp);
     let lock = formParagraphLock(xp) || hit?.[1] || paragraphRevisionLock(xp) || mathLock || paragraphSymbolLock(xp) || paragraphPageBreakLock(xp) || paragraphNestedRunLock(xp) || paragraphCommentLock(xp); // pole formularza Worda: docx-forms.js
     stampLinkTips(xp, el);
     if (!lock && !stampParagraphLinks(xp, el)) lock = "lockLink";
@@ -467,6 +541,8 @@ async function markLockedParagraphs(bytes) {
     }
     const hasRef = xp.getElementsByTagNameNS(W_NS, "footnoteReference").length || xp.getElementsByTagNameNS(W_NS, "endnoteReference").length;
     if (!lock && hasRef) lock = typeof dwbNotes !== "undefined" ? dwbNotes.stampRefs(xp, el, nextKey) : "lockNote";
+    if (!lock) lock = stampMathIslands(xp, el, nextKey);
+    if (!lock) lock = stampXrefIslands(xp, el, nextKey);
     if (!lock) lock = stampSymbolIslands(xp, el, nextKey);
     if (!lock) stampCommentMarks(xp, el, nextKey, hasRef ? dwbNotes.refLabelLengths(el) : []);
     if (!lock && !stampRevisionWraps(xp, el)) lock = "lockTracked";
@@ -1188,14 +1264,16 @@ function insertInternalCommentFragment(html, opts = {}) {
     mark.dataset.cm = key;
     delete mark.dataset.cmXml;
     mark.contentEditable = "false";
-    mark.className = "cm-mark";
+    if (mark.dataset.cmKind === "math") mark.classList.add("dwb-math-island");
+    else if (mark.dataset.cmKind === "xref") mark.classList.add("doc-xref");
+    else mark.className = "cm-mark";
     if (mark.dataset.cmKind === "ref") dwbClipComments.delete(mark.dataset.cmId);
   });
   const range = sel.getRangeAt(0);
   range.deleteContents();
   const last = template.content.lastChild;
   const notes = marks.flatMap((m) => [...(docIslandXml.get(m.dataset.cm) || "").matchAll(/<w:(footnote|endnote)Reference\b[^>]*\bw:id="(\d+)"/g)].map((x) => `${x[1]}:${x[2]}`));
-  const objects = marks.some((m) => /<w:(footnote|endnote)Reference\b|<w:drawing\b|<w:pict\b/.test(docIslandXml.get(m.dataset.cm) || ""));
+  const objects = marks.some((m) => /<w:(footnote|endnote)Reference\b|<w:drawing\b|<w:pict\b|<m:oMath/.test(docIslandXml.get(m.dataset.cm) || ""));
   range.insertNode(template.content);
   renumberCopiedComments(marks);
   notes.forEach((key) => dwbClipNotes.delete(key));
@@ -1486,7 +1564,7 @@ function insertLineBreakAtCaret(p) {
   tail.setStart(tn, at + 1);
   tail.setEnd(p, p.childNodes.length);
   const frag = tail.cloneContents();
-  const visibleAfter = (frag.textContent || "").length > 0 || !!frag.querySelector?.("img, svg, canvas, br:not([data-dwb-ph]), .docx-tab, [data-cm-kind='obj']");
+  const visibleAfter = (frag.textContent || "").length > 0 || !!frag.querySelector?.("img, svg, canvas, br:not([data-dwb-ph]), .docx-tab, [data-cm-kind='obj'], [data-cm-kind='math']");
   if (!visibleAfter && !frag.querySelector?.("br[data-dwb-ph]")) {
     const ph = document.createElement("br");
     ph.dataset.dwbPh = "1";
@@ -1697,7 +1775,7 @@ function getCaretModelOffset(p) {
   const pre = document.createRange();
   pre.selectNodeContents(p);
   pre.setEnd(sel.getRangeAt(0).startContainer, sel.getRangeAt(0).startOffset);
-  return offset + pre.cloneContents().querySelectorAll("br:not([data-dwb-ph])").length;
+  return offset + pre.cloneContents().querySelectorAll("br:not([data-dwb-ph]), [data-cm-kind='math']").length;
 }
 
 function placeCaret(el, offset) {
@@ -1833,7 +1911,36 @@ function removeIslandBeforeCaret(p, sel, e) {
   }
   if (prev?.nodeType !== 1) return;
   const isl = prev.getAttribute("contenteditable") === "false" ? prev : prev.closest?.('[contenteditable="false"]');
-  if (!isl || !p.contains(isl) || isl === p || !isl.matches(".ff-field")) return;
+  if (!isl || !p.contains(isl) || isl === p || !isl.matches(".ff-field, .dwb-math-island, .doc-xref")) return;
+  e.preventDefault();
+  const at = document.createRange();
+  at.setStartBefore(isl);
+  at.collapse(true);
+  isl.remove();
+  sel.removeAllRanges();
+  sel.addRange(at);
+  onInlineParagraphInput();
+}
+
+function removeIslandAfterCaret(p, sel, e) {
+  const r = sel.getRangeAt(0);
+  let n = r.startContainer;
+  let off = r.startOffset;
+  if (n.nodeType === 3) {
+    if (n.data.slice(off).replace(/\uFEFF/g, "")) return;
+    off = Array.prototype.indexOf.call(n.parentNode.childNodes, n) + 1;
+    n = n.parentNode;
+  }
+  let next = n.childNodes[off] || null;
+  for (let up = n; !next && up && up !== p; up = up.parentNode) next = up.nextSibling;
+  for (;;) {
+    while (next && next.nodeType === 3 && !next.data.replace(/\uFEFF/g, "")) next = next.nextSibling;
+    if (next?.nodeType === 1 && next.getAttribute("contenteditable") !== "false" && next.firstChild) { next = next.firstChild; continue; }
+    break;
+  }
+  if (next?.nodeType !== 1) return;
+  const isl = next.getAttribute("contenteditable") === "false" ? next : next.closest?.('[contenteditable="false"]');
+  if (!isl || !p.contains(isl) || isl === p || !isl.matches(".ff-field, .dwb-math-island, .doc-xref")) return;
   e.preventDefault();
   const at = document.createRange();
   at.setStartBefore(isl);
@@ -3004,6 +3111,11 @@ async function onDocCanvasKeydown(e) {
   }
   if (e.key === "Backspace") {
     await handleInlineBackspace(p, paraIndex, e);
+    return;
+  }
+  if (e.key === "Delete") {
+    const sel = window.getSelection();
+    if (sel?.rangeCount && sel.isCollapsed) removeIslandAfterCaret(p, sel, e);
     return;
   }
   if (e.key === "Tab") {

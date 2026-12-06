@@ -351,7 +351,7 @@ function tbSetSpFill(spPr, kind, el) { // kind: "fill" | "ln"
   composeOrderedChild(spPr, node, ORDER);
 }
 
-// Format całego pola (pasek karty): rozmiar, pogrubienie, wyrównanie, ramka, tło
+// Format całego pola (pasek karty): rozmiar, B/I/U, kolor tekstu, wyrównanie poziom/pion, ramka, tło
 function tbSetFormat(box, f) {
   const doc = box.txbx.ownerDocument;
   [box.txbx, box.vTxbx].filter(Boolean).forEach((tx) => {
@@ -369,22 +369,39 @@ function tbSetFormat(box, f) {
           tbSetRPrChild(doc, h, "b", f.bold ? {} : null);
           tbSetRPrChild(doc, h, "bCs", f.bold ? {} : null);
         }
+        if (f.italic != null) {
+          tbSetRPrChild(doc, h, "i", f.italic ? {} : null);
+          tbSetRPrChild(doc, h, "iCs", f.italic ? {} : null);
+        }
+        if (f.underline != null) {
+          tbSetRPrChild(doc, h, "u", f.underline ? { val: "single" } : null);
+        }
+        if (f.color !== undefined) {
+          const hex = /^[0-9A-F]{6}$/i.test(f.color || "") ? f.color.toUpperCase() : "";
+          tbSetRPrChild(doc, h, "color", hex ? { val: hex } : null);
+        }
       });
     });
   });
+  if (f.vAnchor && ["t", "ctr", "b"].includes(f.vAnchor)) {
+    const bodyPr = tbKid(box.wsp, TB_NS.wps, "bodyPr");
+    if (bodyPr) bodyPr.setAttribute("anchor", f.vAnchor);
+  }
   const spPr = tbKid(box.wsp, TB_NS.wps, "spPr");
-  if (spPr && f.border != null) {
-    tbSetSpFill(spPr, "ln", f.border ? '<a:ln w="9525"><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:miter lim="800000"/></a:ln>' : '<a:ln w="9525"><a:noFill/></a:ln>');
+  if (spPr && f.border !== undefined && f.border !== null) {
+    const bHex = typeof f.border === "string" && /^[0-9A-F]{6}$/i.test(f.border) ? f.border.toUpperCase() : f.border === true ? "000000" : "";
+    tbSetSpFill(spPr, "ln", bHex ? `<a:ln w="9525"><a:solidFill><a:srgbClr val="${bHex}"/></a:solidFill><a:miter lim="800000"/></a:ln>` : '<a:ln w="9525"><a:noFill/></a:ln>');
     if (box.vShape) {
-      box.vShape.setAttribute("stroked", f.border ? "t" : "f");
-      if (f.border) { box.vShape.setAttribute("strokecolor", "black"); box.vShape.setAttribute("strokeweight", ".75pt"); }
+      box.vShape.setAttribute("stroked", bHex ? "t" : "f");
+      if (bHex) { box.vShape.setAttribute("strokecolor", `#${bHex}`); box.vShape.setAttribute("strokeweight", ".75pt"); }
     }
   }
-  if (spPr && f.fill != null) {
-    tbSetSpFill(spPr, "fill", f.fill ? '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>' : "<a:noFill/>");
+  if (spPr && f.fill !== undefined && f.fill !== null) {
+    const fHex = typeof f.fill === "string" && /^[0-9A-F]{6}$/i.test(f.fill) ? f.fill.toUpperCase() : f.fill === true ? "FFFFFF" : "";
+    tbSetSpFill(spPr, "fill", fHex ? `<a:solidFill><a:srgbClr val="${fHex}"/></a:solidFill>` : "<a:noFill/>");
     if (box.vShape) {
-      box.vShape.setAttribute("filled", f.fill ? "t" : "f");
-      if (f.fill) box.vShape.setAttribute("fillcolor", "white");
+      box.vShape.setAttribute("filled", fHex ? "t" : "f");
+      if (fHex) box.vShape.setAttribute("fillcolor", `#${fHex}`);
     }
   }
 }
@@ -766,7 +783,43 @@ const dwbTextbox = (() => {
       const sz = runs.find((r) => r.sz)?.sz || b.paras.find((p) => p.markSz)?.markSz || 0;
       const first = sel?.el.querySelector(".dwb-tb-p span, .dwb-tb-p");
       const sizePt = sz ? sz / 2 : first ? Math.round(parseFloat(getComputedStyle(first).fontSize) * 0.75 * 2) / 2 : 11;
-      return { sizePt, bold: runs.length > 0 && runs.every((r) => r.b), jc: JC[b.paras[0]?.jc] || "left" };
+      return {
+        sizePt,
+        bold: runs.length > 0 && runs.every((r) => r.b),
+        italic: runs.length > 0 && runs.every((r) => r.i),
+        underline: runs.length > 0 && runs.every((r) => r.u),
+        color: runs.find((r) => r.color)?.color || "",
+        jc: JC[b.paras[0]?.jc] || "left",
+        vAnchor: b.vAnchor || "t",
+      };
+    }
+    let colorPop = null;
+    function hideColorPop() { colorPop?.remove(); colorPop = null; }
+    function openTbPalette(anchor, items, onPick) {
+      hideColorPop();
+      const pop = document.createElement("div");
+      pop.className = "compose-pop dwb-tb-pal";
+      pop.setAttribute("role", "menu");
+      const grid = document.createElement("div");
+      grid.className = "color-grid";
+      items.forEach(([val, cssHex, label, isNone]) => {
+        const sw = document.createElement("button");
+        sw.type = "button";
+        sw.className = `color-swatch${isNone ? " is-none" : ""}`;
+        sw.style.setProperty("--sw", `#${cssHex}`);
+        sw.dataset.val = String(val);
+        sw.setAttribute("aria-label", label);
+        sw.title = label;
+        sw.addEventListener("mousedown", (e) => e.preventDefault());
+        sw.addEventListener("click", () => { hideColorPop(); onPick(val); });
+        grid.appendChild(sw);
+      });
+      pop.appendChild(grid);
+      document.body.appendChild(pop);
+      const r = anchor.getBoundingClientRect();
+      pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8))}px`;
+      pop.style.top = `${Math.min(window.innerHeight - pop.offsetHeight - 8, r.bottom + 6)}px`;
+      colorPop = pop;
     }
     function showCard() {
       hideCard();
@@ -778,6 +831,7 @@ const dwbTextbox = (() => {
       el.setAttribute("role", "toolbar");
       el.setAttribute("aria-label", t("textboxTools"));
       const btn = (cls, key, html, on) => `<button type="button" class="tb-btn ${cls}" data-key="${key}"${on != null ? ` aria-pressed="${on}"` : ""}>${html}</button>`;
+      const vaIcons = { t: '<path d="M5 4h14M12 8v10M9 11l3-3 3 3"/>', ctr: '<path d="M5 12h14M12 4v5M12 20v-5"/>', b: '<path d="M5 20h14M12 6v10M9 13l3 3 3-3"/>' };
       el.innerHTML = [
         btn("tbc-edit", "textboxEdit", ICON('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>')),
         '<span class="tb-sep" aria-hidden="true"></span>',
@@ -785,11 +839,16 @@ const dwbTextbox = (() => {
         `<span class="tbc-size" aria-live="polite">${String(fmt.sizePt).replace(".", ",")}</span>`,
         btn("tbc-bigger", "textboxBigger", '<span class="tbc-a tbc-a-big">A</span><span class="tbc-pm">+</span>'),
         btn(`tbc-bold${fmt.bold ? " is-on" : ""}`, "textboxBold", "<b>B</b>", fmt.bold),
+        btn(`tbc-italic${fmt.italic ? " is-on" : ""}`, "textboxItalic", "<i>I</i>", fmt.italic),
+        btn(`tbc-underline${fmt.underline ? " is-on" : ""}`, "textboxUnderline", "<u>U</u>", fmt.underline),
+        btn("tbc-color", "textboxTextColor", `<span style="border-bottom:2px solid ${fmt.color ? `#${fmt.color}` : "currentColor"};font-weight:700;line-height:1">A</span>`),
         '<span class="tb-sep" aria-hidden="true"></span>',
         ...["left", "center", "right"].map((a) => btn(`tbc-align${fmt.jc === a ? " is-on" : ""}`, `textboxAlign_${a}`, ICON(ALIGN_ICONS[a]), fmt.jc === a).replace("<button", `<button data-align="${a}"`)),
+        btn("tbc-valign", "textboxVAlign", ICON(vaIcons[fmt.vAnchor] || vaIcons.t)),
         '<span class="tb-sep" aria-hidden="true"></span>',
         btn(`tbc-border${b.line ? " is-on" : ""}`, "textboxBorder", ICON('<rect x="4" y="4" width="16" height="16" rx="1"/>'), !!b.line),
         btn(`tbc-fill${b.fill ? " is-on" : ""}`, "textboxFill", ICON('<rect x="4" y="4" width="16" height="16" rx="1" fill="currentColor" fill-opacity=".25"/>'), !!b.fill),
+        btn("tbc-palette", "textboxColors", ICON('<circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.2" fill="currentColor"/><circle cx="14" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="14" r="1.2" fill="currentColor"/>')),
         '<span class="tb-sep" aria-hidden="true"></span>',
         btn("tbc-copy", "textboxCopy", ICON('<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>')),
         btn("tbc-dup", "textboxDuplicate", ICON('<rect x="3" y="3" width="13" height="13" rx="2"/><path d="M8 21h11a2 2 0 0 0 2-2V8"/><path d="M9.5 9.5h0M12 7v5M9.5 9.5h5"/>')),
@@ -815,13 +874,57 @@ const dwbTextbox = (() => {
         if (bt.classList.contains("tbc-copy")) { copyBox(target); return; }
         if (bt.classList.contains("tbc-dup")) { duplicateBox(target); return; }
         if (bt.classList.contains("tbc-paste")) { pasteNear(target); return; }
+        if (bt.classList.contains("tbc-color")) {
+          openTbPalette(bt, [["", "111827", t("paraBorderAutoColor"), true], ["000000", "000000", "#000000"], ["1F5FBF", "1F5FBF", "#1F5FBF"], ["C00000", "C00000", "#C00000"], ["38761D", "38761D", "#38761D"], ["7F7F7F", "7F7F7F", "#7F7F7F"], ["FFFFFF", "FFFFFF", "#FFFFFF"]], (v) => formatBox(target, { color: v }));
+          return;
+        }
+        if (bt.classList.contains("tbc-palette")) {
+          hideColorPop();
+          const pop = document.createElement("div");
+          pop.className = "compose-pop dwb-tb-pal";
+          pop.setAttribute("role", "menu");
+          const addRow = (titleKey, items, onPick) => {
+            const cap = document.createElement("div");
+            cap.className = "compose-subcap";
+            cap.textContent = t(titleKey);
+            pop.appendChild(cap);
+            const grid = document.createElement("div");
+            grid.className = "color-grid";
+            items.forEach(([val, cssHex, label, isNone]) => {
+              const sw = document.createElement("button");
+              sw.type = "button";
+              sw.className = `color-swatch${isNone ? " is-none" : ""}`;
+              sw.style.setProperty("--sw", `#${cssHex}`);
+              sw.dataset.val = String(val);
+              sw.setAttribute("aria-label", label);
+              sw.title = label;
+              sw.addEventListener("mousedown", (e) => e.preventDefault());
+              sw.addEventListener("click", () => { hideColorPop(); onPick(val); });
+              grid.appendChild(sw);
+            });
+            pop.appendChild(grid);
+          };
+          addRow("paraBorderColorLabel", [[false, "FFFFFF", t("paraBorderPresetNone"), true], ["000000", "000000", "#000000"], ["1F5FBF", "1F5FBF", "#1F5FBF"], ["C00000", "C00000", "#C00000"], ["38761D", "38761D", "#38761D"], ["BF8F00", "BF8F00", "#BF8F00"], ["7F7F7F", "7F7F7F", "#7F7F7F"]], (v) => formatBox(target, { border: v }));
+          addRow("textboxFillColor", [[false, "FFFFFF", t("paraShadingNone"), true], ["FFFFFF", "FFFFFF", "#FFFFFF"], ["EEF3FB", "EEF3FB", "#EEF3FB"], ["F3F4F6", "F3F4F6", "#F3F4F6"], ["FEF3C7", "FEF3C7", "#FEF3C7"], ["ECFDF5", "ECFDF5", "#ECFDF5"], ["FEE2E2", "FEE2E2", "#FEE2E2"]], (v) => formatBox(target, { fill: v }));
+          document.body.appendChild(pop);
+          const r = bt.getBoundingClientRect();
+          pop.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8))}px`;
+          pop.style.top = `${Math.min(window.innerHeight - pop.offsetHeight - 8, r.bottom + 6)}px`;
+          colorPop = pop;
+          return;
+        }
         const f = {};
         if (bt.classList.contains("tbc-smaller") || bt.classList.contains("tbc-bigger")) {
           const sizes = typeof WORD_FONT_SIZES !== "undefined" ? WORD_FONT_SIZES : [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72];
           const cur = boxFormat(target.__tb).sizePt;
           f.sizePt = bt.classList.contains("tbc-bigger") ? sizes.find((s) => s > cur + 0.01) || cur + 2 : [...sizes].reverse().find((s) => s < cur - 0.01) || Math.max(1, cur - 1);
         } else if (bt.classList.contains("tbc-bold")) f.bold = !boxFormat(target.__tb).bold;
-        else if (bt.dataset.align) f.jc = bt.dataset.align === "left" ? "left" : bt.dataset.align;
+        else if (bt.classList.contains("tbc-italic")) f.italic = !boxFormat(target.__tb).italic;
+        else if (bt.classList.contains("tbc-underline")) f.underline = !boxFormat(target.__tb).underline;
+        else if (bt.classList.contains("tbc-valign")) {
+          const seq = ["t", "ctr", "b"];
+          f.vAnchor = seq[(seq.indexOf(boxFormat(target.__tb).vAnchor) + 1) % seq.length];
+        } else if (bt.dataset.align) f.jc = bt.dataset.align === "left" ? "left" : bt.dataset.align;
         else if (bt.classList.contains("tbc-border")) f.border = !target.__tb.line;
         else if (bt.classList.contains("tbc-fill")) f.fill = !target.__tb.fill;
         formatBox(target, f);
@@ -830,7 +933,7 @@ const dwbTextbox = (() => {
       card = el;
       placeCard();
     }
-    function hideCard() { card?.remove(); card = null; }
+    function hideCard() { hideColorPop(); card?.remove(); card = null; }
     function placeCard() {
       if (!card || !sel) return;
       const vv = window.visualViewport;

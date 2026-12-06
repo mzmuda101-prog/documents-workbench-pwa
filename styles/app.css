@@ -5090,3 +5090,122 @@ html.is-mobile body.is-pdf-view .doc-canvas { background: transparent !important
   }
   .pdfv-print-page:last-child { page-break-after: auto; break-after: auto; }
 }
+
+/* ── Równania OMML, ramka/cieniowanie akapitu, odsyłacze, paginacja ────────── */
+.dwb-math-island {
+  display: inline-block;
+  border-radius: 4px;
+  padding: 0 2px;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+.dwb-math-island.is-display {
+  display: block;
+  text-align: center;
+  margin: 4px 0;
+}
+.docx-editable-p .dwb-math-island { cursor: pointer; }
+@media (hover: hover) and (pointer: fine) {
+  .docx-editable-p .dwb-math-island:hover {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+}
+@media print {
+  .dwb-math-island { background: none !important; box-shadow: none !important; padding: 0; }
+}
+
+.compose-subcap {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-top: 2px;
+}
+.lf-page-checks {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+.compose-pop-math { width: min(440px, calc(100vw - 16px)); }
+.math-preview {
+  min-height: 54px;
+  max-height: 140px;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 18px;
+}
+.math-preview math { font-family: "Cambria Math", "STIX Two Math", math; }
+.math-preview-empty { font-size: 12px; color: var(--muted); }
+.math-tpl-row, .math-sym-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.math-tpl-btn, .math-sym-btn {
+  min-width: 34px;
+  min-height: 30px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 120ms ease-out, background 120ms ease, border-color 120ms ease;
+}
+.math-sym-btn { min-width: 28px; padding: 2px 6px; font-size: 14px; }
+@media (hover: hover) and (pointer: fine) {
+  .math-tpl-btn:hover, .math-sym-btn:hover { background: var(--accent-light); border-color: var(--accent); }
+}
+.math-tpl-btn:active, .math-sym-btn:active { transform: scale(0.97); }
+.math-tpl-btn:focus-visible, .math-sym-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.math-input {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.compose-pop-pborder { width: min(380px, calc(100vw - 16px)); }
+.pb-sides { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.pb-preview-wrap {
+  padding: 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.pb-preview {
+  font-size: 13px;
+  color: var(--ink);
+  line-height: 1.4;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.compose-pop-xref { width: min(380px, calc(100vw - 16px)); }
+.xr-target { width: 100%; min-height: 96px; }
+
+.compose-pop-notesnum { width: min(400px, calc(100vw - 16px)); }
+.compose-pop-ffield { width: min(360px, calc(100vw - 16px)); }
+.symbol-pick button.symbol-badge { font-size: 10px; font-weight: 600; letter-spacing: 0.02em; }
+.dwb-tb-pal { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; z-index: 95; }
+
+@media (pointer: coarse) {
+  .math-input, .pb-space, .xr-target, .pb-style, .pb-sz, .xr-type, .xr-as,
+  .ff-kind, .ff-label, .ff-lock, .nn-f-fmt, .nn-e-fmt, .nn-f-start, .nn-e-start, .nn-f-rest, .nn-e-rest, .nn-scope { font-size: 16px; }
+  .math-tpl-btn, .math-sym-btn { min-height: 36px; min-width: 36px; }
+}

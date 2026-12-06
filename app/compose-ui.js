@@ -320,7 +320,7 @@ const composeUi = (() => {
   }
 
   // ── pola formularza ───────────────────────────────────────────────────────
-  async function insertFormField(kind, options) {
+  async function insertFormField(kind, options, extra = {}) {
     const p = caretParagraph();
     if (!p) return;
     const index = resolveParaIndex(p);
@@ -328,35 +328,75 @@ const composeUi = (() => {
     const sel = window.getSelection();
     const range = sel.getRangeAt(0);
     const offset = textOffset(p, range.startContainer, range.startOffset);
-    await runFileEdit({ op: "formInsert", index, offset, kind, options, lang: currentLang }, { paraIndex: index, offset: offset + 1 });
+    await runFileEdit({ op: "formInsert", index, offset, kind, options, ...extra, lang: currentLang }, { paraIndex: index, offset: offset + 1 });
+  }
+
+  function openFormFieldDialog(anchor, initialKind = "text") {
+    const p = caretParagraph();
+    if (!p) return;
+    openPop(anchor || insertBtn, (el) => {
+      el.classList.add("compose-pop-form", "compose-pop-ffield");
+      el.setAttribute("role", "dialog");
+      el.setAttribute("aria-label", t("formCustomTitle"));
+      el.innerHTML = `<div class="compose-cap"></div>
+        <label class="compose-field"><span data-k="formFieldType"></span><select class="ff-kind"></select></label>
+        <label class="compose-field"><span data-k="formFieldLabel"></span><input type="text" class="ff-label" autocomplete="off" data-autofocus="1"></label>
+        <label class="compose-field ff-opts-wrap" hidden><span data-k="formListOptions"></span><textarea class="lf-options" rows="4"></textarea></label>
+        <label class="compose-check ff-multi-wrap" hidden><input type="checkbox" class="ff-multi"><span data-k="formFieldMulti"></span></label>
+        <label class="compose-check ff-checked-wrap" hidden><input type="checkbox" class="ff-checked"><span data-k="formFieldChecked"></span></label>
+        <label class="compose-field"><span data-k="formFieldLock"></span><select class="ff-lock"></select></label>
+        <div class="compose-actions"><span class="compose-actions-gap"></span><button type="button" class="btn lf-cancel"></button><button type="button" class="btn primary lf-ok"></button></div>`;
+      el.querySelector(".compose-cap").textContent = t("formCustomTitle");
+      el.querySelectorAll("[data-k]").forEach((s) => { s.textContent = t(s.dataset.k); });
+      const $ = (c) => el.querySelector(c);
+      const kindSel = $(".ff-kind");
+      [
+        ["text", "formInsertText"],
+        ["dropdown", "formInsertList"],
+        ["comboBox", "formInsertCombo"],
+        ["date", "formInsertDate"],
+        ["checkbox", "formInsertCheck"],
+      ].forEach(([v, k]) => kindSel.appendChild(new Option(t(k), v)));
+      kindSel.value = initialKind;
+      const lockSel = $(".ff-lock");
+      [["", "formLockNone"], ["sdtLocked", "formLockDelete"], ["sdtContentLocked", "formLockAll"]].forEach(([v, k]) => lockSel.appendChild(new Option(t(k), v)));
+      $(".ff-label").placeholder = t("formFieldLabelPh");
+      const ta = $(".lf-options");
+      ta.placeholder = t("formListPlaceholder");
+      const syncKind = () => {
+        const k = kindSel.value;
+        $(".ff-opts-wrap").hidden = k !== "dropdown" && k !== "comboBox";
+        $(".ff-multi-wrap").hidden = k !== "text";
+        $(".ff-checked-wrap").hidden = k !== "checkbox";
+      };
+      kindSel.addEventListener("change", syncKind);
+      syncKind();
+      $(".lf-cancel").textContent = t("linkCancel");
+      $(".lf-cancel").addEventListener("click", () => closePop());
+      const ok = $(".lf-ok");
+      ok.textContent = t("formInsertBtn");
+      ok.addEventListener("click", () => {
+        const kind = kindSel.value;
+        let options;
+        if (kind === "dropdown" || kind === "comboBox") {
+          options = ta.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+          if (!options.length) { toast(t("formListEmpty"), "info"); ta.focus(); return; }
+        }
+        const extra = {};
+        const lbl = $(".ff-label").value.trim();
+        if (lbl) extra.label = lbl;
+        if (kind === "text" && $(".ff-multi").checked) extra.multiLine = true;
+        if (kind === "checkbox" && $(".ff-checked").checked) extra.checked = true;
+        if (lockSel.value) extra.lock = lockSel.value;
+        closePop();
+        restoreDocCaret();
+        insertFormField(kind, options, extra);
+      });
+    });
   }
 
   function openListFieldForm() {
-    const p = caretParagraph();
-    if (!p) return;
-    openPop(insertBtn, (el) => {
-      el.classList.add("compose-pop-form");
-      el.setAttribute("role", "dialog");
-      el.setAttribute("aria-label", t("formInsertList"));
-      el.innerHTML = `<div class="compose-cap"></div>
-        <label class="compose-field"><span></span><textarea class="lf-options" rows="5" data-autofocus="1"></textarea></label>
-        <div class="compose-actions"><span class="compose-actions-gap"></span><button type="button" class="btn lf-cancel"></button><button type="button" class="btn primary lf-ok"></button></div>`;
-      el.querySelector(".compose-cap").textContent = t("formInsertList");
-      el.querySelector(".compose-field span").textContent = t("formListOptions");
-      const ta = el.querySelector(".lf-options");
-      ta.placeholder = t("formListPlaceholder");
-      el.querySelector(".lf-cancel").textContent = t("linkCancel");
-      el.querySelector(".lf-cancel").addEventListener("click", () => closePop());
-      const ok = el.querySelector(".lf-ok");
-      ok.textContent = t("formInsertBtn");
-      ok.addEventListener("click", () => {
-        const options = ta.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-        if (!options.length) { toast(t("formListEmpty"), "info"); ta.focus(); return; }
-        closePop();
-        restoreDocCaret();
-        insertFormField("dropdown", options);
-      });
-    });
+    openFormFieldDialog(insertBtn, "dropdown");
   }
 
   async function insertPageBreak() {
@@ -401,7 +441,24 @@ const composeUi = (() => {
     const p = caretParagraph();
     if (!p) return;
     asUndoStep("undoOpInsert", () => {
-      if (!document.execCommand("insertText", false, text)) insertTextAtCaret(text);
+      if (text === "\u00a0") {
+        // W contenteditable Chromium zamienia końcowy \u00A0 w zwykłą spację przy pisaniu kolejnej litery;
+        // osobny <span> izoluje węzeł tekstowy, a odczyt fragmentów scala go z sąsiednim tekstem.
+        const sel = window.getSelection();
+        if (sel?.rangeCount) {
+          const r = sel.getRangeAt(0);
+          r.deleteContents();
+          const sp = document.createElement("span");
+          sp.textContent = "\u00a0";
+          r.insertNode(sp);
+          r.setStartAfter(sp);
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+      } else if (/[\u00ad\u2011]/.test(text) || !document.execCommand("insertText", false, text)) {
+        insertTextAtCaret(text);
+      }
     });
     onInlineParagraphInput();
   }
@@ -588,6 +645,11 @@ const composeUi = (() => {
       onPick: () => openBookmarkForm(insertBtn),
     });
     popItem(el, {
+      label: t("insertXref"), desc: t("insertXrefDesc"),
+      icon: ICON('<path d="M7 7h10v10"/><path d="M7 17 17 7"/><path d="M4 20h6"/>'),
+      onPick: () => openXrefForm(insertBtn),
+    });
+    popItem(el, {
       label: t("insertComment"), desc: t("insertCommentDesc"), kbd: "Ctrl/⌘+Alt+M",
       icon: ICON('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/>'),
       onPick: () => openCommentForm(insertBtn),
@@ -603,6 +665,11 @@ const composeUi = (() => {
       onPick: () => insertNote("endnote"),
     });
     popItem(el, {
+      label: t("notesNumMenu"), desc: t("notesNumDesc"),
+      icon: ICON('<path d="M4 6h11M4 12h11M4 18h11"/><path d="M18 5v6M17 15h3"/>'),
+      onPick: () => openNotesNumberingForm(insertBtn),
+    });
+    popItem(el, {
       label: t("insertDate"), desc: todayText(),
       icon: ICON('<rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/>'),
       onPick: () => insertText(todayText()),
@@ -611,6 +678,11 @@ const composeUi = (() => {
       label: t("insertSymbol"), desc: t("insertSymbolDesc"),
       icon: ICON('<path d="M15 4.5a4.5 4.5 0 0 0-6 0 3 3 0 0 0 1 4.6l3 1.4a3 3 0 0 1 1 4.6 4.5 4.5 0 0 1-6 0"/><path d="M9 9.5a3 3 0 0 0-1 4.6l3 1.4a3 3 0 0 1 1 4.6 4.5 4.5 0 0 1-6 0" opacity=".55"/>'),
       onPick: () => openPop(insertBtn, buildSymbolPicker),
+    });
+    popItem(el, {
+      label: t("insertMath"), desc: t("insertMathDesc"),
+      icon: ICON('<path d="M4 17l5-5-5-5"/><path d="M12 19h8"/><path d="M13 6h6l-4 7h5"/>'),
+      onPick: () => openMathForm(insertBtn),
     });
     popCap(el, t("insertGroupDoc"));
     popItem(el, {
@@ -713,6 +785,7 @@ const composeUi = (() => {
   }
 
   function buildInsertMoreGroups(el) {
+    const menuAnchor = pop?.anchor || insertBtn;
     popCap(el, t("insertGroupForm"));
     const grid = document.createElement("div");
     grid.className = "compose-grid2";
@@ -732,6 +805,11 @@ const composeUi = (() => {
       grid.appendChild(b);
     });
     el.appendChild(grid);
+    popItem(el, {
+      label: t("formCustomMore"), desc: t("formCustomDesc"),
+      icon: ICON('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h10M7 13h6"/>'),
+      onPick: () => openFormFieldDialog(menuAnchor, "text"),
+    });
   }
 
   function buildAlignMenu(el) {
@@ -1417,6 +1495,7 @@ const composeUi = (() => {
   // Siatka rozmiaru jak w Wordzie: najechanie podświetla, klik/tap wstawia. Klawiatura: strzałki + Enter.
   const PICK_MAX = 8;
   function buildTablePicker(el) {
+    const pickerAnchor = pop?.anchor || insertBtn;
     el.classList.add("compose-pop-table");
     popCap(el, t("insertTable"));
     const grid = document.createElement("div");
@@ -1456,10 +1535,46 @@ const composeUi = (() => {
     }, true);
     el.appendChild(grid);
     el.appendChild(label);
+    const customBtn = popItem(el, {
+      label: t("tableCustomSize"),
+      desc: t("tableCustomSizeDesc"),
+      icon: ICON('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16M3 10h18"/>'),
+      onPick: () => openCustomTableForm(pickerAnchor),
+    });
+    customBtn.dataset.tblCustom = "1";
     mark(0, 0);
     // klawiatura: fokus od razu w siatce; dotyk: bez podświetlonego „1 × 1” przed wyborem
     const first = grid.querySelector("button");
     if (first && !window.matchMedia?.("(pointer: coarse)").matches) first.dataset.autofocus = "1";
+  }
+
+  function openCustomTableForm(anchor) {
+    openPop(anchor || insertBtn, (el) => {
+      el.classList.add("compose-pop-form");
+      el.setAttribute("role", "dialog");
+      el.setAttribute("aria-label", t("tableCustomSize"));
+      el.innerHTML = `<div class="compose-cap"></div>
+        <div class="mf-grid">
+          <label class="compose-field"><span data-k="tableColsLabel"></span><input type="number" class="tc-cols" min="1" max="20" value="4" inputmode="numeric" data-autofocus="1"></label>
+          <label class="compose-field"><span data-k="tableRowsLabel"></span><input type="number" class="tc-rows" min="1" max="50" value="10" inputmode="numeric"></label>
+        </div>
+        <div class="compose-actions"><span class="compose-actions-gap"></span><button type="button" class="btn tc-cancel"></button><button type="button" class="btn primary tc-ok"></button></div>`;
+      el.querySelector(".compose-cap").textContent = t("tableCustomSize");
+      el.querySelectorAll("[data-k]").forEach((s) => { s.textContent = t(s.dataset.k); });
+      el.querySelector(".tc-cancel").textContent = t("linkCancel");
+      el.querySelector(".tc-cancel").addEventListener("click", () => closePop());
+      const ok = el.querySelector(".tc-ok");
+      ok.textContent = t("formInsertBtn");
+      const submit = () => {
+        const cols = Math.max(1, Math.min(20, parseInt(el.querySelector(".tc-cols").value, 10) || 1));
+        const rows = Math.max(1, Math.min(50, parseInt(el.querySelector(".tc-rows").value, 10) || 1));
+        closePop();
+        restoreDocCaret();
+        insertTable(rows, cols);
+      };
+      ok.addEventListener("click", submit);
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.closest("input")) { e.preventDefault(); submit(); } });
+    });
   }
 
   // ── Wstaw → Symbol (jak w Wordzie): najczęstsze znaki, u góry ostatnio używane ─────────
@@ -1488,7 +1603,16 @@ const composeUi = (() => {
   ];
   const GREEK = "α alfa alpha|β beta beta|γ gamma gamma|δ delta delta|ε epsilon epsilon|ζ dzeta zeta|η eta eta|θ theta theta|ι jota iota|κ kappa kappa|λ lambda lambda|μ mi mu|ν ni nu|ξ ksi xi|ο omikron omicron|π pi pi|ρ ro rho|σ sigma sigma|τ tau tau|υ ypsilon upsilon|φ fi phi|χ chi chi|ψ psi psi|ω omega omega|Γ Gamma Gamma|Δ Delta Delta|Θ Theta Theta|Λ Lambda Lambda|Ξ Ksi Xi|Π Pi Pi|Σ Sigma Sigma|Φ Fi Phi|Ψ Psi Psi|Ω Omega Omega";
   const SYMBOLS_GREEK = GREEK.split("|").map((x) => x.split(" "));
-  const SYMBOL_SETS = [["general", SYMBOLS_GENERAL], ["math", SYMBOLS_MATH], ["greek", SYMBOLS_GREEK]];
+  const SYMBOLS_SPECIAL = [
+    ["\u00a0", "twarda spacja (niełamliwa)", "non-breaking space", "NBSP"],
+    ["\u00ad", "miękki dywiz (podział wyrazu)", "soft hyphen", "SHY"],
+    ["\u2011", "niełamliwy łącznik", "non-breaking hyphen", "‑"],
+    ["–", "półpauza", "en dash"], ["—", "pauza", "em dash"], ["…", "wielokropek", "ellipsis"],
+    ["„", "cudzysłów otwierający", "low double quote"], ["”", "cudzysłów zamykający", "right double quote"],
+    ["’", "apostrof", "apostrophe"], ["«", "cudzysłów francuski otwierający", "left guillemet"],
+    ["»", "cudzysłów francuski zamykający", "right guillemet"], ["§", "paragraf", "section"],
+  ];
+  const SYMBOL_SETS = [["general", SYMBOLS_GENERAL], ["special", SYMBOLS_SPECIAL], ["math", SYMBOLS_MATH], ["greek", SYMBOLS_GREEK]];
   const SYMBOLS = SYMBOL_SETS.flatMap((x) => x[1]);
   const SYMBOL_RECENT_KEY = "dwb.symbolsRecent";
   function recentSymbols() { try { return JSON.parse(localStorage.getItem(SYMBOL_RECENT_KEY) || "[]").filter((c) => SYMBOLS.some((x) => x[0] === c)).slice(0, 6); } catch (_) { return []; } }
@@ -1501,7 +1625,9 @@ const composeUi = (() => {
     const COLS = 6;
     const label = document.createElement("div");
     label.className = "symbol-pick-name";
-    const nameOf = (ch) => { const x = SYMBOLS.find((y) => y[0] === ch); return x ? (currentLang === "en" ? x[2] : x[1]) : ch; };
+    const entryOf = (ch) => SYMBOLS.find((y) => y[0] === ch);
+    const nameOf = (ch) => { const x = entryOf(ch); return x ? (currentLang === "en" ? x[2] : x[1]) : ch; };
+    const faceOf = (ch) => entryOf(ch)?.[3] || ch;
     const grid = (chars, cap, detached) => {
       if (cap) popCap(el, cap);
       const g = document.createElement("div");
@@ -1510,10 +1636,12 @@ const composeUi = (() => {
       chars.forEach((ch, i) => {
         const b = document.createElement("button");
         b.type = "button";
-        b.textContent = ch;
+        const face = faceOf(ch);
+        b.textContent = face;
+        if (face.length > 1) b.classList.add("symbol-badge");
         b.dataset.i = String(i);
         b.setAttribute("aria-label", nameOf(ch));
-        const show = () => { label.textContent = `${ch}  ${nameOf(ch)}`; };
+        const show = () => { label.textContent = `${face}  ${nameOf(ch)}`; };
         b.addEventListener("mouseenter", show);
         b.addEventListener("focus", show);
         b.addEventListener("click", () => { closePop(); useSymbol(ch); });
@@ -1605,7 +1733,7 @@ const composeUi = (() => {
     await whenEditable();
     if (readOnlyMode) return n;
     const { ti, r, c } = cell;
-    const target = { rowAbove: [r, c], rowBelow: [r + 1, c], colLeft: [r, c], colRight: [r, c + 1], delRow: [r, c], delCol: [r, c - 1], merge: [Math.min(r, extra.toR ?? r), Math.min(c, extra.toC ?? c)], split: [r, c], headerRow: [r, c], shade: [r, c], borders: [r, c], evenCols: [r, c], sort: [r, c] }[action];
+    const target = { rowAbove: [r, c], rowBelow: [r + 1, c], colLeft: [r, c], colRight: [r, c + 1], delRow: [r, c], delCol: [r, c - 1], merge: [Math.min(r, extra.toR ?? r), Math.min(c, extra.toC ?? c)], split: [r, c], headerRow: [r, c], cantSplit: [r, c], shade: [r, c], borders: [r, c], evenCols: [r, c], colWidths: [r, c], rowHeight: [r, c], sort: [r, c] }[action];
     if (target) focusCell(ti, target[0], Math.max(0, target[1]));
     else if (action === "delTable" && firstIdx >= 0) focusParagraphAtOffset(firstIdx, 0); // akapit, który był pod tabelą
     return n;
@@ -1741,23 +1869,24 @@ const composeUi = (() => {
     while ((n = w.nextNode())) { any = true; if (parseInt(getComputedStyle(n.parentElement).fontWeight, 10) < 600) return false; }
     return any;
   }
-  // Wiersz z kursorem powtarzany jako nagłówek (w:tblHeader) — z pliku
-  async function rowIsHeader(p) {
+  // Wiersz z kursorem: powtarzany nagłówek (w:tblHeader) i blokada dzielenia (w:cantSplit) — z pliku
+  async function rowProps(p) {
     const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
     const xp = doc && collectParagraphElements(doc.documentElement, "all")[resolveParaIndex(p)];
     let tr = xp?.parentNode;
     while (tr && tr.localName !== "tr") tr = tr.parentNode;
     const trPr = tr && composeDirectChild(tr, "trPr");
-    const h = trPr && composeDirectChild(trPr, "tblHeader");
-    return !!h && !/^(0|false|off)$/.test(composeWAttr(h, "val") || "");
+    const on = (name) => { const el = trPr && composeDirectChild(trPr, name); return !!el && !/^(0|false|off)$/.test(composeWAttr(el, "val") || ""); };
+    return { header: on("tblHeader"), cantSplit: on("cantSplit") };
   }
 
   async function buildTableMenu(el) {
+    const tblAnchor = pop?.anchor || tableBtn;
     el.classList.add("compose-pop-tabletools");
     const caretP = typeof restoreDocCaret === "function" ? restoreDocCaret() : null;
     const multi = caretP ? multiCellSelection(caretP) : null;
     await mergeInlineEditsIntoBytes().catch(() => {});
-    const header = caretP ? await rowIsHeader(caretP) : false;
+    const { header, cantSplit } = caretP ? await rowProps(caretP) : { header: false, cantSplit: false };
     popCap(el, t("tableInsertGroup"));
     const grid = document.createElement("div");
     grid.className = "compose-grid2";
@@ -1794,12 +1923,18 @@ const composeUi = (() => {
     hb.setAttribute("role", "menuitemcheckbox");
     hb.setAttribute("aria-checked", String(header));
     hb.classList.toggle("is-current", header);
+    const csb = popItem(el, { label: t("tableCantSplit"), desc: t("tableCantSplitDesc"), icon: ICON('<rect x="3" y="6" width="18" height="12" rx="1.5"/><path d="M8 12h8"/>'), onPick: () => tableAction("cantSplit") });
+    csb.dataset.tbl = "cantSplit";
+    csb.setAttribute("role", "menuitemcheckbox");
+    csb.setAttribute("aria-checked", String(cantSplit));
+    csb.classList.toggle("is-current", cantSplit);
     [["all", "tableBordersAll", '<rect x="3" y="4" width="18" height="16"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="12" y1="4" x2="12" y2="20"/>'],
       ["outside", "tableBordersOutside", '<rect x="3" y="4" width="18" height="16"/><line x1="3" y1="12" x2="21" y2="12" stroke-dasharray="1.5 2" opacity=".5"/><line x1="12" y1="4" x2="12" y2="20" stroke-dasharray="1.5 2" opacity=".5"/>'],
       ["none", "tableBordersNone", '<rect x="3" y="4" width="18" height="16" stroke-dasharray="1.5 2" opacity=".5"/>']].forEach(([kind, key, svg]) => {
       popItem(el, { label: t(key), icon: ICON(svg), onPick: () => tableAction("borders", { kind }) }).dataset.tbl = `borders-${kind}`;
     });
     popItem(el, { label: t("tableEvenCols"), icon: ICON('<rect x="3" y="4" width="18" height="16" rx="1.5"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/>'), onPick: () => tableAction("evenCols") }).dataset.tbl = "evenCols";
+    popItem(el, { label: t("tableSizeMore"), desc: t("tableSizeDesc"), icon: ICON('<path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/>'), onPick: () => openTableSizeForm(tblAnchor) }).dataset.tbl = "size";
     // ── sortowanie (Word: Układ tabeli → Dane → Sortuj): wg kolumny z kursorem, rodzaj (tekst/liczby/daty)
     // rozpoznaje plik; pogrubiony pierwszy wiersz to nagłówek (zostaje na górze, jak powtarzany)
     popCap(el, t("tableSortGroup"));
@@ -2156,8 +2291,87 @@ const composeUi = (() => {
     // Word: Układ → Podziały — podział strony i podziały sekcji (inna orientacja / marginesy / nagłówki dalej)
     popCap(el, t("breaksCap"));
     popItem(el, { label: t("insertPageBreak"), desc: "Ctrl/⌘+Enter", icon: ICON('<path d="M6 3h12v6H6z"/><path d="M6 21v-6h12v6"/><line x1="3" y1="12" x2="21" y2="12" stroke-dasharray="2 2"/>'), onPick: () => { closePop(); insertPageBreak(); } }).dataset.brk = "page";
+    popItem(el, { label: t("insertColumnBreak"), desc: t("insertColumnBreakDesc"), icon: ICON('<path d="M4 4h6v16H4z"/><path d="M14 4h6v16h-6z"/><line x1="12" y1="3" x2="12" y2="21" stroke-dasharray="2 2"/>'), onPick: () => { closePop(); insertColumnBreak(); } }).dataset.brk = "column";
     popItem(el, { label: t("sectionNextPage"), desc: t("sectionNextPageDesc"), icon: ICON('<path d="M6 3h12v6H6z"/><path d="M6 21v-6h12v6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="12" x2="7" y2="10"/>'), onPick: () => { closePop(); insertSectionBreak("nextPage"); } }).dataset.brk = "nextPage";
     popItem(el, { label: t("sectionContinuous"), desc: t("sectionContinuousDesc"), icon: ICON('<line x1="5" y1="6" x2="19" y2="6"/><line x1="5" y1="18" x2="19" y2="18"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="12" x2="7" y2="10"/>'), onPick: () => { closePop(); insertSectionBreak("continuous"); } }).dataset.brk = "continuous";
+  }
+
+  async function insertColumnBreak() {
+    const p = caretParagraph();
+    if (!p) return;
+    if (p.closest("td, th, .dwb-tb, header, footer")) { toast(t("sectionBreakNoHere"), "info"); return; }
+    const index = resolveParaIndex(p);
+    if (index < 0) return;
+    const { before, after } = textAround(p);
+    let edit;
+    if (!after) edit = { op: "columnBreak", index, mode: "after" };
+    else if (!before) edit = { op: "columnBreak", index, mode: "before" };
+    else {
+      const tail = splitParagraphDomAtCaret(p);
+      if (!tail) return;
+      const beforeRuns = extractRunsFromPreviewParagraph(p);
+      const afterRuns = extractRunsFromPreviewParagraph(tail);
+      mergeParagraphDom(p, tail);
+      edit = { op: "columnBreak", index, mode: "split", beforeRuns, afterRuns };
+    }
+    await runFileEdit(edit, { paraIndex: index + 2, offset: 0 });
+  }
+
+  // Wymiary kolumny i wiersza tabeli z okna (dotyk i klawiatura, bez przeciągania myszą)
+  async function openTableSizeForm(anchor) {
+    const p = caretParagraph();
+    const cell = p && cellOf(p);
+    if (!cell) { toast(t("tableNoCaret"), "info"); return; }
+    await mergeInlineEditsIntoBytes().catch(() => {});
+    const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
+    const xp = doc && collectParagraphElements(doc.documentElement, "all")[resolveParaIndex(p)];
+    const cInfo = xp && composeCellOf(xp);
+    if (!cInfo) return;
+    const gridEl = composeDirectChild(cInfo.tbl, "tblGrid");
+    const gridCols = gridEl ? Array.from(gridEl.childNodes).filter((n) => n.localName === "gridCol") : [];
+    const widths = gridCols.map((g) => parseInt(g.getAttributeNS(W_NS, "w") || g.getAttribute("w:w") || "0", 10) || 1440);
+    const colIdx = Math.max(0, Math.min(widths.length - 1, cInfo.gridCol));
+    const curColTw = widths[colIdx] || 1440;
+    const trPr = composeDirectChild(cInfo.tr, "trPr");
+    const trH = trPr && composeDirectChild(trPr, "trHeight");
+    const curRowTw = parseInt(trH?.getAttributeNS(W_NS, "val") || trH?.getAttribute("w:val") || "0", 10) || 0;
+
+    openPop(anchor || tableBtn, (el) => {
+      el.classList.add("compose-pop-form");
+      el.setAttribute("role", "dialog");
+      el.setAttribute("aria-label", t("tableSizeTitle"));
+      el.innerHTML = `<div class="compose-cap"></div>
+        <div class="mf-grid">
+          <label class="compose-field"><span data-k="tableColWidthCm"></span><input type="text" class="ts-colw" inputmode="decimal" autocomplete="off" data-autofocus="1"></label>
+          <label class="compose-field"><span data-k="tableRowHeightCm"></span><input type="text" class="ts-rowh" inputmode="decimal" autocomplete="off"></label>
+        </div>
+        <div class="compose-actions"><span class="compose-actions-gap"></span><button type="button" class="btn ts-cancel"></button><button type="button" class="btn primary ts-ok"></button></div>`;
+      el.querySelector(".compose-cap").textContent = t("tableSizeTitle");
+      el.querySelectorAll("[data-k]").forEach((s) => { s.textContent = t(s.dataset.k); });
+      el.querySelector(".ts-colw").value = cmText(curColTw);
+      el.querySelector(".ts-rowh").value = curRowTw ? cmText(curRowTw) : "";
+      el.querySelector(".ts-rowh").placeholder = t("tableRowHeightAuto");
+      el.querySelector(".ts-cancel").textContent = t("linkCancel");
+      el.querySelector(".ts-cancel").addEventListener("click", () => closePop());
+      const ok = el.querySelector(".ts-ok");
+      ok.textContent = t("layoutApply");
+      const submit = async () => {
+        const wCm = parseNum(el.querySelector(".ts-colw").value);
+        const hStr = el.querySelector(".ts-rowh").value.trim();
+        const hCm = hStr ? parseNum(hStr) : NaN;
+        closePop();
+        if (Number.isFinite(wCm) && wCm >= 0.4 && wCm <= 30 && widths.length) {
+          const next = widths.slice();
+          next[colIdx] = Math.round(wCm * TW_PER_CM);
+          await tableAction("colWidths", { widths: next });
+        }
+        if (Number.isFinite(hCm) && hCm >= 0.2 && hCm <= 30) {
+          await tableAction("rowHeight", { height: Math.round(hCm * TW_PER_CM) });
+        }
+      };
+      ok.addEventListener("click", submit);
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.closest("input")) { e.preventDefault(); submit(); } });
+    });
   }
   // podział sekcji w miejscu kursora (jak podział strony: tekst za kursorem idzie do nowej sekcji)
   async function insertSectionBreak(kind) {
@@ -2310,6 +2524,11 @@ const composeUi = (() => {
       icon: ICON('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M10 12h6M8 16h8"/>'),
       onPick: () => openPop(spacingAnchor, (form) => buildLayoutForm(form, ctx)),
     }).dataset.more = "1";
+    popItem(el, {
+      label: t("paraBorderBtn"),
+      icon: ICON('<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M8 9h8M8 13h6"/>'),
+      onPick: () => openPop(spacingAnchor, (form) => buildParaBorderForm(form, ctx)),
+    }).dataset.pborder = "1";
     // Tabulatory… (jak przycisk „Tabulatory” w oknie Akapit w Wordzie)
     const stops = await composeTabsFromBytes(originalFileBytes, ctx.indices[0]).catch(() => []);
     popItem(el, {
@@ -2412,6 +2631,13 @@ const composeUi = (() => {
         <label class="compose-field"><span data-k="lineRuleLabel"></span><select class="lf-rule"></select></label>
         <label class="compose-field"><span data-k="lineAt"></span><input type="text" class="lf-at" inputmode="decimal" autocomplete="off" enterkeyhint="done"></label>
       </div>
+      <div class="compose-subcap" data-k="layoutPageCap"></div>
+      <div class="lf-page-checks">
+        <label class="compose-check"><input type="checkbox" class="lf-widow"><span data-k="layoutWidowControl"></span></label>
+        <label class="compose-check"><input type="checkbox" class="lf-keep-next"><span data-k="layoutKeepNext"></span></label>
+        <label class="compose-check"><input type="checkbox" class="lf-keep-lines"><span data-k="layoutKeepLines"></span></label>
+        <label class="compose-check"><input type="checkbox" class="lf-break-before"><span data-k="layoutPageBreakBefore"></span></label>
+      </div>
       <p class="compose-note lf-multi" hidden></p>
       <p class="compose-note mf-warn is-error" hidden></p>
       <div class="compose-actions"><span class="compose-actions-gap"></span><button type="button" class="btn lf-cancel"></button><button type="button" class="btn primary lf-ok"></button></div>`;
@@ -2436,6 +2662,10 @@ const composeUi = (() => {
       rule.value = cur.lineRule === "exact" ? "exact" : "atLeast";
       $(".lf-at").value = ptText(cur.line);
     }
+    $(".lf-widow").checked = cur.widowControl !== false;
+    $(".lf-keep-next").checked = !!cur.keepNext;
+    $(".lf-keep-lines").checked = !!cur.keepLines;
+    $(".lf-break-before").checked = !!cur.pageBreakBefore;
     $(".lf-left").dataset.autofocus = "1";
     const multi = $(".lf-multi");
     multi.hidden = ctx.indices.length < 2;
@@ -2468,7 +2698,13 @@ const composeUi = (() => {
       else { line = pt(".lf-at"); lineRule = rule.value; }
       const nums = [left, right, by, before, after, line];
       const ok = nums.every(Number.isFinite) && before >= 0 && after >= 0 && by >= 0 && line > 0 && Math.abs(left) <= 31680 && Math.abs(right) <= 31680;
-      return ok ? { spacing: { before, after, line, lineRule }, ind: special.value === "hanging" ? { left, right, hanging: by } : { left, right, firstLine: by, hanging: 0 } } : null;
+      const pagination = {
+        widowControl: $(".lf-widow").checked,
+        keepNext: $(".lf-keep-next").checked,
+        keepLines: $(".lf-keep-lines").checked,
+        pageBreakBefore: $(".lf-break-before").checked,
+      };
+      return ok ? { spacing: { before, after, line, lineRule }, ind: special.value === "hanging" ? { left, right, hanging: by } : { left, right, firstLine: by, hanging: 0 }, pagination } : null;
     };
     const check = () => { const v = read(); warn.hidden = !!v; warn.textContent = v ? "" : t("layoutBad"); return v; };
     el.addEventListener("input", check);
@@ -2485,6 +2721,395 @@ const composeUi = (() => {
     };
     ok.addEventListener("click", submit);
     el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.closest("input")) { e.preventDefault(); submit(); } });
+  }
+
+  // ── obramowanie i cieniowanie akapitu (w:pBdr, w:shd) ─────────────────────
+  function buildParaBorderForm(el, ctx) {
+    const { cur } = ctx;
+    const initBdr = cur.border || { sides: [], style: "single", sz: 6, color: "auto", space: 4 };
+    const state = {
+      sides: new Set(initBdr.sides || []),
+      style: initBdr.style || "single",
+      sz: initBdr.sz || 6,
+      color: initBdr.color || "auto",
+      space: initBdr.space ?? 4,
+      shading: cur.shading || "",
+    };
+    el.classList.add("compose-pop-form", "compose-pop-pborder");
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-label", t("paraBorderTitle"));
+    el.innerHTML = `<div class="compose-cap"></div>
+      <div class="pb-presets seg" role="group"></div>
+      <div class="pb-sides"></div>
+      <div class="mf-grid">
+        <label class="compose-field"><span data-k="paraBorderStyleLabel"></span><select class="pb-style"></select></label>
+        <label class="compose-field"><span data-k="paraBorderWidthLabel"></span><select class="pb-sz"></select></label>
+        <label class="compose-field"><span data-k="paraBorderSpaceLabel"></span><input type="number" class="pb-space" min="0" max="31" step="1" inputmode="numeric"></label>
+      </div>
+      <div class="compose-subcap" data-k="paraBorderColorLabel"></div>
+      <div class="color-grid pb-bdr-colors"></div>
+      <div class="compose-subcap" data-k="paraShadingLabel"></div>
+      <div class="color-grid pb-shd-colors"></div>
+      <div class="pb-preview-wrap"><div class="pb-preview"></div></div>
+      <div class="compose-actions"><span class="compose-actions-gap"></span><button type="button" class="btn pb-cancel"></button><button type="button" class="btn primary pb-ok"></button></div>`;
+    el.querySelector(".compose-cap").textContent = t("paraBorderTitle");
+    el.querySelectorAll("[data-k]").forEach((s) => { s.textContent = t(s.dataset.k); });
+    const $ = (c) => el.querySelector(c);
+
+    const sideDefs = [["top", "paraBorderTop"], ["bottom", "paraBorderBottom"], ["left", "paraBorderLeft"], ["right", "paraBorderRight"], ["between", "paraBorderBetween"]];
+    const sideChecks = new Map();
+    const sidesBox = $(".pb-sides");
+    sideDefs.forEach(([s, k]) => {
+      const lbl = document.createElement("label");
+      lbl.className = "compose-check";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = state.sides.has(s);
+      cb.addEventListener("change", () => { if (cb.checked) state.sides.add(s); else state.sides.delete(s); syncPreview(); });
+      const sp = document.createElement("span");
+      sp.textContent = t(k);
+      lbl.append(cb, sp);
+      sidesBox.appendChild(lbl);
+      sideChecks.set(s, cb);
+    });
+
+    const styleSel = $(".pb-style");
+    [["single", "paraBorderSingle"], ["dashed", "paraBorderDashed"], ["dotted", "paraBorderDotted"], ["double", "paraBorderDouble"]].forEach(([v, k]) => styleSel.appendChild(new Option(t(k), v)));
+    styleSel.value = state.style;
+    styleSel.addEventListener("change", () => { state.style = styleSel.value; syncPreview(); });
+
+    const szSel = $(".pb-sz");
+    [[4, "0,5 pt"], [6, "0,75 pt"], [12, "1,5 pt"], [18, "2,25 pt"], [24, "3 pt"]].forEach(([v, lbl]) => szSel.appendChild(new Option(lbl, String(v))));
+    szSel.value = String([4, 6, 12, 18, 24].includes(state.sz) ? state.sz : 6);
+    szSel.addEventListener("change", () => { state.sz = Number(szSel.value) || 6; syncPreview(); });
+
+    const spInput = $(".pb-space");
+    spInput.value = String(state.space);
+    spInput.addEventListener("input", () => { state.space = Math.max(0, Math.min(31, parseInt(spInput.value, 10) || 0)); syncPreview(); });
+
+    const presets = $(".pb-presets");
+    [
+      ["none", "paraBorderPresetNone", () => { state.sides.clear(); }],
+      ["box", "paraBorderPresetBox", () => { state.sides = new Set(["top", "bottom", "left", "right"]); }],
+      ["bottom", "paraBorderPresetBottom", () => { state.sides = new Set(["bottom"]); }],
+      ["left", "paraBorderPresetLeft", () => { state.sides = new Set(["left"]); if (state.sz < 12) { state.sz = 18; szSel.value = "18"; } }],
+    ].forEach(([id, k, fn]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.preset = id;
+      b.textContent = t(k);
+      b.addEventListener("click", () => { fn(); sideChecks.forEach((cb, s) => { cb.checked = state.sides.has(s); }); syncPreview(); });
+      presets.appendChild(b);
+    });
+
+    const bdrColors = $(".pb-bdr-colors");
+    const bdrPalette = [["auto", t("paraBorderAutoColor"), "111827"], ["1F5FBF", "Niebieski", "1F5FBF"], ["2F5496", "Granat", "2F5496"], ["C00000", "Czerwony", "C00000"], ["38761D", "Zielony", "38761D"], ["BF8F00", "Złoty", "BF8F00"], ["7F7F7F", "Szary", "7F7F7F"], ["D9D9D9", "Jasnoszary", "D9D9D9"]];
+    const bdrSwatches = [];
+    bdrPalette.forEach(([val, name, cssHex]) => {
+      const sw = swatch(cssHex, name, () => { state.color = val; syncPreview(); }, "", true);
+      sw.dataset.val = val;
+      bdrColors.appendChild(sw);
+      bdrSwatches.push(sw);
+    });
+
+    const shdColors = $(".pb-shd-colors");
+    const shdSwatches = [];
+    const shdPalette = ["", "EEF3FB", "F3F4F6", "FEF3C7", "ECFDF5", "FEE2E2", "F3E8FF", "E0F2FE"];
+    shdPalette.forEach((hex) => {
+      const sw = swatch(hex || "FFFFFF", hex ? `#${hex}` : t("paraShadingNone"), () => { state.shading = hex; syncPreview(); }, hex ? "" : "is-none", true);
+      sw.dataset.val = hex;
+      shdColors.appendChild(sw);
+      shdSwatches.push(sw);
+    });
+
+    const prev = $(".pb-preview");
+    prev.textContent = t("paraBorderPreviewText");
+    function syncPreview() {
+      const cssStyle = { single: "solid", dashed: "dashed", dotted: "dotted", double: "double" }[state.style] || "solid";
+      const px = Math.max(1, Math.round((state.sz / 8) * 1.333));
+      const col = state.color === "auto" ? "currentColor" : `#${state.color}`;
+      ["top", "bottom", "left", "right"].forEach((s) => {
+        prev.style[`border${s[0].toUpperCase()}${s.slice(1)}`] = state.sides.has(s) ? `${px}px ${cssStyle} ${col}` : "none";
+      });
+      prev.style.backgroundColor = state.shading ? `#${state.shading}` : "transparent";
+      prev.style.padding = `${Math.max(4, Math.min(12, state.space + 2))}px 10px`;
+      bdrSwatches.forEach((sw) => sw.classList.toggle("is-current", sw.dataset.val === state.color));
+      shdSwatches.forEach((sw) => sw.classList.toggle("is-current", sw.dataset.val === state.shading));
+    }
+    syncPreview();
+    $(".pb-cancel").textContent = t("linkCancel");
+    $(".pb-cancel").addEventListener("click", () => closePop());
+    const ok = $(".pb-ok");
+    ok.textContent = t("layoutApply");
+    ok.dataset.autofocus = "1";
+    ok.addEventListener("click", () => {
+      closePop();
+      const border = state.sides.size ? { sides: [...state.sides], style: state.style, sz: state.sz, color: state.color, space: state.space } : null;
+      runLayout(ctx, { border, shading: state.shading });
+    });
+  }
+
+  // ── równania matematyczne OMML (docx-math.js) ─────────────────────────────
+  async function openMathForm(anchor, editCtx = null) {
+    let target = editCtx;
+    if (!target) {
+      const p = caretParagraph();
+      if (!p) return;
+      const index = resolveParaIndex(p);
+      if (index < 0) return;
+      const sel = window.getSelection();
+      const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+      const offset = range && p.contains(range.startContainer) ? textOffset(p, range.startContainer, range.startOffset) : getCaretOffset(p);
+      target = { mode: "insert", index, offset, expr: "", display: false };
+    }
+    openPop(anchor || insertBtn, (el) => {
+      el.classList.add("compose-pop-form", "compose-pop-math");
+      el.setAttribute("role", "dialog");
+      el.setAttribute("aria-label", t(target.mode === "edit" ? "mathEditTitle" : "mathTitle"));
+      el.innerHTML = `<div class="compose-cap"></div>
+        <div class="math-preview" role="status" aria-live="polite"></div>
+        <div class="math-tpl-row" role="group"></div>
+        <div class="math-sym-row" role="group"></div>
+        <label class="compose-field"><span data-k="mathInputLabel"></span><textarea class="math-input" rows="2" autocapitalize="none" autocorrect="off" spellcheck="false" data-autofocus="1"></textarea></label>
+        <label class="compose-check"><input type="checkbox" class="math-display"><span data-k="mathDisplayBlock"></span></label>
+        <p class="compose-note mf-warn is-error" hidden></p>
+        <div class="compose-actions"><button type="button" class="btn math-del" hidden></button><span class="compose-actions-gap"></span><button type="button" class="btn math-cancel"></button><button type="button" class="btn primary math-ok"></button></div>`;
+      el.querySelector(".compose-cap").textContent = t(target.mode === "edit" ? "mathEditTitle" : "mathTitle");
+      el.querySelectorAll("[data-k]").forEach((s) => { s.textContent = t(s.dataset.k); });
+      const $ = (c) => el.querySelector(c);
+      const input = $(".math-input");
+      const preview = $(".math-preview");
+      const displayCb = $(".math-display");
+      const warn = $(".mf-warn");
+      input.placeholder = t("mathInputPlaceholder");
+      input.value = target.expr || "";
+      displayCb.checked = !!target.display;
+
+      const insertAtCursor = (snippet, selRange) => {
+        const s0 = input.selectionStart ?? input.value.length;
+        const s1 = input.selectionEnd ?? s0;
+        const selected = input.value.slice(s0, s1);
+        let ins = snippet;
+        let a = s0 + (selRange ? selRange[0] : ins.length);
+        let b = s0 + (selRange ? selRange[1] : ins.length);
+        if (selected && selRange) {
+          ins = snippet.slice(0, selRange[0]) + selected + snippet.slice(selRange[1]);
+          a = s0 + selRange[0];
+          b = a + selected.length;
+        }
+        input.value = input.value.slice(0, s0) + ins + input.value.slice(s1);
+        input.focus();
+        input.setSelectionRange(a, b);
+        renderPreview();
+      };
+
+      const tplRow = $(".math-tpl-row");
+      (typeof MATH_TEMPLATES !== "undefined" ? MATH_TEMPLATES : []).forEach((item) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "math-tpl-btn";
+        btn.textContent = item.label;
+        btn.title = currentLang === "en" ? item.tipEn : item.tipPl;
+        btn.setAttribute("aria-label", btn.title);
+        btn.addEventListener("click", () => insertAtCursor(item.tpl, item.sel));
+        tplRow.appendChild(btn);
+      });
+
+      const symRow = $(".math-sym-row");
+      (typeof MATH_QUICK_SYMS !== "undefined" ? MATH_QUICK_SYMS : []).forEach(([glyph, cmd]) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "math-sym-btn";
+        btn.textContent = glyph;
+        btn.title = cmd;
+        btn.setAttribute("aria-label", glyph);
+        btn.addEventListener("click", () => insertAtCursor(`${cmd} `));
+        symRow.appendChild(btn);
+      });
+
+      function renderPreview() {
+        const expr = input.value.trim();
+        warn.hidden = true;
+        preview.replaceChildren();
+        if (!expr) {
+          const ph = document.createElement("span");
+          ph.className = "math-preview-empty";
+          ph.textContent = t("mathPreviewEmpty");
+          preview.appendChild(ph);
+          return;
+        }
+        const mml = typeof mathLinearToMathMl === "function" ? mathLinearToMathMl(expr, { display: displayCb.checked }) : null;
+        if (mml) preview.appendChild(mml);
+      }
+      input.addEventListener("input", renderPreview);
+      displayCb.addEventListener("change", renderPreview);
+      renderPreview();
+
+      const delBtn = $(".math-del");
+      if (target.mode === "edit") {
+        delBtn.hidden = false;
+        delBtn.textContent = t("mathDeleteBtn");
+        delBtn.addEventListener("click", () => {
+          closePop();
+          runFileEdit({ op: "mathUpdate", index: target.index, mathIndex: target.mathIndex, omml: "" }, { paraIndex: target.index, offset: 0 });
+        });
+      }
+      $(".math-cancel").textContent = t("linkCancel");
+      $(".math-cancel").addEventListener("click", () => closePop());
+      const ok = $(".math-ok");
+      ok.textContent = t(target.mode === "edit" ? "mathSaveBtn" : "mathInsertBtn");
+      const submit = () => {
+        const expr = input.value.trim();
+        if (!expr) { warn.hidden = false; warn.textContent = t("mathEmptyErr"); input.focus(); return; }
+        const omml = typeof mathLinearToOmml === "function" ? mathLinearToOmml(expr, { display: displayCb.checked }) : "";
+        if (!omml) { warn.hidden = false; warn.textContent = t("mathEmptyErr"); input.focus(); return; }
+        closePop();
+        if (target.mode === "edit") {
+          runFileEdit({ op: "mathUpdate", index: target.index, mathIndex: target.mathIndex, omml, display: displayCb.checked }, { paraIndex: target.index, offset: 0 });
+        } else {
+          runFileEdit({ op: "mathInsert", index: target.index, offset: target.offset, omml, display: displayCb.checked }, { paraIndex: target.index, offset: target.offset });
+        }
+      };
+      ok.addEventListener("click", submit);
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); } });
+    });
+  }
+
+  // Klik w istniejące równanie w trybie Edycji otwiera je do edycji (również równania z PDF)
+  docCanvasEl?.addEventListener("click", (e) => {
+    if (readOnlyMode || e.button !== 0) return;
+    const isl = e.target?.closest?.(".dwb-math-island");
+    if (!isl || !docCanvasEl.contains(isl)) return;
+    const p = isl.closest("p");
+    if (!p) return;
+    const index = resolveParaIndex(p);
+    if (index < 0) return;
+    const xml = (typeof docIslandXml !== "undefined" && docIslandXml.get(isl.dataset.cm)) || "";
+    const parsed = typeof ommlToMathLinear === "function" ? ommlToMathLinear(xml) : { expr: "", display: false };
+    e.preventDefault();
+    e.stopPropagation();
+    openMathForm(isl, { mode: "edit", index, mathIndex: Number(isl.dataset.mathIdx || 0), expr: parsed.expr, display: parsed.display });
+  });
+
+  // ── odsyłacze (REF / PAGEREF / NOTEREF) ──────────────────────────────────
+  async function openXrefForm(anchor) {
+    const p = caretParagraph();
+    if (!p) return;
+    const index = resolveParaIndex(p);
+    if (index < 0) return;
+    const sel = window.getSelection();
+    const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
+    const offset = range && p.contains(range.startContainer) ? textOffset(p, range.startContainer, range.startOffset) : getCaretOffset(p);
+    await mergeInlineEditsIntoBytes().catch(() => {});
+    const pages = await previewPages().catch(() => ({}));
+    const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
+    const headings = [];
+    if (typeof documentStructure !== "undefined" && Array.isArray(documentStructure?.headings)) {
+      documentStructure.headings.forEach((h) => {
+        const lbl = (h.label || h.text || "").trim();
+        if (h.source !== "guess" && Number.isFinite(h.paraIndex) && lbl) {
+          headings.push({ label: lbl, paraIndex: h.paraIndex, page: pages[h.paraIndex] || 1 });
+        }
+      });
+    }
+    if (!headings.length) {
+      collectPreviewParagraphElements(host()).forEach((el, idx) => {
+        const k = typeof composeStyleKeyOf === "function" ? composeStyleKeyOf(el) : "";
+        const lbl = (el.textContent || "").trim();
+        if (/^h[1-6]$/.test(k) && lbl) headings.push({ label: lbl, paraIndex: idx, page: pages[idx] || 1 });
+      });
+    }
+    const bookmarks = doc && typeof scanDocumentBookmarks === "function"
+      ? scanDocumentBookmarks(doc).filter((b) => !b.hidden).map((b) => ({ label: b.name, text: b.text || b.name, bookmark: b.name, paraIndex: b.paraIndex, page: pages[b.paraIndex] || 1 }))
+      : [];
+    const collectNotes = (kind) => {
+      const out = [];
+      if (!doc) return out;
+      const tag = kind === "endnote" ? "endnoteReference" : "footnoteReference";
+      const ps = collectParagraphElements(doc.documentElement, "all");
+      let seq = 1;
+      Array.from(doc.getElementsByTagNameNS(W_NS, tag)).forEach((ref) => {
+        const id = ref.getAttributeNS(W_NS, "id") || ref.getAttribute("w:id");
+        if (!id || Number(id) <= 0) return;
+        const para = composeClosestPara(ref);
+        const pIdx = para ? ps.indexOf(para) : -1;
+        out.push({ label: `${seq}. (${t(kind === "endnote" ? "xrefTypeEndnote" : "xrefTypeFootnote")} #${seq})`, num: String(seq), noteId: id, noteKind: kind, paraIndex: pIdx, page: pIdx >= 0 ? (pages[pIdx] || 1) : 1 });
+        seq++;
+      });
+      return out;
+    };
+    const footnotes = collectNotes("footnote");
+    const endnotes = collectNotes("endnote");
+
+    openPop(anchor || insertBtn, (el) => {
+      el.classList.add("compose-pop-form", "compose-pop-xref");
+      el.setAttribute("role", "dialog");
+      el.setAttribute("aria-label", t("xrefTitle"));
+      el.innerHTML = `<div class="compose-cap"></div>
+        <div class="mf-grid">
+          <label class="compose-field"><span data-k="xrefTypeLabel"></span><select class="xr-type"></select></label>
+          <label class="compose-field"><span data-k="xrefInsertAsLabel"></span><select class="xr-as"></select></label>
+        </div>
+        <label class="compose-field"><span data-k="xrefTargetLabel"></span><select class="xr-target" size="5" data-autofocus="1"></select></label>
+        <p class="compose-note xr-empty" hidden></p>
+        <div class="compose-actions"><span class="compose-actions-gap"></span><button type="button" class="btn xr-cancel"></button><button type="button" class="btn primary xr-ok"></button></div>`;
+      el.querySelector(".compose-cap").textContent = t("xrefTitle");
+      el.querySelectorAll("[data-k]").forEach((s) => { s.textContent = t(s.dataset.k); });
+      const $ = (c) => el.querySelector(c);
+      const typeSel = $(".xr-type");
+      const asSel = $(".xr-as");
+      const targetSel = $(".xr-target");
+      const emptyEl = $(".xr-empty");
+      const okBtn = $(".xr-ok");
+
+      [["heading", "xrefTypeHeading"], ["bookmark", "xrefTypeBookmark"], ["footnote", "xrefTypeFootnote"], ["endnote", "xrefTypeEndnote"]].forEach(([v, k]) => typeSel.appendChild(new Option(t(k), v)));
+      if (!headings.length && bookmarks.length) typeSel.value = "bookmark";
+      else if (!headings.length && !bookmarks.length && footnotes.length) typeSel.value = "footnote";
+
+      const itemsOf = () => ({ heading: headings, bookmark: bookmarks, footnote: footnotes, endnote: endnotes }[typeSel.value] || []);
+      const syncType = () => {
+        const tp = typeSel.value;
+        asSel.replaceChildren();
+        if (tp === "footnote" || tp === "endnote") {
+          asSel.appendChild(new Option(t("xrefAsNoteNum"), "NOTEREF"));
+          asSel.appendChild(new Option(t("xrefAsPage"), "PAGEREF"));
+        } else {
+          asSel.appendChild(new Option(t("xrefAsText"), "REF"));
+          asSel.appendChild(new Option(t("xrefAsPage"), "PAGEREF"));
+        }
+        const items = itemsOf();
+        targetSel.replaceChildren();
+        items.forEach((it, i) => targetSel.appendChild(new Option(it.label, String(i))));
+        const has = items.length > 0;
+        targetSel.hidden = !has;
+        emptyEl.hidden = has;
+        if (!has) emptyEl.textContent = t({ heading: "xrefEmptyHeading", bookmark: "xrefEmptyBookmark", footnote: "xrefEmptyFootnote", endnote: "xrefEmptyEndnote" }[tp]);
+        else targetSel.selectedIndex = 0;
+        okBtn.disabled = !has;
+      };
+      typeSel.addEventListener("change", syncType);
+      syncType();
+
+      $(".xr-cancel").textContent = t("linkCancel");
+      $(".xr-cancel").addEventListener("click", () => closePop());
+      okBtn.textContent = t("xrefInsertBtn");
+      const submit = async () => {
+        const items = itemsOf();
+        const it = items[Number(targetSel.value)];
+        if (!it) return;
+        const kind = asSel.value;
+        const displayText = kind === "PAGEREF" ? String(it.page || 1) : kind === "NOTEREF" ? String(it.num || "1") : (it.text || it.label);
+        const edit = { op: "xrefInsert", index, offset, kind, text: displayText };
+        if (it.bookmark) edit.bookmark = it.bookmark;
+        else if (it.noteId) { edit.targetNoteId = it.noteId; edit.targetNoteKind = it.noteKind; }
+        else edit.targetParaIndex = it.paraIndex;
+        closePop();
+        await runFileEdit(edit, { paraIndex: index, offset: offset + displayText.length });
+        toast(t("xrefInserted"), "success");
+      };
+      okBtn.addEventListener("click", submit);
+      targetSel.addEventListener("dblclick", submit);
+    });
   }
 
   // Tab / Shift+Tab w komórce = następna / poprzednia komórka; Tab w ostatniej = nowy wiersz (jak Word).
@@ -3616,21 +4241,96 @@ const composeUi = (() => {
     openAltForm(index, img);
     return true;
   }
+  // ── numeracja przypisów dolnych i końcowych (w:footnotePr / w:endnotePr) ──
+  async function openNotesNumberingForm(anchor) {
+    if (!originalFileBytes) return;
+    await mergeInlineEditsIntoBytes().catch(() => {});
+    const p = activeParagraph() || lastP;
+    const index = p ? resolveParaIndex(p) : 0;
+    const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
+    const cur = doc ? composeNotesNumbering(doc, index) : { section: 0, sections: 1, footnote: { fmt: "decimal", start: 1, restart: "continuous" }, endnote: { fmt: "lowerRoman", start: 1, restart: "continuous" } };
+    openPop(anchor || insertBtn, (el) => {
+      el.classList.add("compose-pop-form", "compose-pop-notesnum");
+      el.setAttribute("role", "dialog");
+      el.setAttribute("aria-label", t("notesNumTitle"));
+      el.innerHTML = `<div class="compose-cap"></div>
+        <div class="compose-subcap" data-k="notesNumFootnote"></div>
+        <div class="mf-grid">
+          <label class="compose-field"><span data-k="notesNumFmt"></span><select class="nn-f-fmt"></select></label>
+          <label class="compose-field"><span data-k="notesNumStart"></span><input type="number" class="nn-f-start" min="1" max="9999" inputmode="numeric"></label>
+          <label class="compose-field"><span data-k="notesNumRestart"></span><select class="nn-f-rest"></select></label>
+        </div>
+        <div class="compose-subcap" data-k="notesNumEndnote"></div>
+        <div class="mf-grid">
+          <label class="compose-field"><span data-k="notesNumFmt"></span><select class="nn-e-fmt"></select></label>
+          <label class="compose-field"><span data-k="notesNumStart"></span><input type="number" class="nn-e-start" min="1" max="9999" inputmode="numeric"></label>
+          <label class="compose-field"><span data-k="notesNumRestart"></span><select class="nn-e-rest"></select></label>
+        </div>
+        <label class="compose-field nn-scope-wrap" hidden><span data-k="pageScopeLabel"></span><select class="nn-scope"></select></label>
+        <div class="compose-actions"><span class="compose-actions-gap"></span><button type="button" class="btn nn-cancel"></button><button type="button" class="btn primary nn-ok"></button></div>`;
+      el.querySelector(".compose-cap").textContent = t("notesNumTitle");
+      el.querySelectorAll("[data-k]").forEach((s) => { s.textContent = t(s.dataset.k); });
+      const $ = (c) => el.querySelector(c);
+      const fmts = [["decimal", "1, 2, 3…"], ["lowerRoman", "i, ii, iii…"], ["upperRoman", "I, II, III…"], ["lowerLetter", "a, b, c…"], ["upperLetter", "A, B, C…"], ["chicago", "*, †, ‡, §…"]];
+      [".nn-f-fmt", ".nn-e-fmt"].forEach((s) => fmts.forEach(([v, l]) => $(s).appendChild(new Option(l, v))));
+      $(".nn-f-fmt").value = cur.footnote.fmt;
+      $(".nn-e-fmt").value = cur.endnote.fmt;
+      $(".nn-f-start").value = String(cur.footnote.start);
+      $(".nn-e-start").value = String(cur.endnote.start);
+      [["continuous", "notesRestartCont"], ["eachSect", "notesRestartSect"], ["eachPage", "notesRestartPage"]].forEach(([v, k]) => $(".nn-f-rest").appendChild(new Option(t(k), v)));
+      [["continuous", "notesRestartCont"], ["eachSect", "notesRestartSect"]].forEach(([v, k]) => $(".nn-e-rest").appendChild(new Option(t(k), v)));
+      $(".nn-f-rest").value = cur.footnote.restart;
+      $(".nn-e-rest").value = cur.endnote.restart;
+      if (cur.sections > 1) {
+        $(".nn-scope-wrap").hidden = false;
+        $(".nn-scope").appendChild(new Option(t("pageScopeAll"), "all"));
+        $(".nn-scope").appendChild(new Option(t("pageScopeSection"), "section"));
+        $(".nn-scope").value = "section";
+      }
+      $(".nn-cancel").textContent = t("linkCancel");
+      $(".nn-cancel").addEventListener("click", () => closePop());
+      const ok = $(".nn-ok");
+      ok.textContent = t("layoutApply");
+      ok.dataset.autofocus = "1";
+      ok.addEventListener("click", () => {
+        closePop();
+        runFileEdit({
+          op: "notesNumbering",
+          index: Math.max(0, index),
+          scope: cur.sections > 1 ? $(".nn-scope").value : "all",
+          footnote: { fmt: $(".nn-f-fmt").value, start: parseInt($(".nn-f-start").value, 10) || 1, restart: $(".nn-f-rest").value },
+          endnote: { fmt: $(".nn-e-fmt").value, start: parseInt($(".nn-e-start").value, 10) || 1, restart: $(".nn-e-rest").value },
+        }, p ? caretState(p) : null);
+      });
+    });
+  }
+
   function openAltForm(index, img) {
     openPop(imgCard?.el.querySelector(".ic-alt") || insertBtn, (el) => {
       el.classList.add("compose-pop-form");
       el.setAttribute("role", "dialog");
       el.setAttribute("aria-label", t("imageAlt"));
-      el.innerHTML = `<div class="compose-cap"></div><label class="compose-field"><span></span><textarea rows="3" data-autofocus="1"></textarea></label>
+      el.innerHTML = `<div class="compose-cap"></div>
+        <label class="compose-field"><span></span><textarea rows="3" data-autofocus="1"></textarea></label>
+        <label class="compose-check"><input type="checkbox" class="alt-deco"><span data-k="imageDecorative"></span></label>
         <div class="compose-actions"><span class="compose-actions-gap"></span><button type="button" class="btn lf-cancel"></button><button type="button" class="btn primary lf-ok"></button></div>`;
       el.querySelector(".compose-cap").textContent = t("imageAlt");
       el.querySelector(".compose-field span").textContent = t("imageAltHelp");
+      el.querySelector('[data-k="imageDecorative"]').textContent = t("imageDecorative");
       const ta = el.querySelector("textarea");
+      const deco = el.querySelector(".alt-deco");
       ta.value = img.getAttribute("alt") || "";
+      deco.checked = img.dataset.dwbDecorative === "1";
+      const syncDeco = () => { ta.disabled = deco.checked; };
+      deco.addEventListener("change", syncDeco);
+      syncDeco();
       el.querySelector(".lf-cancel").textContent = t("linkCancel");
       el.querySelector(".lf-cancel").addEventListener("click", () => closePop());
       el.querySelector(".lf-ok").textContent = t("linkSave");
-      el.querySelector(".lf-ok").addEventListener("click", () => { closePop(); imageEdit(index, { action: "alt", descr: ta.value.trim() }, true, img); });
+      el.querySelector(".lf-ok").addEventListener("click", () => {
+        closePop();
+        imageEdit(index, { action: "alt", descr: deco.checked ? "" : ta.value.trim(), decorative: deco.checked }, true, img);
+      });
     });
   }
 
@@ -3918,7 +4618,7 @@ const composeUi = (() => {
     $(".ff-family").dataset.autofocus = "1";
   }
 
-  function swatch(hex, label, onPick, extraClass = "") {
+  function swatch(hex, label, onPick, extraClass = "", keepOpen = false) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = `color-swatch ${extraClass}`.trim();
@@ -3926,7 +4626,7 @@ const composeUi = (() => {
     b.setAttribute("aria-label", label);
     b.dataset.hint = label;
     b.dataset.hintDelay = "0.3";
-    b.addEventListener("click", () => { closePop(); onPick(); });
+    b.addEventListener("click", () => { if (!keepOpen) closePop(); onPick(); });
     return b;
   }
 
@@ -4932,7 +5632,7 @@ const composeUi = (() => {
   spacingBtn?.addEventListener("mousedown", (e) => e.preventDefault());
   spacingBtn?.addEventListener("click", () => {
     spacingAnchor = spacingBtn;
-    openPop(spacingBtn, document.body.classList.contains("rb-on") ? async (el) => { await buildSpacingMenu(el); trimForRibbon(el, ["[data-indent]", "[data-more]", "[data-tabs]"], ["indentCap"]); } : buildSpacingMenu);
+    openPop(spacingBtn, document.body.classList.contains("rb-on") ? async (el) => { await buildSpacingMenu(el); trimForRibbon(el, ["[data-indent]", "[data-more]", "[data-pborder]", "[data-tabs]"], ["indentCap"]); } : buildSpacingMenu);
   });
   styleSel?.addEventListener("change", () => applyStyle(styleSel.value));
   colorBtn?.addEventListener("mousedown", (e) => e.preventDefault());
@@ -5329,6 +6029,12 @@ const composeUi = (() => {
     spacingAnchor = anchor;
     openPop(anchor, (form) => buildLayoutForm(form, ctx));
   }
+  async function openParaBorderForm(anchor) {
+    const ctx = await layoutAtCaret();
+    if (!ctx) return;
+    spacingAnchor = anchor;
+    openPop(anchor, (form) => buildParaBorderForm(form, ctx));
+  }
   // karta Tabela na wstążce: jedna część menu tabeli (te same pozycje i obsługa); dropKeys = pozycje,
   // które mają na karcie własny przycisk (bez dubli)
   function openTablePart(anchor, capKeys, dropKeys = []) {
@@ -5375,5 +6081,5 @@ const composeUi = (() => {
     openPop(anchor, build);
   }
 
-  return { openMenuFor, alignSvg: (k) => alignSvg(k), openColorMenu: (anchor) => openPop(anchor, buildColorMenu), openTablePicker, openSymbolPicker, pickImage, insertToday, openPageSetupPart, openTabsForm, openLayoutForm, openFormFieldMenu, openTablePart, stepIndentAtCaret, openMenu, openFontForm, commentAction, commentById, showCommentById, commentRanges, richRunEl: (r) => richRunEl(r), openPageSetup, insertNote, openHeaderFooterForm, fixPreviewPageNumbers, pageNumberSelector, pageNumberText, stampPageNumbers, openImageAlt, openCommentForm, paintCommentHighlights, loadComments, applyColor, insertTable, tableAction, tableTab, insertImageFile, imageEdit, showImageCard, hideImageCard, flushImageNudge, insertToc, insertFormField, applyList, changeListLevel, endListAt, clearIndentAt, hasTextRule, clearRuleAt, plainStyleAt, isBoxParagraph, openLinkForm, openBookmarkForm, removeLink, hideLinkCard, openNewDialog, createNew, applyStyle, applyAlign, insertPageBreak, insertHrule, insertText, syncState };
+  return { openMenuFor, alignSvg: (k) => alignSvg(k), openColorMenu: (anchor) => openPop(anchor, buildColorMenu), openTablePicker, openTableSizeForm, openSymbolPicker, openMathForm, openXrefForm, openParaBorderForm, openNotesNumberingForm, openFormFieldDialog, pickImage, insertToday, openPageSetupPart, openTabsForm, openLayoutForm, openFormFieldMenu, openTablePart, stepIndentAtCaret, openMenu, openFontForm, commentAction, commentById, showCommentById, commentRanges, richRunEl: (r) => richRunEl(r), openPageSetup, insertNote, openHeaderFooterForm, fixPreviewPageNumbers, pageNumberSelector, pageNumberText, stampPageNumbers, openImageAlt, openCommentForm, paintCommentHighlights, loadComments, applyColor, insertTable, tableAction, tableTab, insertImageFile, imageEdit, showImageCard, hideImageCard, flushImageNudge, insertToc, insertFormField, applyList, changeListLevel, endListAt, clearIndentAt, hasTextRule, clearRuleAt, plainStyleAt, isBoxParagraph, openLinkForm, openBookmarkForm, removeLink, hideLinkCard, openNewDialog, createNew, applyStyle, applyAlign, insertPageBreak, insertColumnBreak, insertHrule, insertText, syncState };
 })();

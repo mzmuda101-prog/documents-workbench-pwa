@@ -45,14 +45,14 @@ const dwbSel = (() => {
     const r = document.createRange();
     r.setStart(p, 0);
     try { r.setEnd(node, offset); } catch (_) { return false; }
-    return !r.toString().replace(/﻿/g, "").length && !r.cloneContents().querySelector?.("[data-cm-kind='note'], .ff-field, br, .docx-tab");
+    return !r.toString().replace(/﻿/g, "").length && !r.cloneContents().querySelector?.("[data-cm-kind='note'], [data-cm-kind='math'], .ff-field, br, .docx-tab");
   }
   function atParaEnd(p, node, offset) {
     const r = document.createRange();
     try { r.setStart(node, offset); } catch (_) { return false; }
     r.setEnd(p, p.childNodes.length);
     // <br data-dwb-ph> = pusta linijka „dla oka” na końcu akapitu, nie znak — za nią już koniec
-    return !r.toString().replace(/﻿/g, "").length && !r.cloneContents().querySelector?.("[data-cm-kind='note'], .ff-field, br:not([data-dwb-ph]), .docx-tab");
+    return !r.toString().replace(/﻿/g, "").length && !r.cloneContents().querySelector?.("[data-cm-kind='note'], [data-cm-kind='math'], .ff-field, br:not([data-dwb-ph]), .docx-tab");
   }
 
   // Analiza zaznaczenia: akapity początku/końca (indeksy jak w pliku) i czy przekracza akapit.
@@ -650,7 +650,7 @@ const dwbSel = (() => {
     const r = document.createRange();
     try { r.setStart(aNode, aOffset); r.setEnd(bNode, bOffset); } catch (_) { return false; }
     return !r.toString().replace(/﻿/g, "").length
-      && !r.cloneContents().querySelector?.("img, svg, canvas, [data-cm-kind='note'], [data-cm-kind='obj'], .ff-field, br:not([data-dwb-ph]), .docx-tab");
+      && !r.cloneContents().querySelector?.("img, svg, canvas, [data-cm-kind='note'], [data-cm-kind='obj'], [data-cm-kind='math'], .ff-field, br:not([data-dwb-ph]), .docx-tab");
   }
 
   function expandRangeToWholeComments(range) {

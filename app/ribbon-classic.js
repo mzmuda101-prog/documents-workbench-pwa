@@ -65,7 +65,7 @@ const dwbRibbonClassic = (() => {
       )], "fontForm"),
       G("rbGPara", [ST(
         RW(I("bullets"), I("numbering"), L("#fmtListBtn"), I("outdent"), I("indent"), L("#formatMarksBtn")),
-        RW(ALIGN("left", "alignLeft"), ALIGN("center", "alignCenter"), ALIGN("right", "alignRight"), ALIGN("both", "alignBoth"), L("#fmtSpacingBtn")),
+        RW(ALIGN("left", "alignLeft"), ALIGN("center", "alignCenter"), ALIGN("right", "alignRight"), ALIGN("both", "alignBoth"), L("#fmtSpacingBtn"), I("paraBorder")),
       )], "layoutForm"),
       G("rbGStyles", [{ k: "styles" }]),
       G("rbGEditing", [ST(S("find", { icon: IC.search, key: "rbFind" }), S("replace", { icon: IC.replace, key: "rbReplace" }), S("panel:panel-edit-tools"))]),
@@ -73,11 +73,11 @@ const dwbRibbonClassic = (() => {
     insert: [
       G("rbGPages", [B("pageBreak"), B("hf")]),
       G("rbGTables", [B("table", { dd: 1 })]),
-      G("rbGIllus", [B("image", { dd: 1 })]),
-      G("rbGLinks", [ST(S("link"), S("footnote"), S("endnote")), ST(S("bookmark"), S("comment"))]),
+      G("rbGIllus", [B("image", { dd: 0 })]),
+      G("rbGLinks", [ST(S("link"), S("bookmark"), S("xref")), ST(S("footnote"), S("endnote"), S("notesNum")), ST(S("comment"))]),
       G("rbGText", [B("textbox"), B("toc"), ST(S("hrule"), S("date"), S("panel:panel-snippets"))]),
-      G("rbGSymbols", [B("symbol", { dd: 1 })]),
-      G("rbGFormFields", [B("formFields", { dd: 0 })]),
+      G("rbGSymbols", [B("math"), B("symbol", { dd: 1 })]),
+      G("rbGFormFields", [B("formFields", { dd: 1 })]),
     ],
     layout: [
       G("rbGPage", [B("ps:margins", { dd: 1 }), B("ps:orient", { dd: 1 }), B("ps:size", { dd: 1 }), B("ps:cols", { dd: 1 }), ST(S("ps:breaks", { dd: 1 }), S("ps:valign", { dd: 1 }))], "pageSetup"),
@@ -110,7 +110,7 @@ const dwbRibbonClassic = (() => {
       G("rbGRowsCols", [B("tbl:rowAbove", { icon: IC.rowA, key: "tableRowAbove" }), B("tbl:rowBelow", { icon: IC.rowB, key: "tableRowBelow" }),
         ST(S("tbl:colLeft", { icon: IC.colL, key: "tableColLeft" }), S("tbl:colRight", { icon: IC.colR, key: "tableColRight" }), S("tblp:delete", { dd: 1 }))]),
       G("rbGMergeCells", [ST(S("tblp:merge", { dd: 1 }))]),
-      G("rbGTableStyle", [ST(S("tbl:headerRow"), S("tblp:borders", { dd: 1 }), S("tblp:shade", { dd: 1 })), ST(S("tblp:align", { dd: 1 }), S("tblp:textdir", { dd: 1 }), S("tbl:evenCols"))]),
+      G("rbGTableStyle", [ST(S("tbl:headerRow"), S("tbl:cantSplit"), S("tblp:borders", { dd: 1 })), ST(S("tblp:shade", { dd: 1 }), S("tblp:align", { dd: 1 }), S("tblp:textdir", { dd: 1 })), ST(S("tbl:evenCols"), S("tblSize"))]),
       G("rbGData", [B("tblp:sort")]),
     ],
   };
@@ -251,7 +251,14 @@ const dwbRibbonClassic = (() => {
   function allStyles(anchor) {
     const sel = styleSel();
     if (typeof composeUi === "undefined" || !sel) return;
-    composeUi.openMenu(anchor, styleOpts().map((o) => ({ label: o.textContent.trim(), checked: o.value === sel.value, onPick: () => composeUi.applyStyle(o.value) })));
+    /** @type {Array<{ cap?: string, label?: string, checked?: boolean, onPick?: () => void }>} */
+    const items = styleOpts().map((o) => ({ label: o.textContent.trim(), checked: o.value === sel.value, onPick: () => composeUi.applyStyle(o.value) }));
+    const acts = Array.from(sel.options).filter((o) => o.value === "act:new" || o.value === "act:update");
+    if (acts.length) {
+      items.push({ cap: t("styleActGroup") });
+      acts.forEach((o) => items.push({ label: o.textContent.trim(), onPick: () => composeUi.applyStyle(o.value) }));
+    }
+    composeUi.openMenu(anchor, items);
   }
   function renderStyles() {
     if (!gallery) return;

@@ -87,8 +87,9 @@ function setParagraphText(pEl, text) {
   parts.forEach((part, i) => {
     const r = doc.createElementNS(W_NS, "r");
     if (part) {
-      part.split(/(\u00ad)/).forEach((seg) => {
+      part.split(/(\u00ad|\u2011)/).forEach((seg) => {
         if (seg === "\u00ad") { r.appendChild(doc.createElementNS(W_NS, "softHyphen")); return; }
+        if (seg === "\u2011") { r.appendChild(doc.createElementNS(W_NS, "noBreakHyphen")); return; }
         if (!seg) return;
         const t = doc.createElementNS(W_NS, "t");
         if (/^\s|\s$/.test(seg)) t.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve");
@@ -961,6 +962,7 @@ function applyEditToXml(xml, edit, opts = {}) {
   if (edit.op === "snippetExpand") return applySnippetExpandInXml(xml, edit.snippets, scope);
   if (edit.op === "splitParagraph") return splitParagraphInXml(xml, edit.index, edit.before, edit.after, edit.beforeRuns, edit.afterRuns, edit.nextNormal);
   if (edit.op === "pageBreak") return applyPageBreakInXml(xml, edit);
+  if (edit.op === "columnBreak") return applyColumnBreakInXml(xml, edit);
   if (edit.op === "sectionBreak") return applySectionBreakInXml(xml, edit);
   if (edit.op === "columns") return applyColumnsInXml(xml, edit); // docx-compose.js // docx-compose.js // docx-compose.js
   if (edit.op === "hrule") return applyHruleInXml(xml, edit);
@@ -974,6 +976,10 @@ function applyEditToXml(xml, edit, opts = {}) {
   if (edit.op === "image") return applyImageInXml(xml, edit);
   if (edit.op === "tabStop") return applyTabStopInXml(xml, edit); // docx-compose.js
   if (edit.op === "textbox") return applyTextboxInXml(xml, edit); // textboxes.js
+  if (edit.op === "mathInsert") return applyMathInsertInXml(xml, edit); // docx-math.js
+  if (edit.op === "mathUpdate") return applyMathUpdateInXml(xml, edit); // docx-math.js
+  if (edit.op === "xrefInsert") return applyXrefInsertInXml(xml, edit); // docx-compose.js
+  if (edit.op === "notesNumbering") return applyNotesNumberingInXml(xml, edit); // docx-compose.js
   if (edit.op === "mergeParagraph") return mergeParagraphInXml(xml, edit.index, edit.mergedRuns);
   if (edit.op === "deleteRange") return deleteParagraphRangeInXml(xml, edit); // doc-selection.js
   if (edit.op === "pasteParas") return pasteParagraphsInXml(xml, edit); // docx-inline-edit.js

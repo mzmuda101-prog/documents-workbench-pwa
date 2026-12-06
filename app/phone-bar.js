@@ -121,30 +121,37 @@ const dwbPhoneBar = (() => {
     rowB: '<rect x="3" y="4" width="18" height="8" rx="1"/><line x1="12" y1="15" x2="12" y2="21"/><line x1="9" y1="18" x2="15" y2="18"/>',
     colL: '<rect x="12" y="3" width="8" height="18" rx="1"/><line x1="3" y1="12" x2="9" y2="12"/><line x1="6" y1="9" x2="6" y2="15"/>',
     colR: '<rect x="4" y="3" width="8" height="18" rx="1"/><line x1="15" y1="12" x2="21" y2="12"/><line x1="18" y1="9" x2="18" y2="15"/>',
+    font: '<path d="M4 19 10 5l6 14M6.2 14h7.6M18 11v8M16 13l2-2 2 2"/>',
+    sub: '<path d="M4 5l8 10M12 5L4 15M17 19h4M19 14v5"/>',
+    sup: '<path d="M4 9l8 10M12 9L4 19M17 9h4M19 4v5"/>',
+    painter: '<path d="M4 4h12v5H4z"/><path d="M16 6.5h3v5h-9v2.5"/><path d="M9 14h2v6H9z"/>',
+    merge: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
   };
   // [akcja, klucz podpisu, ikona (gdy wstążka nie ma swojej), id kontrolki do stanu „wciśnięty”]
   const TABS = {
     // Cofnij obok Ponów: górny pasek z „Cofnij” chowa się przy otwartym arkuszu — sam „Ponów” wyglądał jak brak cofania
-    home: [["click:#undoBtn", "phUndo", IC.undo], ["click:#redoBtn", "phRedo", IC.redo], ["click:#fmtBold", "phBold", IC.bold, "fmtBold"], ["click:#fmtItalic", "phItalic", IC.italic, "fmtItalic"], ["click:#fmtUnderline", "phUnderline", IC.under, "fmtUnderline"],
-      ["click:#fmtStrike", "phStrike", IC.strike, "fmtStrike"], ["menu:fmtColorBtn", "phColor", IC.color], ["highlight", "rbHighlight"], ["style", "paraStyleLabel", IC.pil],
-      ["bullets", "rbBullets"], ["numbering", "rbNumbering"], ["menu:fmtListBtn", "listLabel", IC.listlv], ["menu:fmtAlignBtn", "phAlign", IC.al], ["menu:fmtSpacingBtn", "spacingLabel", IC.spacing],
+    home: [["click:#undoBtn", "phUndo", IC.undo], ["click:#redoBtn", "phRedo", IC.redo], ["fontForm", "phFont", IC.font], ["click:#fmtBold", "phBold", IC.bold, "fmtBold"], ["click:#fmtItalic", "phItalic", IC.italic, "fmtItalic"], ["click:#fmtUnderline", "phUnderline", IC.under, "fmtUnderline"],
+      ["click:#fmtStrike", "phStrike", IC.strike, "fmtStrike"], ["click:#fmtSub", "phSub", IC.sub, "fmtSub"], ["click:#fmtSuper", "phSuper", IC.sup, "fmtSuper"], ["click:#fmtPainterBtn", "phPainter", IC.painter, "fmtPainterBtn"],
+      ["menu:fmtColorBtn", "phColor", IC.color], ["highlight", "rbHighlight"], ["style", "paraStyleLabel", IC.pil],
+      ["bullets", "rbBullets"], ["numbering", "rbNumbering"], ["menu:fmtListBtn", "listLabel", IC.listlv], ["menu:fmtAlignBtn", "phAlign", IC.al], ["menu:fmtSpacingBtn", "spacingLabel", IC.spacing], ["paraBorder", "paraBorderBtn"],
       ["indent", "indentMore"], ["outdent", "indentLess"], ["menu:fmtCaseBtn", "phCase", IC.caseI], ["click:#fmtClearBtn", "phClear", IC.clear]],
     insert: [["table", "insertTable"], ["image", "insertImage"], ["link", "insertLink"], ["footnote", "insertFootnote"], ["pageBreak", "insertPageBreak"], ["hrule", "insertHrule"],
-      ["date", "insertDate"], ["symbol", "insertSymbol"], ["panel:panel-snippets", "rbSnippets"], ["hf", "hfInsert"], ["textbox", "insertTextbox"], ["bookmark", "insertBookmark"],
-      ["endnote", "insertEndnote"], ["toc", "tocInsert"], ["formFields", "rbFormField"]],
+      ["date", "insertDate"], ["symbol", "insertSymbol"], ["math", "insertMath"], ["panel:panel-snippets", "rbSnippets"], ["hf", "hfInsert"], ["textbox", "insertTextbox"], ["bookmark", "insertBookmark"], ["xref", "insertXref"],
+      ["endnote", "insertEndnote"], ["notesNum", "notesNumMenu"], ["toc", "tocInsert"], ["formFields", "rbFormField"]],
     layout: [["ps:margins", "pageMargins"], ["ps:orient", "pageOrient"], ["ps:size", "pageSize"], ["ps:cols", "colsCap"], ["ps:breaks", "breaksCap"], ["tabsForm", "tabsMore"],
       ["ps:valign", "rbVAlign"], ["layoutForm", "spacingMore"]],
     review: [["panel:panel-grammar", "railProof", IC.spell], ["comment", "rbNewComment"], ["panel:panel-review", "phComments", IC.cmt], ["suggest", "modeSuggest", IC.track],
       ["acceptAll", "reviewAcceptAllBtn"], ["rejectAll", "reviewRejectAllBtn"], ["panel:panel-compare", "comparePanel"], ["panel:panel-stats", "rbStats"], ["walk", "walkStart"],
       ["markupMenu", "markupLabel"], ["removeComments", "reviewRemoveComments"]],
+    mail: [["panel:panel-placeholders", "placeholdersPanel"], ["panel:panel-forms", "formsPanel"], ["click:#mmPickBtn", "rbMerge", IC.merge]],
     view: [["panel:panel-structure", "railNav", IC.navp], ["panel:panel-search", "railFind", IC.search], ["click:#focusModeBtn", "focusModeAria", IC.focus], ["click:#zoomFitBtn", "zoomFit", IC.fit],
       ["click:#formatMarksBtn", "formatMarksLabel", IC.marks, "formatMarksBtn"], ["panel:panel-view", "phViewOpts", IC.view], ["sectionStrip", "rbSectionStrip"]],
     ai: [["click:#rewriteBtn", "rewriteBtn", IC.wand], ["panel:panel-ask", "askTitle", IC.ask], ["panel:panel-semantic-search", "semanticPanel", IC.sense], ["aiSettings", "aiMenu"]],
     table: [["tbl:rowAbove", "tableRowAbove", IC.rowA], ["tbl:rowBelow", "tableRowBelow", IC.rowB], ["tbl:colLeft", "tableColLeft", IC.colL], ["tbl:colRight", "tableColRight", IC.colR],
-      ["tblp:merge", "tableMergeGroup"], ["tbl:headerRow", "rbHeaderRow"], ["tblp:borders", "rbBorders"], ["tblp:shade", "tableShadeGroup"], ["tblp:sort", "tableSortGroup"], ["tblp:delete", "tableDeleteGroup"]],
+      ["tblp:merge", "tableMergeGroup"], ["tbl:headerRow", "rbHeaderRow"], ["tbl:cantSplit", "rbCantSplit"], ["tblp:borders", "rbBorders"], ["tblp:shade", "tableShadeGroup"], ["tblp:textdir", "tableTextDir"], ["tbl:evenCols", "rbEvenCols"], ["tblSize", "tableSizeMore"], ["tblp:sort", "tableSortGroup"], ["tblp:delete", "tableDeleteGroup"]],
   };
-  const TAB_KEYS = { home: "phTabHome", insert: "rbTabInsert", layout: "rbTabLayout", review: "rbTabReview", view: "rbTabView", ai: "rbTabAi", table: "rbTabTable" };
+  const TAB_KEYS = { home: "phTabHome", insert: "rbTabInsert", layout: "rbTabLayout", review: "rbTabReview", mail: "rbTabMail", view: "rbTabView", ai: "rbTabAi", table: "rbTabTable" };
   const ribbonIcon = (act) => ribbonRoot?.querySelector(`.rb-panel:not(.rb-cl) [data-rb-act="${CSS.escape(act)}"] svg:not(.rb-dd)`)?.outerHTML;
   const iconFor = ([act, , icon]) => (icon ? svg(icon, 20) : ribbonIcon(act)?.replace(/width="\d+" height="\d+"/, 'width="20" height="20"') || svg(IC.cmt, 20));
 
@@ -243,7 +250,13 @@ const dwbPhoneBar = (() => {
     const sel = $("fmtParaStyle");
     if (!sel || typeof composeUi === "undefined") return;
     const opts = Array.from(sel.options).filter((o) => o.value && !o.value.startsWith("act:") && !o.value.startsWith("plus:") && !o.dataset.plus && !o.dataset.cur && !o.disabled && !o.hidden);
-    composeUi.openMenu(anchor, opts.map((o) => ({ label: o.textContent.trim(), checked: o.value === sel.value, onPick: () => composeUi.applyStyle(o.value) })));
+    const items = opts.map((o) => ({ label: o.textContent.trim(), checked: o.value === sel.value, onPick: () => composeUi.applyStyle(o.value) }));
+    const acts = Array.from(sel.options).filter((o) => o.value === "act:new" || o.value === "act:update");
+    if (acts.length) {
+      items.push({ cap: t("styleActGroup") });
+      acts.forEach((o) => items.push({ label: o.textContent.trim(), onPick: () => composeUi.applyStyle(o.value) }));
+    }
+    composeUi.openMenu(anchor, items);
   }
   function runCmd(act, btn) {
     restoreSel();

@@ -208,8 +208,8 @@ function extractRunsFromPreviewParagraph(pEl) {
       runs.push({ island: docIslandXml.get(node.dataset.ff), text: node.querySelector("br") ? ffWrapText(node) : node.textContent || "" });
       return;
     }
-    if (node.dataset?.cm && docIslandXml.has(node.dataset.cm)) { // znacznik komentarza (docx-inline-edit.js)
-      runs.push({ island: docIslandXml.get(node.dataset.cm), text: node.dataset.cmKind === "sym" ? node.textContent : "" });
+    if (node.dataset?.cm && docIslandXml.has(node.dataset.cm)) { // znacznik komentarza / wyspa (docx-inline-edit.js)
+      runs.push({ island: docIslandXml.get(node.dataset.cm), text: (node.dataset.cmKind === "sym" || node.dataset.cmKind === "xref") ? node.textContent : "" });
       return;
     }
     const tag = node.localName.toLowerCase();
@@ -280,6 +280,12 @@ function getParagraphRunElements(pEl) {
   return runs;
 }
 
+function isXrefFldSimple(el) {
+  if (!el || el.nodeType !== 1 || el.namespaceURI !== W_NS || el.localName !== "fldSimple") return false;
+  const instr = (el.getAttributeNS(W_NS, "instr") || el.getAttribute("w:instr") || "").trim();
+  return /^(?:PAGE|NOTE)?REF\s+/i.test(instr);
+}
+
 // Proste pole formularza w zdaniu (w:sdt bezpośrednio w akapicie) = „wyspa”: zapis akapitu
 // wstawia je z powrotem dokładnie takie, jak w pliku (docx-forms.js formIslandSdt decyduje, które).
 const docIslandXml = new Map(); // klucz pola („s<N>”) → XML kontrolki — dla podglądu
@@ -287,7 +293,12 @@ function paragraphXmlParts(pEl) {
   const parts = [];
   for (let i = 0; i < pEl.childNodes.length; i++) {
     const child = pEl.childNodes[i];
-    if (child.nodeType !== 1 || child.namespaceURI !== W_NS) continue;
+    if (child.nodeType !== 1) continue;
+    if (typeof MATH_NS !== "undefined" && child.namespaceURI === MATH_NS && (child.localName === "oMath" || child.localName === "oMathPara")) {
+      parts.push(child);
+      continue;
+    }
+    if (child.namespaceURI !== W_NS) continue;
     if (child.localName === "r") parts.push(child);
     else if (child.localName === "commentRangeStart" || child.localName === "commentRangeEnd") parts.push(child); // znaczniki komentarza
     // zakładki (cel linku „W dokumencie”, odsyłacza „Rysunek 1”, spisu treści) — w swoim miejscu
@@ -306,6 +317,7 @@ function paragraphXmlParts(pEl) {
       }
     } else if (child.localName === "del" || child.localName === "moveFrom") parts.push(child); // usunięcie — wyspa (w podglądzie niewidoczne)
     else if (child.localName === "sdt" && typeof formIslandSdt === "function" && formIslandSdt(child)) parts.push(child);
+    else if (isXrefFldSimple(child)) parts.push(child);
   }
   return parts;
 }
@@ -438,8 +450,16 @@ function extractRunsFromParagraphXml(pEl) {
   // inaczej każdy akapit z rysunkiem wychodził „zmieniony” i był przepisywany przy zapisie
   const objIslands = typeof isObjectRun === "function" && typeof paragraphObjectLock === "function" && !paragraphObjectLock(pEl);
   paragraphXmlParts(pEl).forEach((r) => {
+    if (typeof MATH_NS !== "undefined" && r.namespaceURI === MATH_NS && (r.localName === "oMath" || r.localName === "oMathPara")) {
+      runs.push({ island: new XMLSerializer().serializeToString(r), text: "" });
+      return;
+    }
     if (r.localName === "sdt") {
       runs.push({ island: new XMLSerializer().serializeToString(r), text: ffText(ffKid(r, "sdtContent")) });
+      return;
+    }
+    if (isXrefFldSimple(r)) {
+      runs.push({ island: new XMLSerializer().serializeToString(r), text: ffText(r) });
       return;
     }
     // komentarz: początek/koniec zakresu i fragment z odwołaniem — „wyspy” o zerowej długości
@@ -459,6 +479,7 @@ function extractRunsFromParagraphXml(pEl) {
       if (n.localName === "br") runs.push({ break: true });
       else if (n.localName === "tab") runs.push({ tab: true, text: "\t", ...style });
       else if (n.localName === "softHyphen") runs.push({ text: "\u00ad", ...style });
+      else if (n.localName === "noBreakHyphen") runs.push({ text: "\u2011", ...style });
       else if (n.localName === "t" && n.textContent) runs.push({ text: n.textContent, ...style });
     });
   });
@@ -568,11 +589,11 @@ function createRunElement(doc, run) {
     Array.from(rPr.childNodes).sort((x, y) => RPR_ORDER.indexOf(x.localName) - RPR_ORDER.indexOf(y.localName)).forEach((n) => rPr.appendChild(n));
     r.appendChild(rPr);
   }
-  // Tekst z tabulatorami i miękkimi dywizami: „\t” → <w:tab/>, „\u00AD” → <w:softHyphen/>
-  // (w <w:t> Word pokazałby tabulator jako spację, a nie szukałby wyrazu z \u00AD).
-  String(run.text || "").split(/(\t|\u00ad)/).forEach((seg) => {
+  // Tekst z tabulatorami, miękkimi dywizami i twardymi łącznikami: „\t” → <w:tab/>, „\u00AD” → <w:softHyphen/>, „\u2011” → <w:noBreakHyphen/>
+  String(run.text || "").split(/(\t|\u00ad|\u2011)/).forEach((seg) => {
     if (seg === "\t") { r.appendChild(doc.createElementNS(W_NS, "tab")); return; }
     if (seg === "\u00ad") { r.appendChild(doc.createElementNS(W_NS, "softHyphen")); return; }
+    if (seg === "\u2011") { r.appendChild(doc.createElementNS(W_NS, "noBreakHyphen")); return; }
     const text = sanitizeXmlText(seg);
     if (!text) return;
     const t = doc.createElementNS(W_NS, "t");
@@ -664,10 +685,12 @@ function runFromOriginal(doc, run, originals) {
 function applyRunsToParagraphXml(pEl, runs) {
   const originals = originalRunProps(pEl);
   const linkAttrs = originalHyperlinkAttrs(pEl);
-  // pola-wyspy wracają z listy fragmentów (w swoich miejscach) — stare kontrolki precz
+  // pola-wyspy i równania wracają z listy fragmentów (w swoich miejscach) — stare precz
   Array.from(pEl.childNodes).forEach((n) => {
+    if (typeof MATH_NS !== "undefined" && n.namespaceURI === MATH_NS && (n.localName === "oMath" || n.localName === "oMathPara")) { pEl.removeChild(n); return; }
     if (n.namespaceURI !== W_NS) return;
     if (n.localName === "sdt" && typeof formIslandSdt === "function" && formIslandSdt(n)) pEl.removeChild(n);
+    else if (isXrefFldSimple(n)) pEl.removeChild(n);
     else if (n.localName === "commentRangeStart" || n.localName === "commentRangeEnd") pEl.removeChild(n);
     else if (n.localName === "bookmarkStart" || n.localName === "bookmarkEnd") pEl.removeChild(n);
   });
@@ -680,7 +703,15 @@ function applyRunsToParagraphXml(pEl, runs) {
       const frag = new DOMParser().parseFromString(run.island, "application/xml").documentElement;
       // pole tekstowe zostało w akapicie (clearParagraphRuns) — jego kopia z wyspy podwoiłaby je
       if (frag?.localName === "r" && frag.getElementsByTagNameNS(W_NS, "txbxContent").length) return;
-      if (frag && frag.namespaceURI === W_NS && ["sdt", "r", "commentRangeStart", "commentRangeEnd", "bookmarkStart", "bookmarkEnd", "del", "moveFrom"].includes(frag.localName)) {
+      if (frag && typeof MATH_NS !== "undefined" && frag.namespaceURI === MATH_NS && (frag.localName === "oMath" || frag.localName === "oMathPara")) {
+        if (typeof ensureMathNamespace === "function") ensureMathNamespace(doc);
+        const node = doc.importNode(frag, true);
+        if (node.getAttributeNS("http://www.w3.org/2000/xmlns/", "m") === MATH_NS) node.removeAttributeNS("http://www.w3.org/2000/xmlns/", "m");
+        if (node.getAttributeNS("http://www.w3.org/2000/xmlns/", "w") === W_NS) node.removeAttributeNS("http://www.w3.org/2000/xmlns/", "w");
+        pEl.appendChild(node);
+        return;
+      }
+      if (frag && frag.namespaceURI === W_NS && ["sdt", "fldSimple", "r", "commentRangeStart", "commentRangeEnd", "bookmarkStart", "bookmarkEnd", "del", "moveFrom"].includes(frag.localName)) {
         const node = doc.importNode(frag, true);
         // deklaracja xmlns:w z zapisu wyspy — dokument ma ją w korzeniu (bez tego każdy znacznik
         // dostawał w pliku własną kopię przestrzeni nazw)

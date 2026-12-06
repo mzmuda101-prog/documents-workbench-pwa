@@ -90,7 +90,7 @@ async function run() {
   await page.tap(".ph-tsw");
   await sleep(400);
   const sh = await page.evaluate(() => ({ sheet: !document.querySelector(".ph-sheet").hidden, row: !document.querySelector(".ph-row").hidden, chips: [...document.querySelectorAll(".ph-chip")].map((c) => c.textContent), items: document.querySelectorAll(".ph-sheet-b .ph-item").length }));
-  check("arkusz: karty jako chipy, polecenia z podpisami, rząd schowany", sh.sheet && !sh.row && sh.chips.join("|") === "Główne|Wstaw|Układ|Recenzja|Widok|Asystent" && sh.items >= 10, JSON.stringify(sh));
+  check("arkusz: karty jako chipy, polecenia z podpisami, rząd schowany", sh.sheet && !sh.row && sh.chips.join("|") === "Główne|Wstaw|Układ|Recenzja|Korespondencja|Widok|Asystent" && sh.items >= 10, JSON.stringify(sh));
   await page.tap('.ph-sheet-b [data-act="click:#fmtBold"]');
   await sleep(600);
   check("arkusz: Pogrubienie działa na tym samym zaznaczeniu (zdejmuje)", (await boldNow()) < 600 && (await page.evaluate(() => getSelection().toString())) === word);

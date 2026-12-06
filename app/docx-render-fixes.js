@@ -169,7 +169,7 @@ async function applyImageAltTexts(host, bytes) {
   const doc = await getDocumentXmlDom(bytes).catch(() => null);
   if (!doc) return 0;
   const xParas = collectParagraphElements(doc.documentElement, "all");
-  const WP = "http://schemas.openxmlformats.org/wordprocessingml/2006/wordprocessingDrawing";
+  const WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
   const PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
   let n = 0;
   targets.forEach(({ img, paraIndex, nth }) => {
@@ -1883,12 +1883,17 @@ function addGenericFontFallbacks(host) {
 // sklejony wyraz w środku i po edycji, bez blokowania akapitu.
 async function restoreSoftHyphens(host, bytes) {
   if (!host || !bytes || typeof getDocumentXmlDom !== "function" || typeof collectParagraphElements !== "function" || typeof collectPreviewParagraphElements !== "function") return 0;
+  // docx-preview rysuje <w:noBreakHyphen/> jako <wbr> — zamieniamy na rzeczywisty twardy łącznik U+2011
+  let restored = 0;
+  host.querySelectorAll("section.docx wbr").forEach((wbr) => {
+    wbr.replaceWith(document.createTextNode("\u2011"));
+    restored++;
+  });
   const doc = await getDocumentXmlDom(bytes);
-  if (!doc || !doc.getElementsByTagNameNS(W_NS, "softHyphen").length) return 0;
+  if (!doc || !doc.getElementsByTagNameNS(W_NS, "softHyphen").length) return restored;
   const xmlPs = collectParagraphElements(doc.documentElement, "all");
   const domPs = collectPreviewParagraphElements(host);
   const allArtP = Array.from(host.querySelectorAll("section.docx > article p"));
-  let restored = 0;
   xmlPs.forEach((xp, i) => {
     const el = domPs[i];
     if (!el || !xp.getElementsByTagNameNS(W_NS, "softHyphen").length) return;

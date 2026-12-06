@@ -7,6 +7,21 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.80",
+    pl: [
+      "Wszystko, co aplikacja potrafi wyświetlić w pliku Worda, da się teraz stworzyć od pustej kartki: doszedł edytor równań matematycznych (ułamki, pierwiastki, indeksy, granice, sumy, całki i macierze z podglądem na żywo; kliknięcie istniejącego równania otwiera je do poprawki).",
+      "Nowe narzędzia układu i treści: obramowanie i tło akapitu, zasady dzielenia akapitów między stronami oraz zakaz dzielenia wiersza tabeli, odsyłacze do nagłówków, zakładek i przypisów, numeracja przypisów dolnych i końcowych oraz podział kolumny.",
+      "Bogatsze elementy dokumentu: rozszerzone pola formularza (lista z wpisem, pole wielowierszowe, etykieta i blokady), znakowanie obrazów jako dekoracyjne, twarda spacja oraz niełamliwy i miękki łącznik w oknie symboli, pełne formatowanie pól tekstowych, własny rozmiar tabeli powyżej 8×8 z oknem wymiarów oraz pola „Temat” i „Opis” w metadanych.",
+      "Uzupełniona wstążka klasyczna, ekran Plik (dodane „Porównaj wersje”) oraz pasek na telefonie — doszła karta Korespondencja i brakujące polecenia formatowania, wstawiania i tabeli.",
+    ],
+    en: [
+      "Everything the app can display in a Word document can now be created from a blank page: added an equation editor (fractions, roots, sub/superscripts, limits, sums, integrals, and matrices with live preview; clicking an existing equation opens it for editing).",
+      "New layout and document tools: paragraph borders and shading, paragraph pagination controls and table row keep-together, cross-references to headings, bookmarks, and notes, footnote/endnote numbering options, and column breaks.",
+      "Richer authoring controls: extended form fields (combo box, multi-line text, label, and lock options), decorative image flag, non-breaking space and soft/non-breaking hyphens in Symbols, fuller text box formatting, custom table sizes beyond 8×8 with a dimensions dialog, and Subject/Description metadata fields.",
+      "Completed Classic Ribbon, File Backstage (added Compare Versions), and the mobile command bar with a new Mailings tab and the missing formatting, insert, and table actions.",
+    ],
+  },
+  {
     v: "v1.01.76",
     pl: [
       "Wzory z PDF: ułamek w wykładniku (np. e^(3/2)) trafia do Worda jako wykładnik, a nie obok podstawy.",

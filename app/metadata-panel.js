@@ -3,7 +3,9 @@
 
 const metaTitleEl = /** @type {HTMLInputElement | null} */ (document.getElementById("metaTitle"));
 const metaCreatorEl = /** @type {HTMLInputElement | null} */ (document.getElementById("metaCreator"));
+const metaSubjectEl = /** @type {HTMLInputElement | null} */ (document.getElementById("metaSubject"));
 const metaKeywordsEl = /** @type {HTMLInputElement | null} */ (document.getElementById("metaKeywords"));
+const metaDescriptionEl = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("metaDescription"));
 const metaReloadBtn = document.getElementById("metaReloadBtn");
 const metaApplyBtn = document.getElementById("metaApplyBtn");
 const metaScrubBtn = document.getElementById("metaScrubBtn");
@@ -15,19 +17,23 @@ function collectMetadataForm() {
   return {
     title: metaTitleEl?.value?.trim() ?? "",
     creator: metaCreatorEl?.value?.trim() ?? "",
+    subject: metaSubjectEl?.value?.trim() ?? "",
     keywords: metaKeywordsEl?.value?.trim() ?? "",
+    description: metaDescriptionEl?.value?.trim() ?? "",
   };
 }
 
 function metadataEquals(a, b) {
   if (!a || !b) return false;
-  return a.title === b.title && a.creator === b.creator && a.keywords === b.keywords;
+  return a.title === b.title && a.creator === b.creator && (a.subject ?? "") === (b.subject ?? "") && a.keywords === b.keywords && (a.description ?? "") === (b.description ?? "");
 }
 
 function fillMetadataForm(data) {
   if (metaTitleEl) metaTitleEl.value = data?.title ?? "";
   if (metaCreatorEl) metaCreatorEl.value = data?.creator ?? "";
+  if (metaSubjectEl) metaSubjectEl.value = data?.subject ?? "";
   if (metaKeywordsEl) metaKeywordsEl.value = data?.keywords ?? "";
+  if (metaDescriptionEl) metaDescriptionEl.value = data?.description ?? "";
 }
 
 function syncMetadataStatus() {
@@ -49,7 +55,7 @@ function syncMetadataStatus() {
 async function loadMetadataFromDocument() {
   if (!originalFileBytes) {
     metadataBaseline = null;
-    fillMetadataForm({ title: "", creator: "", keywords: "" });
+    fillMetadataForm({ title: "", creator: "", subject: "", keywords: "", description: "" });
     syncMetadataStatus();
     return;
   }
@@ -99,7 +105,7 @@ function wireMetadataPanel() {
   metaScrubBtn?.addEventListener("click", () => { scrubPersonalMetadata().catch(() => {}); });
   metaReloadBtn?.addEventListener("click", () => { loadMetadataFromDocument().catch(() => {}); });
   metaApplyBtn?.addEventListener("click", () => { applyMetadataEdit().catch(() => {}); });
-  [metaTitleEl, metaCreatorEl, metaKeywordsEl].forEach((el) => {
+  [metaTitleEl, metaCreatorEl, metaSubjectEl, metaKeywordsEl, metaDescriptionEl].forEach((el) => {
     el?.addEventListener("input", syncMetadataStatus);
   });
 }

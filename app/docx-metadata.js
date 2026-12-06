@@ -40,15 +40,17 @@ function parseCoreMetadataXml(xml) {
   return {
     title: readMetaText(doc, "title", DC_NS),
     creator: readMetaText(doc, "creator", DC_NS),
+    subject: readMetaText(doc, "subject", DC_NS),
     keywords: readMetaText(doc, "keywords", CP_NS),
+    description: readMetaText(doc, "description", DC_NS),
   };
 }
 
 async function extractCoreMetadataFromDocx(bytes) {
-  if (!window.JSZip) return { title: "", creator: "", keywords: "" };
+  if (!window.JSZip) return { title: "", creator: "", subject: "", keywords: "", description: "" };
   const zip = await window.JSZip.loadAsync(bytes);
   const coreFile = zip.file("docProps/core.xml");
-  if (!coreFile) return { title: "", creator: "", keywords: "" };
+  if (!coreFile) return { title: "", creator: "", subject: "", keywords: "", description: "" };
   return parseCoreMetadataXml(await coreFile.async("string"));
 }
 

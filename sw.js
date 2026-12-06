@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.01.76";
+const CACHE_VERSION = "v1.01.80";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -40,6 +40,7 @@ const SHELL_ASSETS = [
   `./app/doc-links.js?v=${ASSET_V}`,
   `./app/docx-patch.js?v=${ASSET_V}`,
   `./app/docx-compose.js?v=${ASSET_V}`,
+  `./app/docx-math.js?v=${ASSET_V}`,
   `./app/template-tokens.js?v=${ASSET_V}`,
   `./app/docx-run-styles.js?v=${ASSET_V}`,
   `./app/docx-inline-edit.js?v=${ASSET_V}`,

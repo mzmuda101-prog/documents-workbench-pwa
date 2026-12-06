@@ -266,7 +266,7 @@ const dwbRibbon = (() => {
     insert: [["tableInsertGroup"]],
     delete: [["tableDeleteGroup"]],
     merge: [["tableMergeGroup"]],
-    borders: [["tableLookGroup"], ["tableHeaderRow", "tableEvenCols"]],
+    borders: [["tableLookGroup"], ["tableHeaderRow", "tableCantSplit", "tableEvenCols", "tableSizeMore"]],
     shade: [["tableShadeGroup"]],
     align: [["tableAlignGroup"]],
     textdir: [["tableTextDir"]],
@@ -290,11 +290,15 @@ const dwbRibbon = (() => {
     textbox: () => { if (typeof dwbTextbox !== "undefined") dwbTextbox.insert(); },
     link: (b) => cu()?.openLinkForm(b),
     bookmark: (b) => cu()?.openBookmarkForm(b),
+    xref: (b) => cu()?.openXrefForm(b),
     comment: (b) => cu()?.openCommentForm(b),
     footnote: () => cu()?.insertNote("footnote"),
     endnote: () => cu()?.insertNote("endnote"),
+    notesNum: (b) => cu()?.openNotesNumberingForm(b),
     date: () => cu()?.insertToday(),
     symbol: (b) => cu()?.openSymbolPicker(b),
+    math: (b) => cu()?.openMathForm(b),
+    paraBorder: (b) => cu()?.openParaBorderForm(b),
     toc: () => cu()?.insertToc(),
     pageSetup: () => cu()?.openPageSetup(),
     read: () => clickMode("read"),
@@ -314,6 +318,7 @@ const dwbRibbon = (() => {
     layoutForm: (b) => cu()?.openLayoutForm(b),
     formFields: (b) => cu()?.openFormFieldMenu(b),
     tabsForm: (b) => cu()?.openTabsForm(b),
+    tblSize: (b) => cu()?.openTableSizeForm(b),
     markupMenu: (b) => {
       // te same przyciski co w panelu Recenzja (#rvMarkup: Wszystkie / Proste / Bez)
       const opt = (v) => document.querySelector(`#rvMarkup [data-markup="${v}"]`);

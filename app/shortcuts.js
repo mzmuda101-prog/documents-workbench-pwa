@@ -257,8 +257,9 @@ const dwbShortcuts = (() => {
     on("exportMenuItem", openExport);
     on("guideMenuItem", () => { if (typeof loadSampleDocument === "function") loadSampleDocument("przewodnik"); });
     on("appMenuBuild", copyVersion);
-    // menu ⋯ otwiera się → aktualne „wymaga dokumentu”; język → nowe napisy
+    // menu ⋯ otwiera się lub stan dokumentu się zmienia → aktualne „wymaga dokumentu”; język → nowe napisy
     document.getElementById("appMenuBtn")?.addEventListener("click", () => { syncNeedsDoc(); syncVersion(); }, true);
+    document.addEventListener("dwb:shell", syncNeedsDoc);
     document.addEventListener("dwb:lang", () => {
       syncVersion();
       syncLabels();

@@ -240,7 +240,9 @@ async function composeEnsureStyle(zip, key, cache) {
 // „auto” w 240-tych częściach wiersza (1,15 = 276), „atLeast”/„exact” — w twipach.
 // Efektywne wartości warstwami jak w Wordzie: ustawienia domyślne dokumentu → łańcuch stylów
 // (basedOn) → poziom listy (numbering.xml) → sam akapit. Każda warstwa nadpisuje to, co podaje.
-const COMPOSE_LAYOUT_ZERO = { before: 0, after: 0, line: 240, lineRule: "auto", left: 0, right: 0, firstLine: 0, hanging: 0 };
+const COMPOSE_LAYOUT_ZERO = { before: 0, after: 0, line: 240, lineRule: "auto", left: 0, right: 0, firstLine: 0, hanging: 0, keepNext: false, keepLines: false, pageBreakBefore: false, widowControl: true, border: null, shading: "" };
+const COMPOSE_PBDR_SIDES = ["top", "left", "bottom", "right", "between"];
+const COMPOSE_PBDR_STYLES = ["single", "dashed", "dotted", "double"];
 function composeWAttr(el, name) {
   if (!el) return null;
   const v = el.getAttributeNS(W_NS, name) ?? el.getAttribute(`w:${name}`);
@@ -269,6 +271,43 @@ function composeLayoutLayer(pPr, out) {
     const first = composeWInt(ind, "firstLine");
     if (hanging != null) { out.hanging = hanging; out.firstLine = 0; } // oba podane — wygrywa wysunięcie
     else if (first != null) { out.firstLine = first; out.hanging = 0; }
+  }
+  const onOff = (el) => !/^(0|false|off)$/i.test(composeWAttr(el, "val") || "");
+  ["keepNext", "keepLines", "pageBreakBefore", "widowControl"].forEach((k) => {
+    const el = composeDirectChild(pPr, k);
+    if (el) out[k] = onOff(el);
+  });
+  const pBdr = composeDirectChild(pPr, "pBdr");
+  if (pBdr) {
+    const sides = new Set(out.border?.sides || []);
+    let style = out.border?.style || "single";
+    let sz = out.border?.sz || 6;
+    let color = out.border?.color || "auto";
+    let space = out.border?.space ?? 4;
+    let touched = false;
+    COMPOSE_PBDR_SIDES.forEach((s) => {
+      const el = composeDirectChild(pBdr, s);
+      if (!el) return;
+      touched = true;
+      const val = composeWAttr(el, "val") || "single";
+      if (val === "none" || val === "nil") { sides.delete(s); return; }
+      sides.add(s);
+      if (COMPOSE_PBDR_STYLES.includes(val)) style = val;
+      const w = composeWInt(el, "sz");
+      if (w != null && w > 0) sz = w;
+      const c = composeWAttr(el, "color");
+      if (c) color = c;
+      const sp = composeWInt(el, "space");
+      if (sp != null && sp >= 0) space = sp;
+    });
+    if (touched) out.border = sides.size ? { sides: COMPOSE_PBDR_SIDES.filter((s) => sides.has(s)), style, sz, color, space } : null;
+  }
+  const shd = composeDirectChild(pPr, "shd");
+  if (shd) {
+    const val = composeWAttr(shd, "val") || "clear";
+    const fill = composeWAttr(shd, "fill") || "";
+    if (val === "nil" || !fill || fill === "auto") out.shading = "";
+    else if (/^[0-9A-F]{6}$/i.test(fill)) out.shading = fill.toUpperCase();
   }
 }
 function composeStyleById(stylesDoc, id) {
@@ -351,6 +390,42 @@ function composeApplyLayout(p, pPr, edit, layout) {
     else if (indEdit.hanging === 0) { drop("hanging"); set("firstLine", 0); }
     composeSetPPrChild(pPr, "ind", ind);
   }
+  if (edit.pagination) {
+    const pg = edit.pagination;
+    ["keepNext", "keepLines", "pageBreakBefore"].forEach((k) => {
+      if (pg[k] === undefined) return;
+      if (pg[k]) composeSetPPrChild(pPr, k, {});
+      else composeSetPPrChild(pPr, k, layout?.[k] ? { val: "0" } : null);
+    });
+    if (pg.widowControl !== undefined) {
+      if (!pg.widowControl) composeSetPPrChild(pPr, "widowControl", { val: "0" });
+      else composeSetPPrChild(pPr, "widowControl", layout?.widowControl === false ? {} : null);
+    }
+  }
+  if (edit.border !== undefined) {
+    const b = edit.border;
+    const want = Array.isArray(b?.sides) ? COMPOSE_PBDR_SIDES.filter((s) => b.sides.includes(s)) : [];
+    const inherited = layout?.border?.sides || [];
+    if (!want.length && !inherited.length) {
+      composeSetPPrChild(pPr, "pBdr", null);
+    } else {
+      const pBdr = composeEl(doc, "pBdr");
+      const style = COMPOSE_PBDR_STYLES.includes(b?.style) ? b.style : "single";
+      const sz = Math.max(2, Math.min(96, Math.round(Number(b?.sz) || 6)));
+      const space = Math.max(0, Math.min(31, Math.round(Number(b?.space ?? 4))));
+      const color = /^[0-9A-F]{6}$/i.test(b?.color || "") ? b.color.toUpperCase() : "auto";
+      COMPOSE_PBDR_SIDES.forEach((s) => {
+        if (want.includes(s)) pBdr.appendChild(composeEl(doc, s, { val: style, sz, space, color }));
+        else if (inherited.includes(s)) pBdr.appendChild(composeEl(doc, s, { val: "none", sz: 0, space: 0, color: "auto" }));
+      });
+      composeSetPPrChild(pPr, "pBdr", pBdr.firstChild ? pBdr : null);
+    }
+  }
+  if (edit.shading !== undefined) {
+    const fill = /^[0-9A-F]{6}$/i.test(edit.shading || "") ? edit.shading.toUpperCase() : "";
+    if (fill) composeSetPPrChild(pPr, "shd", { val: "clear", color: "auto", fill });
+    else composeSetPPrChild(pPr, "shd", layout?.shading ? { val: "clear", color: "auto", fill: "auto" } : null);
+  }
 }
 
 // Nadanie stylu z listy (Word 16.114, sprawdzone wyrocznią tools/word-oracle/probe-style-apply.js
@@ -414,7 +489,7 @@ async function applyParaFormatInZip(zip, xml, edit) {
     styleId = await composeCustomStyleId(zip, edit.style.slice(7), cache);
     if (!styleId) return { xml, count: 0 };
   } else if (edit.style) styleId = await composeEnsureStyle(zip, edit.style, cache);
-  const layoutDocs = Number.isFinite(edit.indentDelta) ? await composeLayoutDocs(zip) : null;
+  const layoutDocs = (Number.isFinite(edit.indentDelta) || edit.pagination || edit.border !== undefined || edit.shading !== undefined) ? await composeLayoutDocs(zip) : null;
   let count = 0;
   targets.forEach((p) => {
     const layout = layoutDocs ? composeParaLayout(p, layoutDocs.stylesDoc, layoutDocs.numberingDoc) : null;
@@ -434,7 +509,7 @@ async function applyParaFormatInZip(zip, xml, edit) {
         pPr.removeChild(c);
       });
     }
-    if (edit.spacing || edit.ind || Number.isFinite(edit.indentDelta)) composeApplyLayout(p, pPr, edit, layout);
+    if (edit.spacing || edit.ind || Number.isFinite(edit.indentDelta) || edit.pagination || edit.border !== undefined || edit.shading !== undefined) composeApplyLayout(p, pPr, edit, layout);
     if (edit.style) {
       composeSetPPrChild(pPr, "pStyle", styleId ? { val: styleId } : null);
       // Nagłówek z listy stylów jest poziomem konspektu ze stylu — bezpośredni w:outlineLvl
@@ -601,6 +676,35 @@ function applyPageBreakInXml(xml, edit) {
   return { xml: composeSerialize(doc), count: 1 };
 }
 
+// Podział kolumny (w:br w:type="column"): przenosi tekst za kursorem do następnej kolumny.
+function applyColumnBreakInXml(xml, edit) {
+  const doc = composeParse(xml);
+  const paragraphs = collectParagraphElements(doc.documentElement, "all");
+  const p = paragraphs[edit.index];
+  if (!p) return { xml, count: 0 };
+  const brP = composeEl(doc, "p");
+  const r = composeEl(doc, "r");
+  r.appendChild(composeEl(doc, "br", { type: "column" }));
+  brP.appendChild(r);
+  if (edit.mode === "before") {
+    p.parentNode.insertBefore(brP, p);
+  } else if (edit.mode === "split") {
+    const np = p.cloneNode(true);
+    applyRunsToParagraphXml(p, edit.beforeRuns || []);
+    applyRunsToParagraphXml(np, edit.afterRuns || []);
+    const pPr = composeDirectChild(p, "pPr");
+    const sect = pPr && composeDirectChild(pPr, "sectPr");
+    if (sect) pPr.removeChild(sect);
+    p.parentNode.insertBefore(brP, p.nextSibling);
+    p.parentNode.insertBefore(np, brP.nextSibling);
+  } else {
+    const np = composeNewParagraphAfter(p);
+    composeMoveSectPr(p, np);
+    p.parentNode.insertBefore(brP, np);
+  }
+  return { xml: composeSerialize(doc), count: 1 };
+}
+
 // ── op "sectionBreak": Układ → Podziały → Podział sekcji (następna strona / ciągły) ─────────────
 // Jak Word (tools/word-oracle/probe-section-break.js): akapit dzielony w miejscu kursora (mode jak
 // pageBreak: split / after / before); ostatni akapit NOWEJ (wcześniejszej) sekcji dostaje kopię
@@ -759,7 +863,7 @@ async function createComposeDocx(kind = "blank", lang = "pl") {
   zip.file("word/_rels/document.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>`);
   zip.file("word/document.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="${W_NS}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${body}${sectPr}</w:body></w:document>`);
+<w:document xmlns:w="${W_NS}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><w:body>${body}${sectPr}</w:body></w:document>`);
   zip.file("word/styles.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="${W_NS}">${COMPOSE_DOC_DEFAULTS.replace('w:val="pl-PL"', `w:val="${langTag}"`)}${styleXml.join("")}</w:styles>`);
   zip.file("word/settings.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -1493,33 +1597,36 @@ function composeSdtXml(edit, phStyleId) {
   const ph = COMPOSE_PH[edit.lang === "en" ? "en" : "pl"];
   const id = String(Math.floor(1e8 + Math.random() * 9e8));
   const label = edit.label ? `<w:alias w:val="${escXml(edit.label)}"/><w:tag w:val="${escXml(edit.label)}"/>` : "";
+  const lockVal = ["contentLocked", "sdtContentLocked", "sdtLocked"].includes(edit.lock) ? edit.lock : "";
+  const lockXml = lockVal ? `<w:lock w:val="${lockVal}"/>` : "";
   const phRun = (text) => `<w:r><w:rPr><w:rStyle w:val="${phStyleId}"/></w:rPr><w:t xml:space="preserve">${composeXmlText(text)}</w:t></w:r>`;
   let pr = "";
   let content = "";
   if (edit.kind === "checkbox") {
     pr = `<w14:checkbox><w14:checked w14:val="${edit.checked ? 1 : 0}"/><w14:checkedState w14:val="2612" w14:font="MS Gothic"/><w14:uncheckedState w14:val="2610" w14:font="MS Gothic"/></w14:checkbox>`;
     content = `<w:r><w:rPr><w:rFonts w:ascii="MS Gothic" w:eastAsia="MS Gothic" w:hAnsi="MS Gothic" w:hint="eastAsia"/></w:rPr><w:t>${edit.checked ? "☒" : "☐"}</w:t></w:r>`;
-    return `<w:sdt xmlns:w="${W_NS}" xmlns:w14="${COMPOSE_W14}"><w:sdtPr>${label}<w:id w:val="${id}"/>${pr}</w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+    return `<w:sdt xmlns:w="${W_NS}" xmlns:w14="${COMPOSE_W14}"><w:sdtPr>${label}<w:id w:val="${id}"/>${lockXml}${pr}</w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
   }
   if (edit.kind === "date") {
     pr = `<w:date><w:dateFormat w:val="dd.MM.yyyy"/><w:lid w:val="${edit.lang === "en" ? "en-GB" : "pl-PL"}"/><w:storeMappedDataAs w:val="dateTime"/><w:calendar w:val="gregorian"/></w:date>`;
     content = phRun(ph.date);
-  } else if (edit.kind === "dropdown") {
+  } else if (edit.kind === "dropdown" || edit.kind === "comboBox") {
+    const tag = edit.kind === "comboBox" ? "comboBox" : "dropDownList";
     const items = (edit.options || []).map((o) => String(o).trim()).filter(Boolean);
-    pr = `<w:dropDownList><w:listItem w:displayText="${escXml(ph.dropdown)}" w:value=""/>${items.map((o) => `<w:listItem w:displayText="${escXml(o)}" w:value="${escXml(o)}"/>`).join("")}</w:dropDownList>`;
+    pr = `<w:${tag}><w:listItem w:displayText="${escXml(ph.dropdown)}" w:value=""/>${items.map((o) => `<w:listItem w:displayText="${escXml(o)}" w:value="${escXml(o)}"/>`).join("")}</w:${tag}>`;
     content = phRun(ph.dropdown);
   } else {
-    pr = "<w:text/>";
+    pr = edit.multiLine ? '<w:text w:multiLine="1"/>' : "<w:text/>";
     content = phRun(ph.text);
   }
-  return `<w:sdt xmlns:w="${W_NS}"><w:sdtPr>${label}<w:id w:val="${id}"/><w:showingPlcHdr/>${pr}</w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
+  return `<w:sdt xmlns:w="${W_NS}"><w:sdtPr>${label}<w:id w:val="${id}"/>${lockXml}<w:showingPlcHdr/>${pr}</w:sdtPr><w:sdtContent>${content}</w:sdtContent></w:sdt>`;
 }
 
 async function applyFormInsertInZip(zip, xml, edit) {
   const doc = composeParse(xml);
   const paragraphs = collectParagraphElements(doc.documentElement, "all");
   const p = paragraphs[edit.index];
-  if (!p || !["text", "date", "dropdown", "checkbox"].includes(edit.kind)) return { xml, count: 0 };
+  if (!p || !["text", "date", "dropdown", "comboBox", "checkbox"].includes(edit.kind)) return { xml, count: 0 };
   const phId = await composeEnsureCharStyle(zip, "Placeholder Text", "PlaceholderText",
     `<w:uiPriority w:val="99"/><w:semiHidden/><w:rPr><w:color w:val="666666"/></w:rPr>`);
   const sdtXml = composeSdtXml(edit, phId);
@@ -2114,6 +2221,7 @@ function composeSetCellWidth(tc, w) {
 
 // ── scalanie, dzielenie, nagłówek, cieniowanie, krawędzie (Word: Układ tabeli / Projekt tabeli) ──
 const COMPOSE_TCPR_ORDER = ["cnfStyle", "tcW", "gridSpan", "hMerge", "vMerge", "tcBorders", "shd", "noWrap", "tcMar", "textDirection", "tcFitText", "vAlign", "hideMark", "headers", "cellIns", "cellDel", "cellMerge", "tcPrChange"];
+const COMPOSE_TRPR_ORDER = ["cnfStyle", "divId", "gridBefore", "gridAfter", "wBefore", "wAfter", "cantSplit", "trHeight", "tblHeader", "tblCellSpacing", "jc", "hidden", "ins", "del", "trPrChange"];
 const COMPOSE_TRPR_AFTER_HEADER = ["tblCellSpacing", "jc", "hidden", "ins", "del", "trPrChange"];
 const COMPOSE_TBLPR_ORDER = ["tblStyle", "tblpPr", "tblOverlap", "bidiVisual", "tblStyleRowBandSize", "tblStyleColBandSize", "tblW", "jc", "tblCellSpacing", "tblInd", "tblBorders", "shd", "tblLayout", "tblCellMar", "tblLook", "tblCaption", "tblDescription", "tblPrChange"];
 function composeOrderedChild(parent, el, order) {
@@ -2306,6 +2414,71 @@ function composeTableHeaderRows(doc, tbl, tr) {
   });
   return true;
 }
+function composeTableCantSplit(doc, tr) {
+  let trPr = composeDirectChild(tr, "trPr");
+  const old = trPr && composeDirectChild(trPr, "cantSplit");
+  const wasOn = !!old && !/^(0|false|off)$/i.test(composeWAttr(old, "val") || "");
+  if (old) trPr.removeChild(old);
+  if (!wasOn) {
+    if (!trPr) { trPr = composeEl(doc, "trPr"); const ex = composeDirectChild(tr, "tblPrEx"); tr.insertBefore(trPr, ex ? ex.nextSibling : tr.firstChild); }
+    composeOrderedChild(trPr, composeEl(doc, "cantSplit"), COMPOSE_TRPR_ORDER);
+  } else if (trPr && !trPr.firstChild) {
+    tr.removeChild(trPr);
+  }
+  return true;
+}
+
+// ── op "xrefInsert": odsyłacz (REF / PAGEREF / NOTEREF) z automatyczną zakładką _Ref… ──
+function applyXrefInsertInXml(xml, edit) {
+  const doc = composeParse(xml);
+  const paragraphs = collectParagraphElements(doc.documentElement, "all");
+  const p = paragraphs[edit.index];
+  if (!p) return { xml, count: 0 };
+  const kind = /^(REF|PAGEREF|NOTEREF)$/i.test(edit.kind || "") ? edit.kind.toUpperCase() : "REF";
+  let bmName = String(edit.bookmark || "").trim();
+  const existingStarts = Array.from(doc.getElementsByTagNameNS(W_NS, "bookmarkStart"));
+  const usedNames = new Set(existingStarts.map((b) => (b.getAttributeNS(W_NS, "name") || b.getAttribute("w:name") || "").toLowerCase()));
+  const maxBmId = existingStarts.reduce((m, b) => Math.max(m, parseInt(b.getAttributeNS(W_NS, "id") || b.getAttribute("w:id") || "0", 10) || 0), 0);
+
+  if (!bmName || !usedNames.has(bmName.toLowerCase())) {
+    if (!bmName) {
+      do { bmName = `_Ref${Math.floor(1e8 + Math.random() * 9e8)}`; } while (usedNames.has(bmName.toLowerCase()));
+    }
+    const bmId = String(maxBmId + 1);
+    if (edit.targetNoteId != null) {
+      const refTag = edit.targetNoteKind === "endnote" ? "endnoteReference" : "footnoteReference";
+      const refEl = Array.from(doc.getElementsByTagNameNS(W_NS, refTag)).find((n) => (n.getAttributeNS(W_NS, "id") || n.getAttribute("w:id")) === String(edit.targetNoteId));
+      const run = refEl?.parentNode;
+      if (!run || !run.parentNode) return { xml, count: 0 };
+      const st = composeEl(doc, "bookmarkStart", { id: bmId, name: bmName });
+      const en = composeEl(doc, "bookmarkEnd", { id: bmId });
+      run.parentNode.insertBefore(st, run);
+      run.parentNode.insertBefore(en, run.nextSibling);
+    } else if (Number.isFinite(edit.targetParaIndex)) {
+      const tp = paragraphs[edit.targetParaIndex];
+      if (!tp) return { xml, count: 0 };
+      const st = composeEl(doc, "bookmarkStart", { id: bmId, name: bmName });
+      const en = composeEl(doc, "bookmarkEnd", { id: bmId });
+      const pPr = composeDirectChild(tp, "pPr");
+      tp.insertBefore(st, pPr ? pPr.nextSibling : tp.firstChild);
+      tp.appendChild(en);
+    } else {
+      return { xml, count: 0 };
+    }
+  }
+
+  const displayText = String(edit.text || bmName);
+  const switches = kind === "NOTEREF" ? "\\f \\h" : "\\h";
+  const instr = ` ${kind} ${bmName} ${switches} `;
+  const fldXml = `<w:fldSimple xmlns:w="${W_NS}" w:instr="${escXml(instr)}"><w:r><w:t xml:space="preserve">${composeXmlText(displayText)}</w:t></w:r></w:fldSimple>`;
+  const runs = extractRunsFromParagraphXml(p);
+  const total = previewRunsToPlainText(runs).length;
+  const at = Math.max(0, Math.min(total, edit.offset | 0));
+  const { before, after } = composeSliceRuns(runs, at, at);
+  applyRunsToParagraphXml(p, [...before, { island: fldXml, text: displayText }, ...after]);
+  return { xml: composeSerialize(doc), count: 1 };
+}
+
 function composeTableBorders(doc, tbl, kind) {
   let tblPr = composeDirectChild(tbl, "tblPr");
   if (!tblPr) { tblPr = composeEl(doc, "tblPr"); tbl.insertBefore(tblPr, tbl.firstChild); }
@@ -2572,6 +2745,8 @@ function applyTableInXml(xml, edit) {
     if (!composeTableSplit(doc, tbl, tc)) return { xml, count: 0 };
   } else if (a === "headerRow") {
     composeTableHeaderRows(doc, tbl, tr);
+  } else if (a === "cantSplit") {
+    composeTableCantSplit(doc, tr);
   } else if (a === "shade") {
     const fill = /^[0-9A-F]{6}$/i.test(edit.fill || "") ? edit.fill.toUpperCase() : null;
     composeScopeCells(rows, tr, tc, edit.scope).forEach((c) => composeSetTcPrChild(doc, c, "shd", fill ? { val: "clear", color: "auto", fill } : null));
@@ -2923,8 +3098,31 @@ function applyImageInXml(xml, edit) {
     const out = composeWrapDrawing(doc, p, box, mode);
     if (!out) return { xml, count: 0 };
   } else if (edit.action === "alt") {
-    Array.from(box.getElementsByTagNameNS(COMPOSE_NS.wp, "docPr")).forEach((d) => d.setAttribute("descr", String(edit.descr || "")));
-    Array.from(box.getElementsByTagNameNS(COMPOSE_NS.pic, "cNvPr")).forEach((d) => d.setAttribute("descr", String(edit.descr || "")));
+    const ADEC_URI = "{C183D7F6-B498-43B3-948B-1728B52AA6E4}";
+    const ADEC_NS = "http://schemas.microsoft.com/office/drawing/2017/decorative";
+    const descr = edit.decorative ? "" : String(edit.descr || "");
+    Array.from(box.getElementsByTagNameNS(COMPOSE_NS.wp, "docPr")).forEach((d) => {
+      d.setAttribute("descr", descr);
+      if (edit.decorative !== undefined) {
+        let extLst = Array.from(d.childNodes).find((n) => n.nodeType === 1 && n.localName === "extLst");
+        const existing = extLst ? Array.from(extLst.childNodes).find((n) => n.nodeType === 1 && n.localName === "ext" && n.getAttribute("uri") === ADEC_URI) : null;
+        if (edit.decorative) {
+          if (!extLst) { extLst = doc.createElementNS(COMPOSE_NS.a, "a:extLst"); d.appendChild(extLst); }
+          if (existing) extLst.removeChild(existing);
+          const ext = doc.createElementNS(COMPOSE_NS.a, "a:ext");
+          ext.setAttribute("uri", ADEC_URI);
+          const dec = doc.createElementNS(ADEC_NS, "adec:decorative");
+          dec.setAttributeNS("http://www.w3.org/2000/xmlns/", "xmlns:adec", ADEC_NS);
+          dec.setAttribute("val", "1");
+          ext.appendChild(dec);
+          extLst.appendChild(ext);
+        } else if (existing) {
+          extLst.removeChild(existing);
+          if (!extLst.firstElementChild) d.removeChild(extLst);
+        }
+      }
+    });
+    Array.from(box.getElementsByTagNameNS(COMPOSE_NS.pic, "cNvPr")).forEach((d) => d.setAttribute("descr", descr));
   } else if (edit.action === "move") {
     if (box.localName !== "anchor") return { xml, count: 0 };
     const xPt = Number(edit.xPt), yPt = Number(edit.yPt);
@@ -3508,6 +3706,59 @@ async function composeSetEvenOdd(zip, on) {
     root.insertBefore(composeEl(doc, "evenAndOddHeaders"), at || null);
   }
   zip.file(path, composeSerialize(doc));
+}
+
+// ── numeracja przypisów (w:footnotePr / w:endnotePr w w:sectPr) ──────────────
+const COMPOSE_NOTE_FMTS = ["decimal", "lowerRoman", "upperRoman", "lowerLetter", "upperLetter", "chicago"];
+const COMPOSE_SECTPR_ORDER = [
+  "headerReference", "footerReference", "footnotePr", "endnotePr", "type", "pgSz", "pgMar",
+  "paperSrc", "pgBorders", "lnNumType", "pgNumType", "cols", "formProt", "vAlign", "noEndnote",
+  "titlePg", "textDirection", "bidi", "rtlGutter", "docGrid", "printerSettings", "sectPrChange",
+];
+
+function composeNotesNumbering(doc, index) {
+  const sects = composeSectPrs(doc);
+  const si = Math.max(0, Math.min(sects.length - 1, composeSectionIndexAt(doc, sects, index)));
+  const sect = sects[si];
+  const readKind = (kind) => {
+    const pr = sect && composeDirectChild(sect, `${kind}Pr`);
+    const fmt = composeWAttr(pr && composeDirectChild(pr, "numFmt"), "val") || (kind === "endnote" ? "lowerRoman" : "decimal");
+    const start = composeWInt(pr && composeDirectChild(pr, "numStart"), "val") ?? 1;
+    const restart = composeWAttr(pr && composeDirectChild(pr, "numRestart"), "val") || "continuous";
+    return { fmt, start: start >= 0 ? start : 1, restart };
+  };
+  return { section: si, sections: sects.length, footnote: readKind("footnote"), endnote: readKind("endnote") };
+}
+
+function applyNotesNumberingInXml(xml, edit) {
+  const doc = composeParse(xml);
+  const sects = composeSectPrs(doc);
+  if (!sects.length) return { xml, count: 0 };
+  const si = Math.max(0, Math.min(sects.length - 1, composeSectionIndexAt(doc, sects, edit.index ?? 0)));
+  const targets = edit.scope === "section" ? [sects[si]] : sects;
+  const writeKind = (sect, kind, conf) => {
+    if (!conf) return;
+    const tag = `${kind}Pr`;
+    const old = composeDirectChild(sect, tag);
+    const pos = old && composeDirectChild(old, "pos");
+    if (old) sect.removeChild(old);
+    const fmt = COMPOSE_NOTE_FMTS.includes(conf.fmt) ? conf.fmt : (kind === "endnote" ? "lowerRoman" : "decimal");
+    const start = Math.max(1, Math.min(9999, parseInt(conf.start, 10) || 1));
+    const restart = (conf.restart === "eachSect" || (conf.restart === "eachPage" && kind === "footnote")) ? conf.restart : "continuous";
+    const defFmt = kind === "endnote" ? "lowerRoman" : "decimal";
+    if (!pos && fmt === defFmt && start === 1 && restart === "continuous") return;
+    const pr = composeEl(doc, tag);
+    if (pos) pr.appendChild(pos.cloneNode(true));
+    pr.appendChild(composeEl(doc, "numFmt", { val: fmt }));
+    if (start !== 1) pr.appendChild(composeEl(doc, "numStart", { val: start }));
+    if (restart !== "continuous") pr.appendChild(composeEl(doc, "numRestart", { val: restart }));
+    composeOrderedChild(sect, pr, COMPOSE_SECTPR_ORDER);
+  };
+  targets.forEach((sect) => {
+    writeKind(sect, "footnote", edit.footnote);
+    writeKind(sect, "endnote", edit.endnote);
+  });
+  return { xml: composeSerialize(doc), count: 1 };
 }
 
 // op "headerFooter": { section (od 0; brak = ostatnia), linked, header: { text, align }, footer: { text, align },
