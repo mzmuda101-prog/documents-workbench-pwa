@@ -376,7 +376,10 @@ async function run() {
     await page.evaluate(() => { window.__conv = null; window.__dwbOcrTrace = []; window.__dwbOcrLines = window.__linesWanted ? [] : null; window.__dwbOcrMask = !!window.__maskWanted; window.__dwbOcrInput = !!window.__inputWanted; if (typeof setDirtyState === "function") setDirtyState(false); });
     const t0 = Date.now();
     await page.setInputFiles("#fileInput", file);
-    const auto = setInterval(() => page.click("#pdfConvOcrYes", { timeout: 200 }).catch(() => {}), 300);
+    // okno „Jak otworzyć ten plik PDF?” (od v1.01.65) → Konwertuj; potem zgoda na OCR
+    const auto = setInterval(() => {
+      for (const sel of ["#pdfChoiceConvert", "#pdfConvOcrYes"]) page.click(sel, { timeout: 200 }).catch(() => {});
+    }, 300);
     try {
       await page.waitForFunction(() => window.__conv, null, { timeout: 240000 });
     } finally {
