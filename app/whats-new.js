@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.90",
+    pl: [
+      "Dokręcona ochrona przed przybliżaniem Safari na iPhonie: działa także przy dotknięciu marginesu akapitu i po dłuższym przytrzymaniu palca (odświeżana przy podniesieniu palca).",
+      "Przycisk „Oddal 100%” pojawia się szybciej, ma większy cel dotykowy, reaguje od razu na dotyk bez zabierania kursora, a po schowaniu klawiatury (również przyciskiem na klawiaturze SwiftKey bez utraty fokusu) pasek edycji zjeżdża z powrotem na sam dół.",
+    ],
+    en: [
+      "Tightened iPhone Safari auto-zoom protection: now also covers taps near paragraph margins and longer presses (refreshed on touch release).",
+      "The “Reset zoom 100%” button appears faster, has a larger touch hit area, responds directly on touch without losing the caret, and the editing bar reliably returns to the bottom after dismissing third-party keyboards (like SwiftKey) without blur.",
+    ],
+  },
+  {
     v: "v1.01.89",
     pl: [
       "Naprawiona blokada oddalania na iPhonie po przybliżeniu strony przez Safari: gdy przeglądarka ma powiększoną stronę, obszar dokumentu od razu odblokowuje natywne oddalanie dwoma palcami, w prawym górnym rogu pojawia się przycisk „Oddal 100%”, a wyjście z pisania automatycznie resetuje skalę strony z powrotem do 100%.",

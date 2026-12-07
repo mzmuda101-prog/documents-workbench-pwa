@@ -409,7 +409,7 @@ async function run() {
       z: getDocZoom(),
       meta: document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "",
     }));
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(650);
     const afterMeta = await page.evaluate(() => ({
       z: getDocZoom(),
       meta: document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "",
@@ -437,7 +437,7 @@ async function run() {
     if (origDesc) Object.defineProperty(window, "visualViewport", origDesc);
     else if (origVV) Object.defineProperty(window, "visualViewport", { configurable: true, get: () => origVV });
     else delete window.visualViewport;
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, 200));
     window.dwbTouch?.syncBrowserZoom?.();
     const hiddenAfter = !!btn?.hidden;
     const restoredMeta = document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";

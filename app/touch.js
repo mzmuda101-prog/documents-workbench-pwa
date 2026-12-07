@@ -31,10 +31,10 @@
   const origViewportContent = viewportMeta?.getAttribute("content") || "width=device-width, initial-scale=1, viewport-fit=cover";
   let vpRestoreTimer = 0;
 
-  function lockViewportScaleBriefly(ms = 360) {
+  function lockViewportScaleBriefly(ms = 500, force = false) {
     if (!coarse.matches || !viewportMeta) return;
     clearTimeout(vpRestoreTimer);
-    if (!/maximum-scale/i.test(viewportMeta.getAttribute("content") || "")) {
+    if (force || !/maximum-scale/i.test(viewportMeta.getAttribute("content") || "")) {
       viewportMeta.setAttribute("content", `${origViewportContent}, maximum-scale=1`);
     }
     vpRestoreTimer = setTimeout(() => {
@@ -47,24 +47,36 @@
   function resetBrowserZoom() {
     const v = curVv();
     if (!coarse.matches || !v || (v.scale || 1) <= 1.05) return;
-    lockViewportScaleBriefly(80);
+    lockViewportScaleBriefly(90, true);
     setTimeout(() => {
       window.scrollTo(0, 0);
       syncBrowserZoom();
+      syncKeyboard();
       syncDocViewportHeight(true);
-    }, 90);
+      if (typeof dwbPhoneBar !== "undefined" && dwbPhoneBar?.place) dwbPhoneBar.place();
+    }, 110);
+    setTimeout(() => {
+      syncBrowserZoom();
+      syncKeyboard();
+      if (typeof dwbPhoneBar !== "undefined" && dwbPhoneBar?.place) dwbPhoneBar.place();
+    }, 320);
   }
 
   const zoomResetBtn = document.createElement("button");
   zoomResetBtn.type = "button";
   zoomResetBtn.className = "browser-zoom-reset";
   zoomResetBtn.hidden = true;
-  zoomResetBtn.addEventListener("mousedown", (e) => e.preventDefault());
-  zoomResetBtn.addEventListener("click", () => {
-    const a = document.activeElement;
-    if (a instanceof HTMLElement && docCanvasEl?.contains(a)) a.blur();
+  let zoomResetHandledAt = 0;
+  const triggerZoomReset = (e) => {
+    if (e.cancelable) e.preventDefault();
+    const now = Date.now();
+    if (now - zoomResetHandledAt < 250) return;
+    zoomResetHandledAt = now;
     resetBrowserZoom();
-  });
+  };
+  zoomResetBtn.addEventListener("mousedown", (e) => e.preventDefault());
+  zoomResetBtn.addEventListener("touchend", triggerZoomReset, { passive: false });
+  zoomResetBtn.addEventListener("click", triggerZoomReset);
   document.body.appendChild(zoomResetBtn);
 
   function syncBrowserZoom() {
@@ -181,7 +193,9 @@
     else if (typeof applyFitToWidth === "function") applyFitToWidth();
   }
 
+  let focusLockTap = false;
   docViewportEl?.addEventListener("touchstart", (e) => {
+    focusLockTap = false;
     if (!coarse.matches || readOnlyMode || isPdfActive() || e.touches.length !== 1) {
       editTap = null;
       return;
@@ -195,13 +209,17 @@
       editTap = null;
       return;
     }
+    // Chwilowo zablokuj auto-zoom Safari przy dotknięciu dowolnego miejsca na kartce w Edycji
+    // (także obok tekstu / marginesu akapitu, gdzie doc-caret-nav stawia fokus w click).
+    if (docCanvasEl?.contains(target)) {
+      focusLockTap = true;
+      lockViewportScaleBriefly(650);
+    }
     const p = target.closest(".docx-editable-p");
     if (!p || !/** @type {HTMLElement} */ (p).isContentEditable) {
       editTap = null;
       return;
     }
-    // Chwilowo zablokuj auto-zoom Safari na czas fokusu (zarówno w Widoku mobilnym, jak i desktopowym)
-    lockViewportScaleBriefly(400);
     // Własny auto-zoom kartki tylko w Widoku desktopowym (kartka A4 ~0,47); w mobilnym tekst ma już normalną skalę
     if (typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow()) {
       editTap = null;
@@ -218,9 +236,17 @@
     if (Math.hypot(pt.clientX - editTap.x, pt.clientY - editTap.y) >= 10) editTap.moved = true;
   }, { passive: true });
 
-  docViewportEl?.addEventListener("touchcancel", () => { editTap = null; }, { passive: true });
+  docViewportEl?.addEventListener("touchcancel", () => { editTap = null; focusLockTap = false; }, { passive: true });
 
   docViewportEl?.addEventListener("touchend", (e) => {
+    // Odśwież blokadę focus-zoomu Safari od momentu podniesienia palca (kiedy iOS odpala fokus),
+    // także w Widoku mobilnym i po dłuższym przytrzymaniu palca (> 400 ms).
+    if (focusLockTap && e.touches.length === 0 && !readOnlyMode && !isPdfActive() && (typeof autoEditZoomOn !== "function" || autoEditZoomOn())) {
+      lockViewportScaleBriefly(500);
+      setTimeout(syncBrowserZoom, 180);
+      setTimeout(syncBrowserZoom, 450);
+    }
+    focusLockTap = false;
     if (!editTap) return;
     const tap = editTap;
     editTap = null;
@@ -237,7 +263,7 @@
     const fs = effectiveFontSizeAt(tap.p, range, tap.el);
     if (!(fs > 0) || fs * getDocZoom() >= 16) return;
     if (e.cancelable) e.preventDefault();
-    lockViewportScaleBriefly(400);
+    lockViewportScaleBriefly(500);
     if (!ensureDesktopEditZoom(tap.p, range, tap.el)) return;
     const editRoot = tap.p.getAttribute("contenteditable") === "true"
       ? tap.p
@@ -325,7 +351,10 @@
   document.addEventListener("focusin", (e) => {
     const p = docCaretParagraph(e.target);
     if (!p) return;
+    if (typeof autoEditZoomOn !== "function" || autoEditZoomOn()) lockViewportScaleBriefly(350);
     if (ensureDesktopEditZoom(p, null, null)) scrollViewportToCaret(p);
+    setTimeout(syncBrowserZoom, 150);
+    setTimeout(syncBrowserZoom, 400);
     checkSoon();
   });
   docCanvasEl?.addEventListener("input", queueCheck);
@@ -399,10 +428,21 @@
       checkSoon();
     });
   }
-  vv?.addEventListener("resize", syncKeyboard);
+  let kbRecheck1 = 0;
+  let kbRecheck2 = 0;
+  function scheduleKeyboardRecheck() {
+    clearTimeout(kbRecheck1);
+    clearTimeout(kbRecheck2);
+    // Klawiatura iOS/SwiftKey potrafi schować się bez focusout, a vv.resize przychodzi tylko w połowie
+    // animacji — dopilnuj po jej zakończeniu, żeby kb-open i #phCmd zjechały na dół (nagranie 22:38).
+    kbRecheck1 = setTimeout(() => { syncKeyboard(); syncBrowserZoom(); }, 180);
+    kbRecheck2 = setTimeout(() => { syncKeyboard(); syncBrowserZoom(); if (typeof dwbPhoneBar !== "undefined" && dwbPhoneBar?.place) dwbPhoneBar.place(); }, 450);
+  }
+  vv?.addEventListener("resize", () => { syncKeyboard(); scheduleKeyboardRecheck(); });
   vv?.addEventListener("scroll", () => {
     // iOS potrafi przesunąć widok także bez zmiany rozmiaru — przy pisaniu cofnij to
     if (document.body.classList.contains("kb-open") && ((window.scrollY || document.documentElement.scrollTop) > 0)) window.scrollTo(0, 0);
+    if (document.body.classList.contains("kb-open")) scheduleKeyboardRecheck();
   });
   document.addEventListener("focusin", () => setTimeout(syncKeyboard, 60));
   document.addEventListener("focusout", () => {
