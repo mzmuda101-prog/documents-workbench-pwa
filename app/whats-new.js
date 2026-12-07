@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.83",
+    pl: [
+      "Znacznie szybszy zapis, otwieranie i cofanie zmian w plikach Worda ze zdjęciami: nowy silnik ZIP w Rust/WebAssembly kopiuje nietknięte obrazy i załączniki bez ponownego pakowania, a zmieniony XML kompresuje natywnie w przeglądarce — zapis dużych dokumentów jest do ~8× szybszy, a sprawdzanie stanu w tle do ~14× szybsze.",
+    ],
+    en: [
+      "Much faster saving, opening, and undo checks on Word documents with images: a new zero-copy ZIP engine in Rust/WebAssembly keeps untouched media and attachments without recompressing them and compresses edited XML natively in the browser — saving large files is up to ~8x faster and background clean-state checks are up to ~14x faster.",
+    ],
+  },
+  {
     v: "v1.01.82",
     pl: [
       "Szybsze przygotowanie skanów do OCR i obróbka zdjęć dokumentów (prostowanie, wybielanie tła, wykrywanie linii tabel) dzięki nowemu modułowi w Rust/WebAssembly — 2–4× krótszy czas na stronę i wyraźnie mniejsze zużycie pamięci na telefonie.",

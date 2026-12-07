@@ -15,6 +15,7 @@ function _loadScriptOnce(src) {
 }
 
 async function ensureDocLibs(showFeedback = false) {
+  window.DwbWasm?.preload?.();
   const needPreview = !window.docx || typeof window.docx.renderAsync !== "function";
   const needZip = !window.JSZip;
   if (!needPreview && !needZip) return true;
@@ -55,7 +56,17 @@ const MAX_DOCX_COMPRESSION_RATIO = 120;
 const MAX_DOCX_ZIP_ENTRIES = 20000;
 
 async function checkDocxZipSafety(bytes) {
-  if (!bytes || typeof window.JSZip === "undefined") return;
+  if (!bytes) return;
+  await window.DwbWasm?.ready?.();
+  const fast = window.DwbWasm?.zipCheckSafety?.(bytes);
+  if (fast) {
+    if (fast.count > MAX_DOCX_ZIP_ENTRIES || fast.totalUncompressed > MAX_DOCX_UNCOMPRESSED_BYTES) throw new Error("DOCX_ZIP_LIMIT");
+    if (fast.totalUncompressed > 20 * 1024 * 1024 && bytes.byteLength > 0 && fast.totalUncompressed / bytes.byteLength > MAX_DOCX_COMPRESSION_RATIO) {
+      throw new Error("DOCX_ZIP_LIMIT");
+    }
+    return;
+  }
+  if (typeof window.JSZip === "undefined") return;
   const zip = await window.JSZip.loadAsync(bytes);
   let totalUncompressed = 0;
   let entryCount = 0;
@@ -553,9 +564,13 @@ async function patchParagraphsInPlace(indices, { content = false } = {}) {
   const open = xml.indexOf(">", xml.indexOf("<w:body")) + 1;
   const close = xml.lastIndexOf("</w:body>");
   if (open <= 0 || close < open) return false;
-  const zip = await JSZip.loadAsync(originalFileBytes);
-  zip.file("word/document.xml", xml.slice(0, open) + part + xml.slice(close));
-  const mini = new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
+  const miniXml = xml.slice(0, open) + part + xml.slice(close);
+  let mini = await window.DwbWasm?.zipPatch?.(originalFileBytes, [{ name: "word/document.xml", data: miniXml, store: true }]);
+  if (!mini) {
+    const zip = await JSZip.loadAsync(originalFileBytes);
+    zip.file("word/document.xml", miniXml);
+    mini = new Uint8Array(await zip.generateAsync({ type: "uint8array" }));
+  }
   // render w tle: te same klasy płótna (tryb, zoom), ta sama szerokość
   const src = document.createElement("div");
   src.className = `${docCanvasEl.className} dwb-pp-src`;
@@ -606,18 +621,24 @@ async function patchParagraphsInPlace(indices, { content = false } = {}) {
 // (docProps) mogą się różnić. Inaczej null — pełne przerysowanie.
 async function changedParagraphIndices(before, after) {
   if (!before || !after || before === after) return null;
-  const [za, zb] = await Promise.all([JSZip.loadAsync(before), JSZip.loadAsync(after)]);
-  const names = (z) => Object.keys(z.files).filter((n) => !z.files[n].dir && n !== "word/document.xml" && !n.startsWith("docProps/")).sort();
-  const na = names(za), nb = names(zb);
-  if (na.join("\n") !== nb.join("\n")) return null;
-  for (const n of na) {
-    const [a, b] = await Promise.all([za.file(n).async("uint8array"), zb.file(n).async("uint8array")]);
-    if (a.length === b.length && a.every((x, i) => x === b[i])) continue;
-    // relacje treści: dopisane / zdjęte, wspólne bez zmian (relsCompatible)
-    if (n === "word/_rels/document.xml.rels" && relsCompatible(new TextDecoder().decode(a), new TextDecoder().decode(b))) continue;
-    return null;
+  let xa = null, xb = null;
+  // Szybka ścieżka Rust/WASM: porównuje wszystkie wpisy poza document.xml i docProps/ bez dekompresji mediów
+  if (window.DwbWasm?.zipCompare?.(before, after, 1) === 1) {
+    [xa, xb] = await Promise.all([getDocumentXmlString(before), getDocumentXmlString(after)]);
+  } else {
+    const [za, zb] = await Promise.all([JSZip.loadAsync(before), JSZip.loadAsync(after)]);
+    const names = (z) => Object.keys(z.files).filter((n) => !z.files[n].dir && n !== "word/document.xml" && !n.startsWith("docProps/")).sort();
+    const na = names(za), nb = names(zb);
+    if (na.join("\n") !== nb.join("\n")) return null;
+    for (const n of na) {
+      const [a, b] = await Promise.all([za.file(n).async("uint8array"), zb.file(n).async("uint8array")]);
+      if (a.length === b.length && a.every((x, i) => x === b[i])) continue;
+      // relacje treści: dopisane / zdjęte, wspólne bez zmian (relsCompatible)
+      if (n === "word/_rels/document.xml.rels" && relsCompatible(new TextDecoder().decode(a), new TextDecoder().decode(b))) continue;
+      return null;
+    }
+    [xa, xb] = await Promise.all([za.file("word/document.xml")?.async("string"), zb.file("word/document.xml")?.async("string")]);
   }
-  const [xa, xb] = await Promise.all([za.file("word/document.xml")?.async("string"), zb.file("word/document.xml")?.async("string")]);
   if (!xa || !xb) return null;
   const da = new DOMParser().parseFromString(xa, "application/xml"), db = new DOMParser().parseFromString(xb, "application/xml");
   const pa = collectParagraphElements(da.documentElement, "all"), pb = collectParagraphElements(db.documentElement, "all");

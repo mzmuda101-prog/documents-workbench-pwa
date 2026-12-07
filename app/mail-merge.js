@@ -162,13 +162,19 @@ async function mmMergeOne(baseBytes, values) {
   const { bytes } = await buildPatchedDocx(baseBytes, [{ op: "placeholderFill", values, scope: "all", allowEmpty: true }]);
   const zip = await JSZip.loadAsync(bytes);
   const parts = Object.keys(zip.files).filter((n) => /^word\/(header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(n));
+  const patches = [];
   for (const name of parts) {
     const xml = await zip.file(name).async("string");
     if (!xml.includes("{{")) continue;
     const res = applyPlaceholderFillInXml(xml, values, "all", { allowEmpty: true });
-    if (res.count) zip.file(name, res.xml);
+    if (res.count) { zip.file(name, res.xml); patches.push({ name, data: res.xml }); }
   }
-  return zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  if (!patches.length) return bytes;
+  const fast = await window.DwbWasm?.zipPatch?.(bytes, patches);
+  if (fast) return fast;
+  return window.DwbWasm?.generateDocxZip
+    ? window.DwbWasm.generateDocxZip(zip)
+    : zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
 }
 
 function mmSafeName(s) {

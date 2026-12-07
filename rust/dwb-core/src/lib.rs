@@ -4,6 +4,7 @@
 mod diff;
 mod ocr;
 mod photo;
+mod zip;
 
 use std::alloc::{alloc as std_alloc, dealloc as std_dealloc, Layout};
 
@@ -238,4 +239,105 @@ pub unsafe extern "C" fn diff_u32(
     };
     let out = core::slice::from_raw_parts_mut(ops_out_ptr, ops_cap);
     diff::myers_diff(a, b, out) as i32
+}
+
+/// IEEE 802.3 CRC-32 (PKZIP).
+#[no_mangle]
+pub unsafe extern "C" fn zip_crc32(ptr: *const u8, len: usize) -> u32 {
+    if ptr.is_null() || len == 0 {
+        return 0;
+    }
+    zip::crc32(core::slice::from_raw_parts(ptr, len))
+}
+
+/// Fast zip-bomb safety check reading Central Directory only.
+/// Writes [entry_count, total_uncomp_lo, total_uncomp_hi] to `out_ptr` (3 u32). Returns 1 ok, 0 fallback.
+#[no_mangle]
+pub unsafe extern "C" fn zip_check_safety(ptr: *const u8, len: usize, out_ptr: *mut u32) -> u32 {
+    if ptr.is_null() || out_ptr.is_null() || len == 0 {
+        return 0;
+    }
+    let buf = core::slice::from_raw_parts(ptr, len);
+    let out = core::slice::from_raw_parts_mut(out_ptr, 3);
+    let (mut cnt, mut lo, mut hi) = (0u32, 0u32, 0u32);
+    if zip::check_safety(buf, &mut cnt, &mut lo, &mut hi) {
+        out[0] = cnt;
+        out[1] = lo;
+        out[2] = hi;
+        1
+    } else {
+        0
+    }
+}
+
+/// Locate a single ZIP entry's raw compressed range.
+/// Writes [data_start, comp_size, uncomp_size, method, crc] to `out_ptr` (5 u32). Returns 1 found, 0 else.
+#[no_mangle]
+pub unsafe extern "C" fn zip_find_entry(
+    zip_ptr: *const u8,
+    zip_len: usize,
+    name_ptr: *const u8,
+    name_len: usize,
+    out_ptr: *mut u32,
+) -> u32 {
+    if zip_ptr.is_null() || name_ptr.is_null() || out_ptr.is_null() || zip_len == 0 || name_len == 0 {
+        return 0;
+    }
+    let buf = core::slice::from_raw_parts(zip_ptr, zip_len);
+    let name = core::slice::from_raw_parts(name_ptr, name_len);
+    let mut info = [0u32; 5];
+    if zip::find_entry(buf, name, &mut info) {
+        core::slice::from_raw_parts_mut(out_ptr, 5).copy_from_slice(&info);
+        1
+    } else {
+        0
+    }
+}
+
+/// Compare two ZIP archives without decompressing unchanged entries.
+/// mode=0: all entries; mode=1: skip word/document.xml and docProps/*.
+/// Returns: 1=identical, 0=different, 2=uncertain (need decompress), -1=unsupported ZIP.
+#[no_mangle]
+pub unsafe extern "C" fn zip_compare_archives(
+    a_ptr: *const u8,
+    a_len: usize,
+    b_ptr: *const u8,
+    b_len: usize,
+    mode: u32,
+) -> i32 {
+    if a_ptr.is_null() || b_ptr.is_null() || a_len == 0 || b_len == 0 {
+        return -1;
+    }
+    let a = core::slice::from_raw_parts(a_ptr, a_len);
+    let b = core::slice::from_raw_parts(b_ptr, b_len);
+    zip::compare_archives(a, b, mode)
+}
+
+/// Zero-copy ZIP patcher: returns newly `dwb_alloc`'d buffer pointer and writes its length to `out_len_ptr`.
+/// Caller must free returned buffer via `dwb_dealloc(ptr, *out_len_ptr)`. Returns null on fallback/error.
+#[no_mangle]
+pub unsafe extern "C" fn zip_patch_archive(
+    orig_ptr: *const u8,
+    orig_len: usize,
+    patch_ptr: *const u8,
+    patch_len: usize,
+    out_len_ptr: *mut u32,
+) -> *mut u8 {
+    if orig_ptr.is_null() || patch_ptr.is_null() || out_len_ptr.is_null() || orig_len == 0 || patch_len < 4 {
+        return core::ptr::null_mut();
+    }
+    let orig = core::slice::from_raw_parts(orig_ptr, orig_len);
+    let patch = core::slice::from_raw_parts(patch_ptr, patch_len);
+    let res = match zip::patch_archive(orig, patch) {
+        Some(v) => v,
+        None => return core::ptr::null_mut(),
+    };
+    let len = res.len();
+    let ptr = dwb_alloc(len);
+    if ptr.is_null() {
+        return core::ptr::null_mut();
+    }
+    core::ptr::copy_nonoverlapping(res.as_ptr(), ptr, len);
+    *out_len_ptr = len as u32;
+    ptr
 }

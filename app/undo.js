@@ -337,6 +337,9 @@ const dwbUndo = (() => {
   // operacjach na pliku (nowe bajty) — porównanie zawartości części .docx, też w tle.
   async function sameZipContent(a, b) {
     if (a === b) return true;
+    const fast = window.DwbWasm?.zipCompare?.(a, b, 0);
+    if (fast === 1) return true;
+    if (fast === 0) return false;
     if (!window.JSZip) return false; // biblioteka dociągana z plikiem .docx — bez niej nie porównamy
     const [za, zb] = await Promise.all([window.JSZip.loadAsync(a), window.JSZip.loadAsync(b)]);
     const names = (z) => Object.keys(z.files).filter((n) => !z.files[n].dir).sort();

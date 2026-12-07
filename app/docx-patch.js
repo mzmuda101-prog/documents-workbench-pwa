@@ -383,7 +383,12 @@ function loadDocxZipCached(bytes) {
   return docxCached("zip", bytes, () => window.JSZip.loadAsync(bytes));
 }
 function getDocumentXmlString(bytes) {
-  return docxCached("xml", bytes, () => loadDocxZipCached(bytes).then((zip) => zip.file("word/document.xml")?.async("string") ?? null));
+  return docxCached("xml", bytes, async () => {
+    const fast = await window.DwbWasm?.zipReadText?.(bytes, "word/document.xml");
+    if (typeof fast === "string") return fast;
+    const zip = await loadDocxZipCached(bytes);
+    return zip.file("word/document.xml")?.async("string") ?? null;
+  });
 }
 function getDocumentXmlDom(bytes) {
   return docxCached("dom", bytes, () => getDocumentXmlString(bytes).then((xml) => (xml ? new DOMParser().parseFromString(xml, "application/xml") : null)));
@@ -1110,7 +1115,7 @@ async function repairDocxFontNames(bytes) {
   if (!window.JSZip || !bytes) return bytes;
   try {
     const zip = await window.JSZip.loadAsync(bytes);
-    let changed = false;
+    const patches = [];
     for (const f of Object.keys(zip.files)) {
       if (zip.files[f].dir || !/\.(xml|rels)$/i.test(f)) continue;
       const part = await zip.file(f).async("string");
@@ -1118,17 +1123,90 @@ async function repairDocxFontNames(bytes) {
       if (/^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments|styles)\.xml$/.test(f)) fixed = repairFontNames(fixed);
       if (/^word\/(document|header\d*|footer\d*|footnotes|endnotes|comments)\.xml$/.test(f)) fixed = repairUnpreservedSpaces(fixed);
       if (f === "word/settings.xml") fixed = repairSettingsOrder(fixed);
-      if (fixed !== part) { zip.file(f, fixed); changed = true; }
+      if (fixed !== part) { zip.file(f, fixed); patches.push({ name: f, data: fixed }); }
     }
-    return changed ? await zip.generateAsync({ type: "uint8array", compression: "DEFLATE", compressionOptions: { level: 6 } }) : bytes;
+    if (!patches.length) return bytes;
+    const fast = await window.DwbWasm?.zipPatch?.(bytes, patches);
+    if (fast) return fast;
+    return window.DwbWasm?.generateDocxZip
+      ? await window.DwbWasm.generateDocxZip(zip)
+      : await zip.generateAsync({ type: "uint8array", compression: "DEFLATE", compressionOptions: { level: 6 } });
   } catch (_) {
     return bytes;
   }
 }
 
+const FAST_XML_ONLY_OPS = new Set(["paragraphBatch", "splitParagraph", "mergeParagraph", "replace", "transform", "placeholderFill", "snippetExpand"]);
+
+function canTryFastXmlPatch(list, lastEditOpts) {
+  if (!window.DwbWasm?.canFastZip?.() || lastEditOpts?.forcePrune) return false;
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    const op = e.op || "replace";
+    if (!FAST_XML_ONLY_OPS.has(op)) return false;
+    if (op === "paragraphBatch" && e.items?.some((it) => it.note)) return false;
+    if (op === "replace" && e.otherParts && !(i === list.length - 1 && lastEditOpts?.target)) return false;
+  }
+  return true;
+}
+
+function xmlRefIdList(xml, tag) {
+  return [...String(xml).matchAll(new RegExp(`<w:${tag}\\b[^>]*\\bw:id="(-?\\d+)"`, "g"))].map((m) => m[1]);
+}
+
+function xmlRefsUnchanged(beforeXml, afterXml) {
+  for (const tag of ["footnoteReference", "endnoteReference", "commentReference"]) {
+    const b = xmlRefIdList(beforeXml, tag);
+    const a = xmlRefIdList(afterXml, tag);
+    if (a.length !== b.length) return false;
+    if (a.length !== new Set(a).size) return false;
+    const bs = new Set(b);
+    for (const id of a) if (!bs.has(id)) return false;
+  }
+  return true;
+}
+
 async function buildPatchedDocx(bytes, edits, lastEditOpts = {}) {
+  const list = edits || [];
+  // Szybka ścieżka zero-JSZip: dla czystych edycji treści word/document.xml bez zmian w innych częściach
+  if (canTryFastXmlPatch(list, lastEditOpts)) {
+    const xmlIn = await getDocumentXmlString(bytes);
+    if (typeof xmlIn === "string") {
+      let xml = xmlIn;
+      let total = 0;
+      for (let i = 0; i < list.length; i++) {
+        const normalized = list[i].op ? list[i] : { ...list[i], op: "replace" };
+        const opts = i === list.length - 1 ? lastEditOpts : {};
+        const res = applyEditToXml(xml, normalized, opts);
+        xml = res.xml;
+        total += res.count;
+      }
+      if (!xml.includes("dwb-href") && !xml.includes("__DWB_HL__") && xmlRefsUnchanged(xmlIn, xml)) {
+        if (list.length) xml = dedupeDocPrIds(xml);
+        if (list.length) xml = dedupeSdtIds(xml);
+        xml = keepXmlProlog(xmlIn, repairFontNames(xml));
+        const fastOut = await window.DwbWasm.zipPatch(bytes, [{ name: "word/document.xml", data: xml }]);
+        if (fastOut) {
+          seedDocumentXml(fastOut, xml);
+          return { bytes: fastOut, changeCount: total };
+        }
+      }
+    }
+  }
   if (!window.JSZip) throw new Error("JSZip missing");
   const zip = await window.JSZip.loadAsync(bytes);
+  const origZipFile = zip.file.bind(zip);
+  const origZipRemove = zip.remove.bind(zip);
+  const dirtyEntries = new Set();
+  const removedEntries = new Set();
+  zip.file = function (...args) {
+    if (args.length >= 2 && args[1] !== undefined) { dirtyEntries.add(args[0]); removedEntries.delete(args[0]); }
+    return origZipFile(...args);
+  };
+  zip.remove = function (...args) {
+    removedEntries.add(args[0]); dirtyEntries.delete(args[0]);
+    return origZipRemove(...args);
+  };
   const docFile = zip.file("word/document.xml");
   if (!docFile) throw new Error("word/document.xml missing");
   let xml = await docFile.async("string");
@@ -1136,7 +1214,6 @@ async function buildPatchedDocx(bytes, edits, lastEditOpts = {}) {
   const commentRefsBefore = commentRefIds(xml);
   let total = 0;
   let coreXml = null;
-  const list = edits || [];
   for (let i = 0; i < list.length; i++) {
     let normalized = list[i].op ? list[i] : { ...list[i], op: "replace" };
     // tekst przypisów (doc-notes.js) — do footnotes.xml / endnotes.xml; akapity treści dalej niżej
@@ -1287,11 +1364,26 @@ async function buildPatchedDocx(bytes, edits, lastEditOpts = {}) {
     const fixed = repairFontNames(part);
     if (fixed !== part) zip.file(f, fixed);
   }
-  const out = await zip.generateAsync({
-    type: "uint8array",
-    compression: "DEFLATE",
-    compressionOptions: { level: 6 },
-  });
+  let out = null;
+  if (window.DwbWasm?.canFastZip?.()) {
+    const patches = [];
+    for (const name of dirtyEntries) {
+      const f = zip.file(name);
+      if (!f || f.dir) continue;
+      patches.push({ name, data: await f.async("uint8array") });
+    }
+    for (const name of removedEntries) patches.push({ name, delete: true });
+    out = await window.DwbWasm.zipPatch(bytes, patches);
+  }
+  if (!out) {
+    out = window.DwbWasm?.generateDocxZip
+      ? await window.DwbWasm.generateDocxZip(zip)
+      : await zip.generateAsync({
+          type: "uint8array",
+          compression: "DEFLATE",
+          compressionOptions: { level: 6 },
+        });
+  }
   seedDocumentXml(out, xml); // następny odczyt tych bajtów nie musi ich rozpakowywać
   return { bytes: out, changeCount: total };
 }

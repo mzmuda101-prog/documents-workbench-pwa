@@ -96,6 +96,18 @@ async function run() {
     const ocrDst = new Uint8ClampedArray(oData.length);
     const inp = det ? window.DwbWasm.ocrRotateAndProcessInput(oData, upDst, ocrDst, 1000, 1400, det.deg, det.paper, 16, 1.5, true) : null;
 
+    // 4. ZIP zero-copy: safety, readText, compare, patch + round-trip w JSZip
+    const sampleBuf = new Uint8Array(await fetch("docs/samples/sample.docx").then((r) => r.arrayBuffer()));
+    const safety = window.DwbWasm.zipCheckSafety(sampleBuf);
+    const xmlFast = await window.DwbWasm.zipReadText(sampleBuf, "word/document.xml");
+    const cmpSame = window.DwbWasm.zipCompare(sampleBuf, sampleBuf, 0);
+    const patched = await buildPatchedDocx(sampleBuf, [{ op: "paragraphBatch", items: [{ index: 0, text: "WASM ZIP Roundtrip Test" }] }]);
+    const cmpDiffAll = window.DwbWasm.zipCompare(sampleBuf, patched.bytes, 0);
+    const cmpSameRest = window.DwbWasm.zipCompare(sampleBuf, patched.bytes, 1);
+    const vz = await JSZip.loadAsync(patched.bytes);
+    const vxml = await vz.file("word/document.xml").async("string");
+    const zipRoundtripOk = vxml.includes("WASM ZIP Roundtrip Test") && !!safety && safety.count >= 3 && typeof xmlFast === "string" && xmlFast.includes("<w:document");
+
     return {
       ready,
       diffExactOk,
@@ -106,6 +118,10 @@ async function run() {
       maxQuadDiff,
       detDeg: det?.deg,
       inpSegs: inp?.segs?.length ?? -1,
+      zipRoundtripOk,
+      cmpSame,
+      cmpDiffAll,
+      cmpSameRest,
     };
   });
 
@@ -115,6 +131,8 @@ async function run() {
   check("photo_find_page w WASM zgodne z JS (różnica ≤ 1 px)", report.maxQuadDiff <= 1, `maxQuadDiff=${report.maxQuadDiff}`);
   check("ocr_detect_orientation wykrywa pochylenie ~-2.8°", typeof report.detDeg === "number" && Math.abs(report.detDeg - (-2.8)) < 0.3, `deg=${report.detDeg}`);
   check("ocr_process_input wykrywa krawędzie ramki", report.inpSegs >= 2, `segs=${report.inpSegs}`);
+  check("ZIP zero-copy (safety, readText, patch, round-trip w JSZip)", report.zipRoundtripOk, JSON.stringify(report));
+  check("zipCompare odróżnia pełne archiwa i wykrywa identyczne części poza document.xml", report.cmpSame === 1 && report.cmpDiffAll === 0 && report.cmpSameRest === 1, JSON.stringify(report));
 
   assertNoErrors(errors, "wasm-core");
   await browser.close();

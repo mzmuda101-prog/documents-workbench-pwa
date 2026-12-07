@@ -6,8 +6,52 @@
   "use strict";
 
   const WASM_PATH = "lib/dwb-wasm/dwb-core.wasm";
+  const ALREADY_COMPRESSED_RE = /\.(?:jpe?g|png|gif|webp|mp4|webm|woff2|zip|gz|br)$/i;
   let inst = null;
   let loadPromise = null;
+  let _hasDeflateRaw = null;
+
+  function hasDeflateRaw() {
+    if (_hasDeflateRaw !== null) return _hasDeflateRaw;
+    try {
+      new CompressionStream("deflate-raw");
+      new DecompressionStream("deflate-raw");
+      _hasDeflateRaw = true;
+    } catch (_) {
+      _hasDeflateRaw = false;
+    }
+    return _hasDeflateRaw;
+  }
+
+  async function deflateRaw(bytes) {
+    const cs = new CompressionStream("deflate-raw");
+    const w = cs.writable.getWriter();
+    w.write(bytes);
+    w.close();
+    return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+  }
+
+  async function inflateRaw(bytes) {
+    const ds = new DecompressionStream("deflate-raw");
+    const w = ds.writable.getWriter();
+    w.write(bytes);
+    w.close();
+    return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+  }
+
+  // Uniwersalny szybki zapis dla JSZip: media już skompresowane (JPG/PNG/WOFF2…) jako STORE,
+  // XML/rels/odttf jako DEFLATE level 6 — 6-7x szybciej na plikach ze zdjęciami i bez wzrostu rozmiaru.
+  function generateDocxZip(zip) {
+    for (const [name, entry] of Object.entries(zip.files)) {
+      if (entry.dir) continue;
+      entry.options = {
+        ...entry.options,
+        compression: ALREADY_COMPRESSED_RE.test(name) ? "STORE" : "DEFLATE",
+        compressionOptions: { level: 6 },
+      };
+    }
+    return zip.generateAsync({ type: "uint8array" });
+  }
 
   async function instantiateUrl(url) {
     const res = await fetch(url);
@@ -315,10 +359,195 @@
     }
   }
 
+  // ── ZIP: CRC-32 ──
+  function zipCrc32(bytes) {
+    const ex = getExports();
+    if (!ex) return null;
+    if (!bytes.length) return 0;
+    const p = ex.dwb_alloc(bytes.length);
+    if (!p) return null;
+    try {
+      new Uint8Array(ex.memory.buffer, p, bytes.length).set(bytes);
+      return ex.zip_crc32(p, bytes.length) >>> 0;
+    } finally {
+      ex.dwb_dealloc(p, bytes.length);
+    }
+  }
+
+  // ── ZIP: szybkie sprawdzenie limitów zip-bomby (tylko Central Directory, bez dekompresji) ──
+  function zipCheckSafety(bytes) {
+    const ex = getExports();
+    if (!ex || !bytes?.length) return null;
+    const pBuf = ex.dwb_alloc(bytes.length);
+    const pOut = ex.dwb_alloc(12);
+    if (!pBuf || !pOut) {
+      if (pBuf) ex.dwb_dealloc(pBuf, bytes.length);
+      if (pOut) ex.dwb_dealloc(pOut, 12);
+      return null;
+    }
+    try {
+      new Uint8Array(ex.memory.buffer, pBuf, bytes.length).set(bytes);
+      if (!ex.zip_check_safety(pBuf, bytes.length, pOut)) return null;
+      const out = new Uint32Array(ex.memory.buffer, pOut, 3);
+      return { count: out[0], totalUncompressed: out[1] + out[2] * 4294967296 };
+    } finally {
+      ex.dwb_dealloc(pBuf, bytes.length);
+      ex.dwb_dealloc(pOut, 12);
+    }
+  }
+
+  // ── ZIP: zlokalizuj wpis bez rozpakowywania ──
+  function zipFindEntry(bytes, name) {
+    const ex = getExports();
+    if (!ex || !bytes?.length) return null;
+    const nameBytes = new TextEncoder().encode(name);
+    const pBuf = ex.dwb_alloc(bytes.length);
+    const pName = ex.dwb_alloc(nameBytes.length);
+    const pOut = ex.dwb_alloc(20);
+    if (!pBuf || !pName || !pOut) {
+      if (pBuf) ex.dwb_dealloc(pBuf, bytes.length);
+      if (pName) ex.dwb_dealloc(pName, nameBytes.length);
+      if (pOut) ex.dwb_dealloc(pOut, 20);
+      return null;
+    }
+    try {
+      new Uint8Array(ex.memory.buffer, pBuf, bytes.length).set(bytes);
+      new Uint8Array(ex.memory.buffer, pName, nameBytes.length).set(nameBytes);
+      if (!ex.zip_find_entry(pBuf, bytes.length, pName, nameBytes.length, pOut)) return null;
+      const out = new Uint32Array(ex.memory.buffer, pOut, 5);
+      return { dataStart: out[0], compSize: out[1], uncompSize: out[2], method: out[3], crc: out[4] };
+    } finally {
+      ex.dwb_dealloc(pBuf, bytes.length);
+      ex.dwb_dealloc(pName, nameBytes.length);
+      ex.dwb_dealloc(pOut, 20);
+    }
+  }
+
+  // ── ZIP: szybki odczyt pojedynczego pliku tekstowego (Rust Central Directory + natywny inflate-raw) ──
+  async function zipReadText(bytes, name) {
+    const ex = getExports();
+    if (!ex || !bytes?.length) return null;
+    const info = zipFindEntry(bytes, name);
+    if (!info) return null;
+    const raw = bytes.subarray(info.dataStart, info.dataStart + info.compSize);
+    if (info.method === 0) return new TextDecoder().decode(raw);
+    if (info.method === 8 && hasDeflateRaw()) {
+      try {
+        const plain = await inflateRaw(raw);
+        return new TextDecoder().decode(plain);
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  // ── ZIP: porównanie 2 archiwów bez dekompresji (mode 0 = całość, mode 1 = bez document.xml i docProps/) ──
+  // Zwraca: 1=identyczne, 0=różne, 2=niepewne (wymaga dekompresji), -1=fallback JSZip
+  function zipCompare(aBytes, bBytes, mode = 0) {
+    const ex = getExports();
+    if (!ex || !aBytes?.length || !bBytes?.length) return -1;
+    const pA = ex.dwb_alloc(aBytes.length);
+    const pB = ex.dwb_alloc(bBytes.length);
+    if (!pA || !pB) {
+      if (pA) ex.dwb_dealloc(pA, aBytes.length);
+      if (pB) ex.dwb_dealloc(pB, bBytes.length);
+      return -1;
+    }
+    try {
+      new Uint8Array(ex.memory.buffer, pA, aBytes.length).set(aBytes);
+      new Uint8Array(ex.memory.buffer, pB, bBytes.length).set(bBytes);
+      return ex.zip_compare_archives(pA, aBytes.length, pB, bBytes.length, mode | 0);
+    } finally {
+      ex.dwb_dealloc(pA, aBytes.length);
+      ex.dwb_dealloc(pB, bBytes.length);
+    }
+  }
+
+  // ── ZIP: zero-copy patcher (niezmienione wpisy kopiowane surowo w Rust, zmienione kompresowane natywnym C++ deflate-raw) ──
+  async function zipPatch(origBytes, patches) {
+    const ex = getExports();
+    if (!ex || !origBytes?.length || !Array.isArray(patches)) return null;
+    const enc = new TextEncoder();
+    const prepared = [];
+    let blobLen = 4;
+    for (const item of patches) {
+      const nameBytes = enc.encode(item.name);
+      if (item.delete) {
+        prepared.push({ nameBytes, comp: new Uint8Array(0), uncompLen: 0, crc: 0, method: 0, flags: 1 });
+        blobLen += 20 + nameBytes.length;
+        continue;
+      }
+      const plain = typeof item.data === "string" ? enc.encode(item.data) : (item.data instanceof Uint8Array ? item.data : new Uint8Array(item.data));
+      const crc = zipCrc32(plain);
+      if (crc === null) return null;
+      const shouldStore = !!item.store || plain.length < 64 || ALREADY_COMPRESSED_RE.test(item.name);
+      let method = 0;
+      let comp = plain;
+      if (!shouldStore) {
+        if (!hasDeflateRaw()) return null;
+        try {
+          comp = await deflateRaw(plain);
+          method = 8;
+        } catch (_) {
+          return null;
+        }
+      }
+      prepared.push({ nameBytes, comp, uncompLen: plain.length, crc, method, flags: 0 });
+      blobLen += 20 + nameBytes.length + comp.length;
+    }
+
+    const blob = new Uint8Array(blobLen);
+    const dv = new DataView(blob.buffer);
+    dv.setUint32(0, prepared.length, true);
+    let off = 4;
+    for (const p of prepared) {
+      dv.setUint32(off, p.nameBytes.length, true);
+      dv.setUint32(off + 4, p.comp.length, true);
+      dv.setUint32(off + 8, p.uncompLen, true);
+      dv.setUint32(off + 12, p.crc, true);
+      dv.setUint16(off + 16, p.method, true);
+      dv.setUint16(off + 18, p.flags, true);
+      off += 20;
+      blob.set(p.nameBytes, off);
+      off += p.nameBytes.length;
+      blob.set(p.comp, off);
+      off += p.comp.length;
+    }
+
+    const pOrig = ex.dwb_alloc(origBytes.length);
+    const pBlob = ex.dwb_alloc(blobLen);
+    const pOutLen = ex.dwb_alloc(4);
+    if (!pOrig || !pBlob || !pOutLen) {
+      if (pOrig) ex.dwb_dealloc(pOrig, origBytes.length);
+      if (pBlob) ex.dwb_dealloc(pBlob, blobLen);
+      if (pOutLen) ex.dwb_dealloc(pOutLen, 4);
+      return null;
+    }
+    let pRes = 0;
+    let resLen = 0;
+    try {
+      new Uint8Array(ex.memory.buffer, pOrig, origBytes.length).set(origBytes);
+      new Uint8Array(ex.memory.buffer, pBlob, blobLen).set(blob);
+      pRes = ex.zip_patch_archive(pOrig, origBytes.length, pBlob, blobLen, pOutLen);
+      if (!pRes) return null;
+      resLen = new Uint32Array(ex.memory.buffer, pOutLen, 1)[0];
+      const out = new Uint8Array(resLen);
+      out.set(new Uint8Array(ex.memory.buffer, pRes, resLen));
+      return out;
+    } finally {
+      if (pRes && resLen) ex.dwb_dealloc(pRes, resLen);
+      ex.dwb_dealloc(pOrig, origBytes.length);
+      ex.dwb_dealloc(pBlob, blobLen);
+      ex.dwb_dealloc(pOutLen, 4);
+    }
+  }
+
   window.DwbWasm = {
     ready,
     preload,
     isReady: () => !!getExports(),
+    canFastZip: () => !!getExports() && hasDeflateRaw(),
     ocrDetectOrientation,
     ocrRotateRgba,
     ocrProcessInput,
@@ -327,5 +556,12 @@
     photoWarpRgba,
     photoWhitenRgba,
     diffStrings,
+    zipCrc32,
+    zipCheckSafety,
+    zipFindEntry,
+    zipReadText,
+    zipCompare,
+    zipPatch,
+    generateDocxZip,
   };
 })();

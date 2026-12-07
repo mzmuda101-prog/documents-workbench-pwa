@@ -338,6 +338,12 @@ function rlMaxId(doc) {
 //         keepRevisions (śledzenie: akapit z cudzymi zmianami — różnica słów, cudze zmiany zostają) }
 async function dwbRedline(oldBytes, newBytes, opts = {}) {
   const [oldZip, newZip] = await Promise.all([JSZip.loadAsync(oldBytes), JSZip.loadAsync(newBytes), window.DwbWasm?.ready?.()]);
+  const origNewFile = newZip.file.bind(newZip);
+  const dirtyNew = new Set();
+  newZip.file = function (...args) {
+    if (args.length >= 2 && args[1] !== undefined) dirtyNew.add(args[0]);
+    return origNewFile(...args);
+  };
   const parse = (x) => new DOMParser().parseFromString(x, "application/xml");
   const oldDoc = parse(await oldZip.file("word/document.xml").async("string"));
   const doc = parse(await newZip.file("word/document.xml").async("string"));
@@ -396,7 +402,20 @@ async function dwbRedline(oldBytes, newBytes, opts = {}) {
   });
   newZip.file("word/document.xml", new XMLSerializer().serializeToString(doc));
   if (opts.trackOn !== undefined) await rlSetTrackRevisions(newZip, !!opts.trackOn);
-  const bytes = await newZip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  let bytes = null;
+  if (window.DwbWasm?.canFastZip?.()) {
+    const patches = [];
+    for (const name of dirtyNew) {
+      const f = newZip.file(name);
+      if (f && !f.dir) patches.push({ name, data: await f.async("uint8array") });
+    }
+    bytes = await window.DwbWasm.zipPatch(newBytes, patches);
+  }
+  if (!bytes) {
+    bytes = window.DwbWasm?.generateDocxZip
+      ? await window.DwbWasm.generateDocxZip(newZip)
+      : await newZip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+  }
   return { bytes, stats };
 }
 
