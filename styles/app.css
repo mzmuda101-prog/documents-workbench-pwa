@@ -3338,6 +3338,8 @@ body:not(.has-document) #printPreviewMenuItem, body:not(.has-document) #pageSetu
 .doc-reflow-mode .dwb-page-repeat { display: none; }
 @media print { .dwb-page-repeat { display: none !important; } }
 .dwb-page-gap-spacer { float: left; width: 0; height: 0; margin: 0; padding: 0; border: 0; user-select: none; }
+/* drugi i kolejny podział w tym samym długim akapicie zaczyna się pod poprzednim pasem, nie obok dystansu */
+.dwb-gap-split + .dwb-page-gap-spacer { clear: left; }
 /* szerszy o znacznik akapitu (pasek 6 px z lewej) — kolor kartki zakrywa podświetlenie na marginesach */
 .dwb-page-gap.dwb-gap-split { float: left; clear: left; width: calc(100% + 24px); margin-left: -12px; }
 .dwb-page-gap-band {
@@ -5094,24 +5096,43 @@ html.is-mobile body.is-pdf-view .doc-canvas { background: transparent !important
 /* ── Równania OMML, ramka/cieniowanie akapitu, odsyłacze, paginacja ────────── */
 .dwb-math-island {
   display: inline-block;
-  border-radius: 4px;
-  padding: 0 2px;
-  transition: background 140ms ease, box-shadow 140ms ease;
+  min-height: 0;
+  font-size: inherit;
+  padding: 0;
+  background: none;
+  box-shadow: none;
 }
 .dwb-math-island.is-display {
   display: block;
   text-align: center;
   margin: 4px 0;
 }
-.docx-editable-p .dwb-math-island { cursor: pointer; }
+.dwb-math-island.is-display > math {
+  width: fit-content;
+  margin-inline: auto;
+}
+.dwb-math-island > math {
+  border-radius: 3px;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+.docx-editable-p .dwb-math-island > math { cursor: pointer; }
 @media (hover: hover) and (pointer: fine) {
-  .docx-editable-p .dwb-math-island:hover {
+  .docx-editable-p .dwb-math-island > math:hover {
     background: color-mix(in srgb, var(--accent) 10%, transparent);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+    box-shadow:
+      0 0 0 2px color-mix(in srgb, var(--accent) 10%, transparent),
+      0 0 0 3px color-mix(in srgb, var(--accent) 42%, transparent);
   }
 }
+.docx-editable-p .dwb-math-island > math.is-on {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent) 12%, transparent),
+    0 0 0 3.5px color-mix(in srgb, var(--accent) 65%, transparent);
+}
 @media print {
-  .dwb-math-island { background: none !important; box-shadow: none !important; padding: 0; }
+  .dwb-math-island,
+  .dwb-math-island > math { background: none !important; box-shadow: none !important; padding: 0; }
 }
 
 .compose-subcap {

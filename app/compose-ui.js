@@ -2978,7 +2978,8 @@ const composeUi = (() => {
   // Klik w istniejące równanie w trybie Edycji otwiera je do edycji (również równania z PDF)
   docCanvasEl?.addEventListener("click", (e) => {
     if (readOnlyMode || e.button !== 0) return;
-    const isl = e.target?.closest?.(".dwb-math-island");
+    const mathEl = e.target?.closest?.(".dwb-math-island > math");
+    const isl = mathEl ? mathEl.parentElement : e.target?.closest?.(".dwb-math-island:not(.is-display)");
     if (!isl || !docCanvasEl.contains(isl)) return;
     const p = isl.closest("p");
     if (!p) return;
@@ -2988,7 +2989,7 @@ const composeUi = (() => {
     const parsed = typeof ommlToMathLinear === "function" ? ommlToMathLinear(xml) : { expr: "", display: false };
     e.preventDefault();
     e.stopPropagation();
-    openMathForm(isl, { mode: "edit", index, mathIndex: Number(isl.dataset.mathIdx || 0), expr: parsed.expr, display: parsed.display });
+    openMathForm(mathEl || isl.querySelector("math") || isl, { mode: "edit", index, mathIndex: Number(isl.dataset.mathIdx || 0), expr: parsed.expr, display: parsed.display });
   });
 
   // ── odsyłacze (REF / PAGEREF / NOTEREF) ──────────────────────────────────

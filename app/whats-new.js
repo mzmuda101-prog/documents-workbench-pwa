@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.84",
+    pl: [
+      "Dokładniejsze podświetlenie równań matematycznych po najechaniu i kliknięciu — ramka obejmuje dokładnie sam wzór zamiast rozciągać się na całą szerokość strony lub zwijać przy sztywnej interlinii.",
+      "Więcej wzorów matematycznych z PDF zamienia się w prawdziwe, edytowalne równania Worda zamiast obrazków: doszły wysokie nawiasy i klamry układów równań (także złożone z kawałków i zagnieżdżone), duże operatory (sumy, iloczyny, całki), kreski nad wyrażeniami oraz układy wielowierszowe.",
+      "Mniej ucinania na granicach między stronami: bardzo długie akapity dzielące się na 3 i więcej stron nie nakładają się na pas przerwy, a wysokie ułamki i wzory przy dolnej krawędzi strony przechodzą w całości na następną kartkę zamiast wpadać w margines.",
+    ],
+    en: [
+      "Accurate math equation hover and selection highlights — the highlight now tightly wraps the rendered formula instead of stretching across the full page width or collapsing under exact line spacing.",
+      "More math formulas from PDFs now convert to native editable Word equations instead of images: added tall brackets and piecewise braces (including multi-piece and nested delimiters), big n-ary operators (sums, products, integrals), overline bars, and multi-row systems.",
+      "Cleaner page boundaries: very long paragraphs spanning 3 or more pages no longer overlap the page-break gap, and tall equations near the bottom of a page move cleanly to the next page instead of clipping into the margin or gap band.",
+    ],
+  },
+  {
     v: "v1.01.83",
     pl: [
       "Znacznie szybszy zapis, otwieranie i cofanie zmian w plikach Worda ze zdjęciami: nowy silnik ZIP w Rust/WebAssembly kopiuje nietknięte obrazy i załączniki bez ponownego pakowania, a zmieniony XML kompresuje natywnie w przeglądarce — zapis dużych dokumentów jest do ~8× szybszy, a sprawdzanie stanu w tle do ~14× szybsze.",

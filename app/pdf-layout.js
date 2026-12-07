@@ -143,6 +143,8 @@
       if (c && (cx < c.x0 - 1 || cx > c.x1 + 1 || cy < c.y0 - g0.size || cy > c.y1 + g0.size)) continue;
       if (g0.size < 1) continue;
       const g = { ...g0 };
+      // W MnSymbol kod 0xA0 (NBSP) to wysoka zamykająca klamra }, nie spacja
+      if (g.isSpace && g.u === "\u00a0" && /mnsymbol/i.test(g.font?.raw || "")) g.isSpace = false;
       const fix = fixes && fixes.get(g.fontRef + "|" + g.code);
       if (fix) g.u = fix;
       const sym = mapSymbolChar(g);
@@ -2469,25 +2471,79 @@
   }
 
   // ---------------------------------------------------------------- wzór → równanie Worda (OMML)
-  // Drzewo z geometrii: kreska ułamkowa (licznik nad, mianownik pod), kreska ze znakiem √ po lewej
-  // (pierwiastek), mniejsze / przesunięte znaki za elementem (indeksy), wysokie nawiasy w parach
-  // (m:d — Word sam je rozciąga), „lim” z podpisem (m:limLow). Każdy znak musi zostać użyty
-  // dokładnie raz — inaczej null i wzór zostaje obrazkiem (gorzej niż dziś nie będzie).
-  // Nawiasy z MnSymbol bez ToUnicode: 0x89/0x8B otwierający, 0x8E/0x90 zamykający (wykład FoilTeX).
-  const OMML_OPEN = { "(": ")", "[": "]", "{": "}", "\u0089": ")", "\u008b": ")" };
-  const OMML_CLOSE = new Set([")", "]", "}", "\u008e", "\u0090"]);
-  const OMML_CHAR = { "\u0089": "(", "\u008b": "(", "\u008e": ")", "\u0090": ")", "⋅": "·" };
+  // Drzewo z geometrii: kreska ułamkowa (licznik nad, mianownik pod), kreska nad wyrażeniem (m:bar),
+  // kreska ze znakiem √ po lewej (pierwiastek), mniejsze / przesunięte znaki za elementem (indeksy),
+  // wysokie i składane nawiasy w parach (m:d — Word sam je rozciąga), duże operatory ∑/∏/∫ (m:nary),
+  // układy równań / wielowierszowe wyrażenia (m:m), „lim” z podpisem (m:limLow). Każdy znak musi
+  // zostać użyty dokładnie raz — inaczej null i wzór zostaje obrazkiem (gorzej niż dziś nie będzie).
+  // Nawiasy z MnSymbol bez ToUnicode: 0x89..0x8D = (, 0x8E..0x92 = ), 0x99..0x9D = {, 0x9E..0xA2 = }.
+  const MNSYM_OPEN = { "\u0089": "(", "\u008a": "(", "\u008b": "(", "\u008c": "(", "\u008d": "(", "\u0099": "{", "\u009a": "{", "\u009b": "{", "\u009c": "{", "\u009d": "{" };
+  const MNSYM_CLOSE = { "\u008e": ")", "\u008f": ")", "\u0090": ")", "\u0091": ")", "\u0092": ")", "\u009e": "}", "\u009f": "}", "\u00a0": "}", "\u00a1": "}", "\u00a2": "}" };
+  const OMML_OPEN = { "(": ")", "[": "]", "{": "}" };
+  const OMML_CLOSE = new Set([")", "]", "}"]);
+  const OMML_CHAR = { "⋅": "·" };
   const OMML_STACK_RE = /^(lim|limsup|liminf|max|min|sup|inf)$/;
+  const DELIM_PIECE_KIND = {
+    "⎛": "(", "⎜": "(", "⎝": "(",
+    "⎞": ")", "⎟": ")", "⎠": ")",
+    "⎡": "[", "⎢": "[", "⎣": "[",
+    "⎤": "]", "⎥": "]", "⎦": "]",
+    "⎧": "{", "⎨": "{", "⎩": "{",
+    "⎫": "}", "⎬": "}", "⎭": "}",
+  };
   function buildOmml(cl) {
     const xe = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    const glyphs = [...cl.glyphs].filter((g) => !g.isSpace);
-    if (!glyphs.length || glyphs.length > 400) return null;
+    const isMnSym = (g) => /mnsymbol/i.test(g.font?.raw || "");
+    const mappedChar = (g) => {
+      if (g._synthChar) return g._synthChar;
+      if (isMnSym(g)) {
+        if (MNSYM_OPEN[g.u]) return MNSYM_OPEN[g.u];
+        if (MNSYM_CLOSE[g.u]) return MNSYM_CLOSE[g.u];
+      }
+      return OMML_CHAR[g.u] || g.u;
+    };
+    const isMnSymDelim = (g) => isMnSym(g) && (!!MNSYM_OPEN[g.u] || !!MNSYM_CLOSE[g.u]);
+    const rawGlyphs = [...cl.glyphs].filter((g) => !g.isSpace || isMnSymDelim(g));
+    if (!rawGlyphs.length || rawGlyphs.length > 400) return null;
+
+    // Scal pionowe kawałki wysokich nawiasów/klamer (⎛⎜⎝, ⎞⎟⎠, ⎡⎢⎣, ⎧⎪⎨⎩…) w jeden syntetyczny glif
+    const pieceSet = new Set();
+    const synthDelims = [];
+    const pieces = rawGlyphs.filter((g) => DELIM_PIECE_RE.test(g.u)).sort((a, b) => a.x - b.x || a.y - b.y);
+    const cols = [];
+    for (const p of pieces) {
+      const col = cols.find((c) => Math.abs(c.x - p.x) <= Math.max(4, p.size * 0.45));
+      if (col) { col.items.push(p); col.x = (col.x * (col.items.length - 1) + p.x) / col.items.length; }
+      else cols.push({ x: p.x, items: [p] });
+    }
+    for (const col of cols) {
+      const kinds = col.items.map((p) => DELIM_PIECE_KIND[p.u]).filter(Boolean);
+      if (!kinds.length) continue;
+      const ch = kinds[0];
+      if (!kinds.every((k) => k === ch)) continue;
+      for (const p of col.items) pieceSet.add(p);
+      const x0 = Math.min(...col.items.map((p) => p.x));
+      const x1 = Math.max(...col.items.map((p) => p.x1));
+      const minY = Math.min(...col.items.map((p) => p.y - p.asc));
+      const maxY = Math.max(...col.items.map((p) => p.y + p.desc));
+      const sz = Math.max(...col.items.map((p) => p.size));
+      synthDelims.push({
+        u: ch, _synthChar: ch, _tall: true, _pieces: col.items,
+        x: x0, x1, y: (minY + maxY) / 2, size: Math.max(sz, maxY - minY),
+        asc: (maxY - minY) / 2, desc: (maxY - minY) / 2, font: col.items[0].font,
+      });
+    }
+    const glyphs = [...rawGlyphs.filter((g) => !pieceSet.has(g)), ...synthDelims];
+
     // rozmiar = największy zwykły znak: przy ułamku „tekstowym” (\tfrac) licznik i mianownik są
     // mniejsze od „= 1” obok, a mainSize klastra bierze się z nich (wykład s.13: 20,5 zamiast 26 pt)
-    const hp = Math.round(Math.max(cl.mainSize, ...glyphs.filter((g) => !isMathDelimGlyph(g) && !BIG_OP_RE.test(g.u)).map((g) => g.size)) * 2);
+    const isTallDelim = (g) => !!g._tall || isMathDelimGlyph(g) || isMnSymDelim(g);
+    const hp = Math.round(Math.max(cl.mainSize, ...glyphs.filter((g) => !isTallDelim(g) && !BIG_OP_RE.test(g.u)).map((g) => g.size)) * 2);
     const used = new Set();
-    const isOpen = (g) => !!OMML_OPEN[g.u];
-    const isClose = (g) => OMML_CLOSE.has(g.u);
+    const markUsed = (g) => { used.add(g); if (g._pieces) for (const p of g._pieces) used.add(p); };
+    const isOpen = (g) => !!OMML_OPEN[mappedChar(g)];
+    const isClose = (g) => OMML_CLOSE.has(mappedChar(g));
+    const isPipe = (g) => { const c = mappedChar(g); return c === "|" || c === "∣" || c === "‖"; };
     const isRadSign = (g) => g.u === "√" || (isMathFont(g) && /^[¾\u0080-\u009f]$/u.test(g.u) && !isOpen(g) && !isClose(g));
     const italicOf = (g) => g.font?.italic || /cmmi|lmmi|mathit|-italic|oblique/i.test(g.font?.raw || "");
     // Wzór w tekście Word zmniejsza licznik/mianownik/indeksy (~73%, głębiej ~60%), a LaTeX w wystawionym
@@ -2496,15 +2552,68 @@
     let depth = 0;
     const down = (fn) => { depth++; try { return fn(); } finally { depth--; } };
     const szOf = (g) => {
-      if (!g || isMathDelimGlyph(g) || BIG_OP_RE.test(g.u)) return hp;
+      if (!g || isTallDelim(g) || BIG_OP_RE.test(g.u)) return hp;
       return Math.max(12, Math.min(hp * 2, Math.round((g.size * 2) / WORD_SCALE[Math.min(depth, 2)])));
     };
     const run = (text, upright, g) => { const sz = szOf(g); return `<m:r>${upright ? '<m:rPr><m:sty m:val="p"/></m:rPr>' : ""}<w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr><m:t xml:space="preserve">${xe(text)}</m:t></m:r>`; };
     const fail = () => { throw new Error("omml"); };
 
+    // Wykryj wyraźne wiersze ułożone jeden pod drugim (układy równań w klamrze, wielowierszowe wzory).
+    // Działa tylko, gdy pasy nie są spięte wspólną kreską ułamkową ani wysokim nawiasem/operatorem.
+    const splitVisualRows = (gs, bars) => {
+      if (gs.length < 4 || gs.some((g) => isTallDelim(g) && (g.asc + g.desc) > cl.mainSize * 2.1)) return null;
+      const boxes = [
+        ...gs.map((g) => ({ t: g.y - g.asc, b: g.y + g.desc, g })),
+        ...bars.map((s) => ({ t: s.y - 2, b: s.y + 2, bar: s })),
+      ].sort((a, b) => a.t - b.t);
+      const bands = [];
+      for (const bx of boxes) {
+        const cur = bands[bands.length - 1];
+        // Złącz, jeśli zachodzą w pionie (tolerancja 1 pt — indeksy dolne/górne i ułamki kleją się w jeden pas)
+        if (cur && bx.t <= cur.b + 1.5) {
+          cur.b = Math.max(cur.b, bx.b);
+          cur.items.push(bx);
+        } else {
+          bands.push({ t: bx.t, b: bx.b, items: [bx] });
+        }
+      }
+      if (bands.length < 2 || bands.length > 12) return null;
+      // Każdy pas musi wyglądać jak osobny wiersz (nie sama granica nad/pod operatorem czy sam podpis lim)
+      const minG = Math.max(1, Math.min(...bands.map((b) => b.items.filter((x) => x.g).length)));
+      if (minG < 2) return null;
+      // Pasy muszą mieć zbliżony rozmiar głównych znaków (odróżnia układ wierszy od ułamka bez wykrytej kreski)
+      const maxSizes = bands.map((b) => Math.max(...b.items.filter((x) => x.g).map((x) => x.g.size)));
+      if (Math.min(...maxSizes) < Math.max(...maxSizes) * 0.7) return null;
+      return bands.map((b) => ({
+        gs: b.items.filter((x) => x.g).map((x) => x.g),
+        bars: b.items.filter((x) => x.bar).map((x) => x.bar),
+      }));
+    };
+
     // Jeden poziom wzoru (cały wzór, licznik, mianownik, wnętrze pierwiastka, indeks)
-    const level = (gs, bars) => {
+    const level = (gs, bars, allowRows = true) => {
       gs = gs.filter((g) => !used.has(g));
+      if (!gs.length) return "";
+      // Lewa klamra układu równań ({ bez prawej }) na początku poziomu → m:d z pustym endChr + m:m w środku
+      const sortedX = gs.slice().sort((a, b) => a.x - b.x);
+      const firstG = sortedX[0];
+      if (allowRows && firstG && isTallDelim(firstG) && mappedChar(firstG) === "{" && !gs.some((g) => g !== firstG && mappedChar(g) === "}" && isTallDelim(g))) {
+        const inside = gs.filter((g) => g !== firstG);
+        const rows = splitVisualRows(inside, bars);
+        if (rows) {
+          markUsed(firstG);
+          const rowXml = rows.map((rw) => `<m:mr><m:e>${level(rw.gs, rw.bars, false)}</m:e></m:mr>`).join("");
+          return `<m:d><m:dPr><m:begChr m:val="{"/><m:endChr m:val=""/></m:dPr><m:e><m:m>${rowXml}</m:m></m:e></m:d>`;
+        }
+      }
+      // Wiele wyraźnych wierszy jeden pod drugim (np. dwa równania sklejone w jeden klaster)
+      if (allowRows && depth === 0) {
+        const rows = splitVisualRows(gs, bars);
+        if (rows) {
+          const rowXml = rows.map((rw) => `<m:mr><m:e>${level(rw.gs, rw.bars, false)}</m:e></m:mr>`).join("");
+          return `<m:m>${rowXml}</m:m>`;
+        }
+      }
       const items = []; // węzeł: { x0, x1, xml } albo znak: { x0, x1, g }
       const taken = new Set();
       const barTaken = new Set();
@@ -2514,7 +2623,7 @@
       // Ułamek w wykładniku/indeksie (e^{3/2}): mały, kreska wyraźnie nad osią wzoru albo pod linią bazową.
       // Jego znaki zostają dla indeksu w seq (groups), ułamkiem staje się poziom niżej. Ułamek „tekstowy”
       // (\tfrac) ma kreskę na osi wzoru i zostaje tutaj.
-      const plain0 = gs.filter((g) => !isMathDelimGlyph(g) && !isOpen(g) && !isClose(g));
+      const plain0 = gs.filter((g) => !isTallDelim(g) && !isOpen(g) && !isClose(g));
       const big0 = plain0.length ? Math.max(...plain0.map((g) => g.size)) : 0;
       const base0 = big0 ? median(plain0.filter((g) => g.size >= big0 * 0.85).map((g) => g.y)) : 0;
       const groups = new Map(); // znak → kreska ułamka-indeksu
@@ -2538,35 +2647,46 @@
           const ib = inner(s, true);
           for (const g of [rad, ...body, ...deg]) taken.add(g);
           for (const o of ib) barTaken.add(o);
-          used.add(rad);
-          const degXml = deg.length ? down(() => level(deg, [])) : "";
-          items.push({ x0: rad.x, x1: s.x1, xml: `<m:rad><m:radPr>${degXml ? "" : '<m:degHide m:val="1"/>'}</m:radPr><m:deg>${degXml}</m:deg><m:e>${level(body, ib)}</m:e></m:rad>` });
+          markUsed(rad);
+          const degXml = deg.length ? down(() => level(deg, [], false)) : "";
+          items.push({ x0: rad.x, x1: s.x1, xml: `<m:rad><m:radPr>${degXml ? "" : '<m:degHide m:val="1"/>'}</m:radPr><m:deg>${degXml}</m:deg><m:e>${level(body, ib, false)}</m:e></m:rad>` });
           continue;
         }
         const num = gs.filter((g) => free(g) && inSpan(g) && g.y < s.y);
         const den = gs.filter((g) => free(g) && inSpan(g) && g.y > s.y);
+        // Kreska nad wyrażeniem bez licznika (\overline{AB}, \bar{x}) → m:bar zamiast fail()
+        if (!num.length && den.length) {
+          const minTop = Math.min(...den.map((g) => g.y - g.asc));
+          if (s.y >= minTop - Math.max(4, big0 * 0.5) && s.y <= minTop + Math.max(3, big0 * 0.25)) {
+            const db = inner(s, true);
+            for (const g of den) taken.add(g);
+            for (const o of db) barTaken.add(o);
+            items.push({ x0: s.x0, x1: s.x1, xml: `<m:bar><m:barPr><m:pos m:val="top"/></m:barPr><m:e>${level(den, db, false)}</m:e></m:bar>` });
+            continue;
+          }
+        }
         if (!num.length || !den.length) fail();
         const nb = inner(s, false), db = inner(s, true);
         for (const g of [...num, ...den]) taken.add(g);
         for (const o of [...nb, ...db]) barTaken.add(o);
-        items.push({ x0: s.x0, x1: s.x1, xml: `<m:f><m:num>${down(() => level(num, nb))}</m:num><m:den>${down(() => level(den, db))}</m:den></m:f>` });
+        items.push({ x0: s.x0, x1: s.x1, xml: `<m:f><m:num>${down(() => level(num, nb, false))}</m:num><m:den>${down(() => level(den, db, false))}</m:den></m:f>` });
       }
       const rest = gs.filter((g) => !taken.has(g));
       for (const g of rest) items.push({ x0: g.x, x1: g.x1, g });
       items.sort((a, b) => a.x0 - b.x0);
       if (!rest.length) return items.map((it) => it.xml).join("");
-      // linia bazowa poziomu: największe zwykłe znaki (bez wysokich nawiasów)
-      const plain = rest.filter((g) => !isMathDelimGlyph(g) && !isOpen(g) && !isClose(g));
+      // linia bazowa poziomu: największe zwykłe znaki (bez wysokich nawiasów i dużych operatorów)
+      const plain = rest.filter((g) => !isTallDelim(g) && !BIG_OP_RE.test(g.u) && !isOpen(g) && !isClose(g));
       const pool = plain.length ? plain : rest;
       const big = Math.max(...pool.map((g) => g.size));
       const baseY = median(pool.filter((g) => g.size >= big * 0.85).map((g) => g.y));
       return seq(items, baseY, big, rest, groups);
     };
 
-    // Elementy poziomu od lewej: znaki na linii bazowej, indeksy za podstawą, nawiasy w parach
+    // Elementy poziomu od lewej: znaki na linii bazowej, indeksy za podstawą, nawiasy w parach, duże operatory
     const seq = (items, baseY, big, rest, groups) => {
       const onBase = (g) => Math.abs(g.y - baseY) <= big * 0.3 && g.size >= big * 0.85;
-      const tallOpen = (g) => isOpen(g) && (isMathDelimGlyph(g) || g.size > big * 1.15);
+      const tallOpen = (g) => (isOpen(g) || isPipe(g)) && (isTallDelim(g) || g.size > big * 1.15);
       // „lim”, „max”… (prosty krój) z podpisem pod spodem — podpis bywa szerszy od słowa, więc jego
       // znaki przeplatają się po x z literami („n l → i m ∞”): litery zbieramy z pominięciem podpisu
       const isWordCh = (o) => /\p{L}/u.test(o.u) && onBase(o) && !italicOf(o);
@@ -2582,10 +2702,38 @@
         if (!OMML_STACK_RE.test(word)) continue;
         const x0 = items[a].x0, x1 = items[idx[idx.length - 1]].x1;
         const under = rest.filter((o) => !used.has(o) && o.y > baseY + big * 0.25 && o.size < big * 0.85 && o.x1 > x0 - big && o.x < x1 + big);
-        for (const j of idx) used.add(items[j].g);
+        for (const j of idx) markUsed(items[j].g);
         const drop = new Set([...idx.map((j) => items[j].g), ...under]);
-        const node = { x0: Math.min(x0, ...under.map((o) => o.x)), x1: Math.max(x1, ...under.map((o) => o.x1)), xml: under.length ? `<m:limLow><m:e>${run(word, true, items[a].g)}</m:e><m:lim>${down(() => level(under, []))}</m:lim></m:limLow>` : run(word, true, items[a].g) };
+        const node = { x0: Math.min(x0, ...under.map((o) => o.x)), x1: Math.max(x1, ...under.map((o) => o.x1)), xml: under.length ? `<m:limLow><m:e>${run(word, true, items[a].g)}</m:e><m:lim>${down(() => level(under, [], false))}</m:lim></m:limLow>` : run(word, true, items[a].g) };
         items = items.filter((it) => !it.g || !drop.has(it.g) || it.g === items[a].g).map((it) => (it.g === items[a].g ? node : it));
+      }
+      // Duże operatory n-arne (∑, ∏, ∫, ⋃, ⋂…) z granicami pod/nad lub obok → m:nary
+      for (let a = 0; a < items.length; a++) {
+        const op = items[a].g;
+        if (!op || !BIG_OP_RE.test(op.u) || used.has(op)) continue;
+        const ox0 = op.x, ox1 = op.x1, oSpan = Math.max(big, ox1 - ox0);
+        // Granice bezpośrednio pod/nad operatorem (undOvr)
+        const under = rest.filter((o) => o !== op && !used.has(o) && o.y > baseY + big * 0.3 && o.size < big * 0.88 && o.x1 > ox0 - oSpan * 0.7 && o.x < ox1 + oSpan * 0.7);
+        const over = rest.filter((o) => o !== op && !used.has(o) && o.y < baseY - big * 0.45 && o.size < big * 0.88 && o.x1 > ox0 - oSpan * 0.7 && o.x < ox1 + oSpan * 0.7);
+        let subGs = under, supGs = over;
+        let limLoc = (under.length || over.length) ? "undOvr" : "subSup";
+        // Jeśli nie ma granic nad/pod (np. całka ∫_a^b) — zbierz mniejsze znaki tuż po prawej stronie
+        if (!under.length && !over.length) {
+          const near = rest.filter((o) => o !== op && !used.has(o) && !onBase(o) && !isTallDelim(o) && o.x >= ox1 - 2 && o.x <= ox1 + big * 1.1 && o.size < big * 0.88);
+          subGs = near.filter((o) => o.y > baseY + big * 0.05);
+          supGs = near.filter((o) => o.y < baseY - big * 0.15);
+        }
+        markUsed(op);
+        const drop = new Set([op, ...subGs, ...supGs]);
+        const subXml = subGs.length ? down(() => level(subGs, [], false)) : "";
+        const supXml = supGs.length ? down(() => level(supGs, [], false)) : "";
+        const naryPr = `<m:naryPr><m:chr m:val="${xe(op.u)}"/><m:limLoc m:val="${limLoc}"/><m:grow m:val="1"/>${subXml ? "" : '<m:subHide m:val="1"/>'}${supXml ? "" : '<m:supHide m:val="1"/>'}</m:naryPr>`;
+        const node = {
+          x0: Math.min(ox0, ...subGs.map((o) => o.x), ...supGs.map((o) => o.x)),
+          x1: Math.max(ox1, ...subGs.map((o) => o.x1), ...supGs.map((o) => o.x1)),
+          xml: `<m:nary>${naryPr}<m:sub>${subXml}</m:sub><m:sup>${supXml}</m:sup><m:e></m:e></m:nary>`,
+        };
+        items = items.filter((it) => !it.g || !drop.has(it.g) || it.g === op).map((it) => (it.g === op ? node : it));
       }
       const out = [];
       let i = 0;
@@ -2596,30 +2744,41 @@
         else {
           const g = it.g;
           if (tallOpen(g)) {
-            const want = OMML_OPEN[g.u];
-            let depth = 0, j = i + 1;
+            const openCh = mappedChar(g);
+            const pipe = isPipe(g);
+            const want = pipe ? openCh : OMML_OPEN[openCh];
+            let dDepth = 0, j = i + 1;
             for (; j < items.length; j++) {
               const o = items[j].g;
               if (!o) continue;
-              if (tallOpen(o)) depth++;
-              else if (isClose(o) && (OMML_CHAR[o.u] || o.u) === want && o.size >= g.size * 0.8) { if (depth === 0) break; depth--; }
+              const oc = mappedChar(o);
+              if (pipe) {
+                if (oc === want && (isTallDelim(o) || o.size >= g.size * 0.8)) break;
+              } else {
+                // Zliczaj zagnieżdżenie WSZYSTKICH par tego samego nawiasu (też małych w środku dużego!)
+                if (oc === openCh) dDepth++;
+                else if (oc === want) {
+                  if (dDepth === 0 && (isTallDelim(o) || o.size >= g.size * 0.8)) break;
+                  if (dDepth > 0) dDepth--;
+                }
+              }
             }
             if (j >= items.length) fail();
-            used.add(g);
-            used.add(items[j].g);
-            host = { xml: `<m:d><m:dPr><m:begChr m:val="${xe(OMML_CHAR[g.u] || g.u)}"/><m:endChr m:val="${xe(want)}"/></m:dPr><m:e>${seq(items.slice(i + 1, j), baseY, big, rest, groups)}</m:e></m:d>`, x1: items[j].x1 };
+            markUsed(g);
+            markUsed(items[j].g);
+            host = { xml: `<m:d><m:dPr><m:begChr m:val="${xe(openCh)}"/><m:endChr m:val="${xe(want)}"/></m:dPr><m:e>${seq(items.slice(i + 1, j), baseY, big, rest, groups)}</m:e></m:d>`, x1: items[j].x1 };
             i = j + 1;
           } else {
-            if (!onBase(g) || isMathDelimGlyph(g)) fail();
-            used.add(g);
-            host = { xml: run(OMML_CHAR[g.u] || g.u, !italicOf(g) && /\p{L}/u.test(g.u), g), x1: g.x1 };
+            if (!onBase(g) || isTallDelim(g)) fail();
+            markUsed(g);
+            host = { xml: run(mappedChar(g), !italicOf(g) && /\p{L}/u.test(mappedChar(g)), g), x1: g.x1 };
             i++;
           }
         }
         // indeksy: mniejsze albo przesunięte znaki tuż za podstawą
         const sup = [], sub = [], supBars = [], subBars = [];
         let last = host.x1;
-        while (i < items.length && items[i].g && (groups.has(items[i].g) || (!onBase(items[i].g) && !isMathDelimGlyph(items[i].g))) && items[i].x0 <= last + big * 0.6) {
+        while (i < items.length && items[i].g && (groups.has(items[i].g) || (!onBase(items[i].g) && !isTallDelim(items[i].g))) && items[i].x0 <= last + big * 0.6) {
           const s = items[i].g;
           const bar = groups.get(s);
           if (bar) {
@@ -2641,8 +2800,8 @@
         }
         if (sup.length || sub.length) {
           const e = `<m:e>${host.xml}</m:e>`;
-          const supX = sup.length ? `<m:sup>${down(() => level(sup, supBars))}</m:sup>` : "";
-          const subX = sub.length ? `<m:sub>${down(() => level(sub, subBars))}</m:sub>` : "";
+          const supX = sup.length ? `<m:sup>${down(() => level(sup, supBars, false))}</m:sup>` : "";
+          const subX = sub.length ? `<m:sub>${down(() => level(sub, subBars, false))}</m:sub>` : "";
           host.xml = sup.length && sub.length ? `<m:sSubSup>${e}${subX}${supX}</m:sSubSup>` : sup.length ? `<m:sSup>${e}${supX}</m:sSup>` : `<m:sSub>${e}${subX}</m:sSub>`;
         }
         out.push(host.xml);
@@ -2651,7 +2810,7 @@
     };
     try {
       const xml = level(glyphs, [...cl.hSegs]);
-      if (!xml || !glyphs.every((g) => used.has(g))) return null;
+      if (!xml || !rawGlyphs.every((g) => used.has(g))) return null;
       // Ułamek z Cambria Math jest wyższy niż z LaTeX-a (wykład s.13: a₂/a₁ = 1/1 — 46 pt w Wordzie przy
       // 38 pt w PDF, wiersze nachodziły). Szacunek wysokości w Wordzie: ułamki (z zagnieżdżeniem),
       // wykładnik, lim z podpisem; gdy nie mieści się w wysokości z PDF — cały wzór mniejszy.

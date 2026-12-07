@@ -141,14 +141,26 @@ const dwbPageBreaks = (() => {
   // strony liczony od niej zostawiał pas „str. N” w środku obrazu (zgłoszenie 2026-10-06).
   // (opakowanie wyspy [contenteditable=false] to span — jego prostokąt ma wysokość linijki, nie
   // obrazu; liczymy też to, co w środku: obraz, blok inline-block)
-  const ATOMS = "img, svg, canvas, video, object, iframe, [contenteditable=false], [contenteditable=false] > *";
+  const ATOMS = "img, svg, canvas, video, object, iframe, math, [contenteditable=false], [contenteditable=false] > *";
   function textLines(el, range = document.createRange()) {
     // interlinia „dokładnie” z równaniem: wzór wystaje z wiersza (jak w Wordzie, styles/app.css
-    // p.dwb-exact math) — linijki z wysokości wiersza, nie z prostokątów znaków wzoru
+    // p.dwb-exact math) — linijki z wysokości wiersza, ale z rzeczywistą górą/dołem wzorów,
+    // żeby wysoki ułamek przy krawędzi strony nie wjeżdżał w margines ani pas przerwy
     if (el.classList?.contains("dwb-exact") && el.querySelector("math")) {
       const r = el.getBoundingClientRect();
       const lh = parseFloat(getComputedStyle(el).lineHeight) * (el.offsetHeight ? r.height / el.offsetHeight : 1);
-      if (lh > 0 && r.height > 0) return Array.from({ length: Math.max(1, Math.round(r.height / lh)) }, (_, i) => [r.top + i * lh, Math.min(r.bottom, r.top + (i + 1) * lh)]);
+      if (lh > 0 && r.height > 0) {
+        const lines = Array.from({ length: Math.max(1, Math.round(r.height / lh)) }, (_, i) => [r.top + i * lh, Math.min(r.bottom, r.top + (i + 1) * lh)]);
+        el.querySelectorAll("math").forEach((m) => {
+          const mr = m.getBoundingClientRect();
+          if (!(mr.height > 0)) return;
+          const cy = (mr.top + mr.bottom) / 2;
+          const idx = Math.max(0, Math.min(lines.length - 1, Math.floor((cy - r.top) / lh)));
+          lines[idx][0] = Math.min(lines[idx][0], mr.top);
+          lines[idx][1] = Math.max(lines[idx][1], mr.bottom);
+        });
+        return lines;
+      }
     }
     range.selectNodeContents(el);
     const rects = [...range.getClientRects()];
@@ -780,7 +792,8 @@ const dwbPageBreaks = (() => {
           const move = sheetTop + res.pageH + GAP + res.topZone + (head?.h || 0) - (cut.top + shift); // pierwsza linijka nowej strony
           if (cut.line) {
             // w środku akapitu: pas pływający od linijki granicy (at), wysokość dociągana po wstawieniu
-            items.push({ kind: "gap", block, line: cut.line, el: cut.el, at: Math.round((cut.top + shift) * 10) / 10, inset: Math.round(Math.max(1, cut.h / 2) * 10) / 10, height: Math.round(move * 10) / 10, shift: move, bandTop: Math.round(sheetTop + res.pageH), label });
+            const targetTop = Math.round((sheetTop + res.pageH + GAP + res.topZone) * 10) / 10;
+            items.push({ kind: "gap", block, line: cut.line, el: cut.el, at: Math.round((cut.top + shift) * 10) / 10, targetTop, inset: Math.round(Math.max(1, cut.h / 2) * 10) / 10, height: Math.round(move * 10) / 10, shift: move, bandTop: Math.round(sheetTop + res.pageH), label });
             shift += move;
             sheetTop += res.pageH + GAP;
             continue;
@@ -789,10 +802,14 @@ const dwbPageBreaks = (() => {
           while (prev?.matches(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-col-break")) prev = prev.previousElementSibling;
           const mb = prev ? Math.max(0, parseFloat(getComputedStyle(prev).marginBottom) || 0) : 0;
           const mt = Math.max(0, parseFloat(getComputedStyle(block).marginTop) || 0);
-          // z odstępem między blokami ich marginesy już się nie łączą (mb + mt zamiast max)
-          items.push({ kind: "gap", block, line: 0, height: Math.max(0, Math.round((move - Math.min(mb, mt)) * 10) / 10), shift: move, bandTop: Math.round(sheetTop + res.pageH), label,
+          // z odstępem między blokami ich marginesy już się nie łączą (mb + mt zamiast max);
+          // w tabeli wiersze nie łączą marginesów, a gdy height spada do 0, realne przesunięcie = collapse
+          const collapse = block.tagName === "TR" ? 0 : Math.min(mb, mt);
+          const h = Math.max(0, Math.round((move - collapse) * 10) / 10);
+          const actualShift = h + collapse;
+          items.push({ kind: "gap", block, line: 0, height: h, shift: actualShift, bandTop: Math.round(sheetTop + res.pageH), label,
             head: head && { rows: head.rows, table: head.table, top: Math.round((sheetTop + res.pageH + GAP + res.topZone) * 10) / 10 } });
-          shift += move;
+          shift += actualShift;
           sheetTop += res.pageH + GAP;
         } else {
           items.push({ kind: "seam", top: Math.round(cut.y + shift), label });
@@ -828,8 +845,9 @@ const dwbPageBreaks = (() => {
       const noteEls = [...sec.querySelectorAll(":scope > ol.dwb-page-notes")];
       const wg = items.filter((x) => x.kind === "gap");
       const ws = items.filter((x) => x.kind === "seam");
+      const gapTarget = (g) => { let n = g.nextElementSibling; while (n?.matches(".dwb-page-gap, .dwb-page-gap-spacer")) n = n.nextElementSibling; return n; };
       return gapEls.length === wg.length && bands.length === wg.length && seams.length === ws.length
-        && wg.every((x, i) => gapEls[i].nextElementSibling === x.block && (gapEls[i].dataset.line || "0") === String(x.line)
+        && wg.every((x, i) => gapTarget(gapEls[i]) === x.block && (gapEls[i].dataset.line || "0") === String(x.line)
           && (x.line ? Math.abs((parseFloat(gapEls[i].dataset.at) || 0) - x.at) < 0.6 && Math.abs((parseFloat(gapEls[i].dataset.shift) || 0) - x.shift) < 0.6 : Math.abs(parseFloat(gapEls[i].style.height) - x.height) < 0.6)
           && bands[i].dataset.label === x.label && parseFloat(bands[i].style.top) === x.bandTop)
         && ws.every((x, i) => parseFloat(seams[i].style.top) === x.top && seams[i].dataset.label === x.label)
@@ -893,8 +911,12 @@ const dwbPageBreaks = (() => {
             gap.classList.add("dwb-gap-split");
             gap.dataset.line = String(x.line);
             gap.dataset.at = String(x.at);
-            // kolor kartki: zakrywa podświetlenie akapitu z kursorem na marginesach stron
+            // kolor kartki: zakrywa podświetlenie akapitu z kursorem na marginesach stron;
+            // ukrywane do chwili dopasowania w fitSplit — kolejne podziały tego samego akapitu
+            // nie spychają jego wierszy przed pomiarem wcześniejszego podziału
             gap.style.background = getComputedStyle(sec).backgroundColor;
+            spacer.style.display = "none";
+            gap.style.display = "none";
             x.block.before(spacer, gap);
             splits.push({ sec, spacer, gap, x });
           } else if (x.block.tagName === "TR") {
@@ -1123,15 +1145,33 @@ const dwbPageBreaks = (() => {
     // położenie kartki mierzone przy każdym odczycie: zmiana wysokości potrafi przesunąć przewinięcie
     // (zakotwiczenie przewijania przeglądarki) między pomiarami
     const local = (y) => { const r = sec.getBoundingClientRect(); return (y - r.top) / (r.height / sec.offsetHeight || 1); };
+    // pomiar rzeczywistych linijek przed odsłonięciem tego (i dalszych) podziałów — usuwa dryf
+    // z wcześniejszych stron i pozwala poprawnie podzielić jeden akapit na 3+ strony
+    const lines0 = textLines(x.el);
+    const cur0 = lines0[x.line];
+    const prev0 = lines0[x.line - 1];
+    const curTop = cur0 ? local(cur0[0]) : x.at;
+    const curBot = cur0 ? local(cur0[1]) : x.at + x.inset * 2;
+    const prevBot = prev0 ? local(prev0[1]) : curTop;
+    const splitY = Math.min(Math.max(prevBot + 0.5, (curTop + curBot) / 2), Math.max(prevBot + 0.5, curBot - 0.5));
+    spacer.style.display = "";
+    gap.style.display = "";
+    spacer.style.height = "0px";
     const top0 = local(gap.getBoundingClientRect().top);
-    spacer.style.height = `${Math.max(0, Math.round((x.at + x.inset - top0) * 10) / 10)}px`;
-    const ln = textLines(x.el)[x.line];
-    if (!ln) return;
-    const err = local(ln[0]) - (x.at + x.shift);
-    if (Math.abs(err) > 0.3) gap.style.height = `${Math.max(0, Math.round((x.height - err) * 10) / 10)}px`;
+    spacer.style.height = `${Math.max(0, Math.round((splitY - top0) * 10) / 10)}px`;
+    const targetTop = x.targetTop ?? (x.at + x.shift);
+    let hgt = x.height;
+    for (let pass = 0; pass < 2; pass++) {
+      const ln = textLines(x.el)[x.line];
+      if (!ln) return;
+      const err = local(ln[0]) - targetTop;
+      if (Math.abs(err) <= 0.3) break;
+      hgt = Math.max(0, Math.round((hgt - err) * 10) / 10);
+      gap.style.height = `${hgt}px`;
+    }
     // rzeczywiste przesunięcie linijki granicy (po dopasowaniu) — do pomiaru przy następnym liczeniu
     const now = textLines(x.el)[x.line];
-    if (now) gap.dataset.disp = String(Math.round((local(now[0]) - x.at) * 1000) / 1000);
+    if (now) gap.dataset.disp = String(Math.round((local(now[0]) - curTop) * 1000) / 1000);
   }
 
   // Pierwszy akapit widoczny w obszarze dokumentu i jego położenie na ekranie.
