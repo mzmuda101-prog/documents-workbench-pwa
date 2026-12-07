@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.89",
+    pl: [
+      "Naprawiona blokada oddalania na iPhonie po przybliżeniu strony przez Safari: gdy przeglądarka ma powiększoną stronę, obszar dokumentu od razu odblokowuje natywne oddalanie dwoma palcami, w prawym górnym rogu pojawia się przycisk „Oddal 100%”, a wyjście z pisania automatycznie resetuje skalę strony z powrotem do 100%.",
+      "Czystsza ochrona przed automatycznym zoomem Safari w Widoku mobilnym: bez podwójnego powiększania i bez przestawiania układu tekstu przy stuknięciu akapitu.",
+    ],
+    en: [
+      "Fixed blocked pinch-out on iPhone after Safari page zoom: whenever the browser itself is zoomed in, the document viewport immediately unlocks native two-finger pinch-out, shows a “Reset zoom 100%” button in the visible top-right corner, and automatically resets browser zoom when exiting editing.",
+      "Cleaner Safari focus-zoom protection in Mobile view: no double-zooming or text reflow jumps when tapping a paragraph.",
+    ],
+  },
+  {
     v: "v1.01.88",
     pl: [
       "Bez wymuszonego zoomu Safari także w Widoku mobilnym: stuknięcie drobnego tekstu (np. 10–11 pt z Worda) łagodnie powiększa sam dokument na czas pisania i wraca po „Gotowe” — opcję można wyłączyć w panelu Widok („Przybliżaj mały tekst przy pisaniu”).",

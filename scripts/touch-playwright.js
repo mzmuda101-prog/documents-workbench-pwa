@@ -388,8 +388,9 @@ async function run() {
   await page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && getViewLayout() === "mobile", null, { timeout: 15000 });
   await page.waitForTimeout(300);
 
-  // Widok mobilny na telefonie: mały tekst (< 16 px, np. 10–11 pt) też łagodnie powiększa własnym
-  // zoomem (reflowScale), wraca po „Gotowe”, i daje się wyłączyć przełącznikiem #autoEditZoomOpt.
+  // Widok mobilny: stuknięcie małego tekstu NIE rozwala reflowScale (zero podwójnego zoomu),
+  // chwilowo blokuje auto-zoom Safari w meta viewport i przywraca czysty meta viewport;
+  // a gdy Safari ma przybliżoną stronę (vv.scale > 1.05), pojawia się pigułka „Oddal 100%” i działa reset.
   const mobBefore = await page.evaluate(() => {
     const p = [...document.querySelectorAll(".docx-editable-p")].find((el) => {
       if (!el.isContentEditable || el.textContent.trim().length < 25) return false;
@@ -399,37 +400,53 @@ async function run() {
     });
     if (!p) return null;
     p.scrollIntoView({ block: "center" });
-    const sp = p.querySelector("span") || p;
-    const fs = parseFloat(getComputedStyle(sp).fontSize) || 0;
     const r = p.getBoundingClientRect();
-    return { z: getDocZoom(), fs, x: r.left + Math.min(40, r.width / 2), y: r.top + Math.min(8, r.height / 2) };
+    return { z: getDocZoom(), x: r.left + Math.min(40, r.width / 2), y: r.top + Math.min(8, r.height / 2) };
   });
   if (mobBefore) {
     await page.touchscreen.tap(mobBefore.x, mobBefore.y);
-    await page.waitForTimeout(250);
-    const mobTapped = await page.evaluate(() => {
-      const p = docCaretParagraph(document.activeElement);
-      const sp = p?.querySelector("span") || p;
-      const fs = sp ? parseFloat(getComputedStyle(sp).fontSize) : 0;
-      const z = getDocZoom();
-      return { z, eff: fs * z, ox: document.getElementById("docViewport").scrollWidth - document.getElementById("docViewport").clientWidth };
-    });
+    const duringMeta = await page.evaluate(() => ({
+      z: getDocZoom(),
+      meta: document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "",
+    }));
+    await page.waitForTimeout(500);
+    const afterMeta = await page.evaluate(() => ({
+      z: getDocZoom(),
+      meta: document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "",
+    }));
     await page.evaluate(() => window.dwbTouch.dismissEditing());
-    await page.waitForTimeout(200);
-    const mobAfter = await page.evaluate(() => getDocZoom());
-    // Wyłączona opcja w panelu Widok -> bez auto-zoomu
-    await page.evaluate(() => { const b = document.getElementById("autoEditZoomOpt"); b.checked = false; b.dispatchEvent(new Event("change")); });
-    await page.touchscreen.tap(mobBefore.x, mobBefore.y);
-    await page.waitForTimeout(200);
-    const mobOff = await page.evaluate(() => getDocZoom());
-    await page.evaluate(() => {
-      window.dwbTouch.dismissEditing();
-      const b = document.getElementById("autoEditZoomOpt"); b.checked = true; b.dispatchEvent(new Event("change"));
-    });
-    check("Widok mobilny: auto-zoom małego tekstu do ≥ 16 px (bez overflow X), powrót po „Gotowe” i wyłącznik w panelu Widok",
-      mobTapped.z > mobBefore.z && mobTapped.eff >= 16 && mobTapped.ox <= 1 && Math.abs(mobAfter - mobBefore.z) < 0.02 && Math.abs(mobOff - mobBefore.z) < 0.02,
-      JSON.stringify({ mobBefore, mobTapped, mobAfter, mobOff }));
+    check("Widok mobilny: stuknięcie tekstu nie robi podwójnego zoomu, chwilowo blokuje focus-zoom Safari i przywraca czysty meta viewport",
+      Math.abs(duringMeta.z - mobBefore.z) < 0.02 && /maximum-scale=1/i.test(duringMeta.meta) && !/maximum-scale/i.test(afterMeta.meta),
+      JSON.stringify({ mobBefore, duringMeta, afterMeta }));
   }
+
+  const browserZoomUi = await page.evaluate(async () => {
+    const origDesc = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    const origVV = window.visualViewport;
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      get: () => ({ height: 480, width: 220, scale: 1.75, offsetTop: 10, offsetLeft: 20 }),
+    });
+    window.dwbTouch?.syncBrowserZoom?.();
+    const btn = document.querySelector(".browser-zoom-reset");
+    const shown = !!btn && !btn.hidden && /Oddal/i.test(btn.textContent || "");
+    const cls = document.documentElement.classList.contains("dwb-browser-zoomed");
+    const ta = getComputedStyle(document.getElementById("docViewport")).touchAction;
+    btn?.click();
+    const lockMeta = document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
+    if (origDesc) Object.defineProperty(window, "visualViewport", origDesc);
+    else if (origVV) Object.defineProperty(window, "visualViewport", { configurable: true, get: () => origVV });
+    else delete window.visualViewport;
+    await new Promise((r) => setTimeout(r, 150));
+    window.dwbTouch?.syncBrowserZoom?.();
+    const hiddenAfter = !!btn?.hidden;
+    const restoredMeta = document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
+    return { shown, cls, ta, lockMeta, hiddenAfter, restoredMeta };
+  });
+  check("gdy Safari ma przybliżenie (vv.scale > 1.05): pokazuje pigułkę „Oddal 100%”, odblokowuje touch-action i resetuje skalę",
+    browserZoomUi.shown && browserZoomUi.cls && browserZoomUi.ta === "manipulation"
+    && /maximum-scale=1/i.test(browserZoomUi.lockMeta) && browserZoomUi.hiddenAfter && !/maximum-scale/i.test(browserZoomUi.restoredMeta),
+    JSON.stringify(browserZoomUi));
 
   // Okno równania (.compose-pop-math): na telefonie z klawiaturą (vv.height=460) ma pełną szerokość,
   // chowa #phCmd, mieści się CAŁE nad klawiaturą, przewija się do samego dołu bez resetowania scrolla

@@ -787,11 +787,6 @@ function restoreAutoEditFit(mode) {
   syncZoomFitButtonState();
 }
 
-function restoreAutoEditReflowScale(scale) {
-  if (!shouldUseMobileReflow()) return;
-  keepPlaceWhile(() => commitDocZoom(scale, { autoEdit: true }));
-}
-
 // Zsunięcie palców poniżej dołu Widoku mobilnego (pinch-zoom.js): strony, cała szerokość
 // kartki na ekranie — jak oddalenie do całej strony. To zwykły wybór widoku (pamiętany).
 function switchToPagesFromPinch() {

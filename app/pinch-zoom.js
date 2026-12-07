@@ -386,6 +386,7 @@
     if (g?.kind === "gesture") update(g.z0 * /** @type {any} */ (e).scale, g.fx0, g.fy0);
   }, { passive: false });
   vp.addEventListener("gestureend", (e) => {
+    if (isBrowserZoomed()) return;
     e.preventDefault();
     if (g?.kind === "gesture") end();
   }, { passive: false });

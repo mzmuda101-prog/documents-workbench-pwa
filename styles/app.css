@@ -2069,11 +2069,28 @@ body.kb-open .section-strip, body.kb-open .status-bar { display: none !important
 .hero-save-icon { display: none; }
 @media (max-width: 480px) { .doc-toolbar:not(.has-query) .doc-search-nav { display: none; } }
 
-/* Pinch-zoom dokumentu (app/pinch-zoom.js): przeglądarka nie przybliża strony sama. */
+/* Pinch-zoom dokumentu (app/pinch-zoom.js): przeglądarka nie przybliża strony sama.
+   Gdy jednak Safari ma już przybliżoną stronę (html.dwb-browser-zoomed, vv.scale > 1.05),
+   natychmiast oddajemy gest pinch-zoom przeglądarce, żeby zawsze dało się oddalić palcami. */
 @media (pointer: coarse) {
   .doc-viewport { touch-action: pan-x pan-y; }
+  html.dwb-browser-zoomed .doc-viewport { touch-action: manipulation; }
 }
 html.is-pinching .doc-viewport { overflow: hidden; }
+.browser-zoom-reset {
+  position: fixed; top: 0; left: 0; z-index: 9999;
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px; padding: 0 12px;
+  border: 1px solid var(--accent); border-radius: 999px;
+  background: var(--accent-fill); color: #fff;
+  font: inherit; font-size: 13px; font-weight: 600;
+  box-shadow: 0 2px 8px rgba(8, 14, 28, 0.25);
+  cursor: pointer; touch-action: manipulation;
+  transform-origin: top right;
+}
+.browser-zoom-reset[hidden] { display: none; }
+.browser-zoom-reset:active { filter: brightness(0.9); }
+@media print { .browser-zoom-reset { display: none !important; } }
 
 /* Panel Statystyki */
 .compare-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }

@@ -18,13 +18,81 @@
   const curVv = () => window.visualViewport || vv;
   const isPdfActive = () => document.body.classList.contains("is-pdf-view");
 
-  // ── 0) Dotyk: bez wymuszonego zoomu Safari przy stuknięciu w mały tekst (< 16 px) ──
-  // Zarówno w Widoku desktopowym (kartka A4 przeskalowana do ~0,47 → ~6–7 px), jak i w Widoku
-  // mobilnym (tekst 10–11 pt = 13,3–14,7 px < 16 px), stuknięcie w contenteditable wyzwala
-  // natywny zoom Safari, który wyrzuca paski poza ekran. Zanim Safari odpali fokus, powiększamy
-  // dokument WŁASNYM zoomem (≥ 16,5 px), ustawiamy kursor i przewijamy #docViewport; po wyjściu
-  // z pisania wracamy do poprzedniego dopasowania / skali (opcja #autoEditZoomOpt w panelu Widok).
-  /** @type {{ kind: "desktop", mode: string } | { kind: "mobile", scale: number } | null} */
+  // ── 0) Dotyk: ochrona przed natywnym zoomem Safari + zawsze łatwe wyjście ──
+  // 1) Gdy Safari ma przybliżoną stronę (visualViewport.scale > 1.05): ustawiamy klasę
+  //    html.dwb-browser-zoomed (app.css odblokowuje touch-action: manipulation, a pinch-zoom.js
+  //    nie przechwytuje gestu 2 palców), pokazujemy przycisk „Oddal 100%” w rogu widocznego
+  //    ekranu i automatycznie resetujemy skalę po wyjściu z pisania.
+  // 2) Przy stuknięciu w edytowalny tekst (opcja #autoEditZoomOpt, domyślnie włączona):
+  //    chwilowo blokujemy focus-zoom Safari w meta viewport (potem od razu przywracamy czyste
+  //    meta viewport, bez trwałego maximum-scale=1), a w Widoku desktopowym (gdzie kartka A4
+  //    ma 6–7 px) dodatkowo powiększamy dokument własnym zoomem i wracamy do dopasowania po „Gotowe”.
+  const viewportMeta = document.querySelector('meta[name="viewport"]');
+  const origViewportContent = viewportMeta?.getAttribute("content") || "width=device-width, initial-scale=1, viewport-fit=cover";
+  let vpRestoreTimer = 0;
+
+  function lockViewportScaleBriefly(ms = 360) {
+    if (!coarse.matches || !viewportMeta) return;
+    clearTimeout(vpRestoreTimer);
+    if (!/maximum-scale/i.test(viewportMeta.getAttribute("content") || "")) {
+      viewportMeta.setAttribute("content", `${origViewportContent}, maximum-scale=1`);
+    }
+    vpRestoreTimer = setTimeout(() => {
+      vpRestoreTimer = 0;
+      viewportMeta.setAttribute("content", origViewportContent);
+      syncBrowserZoom();
+    }, ms);
+  }
+
+  function resetBrowserZoom() {
+    const v = curVv();
+    if (!coarse.matches || !v || (v.scale || 1) <= 1.05) return;
+    lockViewportScaleBriefly(80);
+    setTimeout(() => {
+      window.scrollTo(0, 0);
+      syncBrowserZoom();
+      syncDocViewportHeight(true);
+    }, 90);
+  }
+
+  const zoomResetBtn = document.createElement("button");
+  zoomResetBtn.type = "button";
+  zoomResetBtn.className = "browser-zoom-reset";
+  zoomResetBtn.hidden = true;
+  zoomResetBtn.addEventListener("mousedown", (e) => e.preventDefault());
+  zoomResetBtn.addEventListener("click", () => {
+    const a = document.activeElement;
+    if (a instanceof HTMLElement && docCanvasEl?.contains(a)) a.blur();
+    resetBrowserZoom();
+  });
+  document.body.appendChild(zoomResetBtn);
+
+  function syncBrowserZoom() {
+    const v = curVv();
+    const scale = v?.scale || 1;
+    const zoomed = coarse.matches && scale > 1.05;
+    document.documentElement.classList.toggle("dwb-browser-zoomed", zoomed);
+    if (!zoomed) {
+      if (!zoomResetBtn.hidden) zoomResetBtn.hidden = true;
+      return;
+    }
+    const label = typeof t === "function" ? t("browserZoomReset") : "Oddal 100%";
+    if (zoomResetBtn.textContent !== label) zoomResetBtn.textContent = label;
+    if (zoomResetBtn.hidden) zoomResetBtn.hidden = false;
+    const inv = 1 / scale;
+    const rightEdge = (v.offsetLeft || 0) + (v.width || window.innerWidth) - 10 * inv;
+    const topEdge = (v.offsetTop || 0) + 52 * inv;
+    const btnW = zoomResetBtn.offsetWidth || 96;
+    zoomResetBtn.style.left = `${Math.max(0, Math.round(rightEdge - btnW))}px`;
+    zoomResetBtn.style.top = `${Math.max(0, Math.round(topEdge))}px`;
+    zoomResetBtn.style.transform = `scale(${inv.toFixed(4)})`;
+  }
+  vv?.addEventListener("resize", syncBrowserZoom);
+  vv?.addEventListener("scroll", syncBrowserZoom);
+  document.addEventListener("dwb:lang", syncBrowserZoom);
+  syncBrowserZoom();
+
+  /** @type {{ mode: string } | null} */
   let autoEditRestore = null;
   let autoEditZoomSeq = -1;
   let editTap = null;
@@ -82,26 +150,19 @@
     }
   }
 
-  function ensureEditReadableZoom(p, range, fallbackEl) {
+  function ensureDesktopEditZoom(p, range, fallbackEl) {
     if (!coarse.matches || readOnlyMode || isPdfActive() || !p?.isConnected) return false;
     if (typeof autoEditZoomOn === "function" && !autoEditZoomOn()) return false;
+    if (typeof shouldUseMobileReflow !== "function" || shouldUseMobileReflow()) return false;
     if (typeof getDocZoom !== "function" || typeof commitDocZoom !== "function") return false;
-    const mobile = typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow();
     const fs = effectiveFontSizeAt(p, range, fallbackEl);
     const curZoom = getDocZoom();
     if (!(fs > 0) || fs * curZoom >= 16) return false;
-    const rawNeed = Math.ceil((16.5 / fs) * 20) / 20;
-    const needZoom = Math.min(mobile ? 1.6 : 2.2, rawNeed);
+    const needZoom = Math.min(2.2, Math.ceil((16.5 / fs) * 20) / 20);
     if (needZoom <= curZoom + 0.01) return false;
-    if (!autoEditRestore) {
-      if (mobile) {
-        autoEditRestore = { kind: "mobile", scale: curZoom };
-      } else if (typeof getPageFitMode === "function") {
-        const mode = getPageFitMode();
-        if (mode === "fit" || mode === "auto") {
-          autoEditRestore = { kind: "desktop", mode };
-        }
-      }
+    if (!autoEditRestore && typeof getPageFitMode === "function") {
+      const mode = getPageFitMode();
+      if (mode === "fit" || mode === "auto") autoEditRestore = { mode };
     }
     commitDocZoom(needZoom, { autoEdit: true });
     if (typeof getDocZoomManualSeq === "function") autoEditZoomSeq = getDocZoomManualSeq();
@@ -114,16 +175,8 @@
     const seq = autoEditZoomSeq;
     autoEditRestore = null;
     autoEditZoomSeq = -1;
-    if (isPdfActive()) return;
+    if (isPdfActive() || (typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow())) return;
     if (typeof getDocZoomManualSeq === "function" && getDocZoomManualSeq() !== seq) return;
-    const mobile = typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow();
-    if (saved.kind === "mobile") {
-      if (!mobile) return;
-      if (typeof restoreAutoEditReflowScale === "function") restoreAutoEditReflowScale(saved.scale);
-      else if (typeof commitDocZoom === "function") commitDocZoom(saved.scale, { autoEdit: true });
-      return;
-    }
-    if (mobile) return;
     if (typeof restoreAutoEditFit === "function") restoreAutoEditFit(saved.mode);
     else if (typeof applyFitToWidth === "function") applyFitToWidth();
   }
@@ -147,6 +200,13 @@
       editTap = null;
       return;
     }
+    // Chwilowo zablokuj auto-zoom Safari na czas fokusu (zarówno w Widoku mobilnym, jak i desktopowym)
+    lockViewportScaleBriefly(400);
+    // Własny auto-zoom kartki tylko w Widoku desktopowym (kartka A4 ~0,47); w mobilnym tekst ma już normalną skalę
+    if (typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow()) {
+      editTap = null;
+      return;
+    }
     const pt = e.touches[0];
     editTap = { x: pt.clientX, y: pt.clientY, t: Date.now(), moved: false, p: /** @type {HTMLElement} */ (p), el: target };
   }, { passive: true });
@@ -167,6 +227,7 @@
     if (tap.moved || e.touches.length > 0 || Date.now() - tap.t >= 450) return;
     if (!coarse.matches || readOnlyMode || isPdfActive()) return;
     if (typeof autoEditZoomOn === "function" && !autoEditZoomOn()) return;
+    if (typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow()) return;
     if (!tap.p.isConnected || !tap.p.isContentEditable) return;
     const pt = e.changedTouches?.[0];
     const x = pt ? pt.clientX : tap.x;
@@ -176,7 +237,8 @@
     const fs = effectiveFontSizeAt(tap.p, range, tap.el);
     if (!(fs > 0) || fs * getDocZoom() >= 16) return;
     if (e.cancelable) e.preventDefault();
-    if (!ensureEditReadableZoom(tap.p, range, tap.el)) return;
+    lockViewportScaleBriefly(400);
+    if (!ensureDesktopEditZoom(tap.p, range, tap.el)) return;
     const editRoot = tap.p.getAttribute("contenteditable") === "true"
       ? tap.p
       : /** @type {HTMLElement | null} */ (tap.p.closest(".docx-edit-root"));
@@ -263,7 +325,7 @@
   document.addEventListener("focusin", (e) => {
     const p = docCaretParagraph(e.target);
     if (!p) return;
-    if (ensureEditReadableZoom(p, null, null)) scrollViewportToCaret(p);
+    if (ensureDesktopEditZoom(p, null, null)) scrollViewportToCaret(p);
     checkSoon();
   });
   docCanvasEl?.addEventListener("input", queueCheck);
@@ -331,6 +393,7 @@
       appFrame.setHeroCollapsed(false);
     }
     syncDocViewportHeight(!open);
+    if (!open && (v.scale || 1) > 1.05) resetBrowserZoom();
     requestAnimationFrame(() => {
       if (open && (window.scrollY || document.documentElement.scrollTop) > 0) window.scrollTo(0, 0);
       checkSoon();
@@ -380,6 +443,7 @@
     if (sel?.rangeCount && docCanvasEl?.contains(sel.anchorNode)) sel.removeAllRanges();
     window.dwbKeyboard?.clearHighlights?.();
     restoreAutoEditZoomIfNeeded();
+    resetBrowserZoom();
     syncDismiss();
   }
   function dismissShown() { return !!dismissBtn && !dismissBtn.hidden; }
@@ -416,8 +480,9 @@
   document.addEventListener("focusout", () => {
     setTimeout(() => {
       queueDismissSync();
-      if (autoEditRestore && !editingInDoc() && !document.querySelector("#phCmd.is-sheet")) {
-        restoreAutoEditZoomIfNeeded();
+      if (!editingInDoc() && !document.querySelector("#phCmd.is-sheet")) {
+        if (autoEditRestore) restoreAutoEditZoomIfNeeded();
+        if ((curVv()?.scale || 1) > 1.05) resetBrowserZoom();
       }
     }, 0);
   });
@@ -445,5 +510,5 @@
   // ale na dotyku stuknięcie w szare tło ma wyjść z pisania, więc ten klik nie idzie dalej
   docViewportEl?.addEventListener("click", (e) => { if (backdropTap(e)) e.stopPropagation(); }, true);
 
-  window.dwbTouch = { keepCaretVisible, restorePageScroll, syncKeyboard, dismissEditing, syncDismiss, restoreAutoEditZoom: restoreAutoEditZoomIfNeeded };
+  window.dwbTouch = { keepCaretVisible, restorePageScroll, syncKeyboard, dismissEditing, syncDismiss, syncBrowserZoom, resetBrowserZoom, restoreAutoEditZoom: restoreAutoEditZoomIfNeeded };
 })();
