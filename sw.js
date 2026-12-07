@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.01.81";
+const CACHE_VERSION = "v1.01.82";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -29,6 +29,7 @@ const SHELL_ASSETS = [
   "./assets/fonts/space-grotesk-latin-ext.woff2",
   `./app/theme-boot.js?v=${ASSET_V}`,
   `./app/core.js?v=${ASSET_V}`,
+  `./app/wasm-core.js?v=${ASSET_V}`,
   `./app/language.js?v=${ASSET_V}`,
   `./app/docx-metadata.js?v=${ASSET_V}`,
   `./app/docx-compare.js?v=${ASSET_V}`,
@@ -147,6 +148,8 @@ const HEAVY_ASSETS = [
   // PDF → DOCX: silnik pdf.js (bez niego konwersja nie ruszy offline); wasm i cmapy — przy użyciu
   `./lib/pdfjs/pdf.min.mjs?v=${ASSET_V}`,
   `./lib/pdfjs/pdf.worker.min.mjs?v=${ASSET_V}`,
+  // Rust/WASM: przetwarzanie obrazu OCR/zdjęć i szybki diff
+  `./lib/dwb-wasm/dwb-core.wasm?v=${ASSET_V}`,
 ];
 
 function isStaticAsset(url) {
@@ -156,6 +159,7 @@ function isStaticAsset(url) {
 function isHeavyAsset(url) {
   return /\/lib\/(?:jszip\.min|docx-preview\.bundle)\.js$/i.test(url.pathname)
     || /\/lib\/pdfjs\//i.test(url.pathname)
+    || /\/lib\/dwb-wasm\//i.test(url.pathname)
     || /\/assets\/media\/mateusz-intro(?:-2s)?\.mp4$/i.test(url.pathname);
 }
 

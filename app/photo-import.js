@@ -73,6 +73,11 @@
     x.imageSmoothingQuality = "high";
     x.drawImage(src, 0, 0, w, h);
     const d = x.getImageData(0, 0, w, h).data;
+    const wasmQuad = window.DwbWasm?.photoFindPage?.(d, w, h);
+    if (wasmQuad !== undefined) {
+      c.width = c.height = 0;
+      return wasmQuad ? wasmQuad.map(([px, py]) => [px / f, py / f]) : null;
+    }
     const g = new Uint8Array(w * h);
     const sat = new Uint8Array(w * h); // nasycenie koloru 0–255 (papier ≈ szary, blat zwykle kolorowy)
     for (let i = 0, o = 0; i < g.length; i++, o += 4) {
@@ -191,7 +196,7 @@
     return B.map((v, i) => v / A[i][i]);
   }
 
-  function warp(src, W, H, quad) {
+  function warp(src, W, H, quad, alsoWhiten = false) {
     const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
     let ow = Math.max(len(quad[0], quad[1]), len(quad[3], quad[2]));
     let oh = Math.max(len(quad[0], quad[3]), len(quad[1], quad[2]));
@@ -211,6 +216,10 @@
     const ox = out.getContext("2d", { willReadFrequently: true });
     const od = ox.createImageData(ow, oh);
     const d = od.data;
+    if (window.DwbWasm?.photoWarpRgba?.(sd, W, H, d, ow, oh, h8, alsoWhiten)) {
+      ox.putImageData(od, 0, 0);
+      return out;
+    }
     const [a, b, c, dd, e, f, g, hh] = h8;
     for (let v = 0; v < oh; v++) {
       for (let u = 0, o = v * ow * 4; u < ow; u++, o += 4) {
@@ -290,6 +299,10 @@
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     const id = ctx.getImageData(0, 0, w, h);
     const d = id.data;
+    if (window.DwbWasm?.photoWhitenRgba?.(d, w, h)) {
+      ctx.putImageData(id, 0, 0);
+      return;
+    }
     const sw = Math.max(1, (w + 1) >> 1), sh = Math.max(1, (h + 1) >> 1);
     // Promień ~0,7% dłuższego boku (na A4 1600×2260 → r=8 w skali 1/2 = 16 px): przykrywa litery
     // i grube tytuły, a zachowuje ostre przejścia cienia.
@@ -405,9 +418,10 @@
     const H = bmp.height || ("naturalHeight" in bmp ? bmp.naturalHeight : 0);
     if (!W || !H) throw new Error("decode");
     const quad = findPage(bmp, W, H);
-    const canvas = quad ? warp(bmp, W, H, quad) : scaled(bmp, W, H);
+    const fused = !!(quad && window.DwbWasm?.isReady?.());
+    const canvas = quad ? warp(bmp, W, H, quad, fused) : scaled(bmp, W, H);
     if ("close" in bmp && typeof bmp.close === "function") bmp.close();
-    whiten(canvas);
+    if (!fused) whiten(canvas);
     return { canvas, cropped: !!quad };
   }
 
@@ -417,6 +431,7 @@
    * @returns {Promise<{ file: File, cropped: number, pages: number }>}
    */
   async function toPdf(files, name) {
+    await window.DwbWasm?.ready?.();
     const pages = [];
     let cropped = 0;
     for (const f of files) {

@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.82",
+    pl: [
+      "Szybsze przygotowanie skanów do OCR i obróbka zdjęć dokumentów (prostowanie, wybielanie tła, wykrywanie linii tabel) dzięki nowemu modułowi w Rust/WebAssembly — 2–4× krótszy czas na stronę i wyraźnie mniejsze zużycie pamięci na telefonie.",
+      "Szybsze i dokładniejsze „Śledź zmiany” oraz „Porównaj wersje”: nowy liniowy algorytm różnic liczy duże dokumenty kilkadziesiąt razy szybciej bez alokacji dziesiątek megabajtów i bez przechodzenia w tryb przybliżony dla długich plików.",
+    ],
+    en: [
+      "Faster scan preparation for OCR and document photo processing (deskewing, background whitening, table line detection) powered by a new Rust/WebAssembly module — 2–4x faster per page with much lower memory usage on mobile.",
+      "Faster and more accurate Track Changes and Compare Versions: a new linear-space diff engine compares large documents dozens of times faster without allocating tens of megabytes or falling back to approximate mode on long files.",
+    ],
+  },
+  {
     v: "v1.01.81",
     pl: [
       "Niezawodniejsze otwieranie i konwersja PDF tuż po aktualizacji aplikacji: pliki startowe silnika PDF trafiają od razu do pamięci offline, tryb awaryjny workera działa poprawnie, a przy chwilowym błędzie sieci aplikacja sama ponawia próbę zamiast blokować PDF do odświeżenia karty.",

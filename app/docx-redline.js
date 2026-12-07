@@ -68,6 +68,18 @@ function rlTokens(runs, side) {
 
 // LCS na tokenach → [{ kind: same|ins|del, tok }]. Zbyt duży akapit — całość: usunięte + wstawione.
 function rlDiffTokens(a, b) {
+  const ops = window.DwbWasm?.diffStrings?.(a.map((x) => x.key), b.map((x) => x.key));
+  if (ops) {
+    const sorted = [];
+    let i = 0, j = 0;
+    for (let k = 0; k < ops.length; k++) {
+      const op = ops[k];
+      if (op === 0) sorted.push({ kind: "same", tok: b[j++], old: a[i++] });
+      else if (op === 1) sorted.push({ kind: "del", tok: a[i++] });
+      else sorted.push({ kind: "ins", tok: b[j++] });
+    }
+    return sorted;
+  }
   if ((a.length + 1) * (b.length + 1) > 4_000_000) return [...a.map((tok) => ({ kind: "del", tok })), ...b.map((tok) => ({ kind: "ins", tok }))];
   const w = b.length + 1;
   const grid = new Uint32Array((a.length + 1) * w);
@@ -259,6 +271,28 @@ function rlParagraphKey(p, keepRevisions) {
 // Wyrównanie akapitów (LCS na dokładnym tekście; puste akapity też — zachowują pozycję).
 function rlAlign(oldKeys, newKeys) {
   const n = oldKeys.length, m = newKeys.length;
+  const ops = window.DwbWasm?.diffStrings?.(oldKeys, newKeys);
+  if (ops) {
+    const raw = [];
+    let i = 0, j = 0;
+    for (let k = 0; k < ops.length; k++) {
+      const op = ops[k];
+      if (op === 0) raw.push({ kind: "same", o: i++, n: j++ });
+      else if (op === 1) raw.push({ kind: "removed", o: i++ });
+      else raw.push({ kind: "added", n: j++ });
+    }
+    const rows = [];
+    for (let k = 0; k < raw.length;) {
+      if (raw[k].kind === "same") { rows.push(raw[k++]); continue; }
+      const rem = [], add = [];
+      while (k < raw.length && raw[k].kind !== "same") (raw[k].kind === "removed" ? rem : add).push(raw[k++]);
+      const pairs = Math.min(rem.length, add.length);
+      for (let x = 0; x < pairs; x++) rows.push({ kind: "changed", o: rem[x].o, n: add[x].n });
+      rem.slice(pairs).forEach((r) => rows.push(r));
+      add.slice(pairs).forEach((r) => rows.push(r));
+    }
+    return rows;
+  }
   if ((n + 1) * (m + 1) > 12_000_000) { // bardzo długie dokumenty — po kolei, bez dopasowania
     const rows = [];
     for (let i = 0; i < Math.max(n, m); i++) rows.push(i < n && i < m ? { kind: oldKeys[i] === newKeys[i] ? "same" : "changed", o: i, n: i } : i < m ? { kind: "added", n: i } : { kind: "removed", o: i });
@@ -303,7 +337,7 @@ function rlMaxId(doc) {
 // opts: { author, date (ISO), trackOn (w:trackRevisions w settings.xml: true/false/undefined),
 //         keepRevisions (śledzenie: akapit z cudzymi zmianami — różnica słów, cudze zmiany zostają) }
 async function dwbRedline(oldBytes, newBytes, opts = {}) {
-  const [oldZip, newZip] = await Promise.all([JSZip.loadAsync(oldBytes), JSZip.loadAsync(newBytes)]);
+  const [oldZip, newZip] = await Promise.all([JSZip.loadAsync(oldBytes), JSZip.loadAsync(newBytes), window.DwbWasm?.ready?.()]);
   const parse = (x) => new DOMParser().parseFromString(x, "application/xml");
   const oldDoc = parse(await oldZip.file("word/document.xml").async("string"));
   const doc = parse(await newZip.file("word/document.xml").async("string"));

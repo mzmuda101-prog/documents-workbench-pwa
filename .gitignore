@@ -1,6 +1,7 @@
 # ── Zależności i build ──────────────────────────────────────────
 node_modules/
 dist/
+rust/*/target/
 
 # ── Sekrety i env (bezwzględnie poza repo) ─────────────────────
 .env

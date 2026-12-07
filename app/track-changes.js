@@ -49,6 +49,7 @@ const dwbTrack = (() => {
 
   async function start({ silent = false } = {}) {
     if (!originalFileBytes || state.on) return false;
+    window.DwbWasm?.preload?.();
     await mergeInlineEditsIntoBytes();
     if (pendingDocEdits?.length) {
       const { bytes } = await buildPatchedDocx(originalFileBytes, pendingDocEdits);
@@ -198,7 +199,7 @@ const dwbTrack = (() => {
     if (!state.on || !state.baseKeys) return;
     const host = docCanvasEl?.querySelector(".docx-preview-host");
     const paras = host ? collectPreviewParagraphElements(host) : [];
-    if ((paras.length + 1) * (state.baseKeys.length + 1) > 6_000_000) return; // bardzo długi dokument — bez pasków
+    if (!window.DwbWasm?.isReady?.() && (paras.length + 1) * (state.baseKeys.length + 1) > 6_000_000) return; // bardzo długi dokument — bez pasków (gdy brak WASM)
     const keys = paras.map((p) => previewRunsToPlainText(extractRunsFromPreviewParagraph(p)));
     const rows = rlAlign(state.baseKeys, keys);
     clearMarks();
@@ -270,6 +271,7 @@ const dwbTrack = (() => {
   async function onDocumentLoaded(restore) {
     state.on = false; state.baseline = null; state.baseKeys = null;
     if (restore?.baseline) {
+      window.DwbWasm?.preload?.();
       // od razu (zapis tuż po przełączeniu karty też ma poprawki); klucze pasków — w tle
       state.baseline = restore.baseline;
       state.author = restore.author || t("trackAuthorDefault");

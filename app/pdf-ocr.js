@@ -343,6 +343,11 @@
     const ox = out.getContext("2d", { willReadFrequently: true });
     const od = ox.createImageData(w, h);
     const d = od.data;
+    if (window.DwbWasm?.ocrRotateRgba?.(sd, d, w, h, rest, paper)) {
+      ox.putImageData(od, 0, 0);
+      if (c !== src) c.width = c.height = 0;
+      return out;
+    }
     const t = (rest * Math.PI) / 180, cs = Math.cos(t), sn = Math.sin(t);
     const cx = w / 2, cy = h / 2;
     // dla każdego piksela wyniku: skąd w źródle (obrót odwrotny)
@@ -387,6 +392,20 @@
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     const id = ctx.getImageData(0, 0, w, h);
     const d = id.data;
+    const sharp = window.__dwbOcrSharpen ?? 1.5; // zmierzone ocr:score: 0,8 → 93,4%, 1,5 → 94,6%, 2,5 → 93,7%
+    const wasmInp = window.DwbWasm?.ocrProcessInput?.(d, w, h, textPx, sharp || 0, !window.__dwbOcrNoLines);
+    if (wasmInp) {
+      if (Array.isArray(window.__dwbOcrTrace)) {
+        window.__dwbOcrTrace.push({ textPx: Math.round(textPx), w, h });
+        window.__dwbOcrTrace.push({ segsKept: wasmInp.segs.map((q) => [q.x0, q.y0, q.x1 - q.x0 + 1, q.y1 - q.y0 + 1]) });
+        window.__dwbOcrTrace.push({ timing: { wasmInput: performance.now() - T0i } });
+      }
+      const out = document.createElement("canvas");
+      out.width = w;
+      out.height = h;
+      out.getContext("2d").putImageData(id, 0, 0);
+      return { canvas: out, segs: wasmInp.segs, shortH: wasmInp.shortH, gray: wasmInp.gray };
+    }
     const g = new Uint8Array(w * h);
     for (let i = 0, o = 0; i < g.length; i++, o += 4) g[i] = luma(d[o], d[o + 1], d[o + 2]);
     const bg = backgroundMap(g, w, h, Math.max(32, Math.round(Math.max(w, h) / 60)));
@@ -400,7 +419,6 @@
     }
     if (Array.isArray(window.__dwbOcrTrace)) window.__dwbOcrTrace.push({ textPx: Math.round(textPx), w, h });
     const Ti = performance.now();
-    const sharp = window.__dwbOcrSharpen ?? 1.5; // zmierzone ocr:score: 0,8 → 93,4%, 1,5 → 94,6%, 2,5 → 93,7%
     if (sharp) unsharp(g, w, h, sharp, Math.max(1, textPx / 30));
     const Ts = performance.now();
     // Długie kreski (linie tabel, ramki, podkreślenia pól): poziome dłuższe niż ~2,5 wysokości
@@ -576,6 +594,72 @@
   // Cała obróbka: kąt + góra/dół → obraz wyprostowany (tło dokumentu) + kopia dla OCR.
   function prepare(canvas, opts = {}) {
     const T = [performance.now()];
+    if (window.DwbWasm?.isReady?.() && !window.__dwbOcrMask) {
+      const f = Math.min(1, Math.sqrt((1400 * 990) / (canvas.width * canvas.height)));
+      const sw = Math.max(1, Math.round(canvas.width * f)), sh = Math.max(1, Math.round(canvas.height * f));
+      let src = canvas;
+      if (f < 1) {
+        src = document.createElement("canvas");
+        src.width = sw;
+        src.height = sh;
+        const x = src.getContext("2d");
+        x.imageSmoothingQuality = "high";
+        x.drawImage(canvas, 0, 0, sw, sh);
+      }
+      const sd = src.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, sw, sh).data;
+      const det = window.DwbWasm.ocrDetectOrientation(sd, sw, sh, opts.straighten !== false);
+      if (src !== canvas) src.width = src.height = 0;
+      if (det) {
+        T.push(performance.now());
+        if (Array.isArray(window.__dwbOcrTrace)) {
+          window.__dwbOcrTrace.push({ pts: det.nPts, base0: det.base0.toExponential(2), best: det.deg, sc: det.bestSc.toExponential(2), s90: det.s90.toExponential(2) });
+        }
+        const letterH = det.letterH ? det.letterH / f : (det.typLineH / f) * 0.75;
+        // Ścieżka złączona: gdy jest pochylenie (rest != 0), obrót + wejście OCR lecą na jednym buforze w WASM
+        const q = ((Math.round(det.deg / 90) % 4) + 4) % 4;
+        const rest = det.deg - Math.round(det.deg / 90) * 90;
+        if (Math.abs(rest) >= 0.01 && window.DwbWasm?.ocrRotateAndProcessInput) {
+          let c = canvas;
+          if (q) {
+            c = document.createElement("canvas");
+            c.width = q % 2 ? canvas.height : canvas.width;
+            c.height = q % 2 ? canvas.width : canvas.height;
+            const x = c.getContext("2d", { willReadFrequently: true });
+            x.translate(c.width / 2, c.height / 2);
+            x.rotate((q * Math.PI) / 2);
+            x.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+          }
+          const w = c.width, h = c.height;
+          const sd = c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+          const upC = document.createElement("canvas"); upC.width = w; upC.height = h;
+          const upX = upC.getContext("2d", { willReadFrequently: true });
+          const upId = upX.createImageData(w, h);
+          const ocrC = document.createElement("canvas"); ocrC.width = w; ocrC.height = h;
+          const ocrX = ocrC.getContext("2d");
+          const ocrId = ocrX.createImageData(w, h);
+          const sharp = window.__dwbOcrSharpen ?? 1.5;
+          const fused = window.DwbWasm.ocrRotateAndProcessInput(sd, upId.data, ocrId.data, w, h, rest, det.paper, letterH, sharp || 0, !window.__dwbOcrNoLines);
+          if (c !== canvas) c.width = c.height = 0;
+          if (fused) {
+            upX.putImageData(upId, 0, 0);
+            ocrX.putImageData(ocrId, 0, 0);
+            T.push(performance.now());
+            if (Array.isArray(window.__dwbOcrTrace)) {
+              window.__dwbOcrTrace.push({ textPx: Math.round(letterH), w, h });
+              window.__dwbOcrTrace.push({ segsKept: fused.segs.map((sg) => [sg.x0, sg.y0, sg.x1 - sg.x0 + 1, sg.y1 - sg.y0 + 1]) });
+              window.__dwbOcrTrace.push({ timing: { detect: T[1] - T[0], rotateAndInput: T[2] - T[1] } });
+            }
+            return { deg: det.deg, upright: upC, ocr: ocrC, gray: fused.gray, segs: fused.segs, shortH: fused.shortH, paper: det.paper, letterH };
+          }
+        }
+        const upright = det.deg ? rotateCanvas(canvas, det.deg, det.paper) : canvas;
+        T.push(performance.now());
+        const inp = ocrInput(upright, letterH);
+        T.push(performance.now());
+        if (Array.isArray(window.__dwbOcrTrace)) window.__dwbOcrTrace.push({ timing: { detect: T[1] - T[0], rotate: T[2] - T[1], input: T[3] - T[2] } });
+        return { deg: det.deg, upright, ocr: inp.canvas, gray: inp.gray, segs: inp.segs, shortH: inp.shortH, paper: det.paper, letterH };
+      }
+    }
     const a = grayOf(canvas, 1400 * 990); // A4: jak dawniej 1400 px dłuższego boku
     T.push(performance.now());
     const pts = inkPoints(a);
@@ -748,7 +832,10 @@
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvasContext: ctx, viewport: vp, annotationMode: 0 }).promise;
+    await Promise.all([
+      page.render({ canvasContext: ctx, viewport: vp, annotationMode: 0 }).promise,
+      window.DwbWasm?.ready?.(),
+    ]);
     if (opts.signal?.cancelled) throw new (window.DWPdf?.CancelledError || Error)("cancelled");
     // prosto, do góry, tło wyrównane, bez linii tabel (patrz prepare)
     const tm0 = performance.now();

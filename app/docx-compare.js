@@ -9,6 +9,7 @@ function dwbCompareText(el) {
 }
 
 async function dwbCompareParagraphs(bytes) {
+  window.DwbWasm?.preload?.();
   if (typeof ensureDocLibs === "function" && !(await ensureDocLibs(true))) throw new Error("libraries");
   const zip = await window.JSZip.loadAsync(bytes);
   const file = zip.file("word/document.xml");
@@ -29,6 +30,18 @@ function dwbCompareKey(text) {
 // a huge pair of long documents from consuming the tab's memory just to build a comparison.
 function dwbCompareAlign(left, right) {
   const a = left.map(dwbCompareKey), b = right.map(dwbCompareKey);
+  const ops = window.DwbWasm?.diffStrings?.(a, b);
+  if (ops) {
+    const rows = [];
+    let i = 0, j = 0;
+    for (let k = 0; k < ops.length; k++) {
+      const op = ops[k];
+      if (op === 0) rows.push({ kind: "same", left: i++, right: j++ });
+      else if (op === 1) rows.push({ kind: "removed", left: i++ });
+      else rows.push({ kind: "added", right: j++ });
+    }
+    return { rows: dwbComparePairRuns(rows, left, right), approximate: false };
+  }
   if (a.length * b.length > DWB_COMPARE_CELL_LIMIT) {
     const rows = [];
     const n = Math.max(a.length, b.length);
@@ -111,6 +124,18 @@ function dwbComparePairRuns(rows, left, right) {
 
 function dwbCompareWords(before, after) {
   const a = before.match(/\S+\s*/g) || [], b = after.match(/\S+\s*/g) || [];
+  const ops = window.DwbWasm?.diffStrings?.(a, b);
+  if (ops) {
+    const out = [];
+    let i = 0, j = 0;
+    for (let k = 0; k < ops.length; k++) {
+      const op = ops[k];
+      if (op === 0) { out.push({ kind: "same", text: a[i++] }); j++; }
+      else if (op === 1) out.push({ kind: "removed", text: a[i++] });
+      else out.push({ kind: "added", text: b[j++] });
+    }
+    return out;
+  }
   if (a.length * b.length > 80_000) return [{ kind: "removed", text: before }, { kind: "added", text: after }];
   const w = b.length + 1, grid = new Uint16Array((a.length + 1) * w);
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) grid[i * w + j] = a[i - 1] === b[j - 1] ? grid[(i - 1) * w + j - 1] + 1 : Math.max(grid[(i - 1) * w + j], grid[i * w + j - 1]);
