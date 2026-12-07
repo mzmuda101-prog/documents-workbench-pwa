@@ -332,7 +332,89 @@ async function run() {
   await page.waitForTimeout(150);
   const sheetAfterSearch = await page.evaluate(() => document.querySelector(".ph-sheet")?.hidden === true);
   check("iPhone: fokus na polu szukania zamyka otwarty arkusz kart", sheetOpen && sheetAfterSearch, JSON.stringify({ sheetOpen, sheetAfterSearch }));
-  await page.evaluate(() => { document.getElementById("searchQuery")?.blur(); appFrame.setReadOnly(true); });
+  await page.evaluate(() => { document.getElementById("searchQuery")?.blur(); });
+  await page.waitForTimeout(200);
+
+  // Widok desktopowy na telefonie (390 px): stuknięcie w mały tekst (< 16 px na ekranie)
+  // podnosi własny zoom dokumentu do >= 16 px (Safari nie robi natywnego zoomu strony),
+  // stawia kursor i po „Gotowe” wraca do dopasowania; ręczny zoom w trakcie pisania zostaje.
+  await page.evaluate(() => setViewLayoutPref("desktop"));
+  await page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && getViewLayout() === "desktop", null, { timeout: 15000 });
+  await page.waitForTimeout(350);
+  const deskBefore = await page.evaluate(() => {
+    const p = [...document.querySelectorAll(".docx-editable-p")].find((el) => el.textContent.trim().length > 25 && el.isContentEditable);
+    p.scrollIntoView({ block: "center" });
+    const span = p.querySelector("span") || p;
+    const fs = parseFloat(getComputedStyle(span).fontSize) || parseFloat(getComputedStyle(p).fontSize) || 0;
+    const z = getDocZoom();
+    const r = p.getBoundingClientRect();
+    return { z, fs, eff: fs * z, x: r.left + Math.min(40, r.width / 2), y: r.top + Math.min(8, r.height / 2) };
+  });
+  await page.touchscreen.tap(deskBefore.x, deskBefore.y);
+  await page.waitForTimeout(250);
+  const deskTapped = await page.evaluate(() => {
+    const a = document.activeElement;
+    const sel = getSelection();
+    const p = docCaretParagraph(a);
+    const span = p?.querySelector("span") || p;
+    const fs = span ? parseFloat(getComputedStyle(span).fontSize) : 0;
+    const z = getDocZoom();
+    return { z, fs, eff: fs * z, focus: !!a?.closest?.(".docx-edit-root, .docx-editable-p"), hasCaret: !!sel?.rangeCount && !!p };
+  });
+  check("Widok desktopowy na telefonie: stuknięcie małego tekstu powiększa własnym zoomem do ≥ 16 px i stawia kursor",
+    deskBefore.eff < 16 && deskTapped.focus && deskTapped.hasCaret && deskTapped.eff >= 16 && deskTapped.z > deskBefore.z,
+    JSON.stringify({ deskBefore, deskTapped }));
+  await page.evaluate(() => window.dwbTouch.dismissEditing());
+  await page.waitForTimeout(250);
+  const deskRestored = await page.evaluate(() => ({ z: getDocZoom(), mode: getPageFitMode() }));
+  check("Widok desktopowy: wyjście z edycji (Gotowe) przywraca dopasowanie strony",
+    deskRestored.z <= deskBefore.z + 0.05 && deskRestored.mode !== "manual", JSON.stringify({ deskBefore, deskRestored }));
+  // Ręczna zmiana zoomu w trakcie pisania: wyjście z edycji jej NIE cofa
+  const tapAgain = await page.evaluate(() => {
+    const p = [...document.querySelectorAll(".docx-editable-p")].find((el) => el.textContent.trim().length > 25 && el.isContentEditable);
+    p.scrollIntoView({ block: "center" });
+    const r = p.getBoundingClientRect();
+    return { x: r.left + Math.min(40, r.width / 2), y: r.top + Math.min(8, r.height / 2) };
+  });
+  await page.touchscreen.tap(tapAgain.x, tapAgain.y);
+  await page.waitForTimeout(200);
+  await page.evaluate(() => commitDocZoom(1.6));
+  await page.evaluate(() => window.dwbTouch.dismissEditing());
+  await page.waitForTimeout(200);
+  const manualKept = await page.evaluate(() => getDocZoom());
+  check("Widok desktopowy: ręczny zoom w trakcie pisania zostaje po wyjściu z edycji",
+    Math.abs(manualKept - 1.6) < 0.02, String(manualKept));
+  await page.evaluate(() => setViewLayoutPref("auto"));
+  await page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && getViewLayout() === "mobile", null, { timeout: 15000 });
+  await page.waitForTimeout(300);
+
+  // Okno równania (.compose-pop-math): pole .math-input >= 16 px na dotyku oraz szybkie zdjęcie
+  // kb-open w rAF po focusout (bez 120 ms wiszenia paska w połowie ekranu)
+  const mathCheck = await page.evaluate(async () => {
+    const p = [...document.querySelectorAll(".docx-editable-p")].find((el) => el.isContentEditable);
+    if (p) { p.closest(".docx-edit-root")?.focus(); placeCaret(p, 0); }
+    await composeUi?.openMathForm?.(document.getElementById("phCmd") || document.body);
+    const input = document.querySelector(".compose-pop .math-input");
+    if (!input) return { opened: false };
+    const fs = parseFloat(getComputedStyle(input).fontSize);
+    input.focus();
+    document.body.classList.add("kb-open");
+    document.querySelector(".doc-panel")?.style.setProperty("--doc-panel-height", "420px");
+    // Zamknij przez Anuluj i sprawdź już po 2 klatkach (< 60 ms)
+    const cancelBtn = document.querySelector(".compose-pop .math-cancel");
+    if (cancelBtn) cancelBtn.click();
+    else { input.blur(); document.querySelector(".compose-pop")?.remove(); }
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const kbStill = document.body.classList.contains("kb-open");
+    const staleVar = document.querySelector(".doc-panel")?.style.getPropertyValue("--doc-panel-height") || "";
+    const cmdBottom = Math.round(document.getElementById("phCmd")?.getBoundingClientRect().bottom || 0);
+    return { opened: true, fs, kbStill, staleVar, cmdBottom };
+  });
+  check("okno równania na dotyku: .math-input ≥ 16 px i natychmiastowe zdjęcie kb-open po Anuluj (w rAF)",
+    mathCheck.opened && mathCheck.fs >= 16 && !mathCheck.kbStill && !mathCheck.staleVar && mathCheck.cmdBottom >= 700,
+    JSON.stringify(mathCheck));
+
+  await page.evaluate(() => { appFrame.setReadOnly(true); });
   await page.waitForTimeout(200);
 
   if (errors.length) check("brak błędów strony", false, errors.slice(0, 3).join(" | "));

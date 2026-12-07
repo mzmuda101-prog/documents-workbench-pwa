@@ -130,8 +130,21 @@ async function run() {
   await page.evaluate(() => setSidebarOpen(false));
   await page.waitForTimeout(300);
 
-  // niezapisany tekst + miejsce w dokumencie
+  // niezapisany tekst + miejsce w dokumencie + wyjustowany akapit (wizualnie do lewej w Widoku mobilnym, w pliku i desktopowym wyjustowany)
   await page.evaluate(() => document.querySelector('.mode-btn[data-mode="edit"]').click());
+  const jIdx = await page.evaluate(async () => {
+    const ps = collectPreviewParagraphElements(document.querySelector(".docx-preview-host"));
+    const idx = ps.findIndex((p) => p.isContentEditable && !p.dataset.lock && p.textContent.trim().length > 40);
+    if (idx >= 0) await applyDocumentEdit({ op: "paraFormat", indices: [idx], align: "both" });
+    return idx;
+  });
+  await idle(page);
+  const jMob = await page.evaluate((idx) => {
+    const p = collectPreviewParagraphElements(document.querySelector(".docx-preview-host"))[idx];
+    return { cls: !!p?.classList.contains("dwb-justify"), align: p ? getComputedStyle(p).textAlign : "" };
+  }, jIdx);
+  check("Widok mobilny (390 px): wyjustowany akapit wyrównany wizualnie do lewej (klasa .dwb-justify zostaje)",
+    jIdx >= 0 && jMob.cls && jMob.align === "left", JSON.stringify({ jIdx, ...jMob }));
   await page.evaluate(() => {
     const ps = collectPreviewParagraphElements(document.querySelector(".docx-preview-host")).filter((p) => p.isContentEditable && p.textContent.trim().length > 20);
     const el = ps[3];
@@ -168,6 +181,11 @@ async function run() {
   check("telefon → Widok desktopowy: strony jak na wydruku, cała kartka na szerokość (zoom < 100%)",
     d0.layout === "desktop" && !d0.reflow && d0.zoom < 0.6 && d0.secW > 0 && d0.secW <= d0.vpW && d0.overflowX <= 1, JSON.stringify(d0));
   check("pasek: ikonka monitora", d0.icon === "desktop", JSON.stringify(d0));
+  const jDesk = await page.evaluate((idx) => {
+    const p = collectPreviewParagraphElements(document.querySelector(".docx-preview-host"))[idx];
+    return { cls: !!p?.classList.contains("dwb-justify"), align: p ? getComputedStyle(p).textAlign : "" };
+  }, jIdx);
+  check("Widok desktopowy (390 px): ten sam akapit zachowuje justowanie", jDesk.cls && jDesk.align === "justify", JSON.stringify(jDesk));
   const afterD = await topPara(page);
   check("po zmianie widoku ten sam akapit u góry (nie początek, nie inne miejsce)", Math.abs(afterD.i - before.i) <= 1, JSON.stringify({ before, afterD }));
 

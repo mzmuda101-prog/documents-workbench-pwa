@@ -89,7 +89,7 @@ async function main() {
     const ps = collectPreviewParagraphElements(document.querySelector(".docx-preview-host"));
     const ok = ps.map((p, i) => ({ p, i })).filter(({ p }) => !p.dataset.lock && !p.closest("td, th, header, footer, .dwb-tb") && !isListParagraph(p) && p.textContent.length > 30);
     const pick = (fn) => ok.find(fn)?.i;
-    const out = new Set([ok[2]?.i, ok[Math.floor(ok.length / 2)]?.i, pick(({ p }) => p.querySelector("[data-cm]")), pick(({ p }) => p.querySelector(".docx-tab")), pick(({ p }) => /justify/.test(getComputedStyle(p).textAlign))]);
+    const out = new Set([ok[2]?.i, ok[Math.floor(ok.length / 2)]?.i, pick(({ p }) => p.querySelector("[data-cm]")), pick(({ p }) => p.querySelector(".docx-tab")), pick(({ p }) => p.classList.contains("dwb-justify") || /justify/.test(getComputedStyle(p).textAlign))]);
     return [...out].filter((i) => i != null);
   });
   check("akapity do sprawdzenia", targets.length >= 3, JSON.stringify(targets));

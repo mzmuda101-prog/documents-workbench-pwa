@@ -15,6 +15,179 @@
 (() => {
   const coarse = matchMedia("(pointer: coarse)");
   const vv = window.visualViewport;
+  const curVv = () => window.visualViewport || vv;
+  const isPdfActive = () => document.body.classList.contains("is-pdf-view");
+
+  // ── 0) Widok desktopowy na telefonie: bez wymuszonego zoomu Safari przy stuknięciu w mały tekst ──
+  // Na telefonie (390 px) kartka A4 jest przeskalowana do ~0,47, więc litery <p> mają na ekranie
+  // ~6–7 px (< 16 px). Stuknięcie w contenteditable wyzwala natywny zoom Safari (~2,2×), który
+  // wyrzuca paski poza ekran i nie wraca po schowaniu klawiatury. Zanim Safari odpali fokus,
+  // powiększamy dokument WŁASNYM zoomem (≥ 16,5 px), ustawiamy kursor i przewijamy #docViewport.
+  let autoEditZoomWasFit = false;
+  let autoEditPrevFitMode = null;
+  let autoEditZoomSeq = -1;
+  let editTap = null;
+
+  function rangeAtPoint(x, y) {
+    try {
+      if (document.caretRangeFromPoint) return document.caretRangeFromPoint(x, y);
+      const pos = document.caretPositionFromPoint?.(x, y);
+      if (!pos) return null;
+      const r = document.createRange();
+      r.setStart(pos.offsetNode, pos.offset);
+      r.collapse(true);
+      return r;
+    } catch (_) { return null; }
+  }
+
+  function effectiveFontSizeAt(p, range, fallbackEl) {
+    let el = null;
+    if (range?.startContainer) {
+      const n = range.startContainer;
+      const cand = n.nodeType === 1 ? /** @type {Element} */ (n) : n.parentElement;
+      if (cand && p.contains(cand)) el = cand;
+    }
+    if (!el && fallbackEl && p.contains(fallbackEl)) el = fallbackEl;
+    if (!el) {
+      const sel = window.getSelection?.();
+      if (sel?.rangeCount && p.contains(sel.anchorNode)) {
+        const n = sel.anchorNode;
+        const cand = n.nodeType === 1 ? /** @type {Element} */ (n) : n.parentElement;
+        if (cand && p.contains(cand)) el = cand;
+      }
+    }
+    if (!el || el === p) {
+      const span = p.querySelector("span");
+      if (span) el = span;
+    }
+    const fs = el ? parseFloat(getComputedStyle(el).fontSize) : 0;
+    return fs > 0 ? fs : (parseFloat(getComputedStyle(p).fontSize) || 0);
+  }
+
+  function scrollViewportToCaret(fallbackEl) {
+    if (!docViewportEl) return;
+    const cr = caretRect() || fallbackEl?.getBoundingClientRect?.();
+    if (!cr) return;
+    const vpR = docViewportEl.getBoundingClientRect();
+    const topInset = window.dwbDocTopInset?.() || 0;
+    const usableH = Math.max(120, vpR.height - topInset);
+    const targetY = vpR.top + topInset + Math.min(120, usableH * 0.28);
+    docViewportEl.scrollTop = Math.max(0, docViewportEl.scrollTop + (cr.top - targetY));
+    const maxX = Math.max(0, docViewportEl.scrollWidth - docViewportEl.clientWidth);
+    if (maxX > 0) {
+      const targetX = vpR.left + vpR.width * 0.35;
+      const nextX = docViewportEl.scrollLeft + (cr.left - targetX);
+      docViewportEl.scrollLeft = Math.max(0, Math.min(maxX, nextX));
+    }
+  }
+
+  function ensureDesktopEditZoom(p, range, fallbackEl) {
+    if (!coarse.matches || readOnlyMode || isPdfActive() || !p?.isConnected) return false;
+    if (typeof shouldUseMobileReflow !== "function" || shouldUseMobileReflow()) return false;
+    if (typeof getDocZoom !== "function" || typeof commitDocZoom !== "function") return false;
+    const fs = effectiveFontSizeAt(p, range, fallbackEl);
+    const curZoom = getDocZoom();
+    if (!(fs > 0) || fs * curZoom >= 16) return false;
+    const needZoom = Math.ceil((16.5 / fs) * 20) / 20;
+    if (needZoom <= curZoom + 0.01) return false;
+    if (!autoEditZoomWasFit && typeof getPageFitMode === "function") {
+      const mode = getPageFitMode();
+      if (mode === "fit" || mode === "auto") {
+        autoEditZoomWasFit = true;
+        autoEditPrevFitMode = mode;
+      }
+    }
+    commitDocZoom(needZoom, { autoEdit: true });
+    if (typeof getDocZoomManualSeq === "function") autoEditZoomSeq = getDocZoomManualSeq();
+    return true;
+  }
+
+  function restoreAutoEditZoomIfNeeded() {
+    if (!autoEditZoomWasFit) return;
+    const prevMode = autoEditPrevFitMode;
+    const seq = autoEditZoomSeq;
+    autoEditZoomWasFit = false;
+    autoEditPrevFitMode = null;
+    autoEditZoomSeq = -1;
+    if (isPdfActive() || (typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow())) return;
+    if (typeof getDocZoomManualSeq === "function" && getDocZoomManualSeq() !== seq) return;
+    if (typeof restoreAutoEditFit === "function") restoreAutoEditFit(prevMode);
+    else if (typeof applyFitToWidth === "function") applyFitToWidth();
+  }
+
+  docViewportEl?.addEventListener("touchstart", (e) => {
+    if (!coarse.matches || readOnlyMode || isPdfActive() || e.touches.length !== 1) {
+      editTap = null;
+      return;
+    }
+    if (typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow()) {
+      editTap = null;
+      return;
+    }
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target || target.closest("button, a, input, textarea, select, img, svg, canvas, .dwb-math-island, [data-cm-kind='math'], [contenteditable='false'], .docx-locked-p")) {
+      editTap = null;
+      return;
+    }
+    const p = target.closest(".docx-editable-p");
+    if (!p || !/** @type {HTMLElement} */ (p).isContentEditable) {
+      editTap = null;
+      return;
+    }
+    const pt = e.touches[0];
+    editTap = { x: pt.clientX, y: pt.clientY, t: Date.now(), moved: false, p: /** @type {HTMLElement} */ (p), el: target };
+  }, { passive: true });
+
+  docViewportEl?.addEventListener("touchmove", (e) => {
+    if (!editTap) return;
+    if (e.touches.length !== 1) { editTap = null; return; }
+    const pt = e.touches[0];
+    if (Math.hypot(pt.clientX - editTap.x, pt.clientY - editTap.y) >= 10) editTap.moved = true;
+  }, { passive: true });
+
+  docViewportEl?.addEventListener("touchcancel", () => { editTap = null; }, { passive: true });
+
+  docViewportEl?.addEventListener("touchend", (e) => {
+    if (!editTap) return;
+    const tap = editTap;
+    editTap = null;
+    if (tap.moved || e.touches.length > 0 || Date.now() - tap.t >= 450) return;
+    if (!coarse.matches || readOnlyMode || isPdfActive()) return;
+    if (typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow()) return;
+    if (!tap.p.isConnected || !tap.p.isContentEditable) return;
+    const pt = e.changedTouches?.[0];
+    const x = pt ? pt.clientX : tap.x;
+    const y = pt ? pt.clientY : tap.y;
+    if (Math.hypot(x - tap.x, y - tap.y) >= 10) return;
+    const range = rangeAtPoint(x, y);
+    const fs = effectiveFontSizeAt(tap.p, range, tap.el);
+    if (!(fs > 0) || fs * getDocZoom() >= 16) return;
+    if (e.cancelable) e.preventDefault();
+    if (!ensureDesktopEditZoom(tap.p, range, tap.el)) return;
+    const editRoot = tap.p.getAttribute("contenteditable") === "true"
+      ? tap.p
+      : /** @type {HTMLElement | null} */ (tap.p.closest(".docx-edit-root"));
+    editRoot?.focus({ preventScroll: true });
+    const sel = window.getSelection?.();
+    if (sel) {
+      const r = range && tap.p.contains(range.startContainer) ? range : (() => {
+        const fb = document.createRange();
+        fb.selectNodeContents(tap.p);
+        fb.collapse(false);
+        return fb;
+      })();
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+    scrollViewportToCaret(tap.p);
+    queueDismissSync();
+    checkSoon();
+  }, { passive: false });
+
+  document.getElementById("readMode")?.addEventListener("change", () => {
+    if (readOnlyMode) restoreAutoEditZoomIfNeeded();
+  });
 
   // ── 1) Enter w szukaniu → schowaj klawiaturę ──────────────────────────────
   searchQueryEl?.addEventListener("keydown", (e) => {
@@ -74,7 +247,12 @@
     setTimeout(queueCheck, 400);
   }
   vv?.addEventListener("resize", checkSoon);
-  document.addEventListener("focusin", (e) => { if (docCaretParagraph(e.target)) checkSoon(); });
+  document.addEventListener("focusin", (e) => {
+    const p = docCaretParagraph(e.target);
+    if (!p) return;
+    if (ensureDesktopEditZoom(p, null, null)) scrollViewportToCaret(p);
+    checkSoon();
+  });
   docCanvasEl?.addEventListener("input", queueCheck);
   document.addEventListener("selectionchange", () => { if (!readOnlyMode && docCaretParagraph(document.activeElement)) queueCheck(); });
 
@@ -115,12 +293,13 @@
     return !!docCaretParagraph(document.activeElement) || !!document.activeElement?.closest?.(".compose-pop");
   }
   function syncKeyboard() {
-    if (!coarse.matches || !vv) return;
+    const v = curVv();
+    if (!coarse.matches || !v) return;
     const minDrop = window.innerHeight <= 500 ? 90 : 120;
     // vv.height maleje też przy przybliżeniu całej strony (pinch-zoom Safari, vv.scale > 1) —
     // mnożymy przez vv.scale, żeby przybliżenie bez klawiatury nie udawało kb-open i nie ścinało
     // dokumentu do połowy ekranu (nagranie iPhone 2026-12-07).
-    const layoutVvH = vv.height * (vv.scale || 1);
+    const layoutVvH = v.height * (v.scale || 1);
     const open = layoutVvH < window.innerHeight - minDrop && editingInDoc();
     const was = document.body.classList.contains("kb-open");
     if (open === was) {
@@ -138,7 +317,7 @@
     } else if (heroWasCollapsed === false) {
       appFrame.setHeroCollapsed(false);
     }
-    syncDocViewportHeight();
+    syncDocViewportHeight(!open);
     requestAnimationFrame(() => {
       if (open && (window.scrollY || document.documentElement.scrollTop) > 0) window.scrollTo(0, 0);
       checkSoon();
@@ -151,7 +330,17 @@
   });
   document.addEventListener("focusin", () => setTimeout(syncKeyboard, 60));
   document.addEventListener("focusout", () => {
-    setTimeout(syncKeyboard, 120);
+    // natychmiastowy powrót dolnego paska (np. po „Anuluj” w oknie równania): w następnej klatce
+    // activeElement jest już poza dokumentem/.compose-pop — zdejmujemy kb-open bez czekania 120 ms
+    requestAnimationFrame(() => {
+      if (document.body.classList.contains("kb-open") && !editingInDoc()) {
+        syncKeyboard();
+        if (document.body.classList.contains("kb-open")) document.body.classList.remove("kb-open");
+        syncDocViewportHeight(true);
+        if (typeof dwbPhoneBar !== "undefined" && dwbPhoneBar?.place) dwbPhoneBar.place();
+      }
+    });
+    setTimeout(syncKeyboard, 150);
     setTimeout(() => { syncKeyboard(); syncDocViewportHeight(); }, 350);
   });
 
@@ -177,6 +366,7 @@
     const sel = window.getSelection?.();
     if (sel?.rangeCount && docCanvasEl?.contains(sel.anchorNode)) sel.removeAllRanges();
     window.dwbKeyboard?.clearHighlights?.();
+    restoreAutoEditZoomIfNeeded();
     syncDismiss();
   }
   function dismissShown() { return !!dismissBtn && !dismissBtn.hidden; }
@@ -210,7 +400,14 @@
   dismissBtn?.addEventListener("mousedown", (e) => e.preventDefault());
   dismissBtn?.addEventListener("click", dismissEditing);
   document.addEventListener("focusin", queueDismissSync);
-  document.addEventListener("focusout", () => setTimeout(queueDismissSync, 0));
+  document.addEventListener("focusout", () => {
+    setTimeout(() => {
+      queueDismissSync();
+      if (autoEditZoomWasFit && !editingInDoc() && !document.querySelector("#phCmd.is-sheet")) {
+        restoreAutoEditZoomIfNeeded();
+      }
+    }, 0);
+  });
   vv?.addEventListener("resize", queueDismissSync);
   // podświetlenia z paneli to klasy w dokumencie; dokładne trafienia szukania — klasa na <html>
   if (docCanvasEl) new MutationObserver(queueDismissSync).observe(docCanvasEl, { attributes: true, attributeFilter: ["class"], subtree: true });
@@ -235,5 +432,5 @@
   // ale na dotyku stuknięcie w szare tło ma wyjść z pisania, więc ten klik nie idzie dalej
   docViewportEl?.addEventListener("click", (e) => { if (backdropTap(e)) e.stopPropagation(); }, true);
 
-  window.dwbTouch = { keepCaretVisible, restorePageScroll, syncKeyboard, dismissEditing, syncDismiss };
+  window.dwbTouch = { keepCaretVisible, restorePageScroll, syncKeyboard, dismissEditing, syncDismiss, restoreAutoEditZoom: restoreAutoEditZoomIfNeeded };
 })();

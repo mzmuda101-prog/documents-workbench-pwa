@@ -182,15 +182,30 @@ async function run() {
   await page.evaluate(() => { document.getElementById("docViewport").scrollTop = 1200; });
   await page.waitForTimeout(250);
   const topBefore = await page.evaluate(() => { const vp = document.getElementById("docViewport"); const t = vp.getBoundingClientRect().top; return collectPreviewParagraphElements(document.querySelector(".docx-preview-host")).findIndex((p) => p.getBoundingClientRect().bottom > t + 1); });
-  await fingers(page, "touchstart", 200);
-  await fingers(page, "touchmove", 120);
-  await fingers(page, "touchmove", 70); // 35% — poniżej 80% minimum
+  await fingers(page, "touchstart", 200, 120, 400);
+  await fingers(page, "touchmove", 120, 110, 400);
+  await page.waitForTimeout(50);
+  const shrinkOrigin = await page.evaluate(() => {
+    const sh = document.getElementById("docZoomShell");
+    const vp = document.getElementById("docViewport");
+    return { ox: parseFloat(sh.style.transformOrigin), center: vp.clientWidth / 2, tf: sh.style.transform };
+  });
+  check("Widok mobilny przy pomniejszaniu: transformOrigin wyśrodkowane poziomo (bez uciekania w lewy róg)",
+    Math.abs(shrinkOrigin.ox - shrinkOrigin.center) < 12 && /^translate\(0px[,)]/.test(shrinkOrigin.tf), JSON.stringify(shrinkOrigin));
+  await fingers(page, "touchmove", 70, 110, 400); // 35% — poniżej 80% minimum
   await page.waitForTimeout(80);
   const hint = await page.evaluate(() => document.querySelector(".zoom-badge").textContent);
   check("plakietka uprzedza: „Puść — Widok desktopowy”", hint === "Puść — Widok desktopowy", hint);
-  await fingers(page, "touchend", 70);
+  await fingers(page, "touchend", 70, 110, 400);
   await page.waitForFunction(() => document.getElementById("loadingOverlay").classList.contains("hidden") && getViewLayout() === "desktop", null, { timeout: 15000 });
   await page.waitForTimeout(500);
+  const pinchToast = await page.evaluate(() => {
+    const act = [...document.querySelectorAll(".toast .toast-action")].find((b) => /Widok mobilny/i.test(b.textContent || ""));
+    const msg = act?.closest(".toast")?.querySelector(".toast-msg")?.textContent || "";
+    return { has: !!act, msg, act: act?.textContent || "" };
+  });
+  check("po przełączeniu gestem na strony: toast z przyciskiem cofnięcia „Widok mobilny”",
+    pinchToast.has && /Widok desktopowy/i.test(pinchToast.msg), JSON.stringify(pinchToast));
   const pg = await state(page);
   const topAfter = await page.evaluate(() => { const vp = document.getElementById("docViewport"); const t = vp.getBoundingClientRect().top; return collectPreviewParagraphElements(document.querySelector(".docx-preview-host")).findIndex((p) => p.getBoundingClientRect().bottom > t + 1); });
   check("po puszczeniu: strony, cała kartka na szerokość, bez przewijania w bok", !pg.reflow && pg.zoom < 0.6 && pg.sw <= 1, JSON.stringify(pg));
@@ -205,6 +220,18 @@ async function run() {
   }, topBefore);
   check("…w tym samym miejscu dokumentu", topBefore > 0 && (Math.abs(topAfter - topBefore) <= 1 || (reach.atEnd && reach.visible)), `${topBefore} → ${topAfter} ${JSON.stringify(reach)}`);
   check("dół zakresu stron 25%", await page.evaluate(() => getZoomLimits().min === 0.25));
+  // Kliknięcie akcji „Widok mobilny” w toaście po przełączeniu gestem wraca od razu do Widoku mobilnego
+  const clickedUndo = await page.evaluate(() => {
+    const act = [...document.querySelectorAll(".toast .toast-action")].find((b) => /Widok mobilny/i.test(b.textContent || ""));
+    if (!act) return false;
+    act.click();
+    return true;
+  });
+  if (clickedUndo) {
+    await page.waitForFunction(() => document.getElementById("loadingOverlay").classList.contains("hidden") && getViewLayout() === "mobile", null, { timeout: 15000 });
+    await page.waitForTimeout(300);
+  }
+  check("kliknięcie „Widok mobilny” na toaście wraca do Widoku mobilnego", clickedUndo && (await state(page)).reflow);
   await page.evaluate(() => setViewLayoutPref("auto"));
   await page.waitForTimeout(800);
 

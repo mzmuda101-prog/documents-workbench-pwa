@@ -474,10 +474,18 @@ const composeUi = (() => {
     if (!pop) return;
     const { el, anchor } = pop;
     pop = null;
+    const hadFocus = el.contains(document.activeElement);
+    if (hadFocus && document.activeElement instanceof HTMLElement) document.activeElement.blur();
     el.remove();
     anchor?.setAttribute("aria-expanded", "false");
     anchor?.classList.remove("is-on");
     if (focusAnchor) anchor?.focus?.();
+    if (hadFocus && document.body.classList.contains("kb-open")) {
+      requestAnimationFrame(() => {
+        window.dwbTouch?.syncKeyboard?.();
+        if (typeof dwbPhoneBar !== "undefined" && dwbPhoneBar?.place) dwbPhoneBar.place();
+      });
+    }
   }
 
   const validRect = (r) => !!(r && (r.width > 0 || r.height > 0));
@@ -5607,7 +5615,7 @@ const composeUi = (() => {
     const a = getComputedStyle(p).textAlign;
     if (a === "center") return "center";
     if (a === "right" || a === "end") return "right";
-    if (a === "justify") return "both";
+    if (a === "justify" || p.classList.contains("dwb-justify")) return "both";
     return "left";
   }
 

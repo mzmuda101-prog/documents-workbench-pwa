@@ -29,6 +29,27 @@ async function run() {
   const st = () => page.evaluate(() => document.getElementById("phStatus").textContent);
 
   check("Czytanie: ←, tryb i ⋯ u góry, bez Cofnij i bez Zapisz", (await vis("#phBackBtn")) && (await vis("#phModeBtn")) && !(await vis("#phUndoBtn")) && !(await vis("#heroSaveBtn")) && (await st()) === "Czytanie");
+  // Wyspa: przełącznik Widok mobilny <-> Widok stron w Czytaniu
+  const vRead0 = await page.evaluate(() => {
+    const b = document.getElementById("phIslandView");
+    return { vis: !!b && getComputedStyle(b).display !== "none" && b.getBoundingClientRect().width > 0, layout: b?.dataset.layout, aria: b?.getAttribute("aria-label") || "" };
+  });
+  await page.tap("#phIslandView");
+  await page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && getViewLayout() === "desktop", null, { timeout: 15000 });
+  await sleep(300);
+  const vRead1 = await page.evaluate(() => {
+    const b = document.getElementById("phIslandView");
+    return { layout: b?.dataset.layout, view: getViewLayout(), aria: b?.getAttribute("aria-label") || "" };
+  });
+  await page.tap("#phIslandView");
+  await page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && getViewLayout() === "mobile", null, { timeout: 15000 });
+  await sleep(300);
+  const vRead2 = await page.evaluate(() => ({ layout: document.getElementById("phIslandView")?.dataset.layout, view: getViewLayout() }));
+  check("wyspa w Czytaniu: przycisk widoku przełącza Widok mobilny ↔ Widok desktopowy",
+    vRead0.vis && vRead0.layout === "mobile" && /desktopowy/i.test(vRead0.aria) && vRead1.view === "desktop" && vRead1.layout === "desktop" && /mobilny/i.test(vRead1.aria) && vRead2.view === "mobile" && vRead2.layout === "mobile",
+    JSON.stringify({ vRead0, vRead1, vRead2 }));
+  await page.evaluate(() => setViewLayoutPref("auto"));
+  await sleep(200);
   // Czytanie: stuknięcie w tekst nie pokazuje pływającego „Edytuj”
   await page.locator(".docx-preview-host p").first().tap();
   await sleep(500);
@@ -50,8 +71,8 @@ async function run() {
   await sleep(600);
   const dirty = await page.evaluate(() => ({ st: document.getElementById("phStatus").textContent, undo: document.getElementById("phUndoBtn").disabled }));
   check("po pisaniu: „1 niezapisana · Edycja”, Cofnij aktywne", dirty.st === "1 niezapisana · Edycja" && !dirty.undo, JSON.stringify(dirty));
-  const isl = await page.evaluate(() => ({ save: !!document.getElementById("phIslandSave").offsetParent, n: document.querySelector("#phIslandSave .ph-isl-n").textContent, dirty: document.getElementById("phIslandSave").classList.contains("is-dirty"), mode: document.getElementById("phIslandMode").dataset.mode, focus: !!document.querySelector(".doc-island #focusModeBtn")?.offsetParent, pills: getComputedStyle(document.querySelector(".doc-island-status")).display }));
-  check("wyspa: Zapisz z liczbą zmian, tryb Edycja, bez skupienia i bez pigułek", isl.save && isl.n === "1" && isl.dirty && isl.mode === "edit" && !isl.focus && isl.pills === "none", JSON.stringify(isl));
+  const isl = await page.evaluate(() => ({ save: !!document.getElementById("phIslandSave").offsetParent, view: !!document.getElementById("phIslandView")?.offsetParent, n: document.querySelector("#phIslandSave .ph-isl-n").textContent, dirty: document.getElementById("phIslandSave").classList.contains("is-dirty"), mode: document.getElementById("phIslandMode").dataset.mode, focus: !!document.querySelector(".doc-island #focusModeBtn")?.offsetParent, pills: getComputedStyle(document.querySelector(".doc-island-status")).display }));
+  check("wyspa: Zapisz z liczbą zmian, przełącznik widoku, tryb Edycja, bez skupienia i bez pigułek", isl.save && isl.view && isl.n === "1" && isl.dirty && isl.mode === "edit" && !isl.focus && isl.pills === "none", JSON.stringify(isl));
   await page.tap("#phUndoBtn");
   await sleep(600);
   const undone = await page.evaluate(() => ({ text: document.querySelector(".docx-preview-host").textContent.includes("XYZ"), st: document.getElementById("phStatus").textContent }));
@@ -145,7 +166,7 @@ async function run() {
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await sleep(400);
-  check("szeroko: bez paska telefonu", !(await vis("#phBackBtn")) && !(await vis("#phModeBtn")));
+  check("szeroko: bez paska telefonu", !(await vis("#phBackBtn")) && !(await vis("#phModeBtn")) && !(await vis("#phIslandView")));
 
   await browser.close();
   if (errors.length) check("bez błędów w konsoli", false, errors.join(" | ").slice(0, 400));

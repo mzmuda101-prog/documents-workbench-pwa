@@ -7,6 +7,21 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.87",
+    pl: [
+      "Koniec z wymuszonym przybliżaniem całej strony w Safari na telefonie: stuknięcie małego tekstu w Widoku desktopowym automatycznie przybliża sam dokument do wygodnej wielkości liter, stawia kursor w klikniętym miejscu, a po zakończeniu pisania wraca do dopasowanej szerokości strony.",
+      "Szybkie przełączanie Widok mobilny / Widok desktopowy na dolnej wyspie telefonu — jeden przycisk pod kciukiem zarówno w Czytaniu, jak i w Edycji, a po przełączeniu gestem szczypania krótki dymek pozwala wrócić do Widoku mobilnego jednym stuknięciem.",
+      "Czytelniejszy Widok mobilny i płynniejsze szczypanie: wyjustowane akapity na wąskim ekranie wyrównują się w podglądzie do lewej bez wielkich dziur między słowami (plik .docx bez zmian), a przy pomniejszaniu dwoma palcami tekst zwija się równo do środka ekranu.",
+      "Dolny pasek na telefonie wraca od razu po zamknięciu klawiatury i okna edycji równania, a pola w oknach wstawiania mają rozmiar co najmniej 16 px, więc Safari nie przybliża przy nich strony.",
+    ],
+    en: [
+      "No more forced Safari page zoom on phones: tapping small text in Desktop view now smoothly zooms the document itself to a comfortable reading size, places the caret where you tapped, and returns to fit-to-width when you finish editing.",
+      "One-tap Mobile / Desktop view toggle on the phone bottom island — available in both Reading and Editing modes, plus a quick toast with a “Mobile view” undo button after switching to Desktop view by pinching.",
+      "Cleaner Mobile view and smoother pinch-to-zoom: justified paragraphs visually align left on narrow screens to avoid wide word gaps (the .docx file stays unchanged), and pinching out shrinks the page symmetrically toward the center.",
+      "The phone bottom bar now snaps back immediately after closing the keyboard or the equation dialog, and all dialog inputs stay at least 16 px on touch devices so Safari never zooms the page.",
+    ],
+  },
+  {
     v: "v1.01.86",
     pl: [
       "Naprawiony błąd na iPhonie (Safari / PWA), w którym po przybliżeniu ekranu albo zamknięciu klawiatury w polu szukania dokument i dolny pasek zostawały zablokowane w połowie ekranu z pustym pasem pod spodem — na telefonie układ korzysta teraz bezpośrednio z pełnej wysokości ekranu (CSS flex 100dvh), a przybliżenie strony nie udaje otwartej klawiatury.",

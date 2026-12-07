@@ -15,6 +15,10 @@ const dwbPhoneBar = (() => {
     edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
     suggest: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 6.5v4M10 8.5h4M10 13h4"/>',
   };
+  const VIEW_ICONS = {
+    phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
+    page: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+  };
   const svg = (d, s = 18) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const NAME = { read: "modeRead", edit: "modeEdit", suggest: "modeSuggest" };
   const DESC = { edit: "phModeEditDesc", suggest: "phModeSuggestDesc", read: "phModeReadDesc" };
@@ -50,6 +54,18 @@ const dwbPhoneBar = (() => {
       badge.textContent = n;
       islSave.setAttribute("aria-label", saveBtn?.getAttribute("aria-label") || t("save"));
     }
+    syncView();
+  }
+  function syncView() {
+    if (!islView || typeof shouldUseMobileReflow !== "function") return;
+    const mobile = shouldUseMobileReflow();
+    islView.dataset.layout = mobile ? "mobile" : "desktop";
+    islView.setAttribute("aria-pressed", String(!mobile));
+    const label = t(mobile ? "phSwitchToDesktop" : "phSwitchToMobile");
+    islView.setAttribute("aria-label", label);
+    islView.setAttribute("title", label);
+    const ico = islView.querySelector(".ph-view-ico");
+    if (ico) ico.innerHTML = svg(mobile ? VIEW_ICONS.page : VIEW_ICONS.phone);
   }
   let q = 0;
   const soon = () => { cancelAnimationFrame(q); q = requestAnimationFrame(sync); };
@@ -61,7 +77,7 @@ const dwbPhoneBar = (() => {
     if (typeof appFrame !== "undefined") appFrame.setMenuOpen?.(false);
     $("heroSaveBtn")?.click();
   });
-  const islSave = $("phIslandSave"), islMode = $("phIslandMode");
+  const islSave = $("phIslandSave"), islView = $("phIslandView"), islMode = $("phIslandMode");
   function openModeMenu(anchor) {
     if (typeof composeUi === "undefined") return;
     const cur = mode();
@@ -70,7 +86,11 @@ const dwbPhoneBar = (() => {
       onPick: () => document.querySelector(`.mode-btn[data-mode="${m}"]`)?.click(),
     })));
   }
-  // wyspa u dołu (prośba Mateusza 2026-11-17): Zapisz i tryb pod kciukiem — górny pasek zwija się przy przewijaniu
+  // wyspa u dołu (prośba Mateusza 2026-11-17): Zapisz, widok i tryb pod kciukiem — górny pasek zwija się przy przewijaniu
+  islView?.addEventListener("mousedown", (e) => e.preventDefault());
+  islView?.addEventListener("click", () => {
+    if (typeof setViewLayoutPref === "function") setViewLayoutPref(shouldUseMobileReflow() ? "desktop" : "mobile");
+  });
   islMode?.addEventListener("click", () => openModeMenu(islMode));
   islSave?.addEventListener("mousedown", (e) => e.preventDefault());
   islSave?.addEventListener("click", () => $("heroSaveBtn")?.click());
@@ -334,5 +354,5 @@ const dwbPhoneBar = (() => {
   document.addEventListener("dwb:lang", render);
   render();
   place();
-  return { sync, place, openSheet, tab: () => tab, el: bar };
+  return { sync, syncView, place, openSheet, tab: () => tab, el: bar };
 })();

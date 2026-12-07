@@ -54,8 +54,9 @@
     badge.classList.toggle("is-snap", toPages || snapped || Math.abs(z - 1) < 0.001);
     if (!badge.classList.contains("is-on")) {
       const r = vp.getBoundingClientRect();
+      const topInset = window.dwbDocTopInset?.() || 0;
       badge.style.left = `${r.left + r.width / 2}px`;
-      badge.style.top = `${Math.max(r.top, 0) + 14}px`;
+      badge.style.top = `${Math.max(r.top, 0) + topInset + 14}px`;
       badge.classList.add("is-on");
     }
     if (isPdfMode()) {
@@ -77,7 +78,15 @@
   function paint() {
     raf = 0;
     if (!g) return;
-    shell.style.transform = `translate(${g.mx - g.fx0}px, ${g.my - g.fy0}px) scale(${g.ratio})`;
+    // Widok mobilny przy pomniejszaniu: zwijamy białą kolumnę symetrycznie do środka widoku
+    // zamiast w lewy górny róg (nagranie iPhone 2026-12-07).
+    if (!g.pdf && g.reflow && g.ratio < 1) {
+      shell.style.transformOrigin = `${g.cx}px ${g.oy}px`;
+      shell.style.transform = `translate(0px, ${g.my - g.fy0}px) scale(${g.ratio})`;
+    } else {
+      shell.style.transformOrigin = `${g.ox}px ${g.oy}px`;
+      shell.style.transform = `translate(${g.mx - g.fx0}px, ${g.my - g.fy0}px) scale(${g.ratio})`;
+    }
   }
 
   // W trybie PDF kotwiczymy punkt bezpośrednio w układzie najbliższej strony (.pdfv-page),
@@ -136,15 +145,18 @@
 
   function begin(kind, x, y, dist0 = 1) {
     const pdf = isPdfMode();
+    const reflow = !pdf && shouldUseMobileReflow();
     const r = shell.getBoundingClientRect();
+    const vr = vp.getBoundingClientRect();
     const anchor = pdf ? null : anchorAt(x, y);
     const ar = anchor ? anchorRect(anchor) : null;
     const pdfAnchor = pdf ? findPdfAnchorAt(x, y) : null;
     const fitZoom = pdf ? (pdfViewer().getFitZoom?.() || 1) : 0;
     const z0 = activeZoom();
     g = {
-      kind, pdf, fitZoom, snappedFit: false, pdfAnchor,
-      z0, z: z0, ratio: 1, fx0: x, fy0: y, mx: x, my: y, ox: x - r.left, oy: y - r.top, dist0,
+      kind, pdf, reflow, fitZoom, snappedFit: false, pdfAnchor,
+      z0, z: z0, ratio: 1, fx0: x, fy0: y, mx: x, my: y,
+      ox: x - r.left, oy: y - r.top, cx: vr.left + vr.width / 2 - r.left, dist0,
       anchor, adx: ar ? x - ar.left : 0, ady: ar ? y - ar.top : 0, toPages: false,
     };
     shell.style.transformOrigin = `${g.ox}px ${g.oy}px`;
@@ -178,10 +190,17 @@
         g.snapped = true;
         snapped = true;
       } else g.snapped = false;
-      g.toPages = g.kind === "touch" && shouldUseMobileReflow() && raw < min * TO_PAGES_PAST_MIN;
+      const prevToPages = g.toPages;
+      g.toPages = g.kind === "touch" && g.reflow && raw < min * TO_PAGES_PAST_MIN;
+      if (g.toPages && !prevToPages && navigator.vibrate) navigator.vibrate(10);
     }
     g.z = z;
-    g.ratio = z / g.z0;
+    // Poniżej minimum Widoku mobilnego (50%): lekki elastyczny opór wizualny przed progiem
+    // „Puść — Widok desktopowy”, żeby gest dalej reagował pod palcami.
+    const visZ = g.kind === "touch" && g.reflow && raw < min
+      ? Math.max(min * 0.72, min - (min - raw) * 0.35)
+      : z;
+    g.ratio = visZ / g.z0;
     showBadge(z, g.toPages, snapped);
     g.mx = x;
     g.my = y;

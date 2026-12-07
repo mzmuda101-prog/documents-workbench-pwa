@@ -38,6 +38,7 @@ const viewLayoutPanelEl = document.getElementById("viewLayoutPanel");
 let reflowScale = 1; // [PL] skala tekstu w Widoku mobilnym (tekst dalej zawija się do szerokości)
 let pageZoom = 1; // [PL] zoom stron w Widoku desktopowym
 let pageFitMode = "auto"; // auto = dopasuj, najwyżej 100% · fit = „Dopasuj” (też >100%) · manual
+let docZoomManualSeq = 0; // rośnie przy każdej ręcznej zmianie zoomu / widoku (touch.js: powrót po auto-zoomie edycji)
 let lastFitWidth = 0;
 let appliedLayout = null; // widok, w którym podgląd jest teraz ułożony
 let lastScrollAnchor = null; // akapit u góry po ostatnim przewinięciu (nie liczą się te od zmiany rozmiaru)
@@ -100,6 +101,7 @@ function setViewLayoutPref(pref) {
 function applyViewLayout(opts = {}) {
   const layout = getViewLayout();
   const changed = appliedLayout !== null && appliedLayout !== layout;
+  if (changed) docZoomManualSeq++;
   // Klasa widoku od razu przekłada tekst (i przewinięcie), więc miejsce bierzemy PRZED nią.
   // Po obrocie / zmianie okna przeglądarka już przełożyła tekst — wtedy ostatnie miejsce
   // zapamiętane przy przewijaniu.
@@ -740,6 +742,7 @@ function syncZoomFitButtonState() {
 
 // Widok mobilny: tekst wraca do 100%. Widok desktopowy: strona dokładnie na szerokość.
 function applyFitToWidth() {
+  docZoomManualSeq++;
   if (shouldUseMobileReflow()) reflowScale = 1;
   else pageFitMode = "fit";
   keepPlaceWhile(applyZoomForLayout);
@@ -747,8 +750,24 @@ function applyFitToWidth() {
 }
 
 function resetZoomTo100() {
+  docZoomManualSeq++;
   if (shouldUseMobileReflow()) reflowScale = 1;
   else { pageFitMode = "manual"; pageZoom = 1; }
+  keepPlaceWhile(applyZoomForLayout);
+  syncZoomFitButtonState();
+}
+
+function getPageFitMode() {
+  return pageFitMode;
+}
+
+function getDocZoomManualSeq() {
+  return docZoomManualSeq;
+}
+
+function restoreAutoEditFit(mode) {
+  if (shouldUseMobileReflow()) return;
+  pageFitMode = mode === "auto" ? "auto" : "fit";
   keepPlaceWhile(applyZoomForLayout);
   syncZoomFitButtonState();
 }
@@ -757,7 +776,14 @@ function resetZoomTo100() {
 // kartki na ekranie — jak oddalenie do całej strony. To zwykły wybór widoku (pamiętany).
 function switchToPagesFromPinch() {
   pageFitMode = "auto";
-  return setViewLayoutPref("desktop");
+  const res = setViewLayoutPref("desktop");
+  if (typeof toast === "function") {
+    toast(t("viewLayoutDesktop"), "info", {
+      action: t("viewLayoutMobile"),
+      onAction: () => setViewLayoutPref("mobile"),
+    });
+  }
+  return res;
 }
 
 function syncMobileDocZoomAfterRender() {
@@ -771,6 +797,7 @@ function syncMobileDocZoomAfterRender() {
 }
 
 function onZoomSliderInput() {
+  docZoomManualSeq++;
   const z = clampZoom(parseFloat(zoomLevelEl?.value) || 1);
   if (shouldUseMobileReflow()) reflowScale = z; // [PL] +/− w Widoku mobilnym skalują tekst
   else { pageZoom = z; pageFitMode = "manual"; }
@@ -793,7 +820,8 @@ function getDocZoom() {
   return shouldUseMobileReflow() ? reflowScale : parseFloat(zoomLevelEl?.value) || 1;
 }
 
-function commitDocZoom(zoom) {
+function commitDocZoom(zoom, opts = {}) {
+  if (!opts?.autoEdit) docZoomManualSeq++;
   const z = clampZoom(zoom);
   if (shouldUseMobileReflow()) reflowScale = z;
   else { pageZoom = z; pageFitMode = "manual"; }
@@ -952,6 +980,7 @@ function syncViewLayoutUi() {
   }
   const btn = document.getElementById("zoomNow");
   if (btn) btn.dataset.layout = getViewLayout();
+  if (typeof dwbPhoneBar !== "undefined" && dwbPhoneBar?.syncView) dwbPhoneBar.syncView();
 }
 
 function initViewLayoutSwitch() {

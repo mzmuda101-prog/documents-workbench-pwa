@@ -1137,6 +1137,21 @@ html.dwb-reflow-text .doc-zoom-shell { min-width: 0; }
 }
 /* przebiegi też: docx-preview daje „.docx span { overflow-wrap: break-word }”, które wygrywa z dziedziczeniem */
 .doc-canvas.doc-reflow-mode .docx p span, .doc-canvas.doc-reflow-mode .docx li span { overflow-wrap: anywhere; }
+/* Widok mobilny na wąskim ekranie: wyjustowane akapity tworzą wielkie dziury między słowami —
+   wyrównujemy je wizualnie do lewej (tylko podgląd; plik .docx i wydruk bez zmian). */
+@media screen {
+  html.is-mobile .doc-canvas.doc-reflow-mode:not(.dwb-measure-align) .docx-preview-host p.dwb-justify {
+    text-align: left !important;
+    text-align-last: auto !important;
+  }
+  html.is-mobile .doc-canvas.doc-reflow-mode:not(.dwb-measure-align) .docx-preview-host p.dwb-justify,
+  html.is-mobile .doc-canvas.doc-reflow-mode:not(.dwb-measure-align) .docx-preview-host p.dwb-justify * {
+    word-spacing: normal;
+  }
+  html.is-mobile .doc-canvas.doc-reflow-mode:not(.dwb-measure-align) .docx-preview-host p.dwb-justify::after {
+    display: none;
+  }
+}
 .doc-canvas.doc-reflow-mode .docx table {
   display: block; max-width: 100%; overflow-x: auto;
 }
@@ -4886,6 +4901,7 @@ body.tb-float .doc-island .ph-isl { display: inline-flex; align-items: center; j
 .ph-isl-n[hidden] { display: none; }
 .doc-island #phIslandMode { color: var(--accent); }
 .doc-island #phIslandMode[data-mode="suggest"] { color: var(--warning); }
+.doc-island #phIslandView[data-layout="desktop"] { color: var(--accent); border-color: var(--accent-border); background: var(--accent-light); }
 /* pigułki nad wyspą dublowały się: liczba zmian jest na Zapisz, Sugerowanie na przycisku trybu i u góry */
 body.tb-float .doc-island .doc-island-status { display: none; }
 
@@ -5074,6 +5090,7 @@ body.is-pdf-view .doc-toolbar-row-2,
 body.is-pdf-view #sectionStrip,
 body.is-pdf-view #phModeBtn,
 body.is-pdf-view #phUndoBtn,
+body.is-pdf-view #phIslandView,
 body.is-pdf-view #phIslandMode,
 body.is-pdf-view #phIslandSave,
 body.is-pdf-view #saveAsMenuItem,
@@ -5248,6 +5265,9 @@ html.is-mobile body.is-pdf-view .doc-canvas { background: transparent !important
 .dwb-tb-pal { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; z-index: 95; }
 
 @media (pointer: coarse) {
+  .compose-pop input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+  .compose-pop textarea,
+  .compose-pop select,
   .math-input, .pb-space, .xr-target, .pb-style, .pb-sz, .xr-type, .xr-as,
   .ff-kind, .ff-label, .ff-lock, .nn-f-fmt, .nn-e-fmt, .nn-f-start, .nn-e-start, .nn-f-rest, .nn-e-rest, .nn-scope { font-size: 16px; }
   .math-tpl-btn, .math-sym-btn { min-height: 36px; min-width: 36px; }

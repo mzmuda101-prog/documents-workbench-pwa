@@ -520,19 +520,25 @@ function spaceEm(family) {
 function applyJustifySpaceCompression(host) {
   const root = host?.querySelector?.(".docx-wrapper") || host;
   if (!root) return 0;
+  const canvas = root.closest?.(".doc-canvas.doc-reflow-mode");
+  if (canvas) canvas.classList.add("dwb-measure-align");
   let n = 0;
-  root.querySelectorAll("section.docx p").forEach((p) => {
-    const on = getComputedStyle(p).textAlign === "justify";
-    if (!on) {
-      if (p.classList.contains("dwb-justify")) { p.classList.remove("dwb-justify"); p.style.removeProperty("--dwb-spw"); }
-      return;
-    }
-    const run = [...p.querySelectorAll("span")].find((x) => x.firstChild?.nodeType === 3 && /\S/.test(x.firstChild.data)) || p;
-    const em = spaceEm(getComputedStyle(run).fontFamily).toFixed(4);
-    if (p.style.getPropertyValue("--dwb-spw") !== em) p.style.setProperty("--dwb-spw", em);
-    if (!p.classList.contains("dwb-justify")) p.classList.add("dwb-justify");
-    n++;
-  });
+  try {
+    root.querySelectorAll("section.docx p").forEach((p) => {
+      const on = getComputedStyle(p).textAlign === "justify";
+      if (!on) {
+        if (p.classList.contains("dwb-justify")) { p.classList.remove("dwb-justify"); p.style.removeProperty("--dwb-spw"); }
+        return;
+      }
+      const run = [...p.querySelectorAll("span")].find((x) => x.firstChild?.nodeType === 3 && /\S/.test(x.firstChild.data)) || p;
+      const em = spaceEm(getComputedStyle(run).fontFamily).toFixed(4);
+      if (p.style.getPropertyValue("--dwb-spw") !== em) p.style.setProperty("--dwb-spw", em);
+      if (!p.classList.contains("dwb-justify")) p.classList.add("dwb-justify");
+      n++;
+    });
+  } finally {
+    if (canvas) canvas.classList.remove("dwb-measure-align");
+  }
   return n;
 }
 
@@ -724,6 +730,11 @@ function screenLastLineFill(p) {
 function applyScreenLastLines(root, only) {
   if (!root) return 0;
   const list = only ? [...only] : [...root.querySelectorAll("section.docx p.dwb-justify")];
+  // Widok mobilny na wąskim ekranie wyświetla wyjustowane akapity do lewej — bez sztucznego ::after
+  if (document.documentElement.classList.contains("is-mobile") && root.closest?.(".doc-reflow-mode")) {
+    list.forEach((p) => { if (p.style.getPropertyValue("--dwb-last-fill")) p.style.removeProperty("--dwb-last-fill"); });
+    return 0;
+  }
   // 1. pomiar wszystkiego (bez dopełnienia — inaczej mierzylibyśmy już rozciągnięte spacje)
   list.forEach((p) => { if (p.style.getPropertyValue("--dwb-last-fill")) p.style.removeProperty("--dwb-last-fill"); });
   const plan = list.map((p) => ({ p, h: p.getBoundingClientRect().height, m: screenLastLineFill(p) }));
