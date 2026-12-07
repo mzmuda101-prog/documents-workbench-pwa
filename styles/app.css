@@ -1137,20 +1137,27 @@ html.dwb-reflow-text .doc-zoom-shell { min-width: 0; }
 }
 /* przebiegi też: docx-preview daje „.docx span { overflow-wrap: break-word }”, które wygrywa z dziedziczeniem */
 .doc-canvas.doc-reflow-mode .docx p span, .doc-canvas.doc-reflow-mode .docx li span { overflow-wrap: anywhere; }
-/* Widok mobilny na wąskim ekranie: wyjustowane akapity tworzą wielkie dziury między słowami —
-   wyrównujemy je wizualnie do lewej (tylko podgląd; plik .docx i wydruk bez zmian). */
+/* Widok mobilny na wąskim ekranie: wyjustowane akapity, punkty list i pola tekstowe tworzą wielkie
+   dziury między słowami — wyrównujemy je wizualnie do lewej (tylko podgląd; plik .docx i wydruk bez zmian). */
 @media screen {
-  html.is-mobile .doc-canvas.doc-reflow-mode:not(.dwb-measure-align) .docx-preview-host p.dwb-justify {
+  html.is-mobile .doc-canvas.doc-reflow-mode:not(.dwb-measure-align) .docx-preview-host :is(p, li, .dwb-tb-p).dwb-justify {
     text-align: left !important;
     text-align-last: auto !important;
   }
-  html.is-mobile .doc-canvas.doc-reflow-mode:not(.dwb-measure-align) .docx-preview-host p.dwb-justify,
-  html.is-mobile .doc-canvas.doc-reflow-mode:not(.dwb-measure-align) .docx-preview-host p.dwb-justify * {
+  html.is-mobile .doc-canvas.doc-reflow-mode:not(.dwb-measure-align) .docx-preview-host :is(p, li, .dwb-tb-p).dwb-justify,
+  html.is-mobile .doc-canvas.doc-reflow-mode:not(.dwb-measure-align) .docx-preview-host :is(p, li, .dwb-tb-p).dwb-justify * {
     word-spacing: normal;
   }
-  html.is-mobile .doc-canvas.doc-reflow-mode:not(.dwb-measure-align) .docx-preview-host p.dwb-justify::after {
+  html.is-mobile .doc-canvas.doc-reflow-mode:not(.dwb-measure-align) .docx-preview-host :is(p, li, .dwb-tb-p).dwb-justify::after {
     display: none;
   }
+}
+/* Szerokie równania blokowe w Widoku mobilnym: przewijają się w bok zamiast wystawać poza ekran */
+.doc-canvas.doc-reflow-mode .dwb-math-island.is-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-bottom: 2px;
 }
 .doc-canvas.doc-reflow-mode .docx table {
   display: block; max-width: 100%; overflow-x: auto;
@@ -2377,8 +2384,8 @@ textarea.ff-pop-input { min-height: 4.5em; resize: vertical; }
 
 /* okienko „Wstaw” / wyrównanie — nad dokumentem, kotwiczone pod przyciskiem */
 .compose-pop {
-  position: fixed; z-index: var(--z-popover); min-width: 236px; max-width: min(320px, calc(100vw - 16px));
-  overflow-y: auto; overscroll-behavior: contain; padding: 6px;
+  position: fixed; z-index: var(--z-popover); box-sizing: border-box; min-width: 236px; max-width: min(320px, calc(100vw - 16px));
+  overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 6px;
   border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--ink);
   box-shadow: 0 14px 40px rgba(8, 14, 28, 0.22);
   transform-origin: top left;
@@ -2761,7 +2768,10 @@ section.docx p.dwb-exact:has(math) .docx-tab.docx-tab-laid { height: 0; vertical
 /* <<< doc-fonts */
 
 /* ── Etap 2: formularze w okienku (link…), karta linku ── */
-.compose-pop-form { width: min(340px, calc(100vw - 16px)); padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+.compose-pop-form { width: min(340px, calc(100vw - 16px)); max-width: calc(100vw - 16px); padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 768px) {
+  .compose-pop-form { width: calc(100vw - 16px); }
+}
 .compose-pop-form .compose-cap { padding: 4px 0 0; }
 .compose-pop-form [hidden] { display: none !important; }
 .compose-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted-strong); }

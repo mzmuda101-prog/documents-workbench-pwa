@@ -18,13 +18,14 @@
   const curVv = () => window.visualViewport || vv;
   const isPdfActive = () => document.body.classList.contains("is-pdf-view");
 
-  // ── 0) Widok desktopowy na telefonie: bez wymuszonego zoomu Safari przy stuknięciu w mały tekst ──
-  // Na telefonie (390 px) kartka A4 jest przeskalowana do ~0,47, więc litery <p> mają na ekranie
-  // ~6–7 px (< 16 px). Stuknięcie w contenteditable wyzwala natywny zoom Safari (~2,2×), który
-  // wyrzuca paski poza ekran i nie wraca po schowaniu klawiatury. Zanim Safari odpali fokus,
-  // powiększamy dokument WŁASNYM zoomem (≥ 16,5 px), ustawiamy kursor i przewijamy #docViewport.
-  let autoEditZoomWasFit = false;
-  let autoEditPrevFitMode = null;
+  // ── 0) Dotyk: bez wymuszonego zoomu Safari przy stuknięciu w mały tekst (< 16 px) ──
+  // Zarówno w Widoku desktopowym (kartka A4 przeskalowana do ~0,47 → ~6–7 px), jak i w Widoku
+  // mobilnym (tekst 10–11 pt = 13,3–14,7 px < 16 px), stuknięcie w contenteditable wyzwala
+  // natywny zoom Safari, który wyrzuca paski poza ekran. Zanim Safari odpali fokus, powiększamy
+  // dokument WŁASNYM zoomem (≥ 16,5 px), ustawiamy kursor i przewijamy #docViewport; po wyjściu
+  // z pisania wracamy do poprzedniego dopasowania / skali (opcja #autoEditZoomOpt w panelu Widok).
+  /** @type {{ kind: "desktop", mode: string } | { kind: "mobile", scale: number } | null} */
+  let autoEditRestore = null;
   let autoEditZoomSeq = -1;
   let editTap = null;
 
@@ -81,20 +82,25 @@
     }
   }
 
-  function ensureDesktopEditZoom(p, range, fallbackEl) {
+  function ensureEditReadableZoom(p, range, fallbackEl) {
     if (!coarse.matches || readOnlyMode || isPdfActive() || !p?.isConnected) return false;
-    if (typeof shouldUseMobileReflow !== "function" || shouldUseMobileReflow()) return false;
+    if (typeof autoEditZoomOn === "function" && !autoEditZoomOn()) return false;
     if (typeof getDocZoom !== "function" || typeof commitDocZoom !== "function") return false;
+    const mobile = typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow();
     const fs = effectiveFontSizeAt(p, range, fallbackEl);
     const curZoom = getDocZoom();
     if (!(fs > 0) || fs * curZoom >= 16) return false;
-    const needZoom = Math.ceil((16.5 / fs) * 20) / 20;
+    const rawNeed = Math.ceil((16.5 / fs) * 20) / 20;
+    const needZoom = Math.min(mobile ? 1.6 : 2.2, rawNeed);
     if (needZoom <= curZoom + 0.01) return false;
-    if (!autoEditZoomWasFit && typeof getPageFitMode === "function") {
-      const mode = getPageFitMode();
-      if (mode === "fit" || mode === "auto") {
-        autoEditZoomWasFit = true;
-        autoEditPrevFitMode = mode;
+    if (!autoEditRestore) {
+      if (mobile) {
+        autoEditRestore = { kind: "mobile", scale: curZoom };
+      } else if (typeof getPageFitMode === "function") {
+        const mode = getPageFitMode();
+        if (mode === "fit" || mode === "auto") {
+          autoEditRestore = { kind: "desktop", mode };
+        }
       }
     }
     commitDocZoom(needZoom, { autoEdit: true });
@@ -103,15 +109,22 @@
   }
 
   function restoreAutoEditZoomIfNeeded() {
-    if (!autoEditZoomWasFit) return;
-    const prevMode = autoEditPrevFitMode;
+    if (!autoEditRestore) return;
+    const saved = autoEditRestore;
     const seq = autoEditZoomSeq;
-    autoEditZoomWasFit = false;
-    autoEditPrevFitMode = null;
+    autoEditRestore = null;
     autoEditZoomSeq = -1;
-    if (isPdfActive() || (typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow())) return;
+    if (isPdfActive()) return;
     if (typeof getDocZoomManualSeq === "function" && getDocZoomManualSeq() !== seq) return;
-    if (typeof restoreAutoEditFit === "function") restoreAutoEditFit(prevMode);
+    const mobile = typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow();
+    if (saved.kind === "mobile") {
+      if (!mobile) return;
+      if (typeof restoreAutoEditReflowScale === "function") restoreAutoEditReflowScale(saved.scale);
+      else if (typeof commitDocZoom === "function") commitDocZoom(saved.scale, { autoEdit: true });
+      return;
+    }
+    if (mobile) return;
+    if (typeof restoreAutoEditFit === "function") restoreAutoEditFit(saved.mode);
     else if (typeof applyFitToWidth === "function") applyFitToWidth();
   }
 
@@ -120,7 +133,7 @@
       editTap = null;
       return;
     }
-    if (typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow()) {
+    if (typeof autoEditZoomOn === "function" && !autoEditZoomOn()) {
       editTap = null;
       return;
     }
@@ -153,7 +166,7 @@
     editTap = null;
     if (tap.moved || e.touches.length > 0 || Date.now() - tap.t >= 450) return;
     if (!coarse.matches || readOnlyMode || isPdfActive()) return;
-    if (typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow()) return;
+    if (typeof autoEditZoomOn === "function" && !autoEditZoomOn()) return;
     if (!tap.p.isConnected || !tap.p.isContentEditable) return;
     const pt = e.changedTouches?.[0];
     const x = pt ? pt.clientX : tap.x;
@@ -163,7 +176,7 @@
     const fs = effectiveFontSizeAt(tap.p, range, tap.el);
     if (!(fs > 0) || fs * getDocZoom() >= 16) return;
     if (e.cancelable) e.preventDefault();
-    if (!ensureDesktopEditZoom(tap.p, range, tap.el)) return;
+    if (!ensureEditReadableZoom(tap.p, range, tap.el)) return;
     const editRoot = tap.p.getAttribute("contenteditable") === "true"
       ? tap.p
       : /** @type {HTMLElement | null} */ (tap.p.closest(".docx-edit-root"));
@@ -250,7 +263,7 @@
   document.addEventListener("focusin", (e) => {
     const p = docCaretParagraph(e.target);
     if (!p) return;
-    if (ensureDesktopEditZoom(p, null, null)) scrollViewportToCaret(p);
+    if (ensureEditReadableZoom(p, null, null)) scrollViewportToCaret(p);
     checkSoon();
   });
   docCanvasEl?.addEventListener("input", queueCheck);
@@ -403,7 +416,7 @@
   document.addEventListener("focusout", () => {
     setTimeout(() => {
       queueDismissSync();
-      if (autoEditZoomWasFit && !editingInDoc() && !document.querySelector("#phCmd.is-sheet")) {
+      if (autoEditRestore && !editingInDoc() && !document.querySelector("#phCmd.is-sheet")) {
         restoreAutoEditZoomIfNeeded();
       }
     }, 0);

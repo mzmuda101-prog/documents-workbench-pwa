@@ -300,7 +300,7 @@ const dwbPhoneBar = (() => {
   const narrow = matchMedia("(max-width: 768px)");
   const origInset = window.dwbDocBottomInset || (() => 0);
   let barH = 0;
-  function shown() { return narrow.matches && document.body.classList.contains("has-document") && mode() !== "read" && !document.documentElement.classList.contains("focus-mode"); }
+  function shown() { return narrow.matches && document.body.classList.contains("has-document") && mode() !== "read" && !document.documentElement.classList.contains("focus-mode") && !document.body.classList.contains("compose-form-open"); }
   function place() {
     const on = shown();
     if (bar.hidden === on) { bar.hidden = !on; if (!on) openSheet(false); }

@@ -474,12 +474,14 @@ const composeUi = (() => {
     if (!pop) return;
     const { el, anchor } = pop;
     pop = null;
+    document.body.classList.remove("compose-form-open");
     const hadFocus = el.contains(document.activeElement);
     if (hadFocus && document.activeElement instanceof HTMLElement) document.activeElement.blur();
     el.remove();
     anchor?.setAttribute("aria-expanded", "false");
     anchor?.classList.remove("is-on");
     if (focusAnchor) anchor?.focus?.();
+    if (typeof dwbPhoneBar !== "undefined" && dwbPhoneBar?.place) dwbPhoneBar.place();
     if (hadFocus && document.body.classList.contains("kb-open")) {
       requestAnimationFrame(() => {
         window.dwbTouch?.syncKeyboard?.();
@@ -489,11 +491,17 @@ const composeUi = (() => {
   }
 
   const validRect = (r) => !!(r && (r.width > 0 || r.height > 0));
+  function safeTopPx() {
+    const hero = document.querySelector(".hero");
+    const pt = hero ? parseFloat(getComputedStyle(hero).paddingTop) || 0 : 0;
+    return Math.max(8, Math.round(pt));
+  }
 
   function placePop(el, anchor) {
     const vv = window.visualViewport;
     const viewW = vv ? vv.width : window.innerWidth;
     const viewH = vv ? vv.height : window.innerHeight;
+    const isForm = el.classList.contains("compose-pop-form");
     const raw = pop?.fixedRect ? pop.anchorRect : anchor?.getBoundingClientRect?.();
     let r = validRect(raw) ? raw : pop?.anchorRect;
     if (validRect(raw) && pop && !pop.fixedRect) pop.anchorRect = raw;
@@ -501,27 +509,51 @@ const composeUi = (() => {
     el.style.width = lane ? `${lane.width}px` : "";
     el.style.maxWidth = lane ? "none" : "";
     const w = el.offsetWidth;
+    const minTop = Math.max(8, safeTopPx() + 4);
     if (!validRect(r)) {
       // kotwica schowana (np. mini-bar / zwinięte menu) — wyśrodkuj pod paskiem, zamiast (8, 6) w rogu
       const vpR = docViewportEl?.getBoundingClientRect?.();
-      const top0 = vpR ? Math.max(8, vpR.top + 8) : 64;
+      const top0 = vpR ? Math.max(minTop, vpR.top + 8) : Math.max(minTop, 64);
       const cx = vpR ? vpR.left + vpR.width / 2 : viewW / 2;
       r = { left: cx - w / 2, right: cx + w / 2, top: top0, bottom: top0, width: w, height: 0 };
     }
-    const left = lane ? lane.left : Math.max(8, Math.min(r.left, viewW - w - 8));
+    // Formularz na wąskim ekranie (telefon): wyśrodkowany na pełnej szerokości zamiast przyklejony do kotwicy
+    const left = lane
+      ? lane.left
+      : (isForm && viewW <= 600 ? Math.max(8, Math.round((viewW - w) / 2)) : Math.max(8, Math.min(r.left, viewW - w - 8)));
     // Pod przyciskiem, a gdy tam się nie mieści — nad nim (jak menu systemowe), żeby okienko nie
     // musiało się przewijać w ścisku (np. „Odpowiedz” w dymku nisko na ekranie laptopa).
-    // Gdy nie mieści się nigdzie (telefon z klawiaturą) — po stronie z większym miejscem.
+    // Twardy niezmiennik: okienko NIGDY nie wjeżdża pod klawiaturę (top + maxHeight <= viewH - 8),
+    // bo inaczej wewnętrzny scroll nie dochodzi do pól na dole (nagranie iPhone 2026-12-07).
+    const prevScroll = el.scrollTop;
+    const maxAvail = Math.max(120, Math.floor(viewH - minTop - 8));
     el.style.maxHeight = "none";
     const need = el.offsetHeight;
-    const below = viewH - r.bottom - 16, above = r.top - 16;
-    const up = need > below && above > below;
-    const room = Math.max(160, up ? above : below);
-    const top = up ? Math.max(8, r.top - 6 - Math.min(need, room)) : r.bottom + 6;
+    const below = Math.floor(viewH - r.bottom - 14);
+    const above = Math.floor(r.top - minTop - 6);
+    let up = need > below && above > below;
+    let top;
+    let room;
+    if (isForm && need > Math.max(below, above) && viewH < 640) {
+      up = false;
+      top = minTop;
+      room = maxAvail;
+    } else {
+      room = Math.min(maxAvail, Math.max(120, up ? above : below));
+      top = up
+        ? Math.max(minTop, Math.floor(r.top - 6 - Math.min(need, room)))
+        : Math.max(minTop, Math.floor(r.bottom + 6));
+      if (top + room > viewH - 8) {
+        const overflow = top + room - (viewH - 8);
+        top = Math.max(minTop, top - overflow);
+        room = Math.max(120, Math.floor(viewH - top - 8));
+      }
+    }
     el.classList.toggle("is-above", up);
     el.style.maxHeight = `${room}px`;
-    el.style.left = `${left + (vv ? vv.offsetLeft : 0)}px`;
-    el.style.top = `${top + (vv ? vv.offsetTop : 0)}px`;
+    el.style.left = `${Math.round(left + (vv ? vv.offsetLeft : 0))}px`;
+    el.style.top = `${Math.round(top + (vv ? vv.offsetTop : 0))}px`;
+    if (prevScroll) el.scrollTop = prevScroll;
   }
 
   // Okienko z dymka na marginesie (Odpowiedz / Edytuj) stoi w pasie dymków, nie na kartce:
@@ -590,8 +622,23 @@ const composeUi = (() => {
     });
     // pole rośnie przy pisaniu — okienko nad przyciskiem nie może urosnąć w dół na przycisk
     el.addEventListener("input", () => { if (pop?.el === el) placePop(el, anchor); });
+    el.addEventListener("focusin", (e) => {
+      const fld = e.target instanceof Element ? e.target.closest("input, select, textarea, [contenteditable]") : null;
+      if (!fld || pop?.el !== el) return;
+      const reveal = () => {
+        if (pop?.el !== el) return;
+        placePop(el, anchor);
+        fld.scrollIntoView?.({ block: "nearest" });
+      };
+      requestAnimationFrame(reveal);
+      setTimeout(reveal, 280);
+    });
     document.body.appendChild(el);
     pop = { el, anchor, anchorRect: initRect, fixedRect: !!validRect(opts.rect) };
+    if (el.classList.contains("compose-pop-form")) {
+      document.body.classList.add("compose-form-open");
+      if (typeof dwbPhoneBar !== "undefined" && dwbPhoneBar?.place) dwbPhoneBar.place();
+    }
     anchor?.setAttribute("aria-expanded", "true");
     anchor?.classList.add("is-on");
     placePop(el, anchor);
@@ -6095,7 +6142,20 @@ const composeUi = (() => {
   window.addEventListener("resize", () => closePop());
   // klawiatura ekranowa wysuwa się / chowa: okienko i karty liczą miejsce od nowa (karta ułożona
   // przy klawiaturze była ściśnięta do jednej linijki i taka zostawała)
-  window.visualViewport?.addEventListener("resize", () => { if (pop) placePop(pop.el, pop.anchor); placeCommentCard(); placeLinkCard(); placeImageCard(); });
+  const onPopViewportChange = () => {
+    if (pop) {
+      placePop(pop.el, pop.anchor);
+      const a = document.activeElement;
+      if (a instanceof Element && pop.el.contains(a) && a.matches("input, textarea, select, [contenteditable]")) {
+        a.scrollIntoView?.({ block: "nearest" });
+      }
+    }
+    placeCommentCard();
+    placeLinkCard();
+    placeImageCard();
+  };
+  window.visualViewport?.addEventListener("resize", onPopViewportChange);
+  window.visualViewport?.addEventListener("scroll", onPopViewportChange);
 
   // Ctrl/⌘+Alt+F / D = przypis dolny / końcowy (jak w Wordzie) — w Edycji z kursorem w tekście;
   // poza tekstem Ctrl/⌘+Alt+F dalej włącza tryb skupienia (keyboard.js)

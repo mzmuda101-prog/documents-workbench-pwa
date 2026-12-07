@@ -170,6 +170,21 @@ syncReflowOptions();
   });
 })();
 
+// Auto-zoom przy pisaniu małego tekstu (< 16 px) na dotyku: zapobiega natywnemu zoomowi Safari
+// (w Widoku desktopowym i mobilnym); użytkownik może wyłączyć w panelu Widok.
+const AUTO_EDIT_ZOOM_KEY = "dwb-auto-edit-zoom-v1";
+function autoEditZoomOn() {
+  try { return localStorage.getItem(AUTO_EDIT_ZOOM_KEY) !== "0"; } catch (_) { return true; }
+}
+(() => {
+  const box = document.getElementById("autoEditZoomOpt");
+  if (!box) return;
+  box.checked = autoEditZoomOn();
+  box.addEventListener("change", () => {
+    try { localStorage.setItem(AUTO_EDIT_ZOOM_KEY, box.checked ? "1" : "0"); } catch (_) { /* tryb prywatny */ }
+  });
+})();
+
 // Konwersja PDF: pola formularza z PDF jako kontrolki Worda (domyślnie tak; pdf-import.js czyta przy
 // konwersji). Wyłączone = dawny wynik: wartość pola jako zwykły tekst między kropkami.
 const PDF_FIELDS_KEY = "dwb-pdf-form-fields-v1";
@@ -770,6 +785,11 @@ function restoreAutoEditFit(mode) {
   pageFitMode = mode === "auto" ? "auto" : "fit";
   keepPlaceWhile(applyZoomForLayout);
   syncZoomFitButtonState();
+}
+
+function restoreAutoEditReflowScale(scale) {
+  if (!shouldUseMobileReflow()) return;
+  keepPlaceWhile(() => commitDocZoom(scale, { autoEdit: true }));
 }
 
 // Zsunięcie palców poniżej dołu Widoku mobilnego (pinch-zoom.js): strony, cała szerokość

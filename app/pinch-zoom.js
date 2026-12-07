@@ -37,6 +37,9 @@
 
   const pdfViewer = () => /** @type {any} */ (window).dwbPdfViewer;
   const isPdfMode = () => !!pdfViewer()?.isActive?.();
+  // Gdy sama przeglądarka (iOS Safari) ma przybliżoną stronę, nie przechwytuj gestu dwóch palców —
+  // użytkownik musi móc normalnie odzoomować stronę Safari zamiast przypadkowo przełączać widok.
+  const isBrowserZoomed = () => (window.visualViewport?.scale || 1) > 1.05;
   const activeZoom = () => (isPdfMode() ? (pdfViewer().getZoom?.() || 1) : getDocZoom());
   const activeLimits = () => (isPdfMode() ? (pdfViewer().getZoomLimits?.() || { min: 0.25, max: 4 }) : getZoomLimits());
 
@@ -294,6 +297,7 @@
     tapStart = null;
     lastTap = null;
     if (e.touches.length !== 2) { if (e.touches.length > 2) end(); return; }
+    if (isBrowserZoomed()) return;
     if (g) end();
     const [a, b] = [e.touches[0], e.touches[1]];
     const m = mid(a, b);
@@ -307,6 +311,7 @@
     }
     if (!g || g.kind !== "touch") return;
     if (e.touches.length !== 2) return;
+    if (isBrowserZoomed()) { end(); return; }
     if (e.cancelable) e.preventDefault(); // dwa palce = zoom, nie przewijanie
     const [a, b] = [e.touches[0], e.touches[1]];
     const m = mid(a, b);
@@ -369,12 +374,14 @@
   // Safari: na iPhonie/iPadzie gest przybliżania strony nie może się nałożyć na nasz
   // (dotyk obsługują touch*), na Macu to szczypanie na gładziku — obsługujemy je tu.
   vp.addEventListener("gesturestart", (e) => {
+    if (isBrowserZoomed()) return;
     e.preventDefault();
     if (g) return;
     const ge = /** @type {any} */ (e);
     begin("gesture", ge.clientX, ge.clientY);
   }, { passive: false });
   vp.addEventListener("gesturechange", (e) => {
+    if (isBrowserZoomed()) return;
     e.preventDefault();
     if (g?.kind === "gesture") update(g.z0 * /** @type {any} */ (e).scale, g.fx0, g.fy0);
   }, { passive: false });

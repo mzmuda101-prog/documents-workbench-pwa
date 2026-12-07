@@ -388,30 +388,102 @@ async function run() {
   await page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && getViewLayout() === "mobile", null, { timeout: 15000 });
   await page.waitForTimeout(300);
 
-  // Okno równania (.compose-pop-math): pole .math-input >= 16 px na dotyku oraz szybkie zdjęcie
-  // kb-open w rAF po focusout (bez 120 ms wiszenia paska w połowie ekranu)
+  // Widok mobilny na telefonie: mały tekst (< 16 px, np. 10–11 pt) też łagodnie powiększa własnym
+  // zoomem (reflowScale), wraca po „Gotowe”, i daje się wyłączyć przełącznikiem #autoEditZoomOpt.
+  const mobBefore = await page.evaluate(() => {
+    const p = [...document.querySelectorAll(".docx-editable-p")].find((el) => {
+      if (!el.isContentEditable || el.textContent.trim().length < 25) return false;
+      const sp = el.querySelector("span") || el;
+      const fs = parseFloat(getComputedStyle(sp).fontSize) || 0;
+      return fs > 0 && fs < 16;
+    });
+    if (!p) return null;
+    p.scrollIntoView({ block: "center" });
+    const sp = p.querySelector("span") || p;
+    const fs = parseFloat(getComputedStyle(sp).fontSize) || 0;
+    const r = p.getBoundingClientRect();
+    return { z: getDocZoom(), fs, x: r.left + Math.min(40, r.width / 2), y: r.top + Math.min(8, r.height / 2) };
+  });
+  if (mobBefore) {
+    await page.touchscreen.tap(mobBefore.x, mobBefore.y);
+    await page.waitForTimeout(250);
+    const mobTapped = await page.evaluate(() => {
+      const p = docCaretParagraph(document.activeElement);
+      const sp = p?.querySelector("span") || p;
+      const fs = sp ? parseFloat(getComputedStyle(sp).fontSize) : 0;
+      const z = getDocZoom();
+      return { z, eff: fs * z, ox: document.getElementById("docViewport").scrollWidth - document.getElementById("docViewport").clientWidth };
+    });
+    await page.evaluate(() => window.dwbTouch.dismissEditing());
+    await page.waitForTimeout(200);
+    const mobAfter = await page.evaluate(() => getDocZoom());
+    // Wyłączona opcja w panelu Widok -> bez auto-zoomu
+    await page.evaluate(() => { const b = document.getElementById("autoEditZoomOpt"); b.checked = false; b.dispatchEvent(new Event("change")); });
+    await page.touchscreen.tap(mobBefore.x, mobBefore.y);
+    await page.waitForTimeout(200);
+    const mobOff = await page.evaluate(() => getDocZoom());
+    await page.evaluate(() => {
+      window.dwbTouch.dismissEditing();
+      const b = document.getElementById("autoEditZoomOpt"); b.checked = true; b.dispatchEvent(new Event("change"));
+    });
+    check("Widok mobilny: auto-zoom małego tekstu do ≥ 16 px (bez overflow X), powrót po „Gotowe” i wyłącznik w panelu Widok",
+      mobTapped.z > mobBefore.z && mobTapped.eff >= 16 && mobTapped.ox <= 1 && Math.abs(mobAfter - mobBefore.z) < 0.02 && Math.abs(mobOff - mobBefore.z) < 0.02,
+      JSON.stringify({ mobBefore, mobTapped, mobAfter, mobOff }));
+  }
+
+  // Okno równania (.compose-pop-math): na telefonie z klawiaturą (vv.height=460) ma pełną szerokość,
+  // chowa #phCmd, mieści się CAŁE nad klawiaturą, przewija się do samego dołu bez resetowania scrolla
+  // przy pisaniu, a po Anuluj natychmiast zdejmuje kb-open i przywraca #phCmd.
   const mathCheck = await page.evaluate(async () => {
     const p = [...document.querySelectorAll(".docx-editable-p")].find((el) => el.isContentEditable);
     if (p) { p.closest(".docx-edit-root")?.focus(); placeCaret(p, 0); }
+    const origDesc = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    const origVV = window.visualViewport;
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      get: () => ({ height: 460, width: 390, scale: 1, offsetTop: 0, offsetLeft: 0 }),
+    });
     await composeUi?.openMathForm?.(document.getElementById("phCmd") || document.body);
+    const pop = document.querySelector(".compose-pop-math");
     const input = document.querySelector(".compose-pop .math-input");
-    if (!input) return { opened: false };
+    if (!pop || !input) return { opened: false };
     const fs = parseFloat(getComputedStyle(input).fontSize);
+    const cmdHiddenDuring = !!document.getElementById("phCmd")?.hidden;
     input.focus();
     document.body.classList.add("kb-open");
     document.querySelector(".doc-panel")?.style.setProperty("--doc-panel-height", "420px");
-    // Zamknij przez Anuluj i sprawdź już po 2 klatkach (< 60 ms)
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const popR = pop.getBoundingClientRect();
+    pop.scrollTop = pop.scrollHeight;
+    const scrolledDown = pop.scrollTop;
+    input.value = "K_n = K(1+p/n)^n";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const scrollAfterType = pop.scrollTop;
+    const okBtnR = pop.querySelector(".math-ok")?.getBoundingClientRect();
+    // Zamknij przez Anuluj (klawiatura schowana -> pełna wysokość) i sprawdź już po 2 klatkach
+    if (origDesc) Object.defineProperty(window, "visualViewport", origDesc);
+    else if (origVV) Object.defineProperty(window, "visualViewport", { configurable: true, get: () => origVV });
+    else delete window.visualViewport;
     const cancelBtn = document.querySelector(".compose-pop .math-cancel");
     if (cancelBtn) cancelBtn.click();
-    else { input.blur(); document.querySelector(".compose-pop")?.remove(); }
+    else { input.blur(); pop.remove(); }
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const kbStill = document.body.classList.contains("kb-open");
     const staleVar = document.querySelector(".doc-panel")?.style.getPropertyValue("--doc-panel-height") || "";
     const cmdBottom = Math.round(document.getElementById("phCmd")?.getBoundingClientRect().bottom || 0);
-    return { opened: true, fs, kbStill, staleVar, cmdBottom };
+    const cmdHiddenAfter = !!document.getElementById("phCmd")?.hidden;
+    return {
+      opened: true, fs, cmdHiddenDuring, cmdHiddenAfter,
+      popW: Math.round(popR.width), popBottom: Math.round(popR.bottom),
+      scrolledDown, scrollAfterType, okBottom: okBtnR ? Math.round(okBtnR.bottom) : 0,
+      kbStill, staleVar, cmdBottom,
+    };
   });
-  check("okno równania na dotyku: .math-input ≥ 16 px i natychmiastowe zdjęcie kb-open po Anuluj (w rAF)",
-    mathCheck.opened && mathCheck.fs >= 16 && !mathCheck.kbStill && !mathCheck.staleVar && mathCheck.cmdBottom >= 700,
+  check("okno równania na telefonie z klawiaturą: pełna szerokość, #phCmd schowane, całe nad klawiaturą, przewija się bez resetu i natychmiast sprząta po Anuluj",
+    mathCheck.opened && mathCheck.fs >= 16 && mathCheck.cmdHiddenDuring && !mathCheck.cmdHiddenAfter
+    && mathCheck.popW >= 350 && mathCheck.popBottom <= 456 && mathCheck.okBottom <= 456
+    && (mathCheck.scrolledDown === 0 || mathCheck.scrollAfterType >= mathCheck.scrolledDown - 4)
+    && !mathCheck.kbStill && !mathCheck.staleVar && mathCheck.cmdBottom >= 700,
     JSON.stringify(mathCheck));
 
   await page.evaluate(() => { appFrame.setReadOnly(true); });

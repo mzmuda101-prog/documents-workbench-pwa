@@ -524,7 +524,7 @@ function applyJustifySpaceCompression(host) {
   if (canvas) canvas.classList.add("dwb-measure-align");
   let n = 0;
   try {
-    root.querySelectorAll("section.docx p").forEach((p) => {
+    root.querySelectorAll("section.docx p, section.docx li, section.docx .dwb-tb-p").forEach((p) => {
       const on = getComputedStyle(p).textAlign === "justify";
       if (!on) {
         if (p.classList.contains("dwb-justify")) { p.classList.remove("dwb-justify"); p.style.removeProperty("--dwb-spw"); }

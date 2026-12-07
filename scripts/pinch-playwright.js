@@ -176,6 +176,30 @@ async function run() {
   });
   check("jeden palec nie startuje gestu", one === "");
 
+  // Gdy Safari ma natywny zoom strony (visualViewport.scale > 1.05), pinch-zoom.js nie przechwytuje
+  // dwóch palców — użytkownik może normalnie odzoomować Safari zamiast przełączać widok.
+  const safariOut = await page.evaluate(() => {
+    const origDesc = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    const origVV = window.visualViewport;
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      get: () => ({ height: 480, width: 220, scale: 1.7, offsetTop: 0, offsetLeft: 0 }),
+    });
+    const vp = document.getElementById("docViewport");
+    const sEv = new Event("touchstart", { bubbles: true, cancelable: true });
+    Object.defineProperty(sEv, "touches", { value: [{ clientX: 80, clientY: 300 }, { clientX: 280, clientY: 300 }] });
+    vp.dispatchEvent(sEv);
+    const mEv = new Event("touchmove", { bubbles: true, cancelable: true });
+    Object.defineProperty(mEv, "touches", { value: [{ clientX: 150, clientY: 300 }, { clientX: 210, clientY: 300 }] });
+    vp.dispatchEvent(mEv);
+    const hijacked = document.documentElement.classList.contains("is-pinching") || mEv.defaultPrevented;
+    if (origDesc) Object.defineProperty(window, "visualViewport", origDesc);
+    else if (origVV) Object.defineProperty(window, "visualViewport", { configurable: true, get: () => origVV });
+    else delete window.visualViewport;
+    return { hijacked };
+  });
+  check("przy zoomie Safari (vv.scale > 1.05) dwa palce nie są przechwytywane (łatwe wyjście)", !safariOut.hijacked, JSON.stringify(safariOut));
+
   // zsunięcie palców wyraźnie poniżej 50% = „cała strona”: Widok desktopowy (jak w zdjęciach)
   await page.evaluate(() => document.getElementById("zoomFitBtn").click()); // „Dopasuj” na telefonie: Widok w rzędzie poleceń (phone-bar.js)
   await page.waitForTimeout(300);

@@ -7,6 +7,21 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.88",
+    pl: [
+      "Bez wymuszonego zoomu Safari także w Widoku mobilnym: stuknięcie drobnego tekstu (np. 10–11 pt z Worda) łagodnie powiększa sam dokument na czas pisania i wraca po „Gotowe” — opcję można wyłączyć w panelu Widok („Przybliżaj mały tekst przy pisaniu”).",
+      "Łatwe wyjście z natywnego przybliżenia Safari: gdy sama przeglądarka jest przybliżona, gest dwóch palców wraca do Safari zamiast przełączać widok dokumentu.",
+      "Okno „Edytuj równanie” i pozostałe formularze na telefonie wykorzystują teraz pełną szerokość ekranu, zawsze mieszczą się nad klawiaturą, przewijają się do samego dołu bez cofania podczas pisania, a pasek formatowania chowa się na czas ich wypełniania.",
+      "Szerokie równania blokowe w Widoku mobilnym przewijają się w bok zamiast wystawać poza ekran, a wizualne wyrównanie do lewej dla wyjustowanego tekstu na telefonie obejmuje też listy i pola tekstowe.",
+    ],
+    en: [
+      "No forced Safari page zoom in Mobile view either: tapping small text (such as 10–11 pt Word text) gently zooms the document itself while typing and returns on Done — toggleable in the View panel (“Auto-zoom small text when typing”).",
+      "Easy escape from native Safari page zoom: when the browser itself is zoomed in, two-finger pinch is left to Safari instead of hijacking the gesture to switch document layouts.",
+      "The Edit Equation dialog and other forms on phones now use the full screen width, stay completely above the keyboard, scroll all the way to the bottom without jumping while typing, and temporarily hide the bottom formatting bar.",
+      "Wide block equations in Mobile view now scroll horizontally instead of overflowing the screen, and mobile left-alignment for justified text also covers list items and text boxes.",
+    ],
+  },
+  {
     v: "v1.01.87",
     pl: [
       "Koniec z wymuszonym przybliżaniem całej strony w Safari na telefonie: stuknięcie małego tekstu w Widoku desktopowym automatycznie przybliża sam dokument do wygodnej wielkości liter, stawia kursor w klikniętym miejscu, a po zakończeniu pisania wraca do dopasowanej szerokości strony.",
