@@ -3716,10 +3716,18 @@ const composeUi = (() => {
     range.addEventListener("lostpointercapture", release);
     range.addEventListener("input", () => {
       if (!imgCard || imgCard.el !== el) return;
-      val.textContent = `${range.value}%`;
       const im = imgCard.img;
-      im.style.width = `${(imgCard.textPx || imageTextWidth(imgCard.p)) * range.value / 100}px`; // podgląd na żywo (jak w pliku)
-      im.style.height = "auto";
+      const tp = imgCard.textPx || imageTextWidth(imgCard.p);
+      const maxH = pageTextHeightPx(im.closest("section.docx"));
+      const aspect = im.naturalWidth ? im.naturalHeight / im.naturalWidth : (im.offsetWidth ? im.offsetHeight / im.offsetWidth : 0);
+      let w = tp * range.value / 100;
+      if (maxH > 0 && aspect > 0 && w * aspect > maxH) {
+        w = maxH / aspect;
+        range.value = String(Math.max(10, Math.round(w / tp * 100)));
+      }
+      val.textContent = `${range.value}%`;
+      applyLiveImageBox(im, imgCard.p, w, aspect ? w * aspect : 0); // podgląd na żywo (jak w pliku, razem z ramką i opływaniem)
+      if (imgCard.handles) imgCard.placeHandles(im.getBoundingClientRect());
     });
     range.addEventListener("change", () => {
       if (dragging) return; // zapis przy puszczeniu
@@ -3797,9 +3805,32 @@ const composeUi = (() => {
       const r = im.getBoundingClientRect();
       const s = docZoomScale(im) || 1;
       const textPx = imgCard.textPx || imageTextWidth(imgCard.p);
-      const center = getComputedStyle(imgCard.p).textAlign === "center";
-      hdrag = { id: e.pointerId, h: h.dataset.h, x0: e.clientX, y0: e.clientY, w0: r.width / s, aspect: r.height / (r.width || 1), s, textPx, k: center ? 2 : 1,
-        targets: imageSnapTargets(im, textPx), tol: (e.pointerType === "touch" ? 12 : 6) / s, held: null, w: r.width / s };
+      const floating = isMovableImage(im);
+      const anchorEl = floating ? im.closest(".dwb-page-anchor, .dwb-anchor-abs, [data-dwb-anchor]") : null;
+      const sec = im.closest("section.docx");
+      const aspect = im.naturalWidth ? im.naturalHeight / im.naturalWidth : r.height / (r.width || 1);
+      const maxH = pageTextHeightPx(sec);
+      const maxW = maxH > 0 && aspect > 0 ? Math.min(textPx, maxH / aspect) : textPx;
+      const center = !floating && getComputedStyle(imgCard.p).textAlign === "center";
+      let x0Doc = 0, y0Doc = 0, offX = 0, offY = 0, pLeft = 0, pTop = 0;
+      if (floating && anchorEl && sec) {
+        const sr = sec.getBoundingClientRect();
+        const ar = anchorEl.getBoundingClientRect();
+        const par = anchorEl.parentElement;
+        const pr = par && par !== sec ? par.getBoundingClientRect() : sr;
+        x0Doc = (r.left - sr.left) / s;
+        y0Doc = (r.top - sr.top) / s;
+        offX = (r.left - ar.left) / s;
+        offY = (r.top - ar.top) / s;
+        pLeft = (pr.left - sr.left) / s;
+        pTop = (pr.top - sr.top) / s;
+      }
+      hdrag = {
+        id: e.pointerId, h: h.dataset.h, x0: e.clientX, y0: e.clientY,
+        w0: r.width / s, h0: r.height / s, aspect, s, textPx, maxW, k: center ? 2 : 1,
+        floating: !!(floating && anchorEl && sec), anchorEl, sec, x0Doc, y0Doc, x: x0Doc, y: y0Doc, offX, offY, pLeft, pTop,
+        targets: imageSnapTargets(im, textPx).filter((t) => t.w <= maxW + 1), tol: (e.pointerType === "touch" ? 12 : 6) / s, held: null, w: r.width / s,
+      };
       dragging = true;
       handles.classList.add("is-dragging");
     });
@@ -3810,14 +3841,22 @@ const composeUi = (() => {
       const byX = sx * (e.clientX - d.x0) * d.k / d.s;
       const byY = sy * (e.clientY - d.y0) * d.k / d.s / (d.aspect || 1);
       let w = d.w0 + (Math.abs(byY) > Math.abs(byX) ? byY : byX);
-      w = Math.max(d.textPx * 0.05, Math.min(d.textPx, w));
+      w = Math.max(d.textPx * 0.05, Math.min(d.maxW, w));
       const sn = e.altKey ? null : snapImageWidth(w, d.targets, d.tol, d.held);
       d.held = sn;
-      if (sn) w = sn.w;
+      if (sn) w = Math.min(d.maxW, sn.w);
       d.w = w;
+      const hgt = w * (d.aspect || 1);
       const im = imgCard.img;
-      im.style.width = `${w}px`;
-      im.style.height = "auto";
+      if (d.floating && d.anchorEl) {
+        d.x = d.h.includes("w") ? d.x0Doc + (d.w0 - w) : d.x0Doc;
+        d.y = d.h.includes("n") ? d.y0Doc + (d.h0 - hgt) : d.y0Doc;
+        const relX = d.anchorEl.parentElement === d.sec ? d.x : d.x - d.pLeft;
+        const relY = d.anchorEl.parentElement === d.sec ? d.y : d.y - d.pTop;
+        applyLiveImageBox(im, imgCard.p, w, hgt, relX - d.offX, relY - d.offY);
+      } else {
+        applyLiveImageBox(im, imgCard.p, w, hgt);
+      }
       const pct = Math.round(w / d.textPx * 1000) / 10;
       range.value = String(Math.round(pct));
       val.textContent = `${Math.round(pct)}%`;
@@ -3848,9 +3887,17 @@ const composeUi = (() => {
       guide.hidden = true;
       if (!imgCard || imgCard.el !== el) return;
       const pct = Math.max(5, Math.min(100, Math.round(d.w / d.textPx * 1000) / 10));
-      if (Math.abs(pct - imgCard.savedPct) < 0.05) { placeImageCard(); return; }
+      const movedCorner = d.floating && d.sec && (d.h.includes("w") || d.h.includes("n")) && (Math.abs(d.x - d.x0Doc) > 0.5 || Math.abs(d.y - d.y0Doc) > 0.5);
+      if (!movedCorner && Math.abs(pct - imgCard.savedPct) < 0.05) { placeImageCard(); return; }
       imgCard.savedPct = pct;
-      imageEdit(imgCard.index, { action: "size", widthPct: pct });
+      if (movedCorner) {
+        const sheet = typeof window.dwbSnap !== "undefined" ? window.dwbSnap.sheetAt(d.sec, d.y) : null;
+        const xPt = Math.round(d.x * 0.75 * 100) / 100;
+        const yPt = Math.round((d.y - (sheet?.top || 0)) * 0.75 * 100) / 100;
+        imageEdit(imgCard.index, { action: "size", widthPct: pct, xPt, yPt });
+      } else {
+        imageEdit(imgCard.index, { action: "size", widthPct: pct });
+      }
     };
     handles.addEventListener("pointerup", endHandle);
     handles.addEventListener("pointercancel", endHandle);
@@ -3982,9 +4029,119 @@ const composeUi = (() => {
   // ── swobodne przesuwanie obrazów pływających (window.dwbSnap) + strzałki + podpowiedź „W linii” ──
   const imgGuideLayer = typeof window.dwbSnap !== "undefined" ? window.dwbSnap.createGuideLayer() : null;
   let imgDrag = null;
+  let imgScrollRaf = 0;
   let lastInlineHintAt = -Infinity;
   let swallowImgClick = false;
   let swallowImgClickTimer = 0;
+
+  function pageTextHeightPx(sec) {
+    if (!sec) return 0;
+    const guide = sec.querySelector(":scope > .dwb-page-margin-guide");
+    if (guide) {
+      const h = parseFloat(guide.style.height) || 0;
+      const pt = parseFloat(guide.style.getPropertyValue("--dwb-guide-top")) || 0;
+      const pb = parseFloat(guide.style.getPropertyValue("--dwb-guide-bottom")) || 0;
+      if (h > pt + pb + 40) return h - pt - pb;
+    }
+    const cs = getComputedStyle(sec);
+    const pageH = parseFloat(sec.dataset?.dwbPageH) || parseFloat(cs.minHeight) || 0;
+    const pt = parseFloat(cs.paddingTop) || 0;
+    const pb = parseFloat(cs.paddingBottom) || 0;
+    return pageH > pt + pb + 40 ? pageH - pt - pb : 0;
+  }
+
+  function applyLiveImageBox(im, p, w, h, relLeft, relTop) {
+    if (!im) return;
+    im.style.width = `${Math.round(w * 100) / 100}px`;
+    im.style.height = h > 0 ? `${Math.round(h * 100) / 100}px` : "auto";
+    const anchorEl = im.closest?.(".dwb-page-anchor, .dwb-anchor-abs");
+    if (anchorEl) {
+      if (anchorEl.style.width) anchorEl.style.width = `${Math.round(w * 100) / 100}px`;
+      if (anchorEl.style.height && h > 0) anchorEl.style.height = `${Math.round(h * 100) / 100}px`;
+      if (relLeft != null) anchorEl.style.left = `${Math.round(relLeft * 100) / 100}px`;
+      if (relTop != null) anchorEl.style.top = `${Math.round(relTop * 100) / 100}px`;
+      const wraps = p?.querySelectorAll?.(":scope > .dwb-anchor-wrap");
+      if (wraps && wraps.length === 1 && h > 0) {
+        const wr = wraps[0];
+        if (!wr.classList.contains("dwb-anchor-wrap-tb")) wr.style.width = `${Math.round(w * 100) / 100}px`;
+        wr.style.height = `${Math.round(h * 100) / 100}px`;
+      }
+    }
+  }
+
+  function avoidPageGaps(sec, y, h) {
+    if (!sec || !(h > 0)) return y;
+    const bands = [...sec.querySelectorAll(":scope > .dwb-page-gap-band")];
+    if (!bands.length) return y;
+    const guide = sec.querySelector(":scope > .dwb-page-margin-guide");
+    const sheetH = guide ? (parseFloat(guide.style.height) || 0) : 0;
+    if (sheetH > 0 && h > sheetH - 4) return y;
+    for (const b of bands) {
+      const bTop = parseFloat(b.style.top) || 0;
+      const bBot = bTop + (parseFloat(b.style.height) || 22);
+      if (y < bBot && y + h > bTop) {
+        return (y + h / 2) < (bTop + bBot) / 2 ? bTop - h : bBot;
+      }
+    }
+    return y;
+  }
+
+  function stopImgAutoScroll() {
+    if (imgScrollRaf) { cancelAnimationFrame(imgScrollRaf); imgScrollRaf = 0; }
+  }
+
+  function applyImgDragPosition(d, clientX, clientY, altKey) {
+    const snap = window.dwbSnap;
+    if (!snap) return;
+    const sec = snap.sectionAt(clientY, d.curSection, docCanvasEl) || d.curSection;
+    if (sec !== d.anchorEl.parentElement) {
+      if (getComputedStyle(sec).position === "static") sec.style.position = "relative";
+      sec.appendChild(d.anchorEl);
+      d.curSection = sec;
+      d.targets = null;
+      d.lock = {};
+    }
+    const s = snap.scaleOf(sec);
+    const sr = sec.getBoundingClientRect();
+    const rawX = (clientX - sr.left) / s - d.grabX;
+    const rawY = (clientY - sr.top) / s - d.grabY;
+    const curSheetTop = snap.sheetAt(sec, rawY)?.top ?? null;
+    if (!d.targets || (d.targets.sheet?.top ?? null) !== curSheetTop) {
+      d.targets = snap.collectTargets(sec, d.anchorEl, { includeText: false, includeBases: false, yHint: rawY });
+    }
+    const { m } = d.targets;
+    const tol = (d.touch ? 12 : 6) / s;
+    const res = snap.snapMove(
+      { x: rawX, y: rawY, w: d.w0, h: d.h0 },
+      d.targets,
+      { tol, near: m.W / 3, lock: d.lock, altKey },
+    );
+    d.lock = res.lock;
+    d.x = Math.max(-d.w0 + 8, Math.min(m.W - 8, res.x));
+    const clampedY = Math.max(-d.h0 + 8, Math.min(m.H - 8, res.y));
+    d.y = altKey ? clampedY : avoidPageGaps(sec, clampedY, d.h0);
+    d.anchorEl.style.left = `${Math.round((d.x - d.offX) * 100) / 100}px`;
+    d.anchorEl.style.top = `${Math.round((d.y - d.offY) * 100) / 100}px`;
+    imgGuideLayer?.show(sec, { ...res, y: d.y, sheet: d.targets.sheet }, m);
+  }
+
+  function stepImgAutoScroll() {
+    imgScrollRaf = 0;
+    const d = imgDrag;
+    if (!d || d.inline || !d.moved || !docViewportEl) return;
+    const vr = docViewportEl.getBoundingClientRect();
+    const edge = 64;
+    let delta = 0;
+    if (d.lastY < vr.top + edge) delta = -Math.max(2, Math.round((vr.top + edge - d.lastY) / edge * 14));
+    else if (d.lastY > vr.bottom - edge) delta = Math.max(2, Math.round((d.lastY - (vr.bottom - edge)) / edge * 14));
+    if (!delta) return;
+    const prev = docViewportEl.scrollTop;
+    docViewportEl.scrollTop += delta;
+    if (docViewportEl.scrollTop !== prev) {
+      applyImgDragPosition(d, d.lastX, d.lastY, d.lastAlt);
+      imgScrollRaf = requestAnimationFrame(stepImgAutoScroll);
+    }
+  }
 
   function commitImageMove(img, anchorEl, sec, x, y, tg, origIndex) {
     const snap = window.dwbSnap;
@@ -4136,6 +4293,10 @@ const composeUi = (() => {
       try { docCanvasEl?.setPointerCapture?.(e.pointerId); } catch (_) { /* już puszczony */ }
       d.img.classList.add("img-dragging");
       d.anchorEl.classList.add("is-dragging");
+      d.origClip = d.anchorEl.style.clipPath;
+      d.origImgClip = d.img.style.clipPath;
+      d.anchorEl.style.clipPath = "";
+      d.img.style.clipPath = "";
       if (imgCard?.el) imgCard.el.style.visibility = "hidden";
       if (imgCard?.handles) imgCard.handles.style.visibility = "hidden";
       // Przenosimy tymczasowo kotwicę na section.docx, żeby współrzędne były zawsze względem strony
@@ -4146,42 +4307,21 @@ const composeUi = (() => {
       d.anchorEl.style.zIndex = "6";
     }
     e.preventDefault();
-    const snap = window.dwbSnap;
-    const sec = snap.sectionAt(e.clientY, d.curSection, docCanvasEl) || d.curSection;
-    if (sec !== d.anchorEl.parentElement) {
-      if (getComputedStyle(sec).position === "static") sec.style.position = "relative";
-      sec.appendChild(d.anchorEl);
-      d.curSection = sec;
-      d.targets = null;
-      d.lock = {};
+    d.lastX = e.clientX;
+    d.lastY = e.clientY;
+    d.lastAlt = e.altKey;
+    applyImgDragPosition(d, e.clientX, e.clientY, e.altKey);
+    if (!imgScrollRaf && docViewportEl) {
+      const vr = docViewportEl.getBoundingClientRect();
+      if (e.clientY < vr.top + 64 || e.clientY > vr.bottom - 64) imgScrollRaf = requestAnimationFrame(stepImgAutoScroll);
     }
-    const s = snap.scaleOf(sec);
-    const sr = sec.getBoundingClientRect();
-    const rawX = (e.clientX - sr.left) / s - d.grabX;
-    const rawY = (e.clientY - sr.top) / s - d.grabY;
-    const curSheetTop = snap.sheetAt(sec, rawY)?.top ?? null;
-    if (!d.targets || (d.targets.sheet?.top ?? null) !== curSheetTop) {
-      d.targets = snap.collectTargets(sec, d.anchorEl, { includeText: false, includeBases: false, yHint: rawY });
-    }
-    const { m } = d.targets;
-    const tol = (d.touch ? 12 : 6) / s;
-    const res = snap.snapMove(
-      { x: rawX, y: rawY, w: d.w0, h: d.h0 },
-      d.targets,
-      { tol, near: m.W / 3, lock: d.lock, altKey: e.altKey },
-    );
-    d.lock = res.lock;
-    d.x = Math.max(-d.w0 + 8, Math.min(m.W - 8, res.x));
-    d.y = Math.max(-d.h0 + 8, Math.min(m.H - 8, res.y));
-    d.anchorEl.style.left = `${Math.round((d.x - d.offX) * 100) / 100}px`;
-    d.anchorEl.style.top = `${Math.round((d.y - d.offY) * 100) / 100}px`;
-    imgGuideLayer?.show(sec, { ...res, sheet: d.targets.sheet }, m);
   }
 
   function onImgPointerUp(e) {
     if (!imgDrag || e.pointerId !== imgDrag.pointerId) return;
     const d = imgDrag;
     imgDrag = null;
+    stopImgAutoScroll();
     try { docCanvasEl?.releasePointerCapture?.(e.pointerId); } catch (_) { /* już zwolniony */ }
     imgGuideLayer?.clear();
     if (d.inline) return;
@@ -4196,6 +4336,8 @@ const composeUi = (() => {
         }
         d.anchorEl.style.left = d.origLeft;
         d.anchorEl.style.top = d.origTop;
+        d.anchorEl.style.clipPath = d.origClip || "";
+        d.img.style.clipPath = d.origImgClip || "";
       }
       placeImageCard();
       return;

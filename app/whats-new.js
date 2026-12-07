@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.85",
+    pl: [
+      "Lepsze skalowanie i przemieszczanie obrazów: ciągnięcie za górny lub lewy róg obrazu pływającego trzyma przeciwległy róg nieruchomo (jak w Wordzie) i od razu aktualizuje opływanie tekstu na żywo, a Cofnij przywraca rozmiar i pozycję jednym krokiem.",
+      "Pionowe zdjęcia i zrzuty ekranu z telefonu przy wstawianiu i skalowaniu mieszczą się teraz na wysokości strony zamiast rozpychać ją poza kartkę.",
+      "Przeciąganie obrazów między stronami przewija teraz widok płynnie przy krawędziach ekranu, nie zostawia obrazu w poprzek szarego pasa przerwy między stronami (klawisz Alt wyłącza przyciąganie), a obrazy „Przed tekstem / Za tekstem” przy dolnej krawędzi strony przycinają się równo do kartki jak w Wordzie.",
+    ],
+    en: [
+      "Improved image resizing and dragging: dragging the top or left corner handle of a floating image keeps the opposite corner pinned (just like Word) and updates text wrapping live, while Undo restores both size and position in a single step.",
+      "Tall portrait photos and mobile screenshots are now automatically constrained to fit the page body height on insert and resize instead of overflowing the page.",
+      "Dragging images across pages now auto-scrolls smoothly near viewport edges, avoids dropping images across the page-break gap band (hold Alt for free placement), and clips Behind/In Front of Text images cleanly at the sheet edge to match Word.",
+    ],
+  },
+  {
     v: "v1.01.84",
     pl: [
       "Dokładniejsze podświetlenie równań matematycznych po najechaniu i kliknięciu — ramka obejmuje dokładnie sam wzór zamiast rozciągać się na całą szerokość strony lub zwijać przy sztywnej interlinii.",

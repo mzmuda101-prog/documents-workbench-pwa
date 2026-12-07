@@ -2866,14 +2866,15 @@ section.docx p.dwb-exact:has(math) .docx-tab.docx-tab-laid { height: 0; vertical
 .compose-note-pad { padding: 4px 10px 8px; font-size: 12px; }
 .docx-preview-host img.img-selected { outline: 2px solid var(--accent); outline-offset: 2px; -webkit-user-drag: none; user-select: none; }
 .docx-edit-root img.img-selected.img-movable { cursor: grab; touch-action: none; }
-.docx-edit-root img.img-dragging, .docx-edit-root .is-dragging img.img-movable { cursor: grabbing !important; opacity: .85; }
+.docx-edit-root img.img-dragging, .docx-edit-root .is-dragging img.img-movable { cursor: grabbing !important; opacity: .88; box-shadow: 0 10px 26px rgba(15, 23, 42, .22); }
 .doc-canvas.edit-mode .docx-preview-host img { cursor: pointer; }
 .image-card {
   position: fixed; z-index: 8900; display: flex; align-items: center; gap: 4px; max-width: calc(100vw - 16px);
   padding: 4px 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
   box-shadow: 0 8px 24px rgba(8, 14, 28, 0.18); animation: compose-pop-in 120ms ease-out; overflow-x: auto; scrollbar-width: none;
 }
-.image-card .tb-btn { min-width: 32px; height: 32px; border-color: transparent; background: none; flex: none; }
+.image-card .tb-btn { min-width: 32px; height: 32px; border-color: transparent; background: none; flex: none; transition: transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), background-color 120ms ease; }
+.image-card .tb-btn:active { transform: scale(0.95); }
 @media (hover: hover) {
   .image-card .tb-btn:hover { background: var(--accent-light); }
 }

@@ -2086,6 +2086,23 @@ function composeTextWidthTwips(doc, near) {
   return Math.max(1440, w - num(mar, "left", 1418) - num(mar, "right", 1418));
 }
 
+function composeTextHeightTwips(doc, near) {
+  let sect = null;
+  if (near) {
+    const paras = collectParagraphElements(doc.documentElement, "all");
+    for (let i = Math.max(0, paras.indexOf(near)); i < paras.length && !sect; i++) {
+      const pPr = composeDirectChild(paras[i], "pPr");
+      sect = pPr && composeDirectChild(pPr, "sectPr");
+    }
+  }
+  if (!sect) sect = composeDirectChild(doc.getElementsByTagNameNS(W_NS, "body")[0], "sectPr");
+  const num = (el, a, d) => parseInt(el?.getAttributeNS(W_NS, a), 10) || d;
+  const pgSz = sect && composeDirectChild(sect, "pgSz");
+  const mar = sect && composeDirectChild(sect, "pgMar");
+  const h = num(pgSz, "h", 16838);
+  return Math.max(1440, h - num(mar, "top", 1418) - num(mar, "bottom", 1418));
+}
+
 function composeCellXml(widthTw) {
   return `<w:tc><w:tcPr><w:tcW w:w="${widthTw}" w:type="dxa"/></w:tcPr><w:p/></w:tc>`;
 }
@@ -2873,9 +2890,12 @@ async function applyImageInsertInZip(zip, xml, edit) {
   if (!p || !edit.bytes?.length) return { xml, count: 0 };
   const { rid, name } = await composeAddMedia(zip, edit.bytes, edit.ext, edit.mime);
   const maxCx = composeTextWidthTwips(doc, p) * COMPOSE_EMU_PER_TWIP;
+  // pionowe zdjęcia / zrzuty ekranu: mieszczą się na jednej stronie z miejscem na podpis (~88% pola treści)
+  const maxCy = Math.round(composeTextHeightTwips(doc, p) * COMPOSE_EMU_PER_TWIP * 0.88);
   let cx = Math.round((edit.width || 600) * COMPOSE_EMU_PER_PX);
   let cy = Math.round((edit.height || 400) * COMPOSE_EMU_PER_PX);
   if (cx > maxCx) { cy = Math.round(cy * maxCx / cx); cx = maxCx; }
+  if (cy > maxCy) { cx = Math.round(cx * maxCy / cy); cy = maxCy; }
   const ids = Array.from(doc.getElementsByTagNameNS(COMPOSE_NS.wp, "docPr")).map((d) => parseInt(d.getAttribute("id"), 10) || 0);
   const id = Math.max(0, ...ids) + 1;
   const runEl = doc.importNode(composeParse(composeDrawingXml({ rid, cx, cy, id, name: edit.name || name, descr: edit.descr || "" })).documentElement, true);
@@ -3058,7 +3078,36 @@ function composeWrapDrawing(doc, p, box, mode) {
   return anchor;
 }
 
-// op "image": { index, nth, count, action: "size" (widthPct) | "align" (align) | "alt" (descr) | "delete" | "wrap" (wrap) | "move" (xPt, yPt, toIndex?) }
+function composeSetAnchorPagePos(doc, box, xPt, yPt) {
+  const xEmu = Math.round(xPt * 12700);
+  const yEmu = Math.round(yPt * 12700);
+  box.setAttribute("simplePos", "0");
+  Array.from(box.childNodes).forEach((n) => {
+    if (n.nodeType !== 1) return;
+    if (n.localName === "positionH" || n.localName === "positionV" || n.localName === "pctPosHOffset" || n.localName === "pctPosVOffset") {
+      box.removeChild(n);
+    }
+  });
+  const firstEl = Array.from(box.childNodes).find((n) => n.nodeType === 1) || null;
+  let sp = Array.from(box.childNodes).find((n) => n.nodeType === 1 && n.localName === "simplePos");
+  if (!sp) {
+    sp = composeWpEl(doc, "simplePos", { x: 0, y: 0 });
+    box.insertBefore(sp, firstEl);
+  }
+  const insertOrdered = (el) => {
+    const idx = COMPOSE_ANCHOR_ORDER.indexOf(el.localName);
+    const before = Array.from(box.childNodes).find((n) => n.nodeType === 1 && COMPOSE_ANCHOR_ORDER.indexOf(n.localName) > idx) || null;
+    box.insertBefore(el, before);
+  };
+  const ph = composeWpEl(doc, "positionH", { relativeFrom: "page" });
+  ph.appendChild(composeWpEl(doc, "posOffset", null, xEmu));
+  insertOrdered(ph);
+  const pv = composeWpEl(doc, "positionV", { relativeFrom: "page" });
+  pv.appendChild(composeWpEl(doc, "posOffset", null, yEmu));
+  insertOrdered(pv);
+}
+
+// op "image": { index, nth, count, action: "size" (widthPct, xPt?, yPt?) | "align" (align) | "alt" (descr) | "delete" | "wrap" (wrap) | "move" (xPt, yPt, toIndex?) }
 // Obraz akapitu nr nth (jak w podglądzie — docImageTargets; count = ile ich tam jest; bez nth —
 // pierwszy). Dawniej zawsze pierwszy w:drawing akapitu: przy dwóch obrazach zmieniał się nie ten,
 // a pole tekstowe przed obrazem dostawało jego rozmiar / zawijanie. Także z plików z Worda.
@@ -3077,13 +3126,20 @@ function applyImageInXml(xml, edit) {
     const cy0 = parseInt(extent?.getAttribute("cy"), 10);
     if (!cx0 || !cy0) return { xml, count: 0 };
     const pct = Math.max(5, Math.min(100, Number(edit.widthPct) || 100));
-    const cx = Math.round(composeTextWidthTwips(doc, p) * COMPOSE_EMU_PER_TWIP * pct / 100);
-    const cy = Math.round(cy0 * cx / cx0);
+    let cx = Math.round(composeTextWidthTwips(doc, p) * COMPOSE_EMU_PER_TWIP * pct / 100);
+    let cy = Math.round(cy0 * cx / cx0);
+    const maxCy = composeTextHeightTwips(doc, p) * COMPOSE_EMU_PER_TWIP;
+    if (cy > maxCy) { cx = Math.round(cx * maxCy / cy); cy = maxCy; }
     extent.setAttribute("cx", String(cx));
     extent.setAttribute("cy", String(cy));
     Array.from(box.getElementsByTagNameNS(COMPOSE_NS.a, "ext")).forEach((e) => {
       if (e.parentNode?.localName === "xfrm" && e.getAttribute("cx")) { e.setAttribute("cx", String(cx)); e.setAttribute("cy", String(cy)); }
     });
+    // skalowanie z górnego/lewego rogu obrazu pływającego: przeciwległy róg zostaje nieruchomy
+    if (box.localName === "anchor" && edit.xPt != null && edit.yPt != null) {
+      const xPt = Number(edit.xPt), yPt = Number(edit.yPt);
+      if (Number.isFinite(xPt) && Number.isFinite(yPt)) composeSetAnchorPagePos(doc, box, xPt, yPt);
+    }
   } else if (edit.action === "align") {
     if (!COMPOSE_ALIGNS.includes(edit.align)) return { xml, count: 0 };
     // obraz pływający: wyrównanie w kolumnie (jak Word: Położenie → Wyrównanie względem kolumny)
@@ -3127,32 +3183,7 @@ function applyImageInXml(xml, edit) {
     if (box.localName !== "anchor") return { xml, count: 0 };
     const xPt = Number(edit.xPt), yPt = Number(edit.yPt);
     if (!Number.isFinite(xPt) || !Number.isFinite(yPt)) return { xml, count: 0 };
-    const xEmu = Math.round(xPt * 12700);
-    const yEmu = Math.round(yPt * 12700);
-    box.setAttribute("simplePos", "0");
-    Array.from(box.childNodes).forEach((n) => {
-      if (n.nodeType !== 1) return;
-      if (n.localName === "positionH" || n.localName === "positionV" || n.localName === "pctPosHOffset" || n.localName === "pctPosVOffset") {
-        box.removeChild(n);
-      }
-    });
-    const firstEl = Array.from(box.childNodes).find((n) => n.nodeType === 1) || null;
-    let sp = Array.from(box.childNodes).find((n) => n.nodeType === 1 && n.localName === "simplePos");
-    if (!sp) {
-      sp = composeWpEl(doc, "simplePos", { x: 0, y: 0 });
-      box.insertBefore(sp, firstEl);
-    }
-    const insertOrdered = (el) => {
-      const idx = COMPOSE_ANCHOR_ORDER.indexOf(el.localName);
-      const before = Array.from(box.childNodes).find((n) => n.nodeType === 1 && COMPOSE_ANCHOR_ORDER.indexOf(n.localName) > idx) || null;
-      box.insertBefore(el, before);
-    };
-    const ph = composeWpEl(doc, "positionH", { relativeFrom: "page" });
-    ph.appendChild(composeWpEl(doc, "posOffset", null, xEmu));
-    insertOrdered(ph);
-    const pv = composeWpEl(doc, "positionV", { relativeFrom: "page" });
-    pv.appendChild(composeWpEl(doc, "posOffset", null, yEmu));
-    insertOrdered(pv);
+    composeSetAnchorPagePos(doc, box, xPt, yPt);
     if (edit.toIndex != null && edit.toIndex !== edit.index && paragraphs[edit.toIndex]) {
       let run = drawing.parentNode;
       while (run && run.localName !== "r") run = run.parentNode;

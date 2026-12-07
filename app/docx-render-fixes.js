@@ -1308,6 +1308,41 @@ function relayoutAnchoredDrawings(wrapper) {
     }
   });
 
+  // Obrazy „Przed tekstem / Za tekstem” (wrapNone) w wielostronicowej sekcji: jak w prawdziwym
+  // Wordzie nie przechodzą przez przerwę na następną kartkę — przycinamy je równo do krawędzi strony.
+  wrapper.querySelectorAll("section.docx").forEach((sec) => {
+    const hasBands = !!sec.querySelector(":scope > .dwb-page-gap-band");
+    const sr = sec.getBoundingClientRect();
+    const s = window.dwbSnap.scaleOf(sec);
+    const clearClip = (node) => {
+      if (node.style.clipPath) node.style.clipPath = "";
+      const inner = node.querySelector("img, svg");
+      if (inner?.style.clipPath) inner.style.clipPath = "";
+    };
+    sec.querySelectorAll(".dwb-anchor-abs:not(.is-dragging), :scope > .dwb-page-anchor:not(.is-dragging)").forEach((el) => {
+      if (el.closest("td, header, footer")) return;
+      let d = null;
+      try { if (el.dataset.dwbAnchor) d = JSON.parse(el.dataset.dwbAnchor); } catch (_) { d = null; }
+      if (!d || d.w !== "wrapNone") { clearClip(el); return; }
+      if (!hasBands) { clearClip(el); return; }
+      const p = el.__dwbAnchorP || el.closest("p");
+      const refY = p?.isConnected ? (p.getBoundingClientRect().top - sr.top) / s : (el.getBoundingClientRect().top - sr.top) / s;
+      const sheet = window.dwbSnap.sheetAt(sec, refY);
+      if (!sheet || !(sheet.H > 0)) { clearClip(el); return; }
+      const er0 = el.getBoundingClientRect();
+      const clipTarget = er0.height > 2 ? el : el.querySelector("img, svg");
+      if (!clipTarget) return;
+      if (clipTarget !== el && el.style.clipPath) el.style.clipPath = "";
+      const er = clipTarget.getBoundingClientRect();
+      const top = (er.top - sr.top) / s;
+      const bottom = (er.bottom - sr.top) / s;
+      const clipTop = Math.max(0, sheet.top - top);
+      const clipBot = Math.max(0, bottom - (sheet.top + sheet.H));
+      const nextClip = clipTop > 0.5 || clipBot > 0.5 ? `inset(${Math.ceil(clipTop)}px 0px ${Math.ceil(clipBot)}px 0px)` : "";
+      if (clipTarget.style.clipPath !== nextClip) clipTarget.style.clipPath = nextClip;
+    });
+  });
+
   return n;
 }
 
