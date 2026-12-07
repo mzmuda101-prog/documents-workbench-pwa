@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.01.85";
+const APP_BUILD_VERSION = "v1.01.86";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -702,10 +702,14 @@ function syncDocumentShellClass() {
 function applyDocViewportHeight() {
   if (!docPanelEl) return;
   const kbOpen = document.body.classList.contains("kb-open");
-  if (!kbOpen && document.body.classList.contains("has-document") && window.scrollY) window.scrollTo(0, 0);
-  // W trybie wstążki (desktop/tablet bez klawiatury ekranowej) wysokość .doc-panel liczy CSS flex (100dvh)
-  // w tej samej klatce co zmiana wstążki — nie nadpisujemy --doc-panel-height z opóźnieniem JS.
-  if (!kbOpen && document.body.classList.contains("rb-on")) {
+  const mobile = window.matchMedia("(max-width: 768px)").matches;
+  const hasDoc = document.body.classList.contains("has-document");
+  if (!kbOpen && hasDoc && window.scrollY) window.scrollTo(0, 0);
+  // W trybie wstążki i na telefonie z otwartym dokumentem (bez klawiatury ekranowej) wysokość
+  // .doc-panel liczy CSS flex (100dvh) w tej samej klatce — usuwamy ewentualną starą wysokość z kb-open,
+  // żeby panel nigdy nie został ścięty do połowy ekranu po zamknięciu klawiatury albo zoomu Safari.
+  if (!kbOpen && (document.body.classList.contains("rb-on") || (mobile && hasDoc))) {
+    if (docPanelEl.style.getPropertyValue("--doc-panel-height")) docPanelEl.style.removeProperty("--doc-panel-height");
     if (docViewportEl && docViewportEl.scrollTop > 0) {
       const maxScroll = Math.max(0, docViewportEl.scrollHeight - docViewportEl.clientHeight);
       if (docViewportEl.scrollTop > maxScroll) docViewportEl.scrollTop = maxScroll;
@@ -714,11 +718,12 @@ function applyDocViewportHeight() {
   }
   const rect = docPanelEl.getBoundingClientRect();
   const panelTop = rect.top + (kbOpen ? 0 : (window.scrollY || 0));
-  // Klawiatura ekranowa (touch.js): liczymy do WIDOCZNEGO obszaru, nie do okna — inaczej
-  // dół dokumentu leży pod klawiaturą, a iOS przesuwa całą stronę (i pasek ucieka).
-  const viewportHeight = (kbOpen && window.visualViewport ? window.visualViewport.height : window.innerHeight)
+  // Klawiatura ekranowa (touch.js): liczymy do WIDOCZNEGO obszaru (w skali układu, bez dzielenia
+  // przez pinch-zoom Safari) — inaczej dół dokumentu leży pod klawiaturą albo ucina się w pół ekranu.
+  const vv = window.visualViewport;
+  const vvLayoutH = vv ? Math.min(window.innerHeight || Infinity, vv.height * (vv.scale || 1)) : 0;
+  const viewportHeight = (kbOpen && vvLayoutH ? vvLayoutH : window.innerHeight)
     || document.documentElement.clientHeight || 720;
-  const mobile = window.matchMedia("(max-width: 768px)").matches;
   // Pod dokumentem stoi pasek stanu — obszar dokumentu kończy się nad nim, żeby
   // całość mieściła się w oknie bez przewijania strony.
   const statusBar = document.querySelector(".status-bar");
@@ -731,7 +736,7 @@ function applyDocViewportHeight() {
   // scrollHeight by go wymusił (drugi pełny układ przy każdym Enterze/zmianie paska)
   const setPanelHeight = (v) => { if (docPanelEl.style.getPropertyValue("--doc-panel-height") !== v) docPanelEl.style.setProperty("--doc-panel-height", v); };
   setPanelHeight(`${height}px`);
-  if (!kbOpen) {
+  if (!kbOpen && !(vv && vv.scale > 1.02)) {
     // Korekta po pomiarze: wyliczenie wyżej nie zna odstępów między panelem a paskiem stanu,
     // marginesu strony ani miejsca na pasek Home (safe-area) — na telefonie strona wystawała
     // o kilkadziesiąt px i dało się ją przewinąć (pasek przewijania, ucięty pasek stanu).

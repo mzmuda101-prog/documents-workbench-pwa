@@ -1838,6 +1838,7 @@ body.tb-float .doc-viewport {
   position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 27;
   display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
   pointer-events: none; /* przerwa między wysepkami przepuszcza dotyk do dokumentu */
+  touch-action: manipulation;
 }
 .doc-island > * { pointer-events: auto; }
 .doc-island-status { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
@@ -4794,6 +4795,25 @@ body.tb-float .doc-toolbar .section-strip:not([hidden]) { padding: 8px; border-b
     overflow: hidden;
     overscroll-behavior: none;
   }
+  /* Układ pełnoekranowy CSS flex (100dvh) na telefonie (jak body.rb-on): po zamknięciu klawiatury
+     albo oddaleniu zoomu Safari panel dokumentu od razu wraca na 100% ekranu, bez zablokowanej
+     wysokości --doc-panel-height w połowie ekranu. */
+  body.has-document:not(.kb-open) .app {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  body.has-document:not(.kb-open) .app > :not(.workspace) { flex: 0 0 auto; }
+  body.has-document:not(.kb-open) .workspace {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  body.has-document:not(.kb-open) .main { flex: 1 1 auto; min-height: 0; }
+  body.has-document:not(.kb-open) .doc-panel { flex: 1 1 auto; height: auto; min-height: 0; }
+  body.has-document:not(.kb-open) .status-bar { flex: 0 0 auto; }
 }
 body.ph-no-island .doc-island { display: none !important; }
 body.ph-bar-on .doc-dismiss.is-done { display: none; } /* „Gotowe” przy pisaniu = ⌄ w rzędzie */
@@ -4805,6 +4825,7 @@ body.tb-float.ph-bar-on .doc-viewport {
   position: absolute; left: 10px; right: 10px; z-index: var(--z-phone-bar);
   border: 1px solid var(--border); border-radius: 18px; background: var(--surface);
   box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent);
+  touch-action: manipulation;
 }
 .ph-cmd.is-kb { left: 0; right: 0; border-radius: 0; border-width: 1px 0 0; }
 /* Stały X przycisków rzędu (10px left + 1px ramki + 6px padding = 17px), bez przeskoku po schowaniu klawiatury (#14) */

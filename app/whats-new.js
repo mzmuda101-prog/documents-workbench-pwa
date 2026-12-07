@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.86",
+    pl: [
+      "Naprawiony błąd na iPhonie (Safari / PWA), w którym po przybliżeniu ekranu albo zamknięciu klawiatury w polu szukania dokument i dolny pasek zostawały zablokowane w połowie ekranu z pustym pasem pod spodem — na telefonie układ korzysta teraz bezpośrednio z pełnej wysokości ekranu (CSS flex 100dvh), a przybliżenie strony nie udaje otwartej klawiatury.",
+      "Na telefonie otwarcie klawiatury w polu szukania automatycznie zamyka otwarty arkusz kart, żeby nie zasłaniał wyników, a podwójne stuknięcie w dolny pasek nie przybliża przypadkowo interfejsu.",
+    ],
+    en: [
+      "Fixed an iPhone Safari / PWA layout bug where browser zoom or dismissing the keyboard from the search bar could leave the document and bottom bar stuck at half the screen height — phone layout now fills the full viewport directly with CSS flex (100dvh), and page pinch-zoom no longer falsely triggers keyboard mode.",
+      "On phones, focusing the search box now automatically closes an open command sheet so it never stacks on top of the keyboard, and double-tapping the bottom bar no longer triggers accidental interface zoom.",
+    ],
+  },
+  {
     v: "v1.01.85",
     pl: [
       "Lepsze skalowanie i przemieszczanie obrazów: ciągnięcie za górny lub lewy róg obrazu pływającego trzyma przeciwległy róg nieruchomo (jak w Wordzie) i od razu aktualizuje opływanie tekstu na żywo, a Cofnij przywraca rozmiar i pozycję jednym krokiem.",

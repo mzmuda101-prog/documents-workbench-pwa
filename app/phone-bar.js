@@ -306,7 +306,11 @@ const dwbPhoneBar = (() => {
   const island = $("docIsland");
   if (typeof ResizeObserver === "function") { const ro = new ResizeObserver(placeSoon); if (island) ro.observe(island); ro.observe(bar); if (panel) ro.observe(panel); }
   window.visualViewport?.addEventListener("resize", placeSoon);
-  document.addEventListener("focusin", placeSoon);
+  document.addEventListener("focusin", (e) => {
+    // fokus na polu szukania przy otwartym arkuszu kart: zamknij arkusz, żeby nie nakładał się na klawiaturę
+    if (e.target === $("searchQuery") && !sheet.hidden) openSheet(false);
+    placeSoon();
+  });
   document.addEventListener("focusout", () => setTimeout(placeSoon, 0));
   narrow.addEventListener("change", placeSoon);
   readModeEl?.addEventListener("change", placeSoon);

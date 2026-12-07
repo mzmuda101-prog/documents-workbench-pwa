@@ -282,6 +282,59 @@ async function run() {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(250);
 
+  // Telefon w pionie (nagranie iPhone 2026-12-07):
+  // 1) pinch-zoom przeglądarki (vv.scale = 2, vv.height = 422) nie może udawać kb-open ani ścinać .doc-panel;
+  // 2) po cyklu klawiatury panel dokumentu i pasek telefonu wracają na 100% ekranu (nie zostają w połowie);
+  // 3) fokus na #searchQuery przy otwartym arkuszu kart zamyka arkusz.
+  await page.evaluate(() => appFrame.setReadOnly(false));
+  await page.waitForTimeout(300);
+  await tapParagraph();
+  const iosReg = await page.evaluate(() => {
+    const panel = document.querySelector(".doc-panel");
+    const cmd = document.getElementById("phCmd");
+    const origVV = window.visualViewport;
+    const listeners = [];
+    let mockVV = { height: 422, width: 195, scale: 2, offsetTop: 0, pageTop: 0, addEventListener: (t, fn) => listeners.push([t, fn]), removeEventListener: () => {} };
+    const origDesc = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    // symulacja pinch-zoom 2x przy otwartej edycji (bez klawiatury): layoutH = 422 * 2 = 844
+    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => mockVV });
+    document.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    syncDocViewportHeight(true);
+    const zoomedKb = document.body.classList.contains("kb-open");
+    const zoomedH = Math.round(panel.getBoundingClientRect().height);
+
+    // symulacja otwarcia i zamknięcia prawdziwej klawiatury (scale = 1, height = 450 -> 844)
+    mockVV = { height: 450, width: 390, scale: 1, offsetTop: 0, pageTop: 0 };
+    document.body.classList.add("kb-open");
+    syncDocViewportHeight(true);
+    const kbH = Math.round(panel.getBoundingClientRect().height);
+    mockVV = { height: 844, width: 390, scale: 1, offsetTop: 0, pageTop: 0 };
+    document.body.classList.remove("kb-open");
+    syncDocViewportHeight(true);
+    const afterH = Math.round(panel.getBoundingClientRect().height);
+    const staleVar = panel.style.getPropertyValue("--doc-panel-height");
+    const cmdBottom = cmd ? Math.round(cmd.getBoundingClientRect().bottom) : 0;
+
+    if (origDesc) Object.defineProperty(window, "visualViewport", origDesc);
+    else if (origVV) Object.defineProperty(window, "visualViewport", { configurable: true, get: () => origVV });
+    else delete window.visualViewport;
+    syncDocViewportHeight(true);
+    return { zoomedKb, zoomedH, kbH, afterH, staleVar, cmdBottom };
+  });
+  check("iPhone pion: pinch-zoom 2x (scale=2) nie włącza kb-open i nie ścina panelu dokumentu", !iosReg.zoomedKb && iosReg.zoomedH >= 700, JSON.stringify(iosReg));
+  check("iPhone pion: po zamknięciu klawiatury .doc-panel wraca na pełny ekran (>= 700 px, bez starej zmiennej --doc-panel-height)", iosReg.kbH <= 460 && iosReg.afterH >= 700 && !iosReg.staleVar && iosReg.cmdBottom >= 700, JSON.stringify(iosReg));
+
+  // Arkusz kart otwarty + fokus na #searchQuery -> arkusz się zamyka
+  await page.tap(".ph-tsw");
+  await page.waitForTimeout(250);
+  const sheetOpen = await page.evaluate(() => !document.querySelector(".ph-sheet")?.hidden);
+  await page.focus("#searchQuery");
+  await page.waitForTimeout(150);
+  const sheetAfterSearch = await page.evaluate(() => document.querySelector(".ph-sheet")?.hidden === true);
+  check("iPhone: fokus na polu szukania zamyka otwarty arkusz kart", sheetOpen && sheetAfterSearch, JSON.stringify({ sheetOpen, sheetAfterSearch }));
+  await page.evaluate(() => { document.getElementById("searchQuery")?.blur(); appFrame.setReadOnly(true); });
+  await page.waitForTimeout(200);
+
   if (errors.length) check("brak błędów strony", false, errors.slice(0, 3).join(" | "));
   await browser.close();
 

@@ -91,8 +91,14 @@
   }
   document.addEventListener("focusout", () => setTimeout(restorePageScroll, 80));
   vv?.addEventListener("resize", () => {
-    // klawiatura schowana = widoczny obszar znów prawie tak wysoki jak okno
-    if (vv.height > window.innerHeight - 40) setTimeout(restorePageScroll, 80);
+    // klawiatura schowana = widoczny obszar (w skali układu) znów prawie tak wysoki jak okno
+    const layoutH = vv.height * (vv.scale || 1);
+    if (layoutH > window.innerHeight - 40) {
+      setTimeout(() => {
+        restorePageScroll();
+        syncDocViewportHeight();
+      }, 80);
+    }
   });
 
   // ── 4) pisanie w dokumencie z otwartą klawiaturą ───────────────────────────
@@ -111,9 +117,17 @@
   function syncKeyboard() {
     if (!coarse.matches || !vv) return;
     const minDrop = window.innerHeight <= 500 ? 90 : 120;
-    const open = vv.height < window.innerHeight - minDrop && editingInDoc();
+    // vv.height maleje też przy przybliżeniu całej strony (pinch-zoom Safari, vv.scale > 1) —
+    // mnożymy przez vv.scale, żeby przybliżenie bez klawiatury nie udawało kb-open i nie ścinało
+    // dokumentu do połowy ekranu (nagranie iPhone 2026-12-07).
+    const layoutVvH = vv.height * (vv.scale || 1);
+    const open = layoutVvH < window.innerHeight - minDrop && editingInDoc();
     const was = document.body.classList.contains("kb-open");
-    if (open === was) { if (open) checkSoon(); return; }
+    if (open === was) {
+      if (open) { syncDocViewportHeight(); checkSoon(); }
+      else if (/** @type {HTMLElement | null} */ (docPanelEl)?.style.getPropertyValue("--doc-panel-height")) syncDocViewportHeight();
+      return;
+    }
     document.body.classList.toggle("kb-open", open);
     // górny pasek telefonu (phone-bar.js: ↶, tryb) zostaje przy klawiaturze — jak w makiecie v4
     if (open && document.body.classList.contains("ph-bar-on")) {
@@ -136,7 +150,10 @@
     if (document.body.classList.contains("kb-open") && ((window.scrollY || document.documentElement.scrollTop) > 0)) window.scrollTo(0, 0);
   });
   document.addEventListener("focusin", () => setTimeout(syncKeyboard, 60));
-  document.addEventListener("focusout", () => setTimeout(syncKeyboard, 120));
+  document.addEventListener("focusout", () => {
+    setTimeout(syncKeyboard, 120);
+    setTimeout(() => { syncKeyboard(); syncDocViewportHeight(); }, 350);
+  });
 
   // ── 5) „Gotowe” / „Odznacz” — to, co na klawiaturze robi Esc ─────────────────
   // Bez klawiatury zewnętrznej nie dało się zdjąć podświetlenia: akapitu z kursorem (cały
