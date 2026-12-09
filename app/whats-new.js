@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.91",
+    pl: [
+      "Oblewanie tekstu z obu boków dla obrazów „Przyległe”: obraz ustawiony na środku strony albo w ramce (np. „Spróbuj”) ma teraz tekst po lewej i po prawej stronie tak jak w Wordzie, a linijki nad górną krawędzią obrazu idą na pełną szerokość bez pustej przerwy.",
+      "Poprawione oblewanie „Góra i dół” oraz akapitów sąsiadujących z obrazem: wiersze nad obrazem w środku akapitu zostają u góry, ramki z tłem nie rozciągają się na puste pole, a obrazy wystające wyżej opływają również akapity nad swoją kotwicą — tak samo w Edycji i w Podglądzie wydruku.",
+      "Czystsza karta obrazu i Widok mobilny (telefon): karta pokazuje ikonę bieżącego trybu zawijania i podświetla aktywne wyrównanie, wyśrodkowany obraz „W linii” po przełączeniu na „Przyległe” zostaje na środku, a na telefonie szerokie obrazy stają w bloku nad tekstem i mniejsze zdjęcia „Za tekstem” nie znikają.",
+    ],
+    en: [
+      "True two-sided text wrapping for Square images: an image placed in the middle of the page or inside a callout box now wraps text on both left and right sides just like Word, and lines above the top edge of the image run full width without an empty gap.",
+      "Improved Top & Bottom wrapping and neighboring paragraphs: lines above an image placed mid-paragraph stay at the top, shaded callout boxes no longer stretch over empty space, and images extending upward wrap paragraphs above their anchor as well — consistently in Editing and Print Preview.",
+      "Cleaner image card and phone Mobile view: the card shows the active wrap icon and highlights the current alignment, centered inline images stay centered when switched to Square, and on phones wide wrapped images stack cleanly while smaller Behind-text images stay visible.",
+    ],
+  },
+  {
     v: "v1.01.90",
     pl: [
       "Dokręcona ochrona przed przybliżaniem Safari na iPhonie: działa także przy dotknięciu marginesu akapitu i po dłuższym przytrzymaniu palca (odświeżana przy podniesieniu palca).",

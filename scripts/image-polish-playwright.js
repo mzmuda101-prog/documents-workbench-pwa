@@ -124,13 +124,15 @@ async function run() {
     const sr = sec.getBoundingClientRect();
     const ir = im.getBoundingClientRect();
     const wrap = im.closest("p")?.querySelector(":scope > .dwb-anchor-wrap");
+    const hole = sec.querySelector(".dwb-wrap-hole");
     const anc = im.closest(".dwb-anchor-abs, .dwb-page-anchor");
     return {
       L: (ir.left - sr.left) / s, T: (ir.top - sr.top) / s,
       R: (ir.right - sr.left) / s, B: (ir.bottom - sr.top) / s,
       W: ir.width / s, H: ir.height / s,
       ancW: anc ? parseFloat(anc.style.width) || 0 : 0,
-      wrapW: wrap ? parseFloat(wrap.style.width) || 0 : 0,
+      wrapW: wrap ? parseFloat(wrap.style.width) || 0 : (hole ? parseFloat(hole.style.width) || 0 : 0),
+      hasHole: !!hole,
     };
   });
 
@@ -148,7 +150,8 @@ async function run() {
   await idle(page);
   const afterNW = await imgBox();
 
-  check("skalowanie pływającego obrazu za róg NW: na żywo aktualizuje ramkę i opływanie", duringNW.W < beforeNW.W - 25 && Math.abs(duringNW.ancW - duringNW.W) < 2 && Math.abs(duringNW.wrapW - duringNW.W) < 2, JSON.stringify({ beforeNW, duringNW }));
+  const liveWrapOk = duringNW.hasHole ? duringNW.wrapW > 0 && duringNW.wrapW < beforeNW.wrapW - 15 : Math.abs(duringNW.wrapW - duringNW.W) < 2;
+  check("skalowanie pływającego obrazu za róg NW: na żywo aktualizuje ramkę i opływanie", duringNW.W < beforeNW.W - 25 && Math.abs(duringNW.ancW - duringNW.W) < 2 && liveWrapOk, JSON.stringify({ beforeNW, duringNW }));
   check("po puszczeniu rogu NW: obraz zmniejszony, a prawy dolny róg (R, B) zostaje nieruchomy", afterNW.W < beforeNW.W - 25 && Math.abs(afterNW.R - beforeNW.R) < 4 && Math.abs(afterNW.B - beforeNW.B) < 4, JSON.stringify({ beforeNW, afterNW }));
 
   // Cofnij przywraca rozmiar i pozycję jednym krokiem

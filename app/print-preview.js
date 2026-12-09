@@ -101,6 +101,10 @@ const dwbPrint = (() => {
     el.style.left = `${box.left}px`;
     el.style.width = `${box.width}px`;
     el.style.margin = "0";
+    if (el.dataset?.dwbWrapMt != null) {
+      delete el.dataset.dwbWrapMt;
+      el.style.removeProperty("--dwb-wrap-mt");
+    }
   }
 
   // Kartki ze zrenderowanego, niewidocznego dokumentu (host) i podziału na strony (sections).
@@ -217,23 +221,11 @@ const dwbPrint = (() => {
         el.style.display = "none";
         boxes.push({ el: clone, box: flow || el.__dwbPageY == null ? box : { ...box, top: el.__dwbPageY }, flow, page, art: true });
       });
-      // rezerwacje oblewania (Przyległe): w zwykłym układzie float z akapitu 1 opływa też kolejne
-      // akapity pod spodem; po placeAbs (position:absolute = nowy BFC) kolejne akapity tracą float
-      // sąsiada, więc zapamiętujemy geometrię rezerwacji, żeby przenieść jej wycinek do nakładających się <p>.
-      const wrapFloats = [...sec.querySelectorAll(":scope > article > p > .dwb-anchor-wrap:not(.dwb-anchor-wrap-tb)")].map((ph) => {
-        const pcs = getComputedStyle(ph);
-        const side = pcs.float;
-        if (side !== "left" && side !== "right") return null;
-        return {
-          owner: ph.parentElement,
-          side,
-          box: rel(ph, base),
-          ml: parseFloat(pcs.marginLeft) || 0,
-          mr: parseFloat(pcs.marginRight) || 0,
-        };
-      }).filter(Boolean);
+      // Oblewanie (Przyległe jedno-/dwustronne i Góra/dół) jest już policzone per-akapit przez
+      // layoutSectionWraps (każdy nachodzący <p> ma własne .dwb-anchor-wrap / .dwb-wrap-hole),
+      // więc po placeAbs akapity na kartkach zachowują ten sam układ bez przenoszenia cudzych floatów.
       plan.push({
-        S, sec, secH, blocks, heads, footOl, boxes, wrapFloats,
+        S, sec, secH, blocks, heads, footOl, boxes,
         headerV, footerV,
         ols: [...sec.querySelectorAll(":scope > ol")],
         starts,
@@ -285,26 +277,6 @@ const dwbPrint = (() => {
           let el;
           if (!moved.has(b.el)) { el = b.el; moved.add(b.el); } else { el = b.el.cloneNode(true); el.classList.add("pp-dup"); }
           placeAbs(el, b.box);
-          if (el.tagName === "P" && P.wrapFloats.length) {
-            el.querySelectorAll(":scope > .pp-wrap-cont").forEach((x) => x.remove());
-            const extra = [];
-            P.wrapFloats.forEach((wf) => {
-              if (wf.owner === b.el) return;
-              if (b.box.top >= wf.box.bottom - 1 || b.box.bottom <= wf.box.top + 1) return;
-              const needW = wf.side === "right"
-                ? b.box.right - (wf.box.left - wf.ml)
-                : (wf.box.right + wf.mr) - b.box.left;
-              const h = Math.min(b.box.bottom, wf.box.bottom) - Math.max(b.box.top, wf.box.top);
-              if (needW <= 1 || h <= 1) return;
-              const mt = Math.max(0, wf.box.top - b.box.top);
-              const ph = document.createElement("span");
-              ph.className = "dwb-anchor-wrap pp-wrap-cont";
-              ph.setAttribute("aria-hidden", "true");
-              ph.style.cssText = `float:${wf.side};display:block;width:${Math.round(needW * 100) / 100}px;height:${Math.round(h * 100) / 100}px;margin-top:${Math.round(mt * 100) / 100}px;pointer-events:none;`;
-              extra.push(ph);
-            });
-            if (extra.length) el.prepend(...extra);
-          }
           (b.holder === "article" ? art : olClones[b.holder]).appendChild(el);
           if (b.box.left < zone || b.box.right > S.pageW - zone) near = true;
         });
@@ -591,6 +563,7 @@ const dwbPrint = (() => {
       await frame();
       const host = src.querySelector(".docx-preview-host");
       if (!host) throw new Error("render");
+      if (typeof relayoutSectionWrapsInHost === "function") relayoutSectionWrapsInHost(host);
       if (typeof dwbNotes !== "undefined") await dwbNotes.numberRender(host, bytes); // numery przypisów jak w Edycji
       if (typeof paintFormGlyphsForPrint === "function") await paintFormGlyphsForPrint(host, bytes); // ☐ starych pól wyboru
       // Przypisy dolne stoją na dole swoich stron (page-breaks.js: pageNotes) — ich lista na końcu
@@ -609,7 +582,27 @@ const dwbPrint = (() => {
       });
       if (typeof wordJustifyBreaks === "function") wordJustifyBreaks(host); // słowo wciągane ściskaniem — granica Worda
       if (typeof relaxJustifyLastLines === "function") relaxJustifyLastLines(host); // ostatnia linijka wyjustowanego — zwykłe spacje (Word)
-      const sections = await dwbPageBreaks.paginate(host, { includeNotes: true, splitRows: true });
+      let sections = await dwbPageBreaks.paginate(host, { includeNotes: true, splitRows: true });
+      // W wielostronicowej sekcji obrazy zakotwiczone do strony (vr="page") z oblewaniem muszą znać
+      // rzeczywisty początek swojej kartki (ws − contentTop), żeby opływanie i wyciągnięty obraz stały w tym samym miejscu.
+      let rewrapPrint = false;
+      if (typeof layoutSectionWraps === "function") {
+        sections.forEach((S) => {
+          if (!S.cuts.length) return;
+          if (!S.sec.querySelector(".dwb-anchor-abs[data-dwb-anchor]")) return;
+          const starts = [S.contentTop, ...S.cuts.map((c) => c.top)];
+          layoutSectionWraps(S.sec, {
+            preserveSelection: false,
+            sheetForY: (y) => {
+              let page = 0;
+              starts.forEach((st, j) => { if (st <= y + 1) page = j; });
+              return { top: starts[page] - S.contentTop, H: S.pageH, pt: S.padT, pb: S.padB };
+            },
+          });
+          rewrapPrint = true;
+        });
+        if (rewrapPrint) sections = await dwbPageBreaks.paginate(host, { includeNotes: true, splitRows: true });
+      }
       // strony parzyste z własnym nagłówkiem/stopką tylko z tym ustawieniem pliku (jak Word)
       let evenOdd = false;
       try { evenOdd = /<w:evenAndOddHeaders(?![^>]*w:val="(0|false|off)")/.test(await (await loadDocxZipCached(bytes)).file("word/settings.xml")?.async("string") || ""); } catch (_) { /* bez ustawień */ }

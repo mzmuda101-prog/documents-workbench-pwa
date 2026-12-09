@@ -3035,7 +3035,7 @@ function composeWpEl(doc, name, attrs, text) {
 function composeAnchorPositionH(doc, anchor, align) {
   const old = Array.from(anchor.childNodes).find((n) => n.nodeType === 1 && n.localName === "positionH");
   const ph = composeWpEl(doc, "positionH", { relativeFrom: "column" });
-  if (align === "center" || align === "right") ph.appendChild(composeWpEl(doc, "align", null, align));
+  if (align === "left" || align === "center" || align === "right") ph.appendChild(composeWpEl(doc, "align", null, align));
   else ph.appendChild(composeWpEl(doc, "posOffset", null, 0));
   if (old) anchor.replaceChild(ph, old);
   else anchor.insertBefore(ph, Array.from(anchor.childNodes).find((n) => n.nodeType === 1 && COMPOSE_ANCHOR_ORDER.indexOf(n.localName) > 1) || null);
@@ -3055,11 +3055,9 @@ function composeWrapDrawing(doc, p, box, mode) {
     const zs = Array.from(doc.getElementsByTagNameNS(COMPOSE_NS.wp, "anchor")).map((a) => parseInt(a.getAttribute("relativeHeight"), 10) || 0);
     anchor = composeWpEl(doc, "anchor", { distT: 0, distB: 0, distL: 114300, distR: 114300, simplePos: 0, relativeHeight: Math.max(251659264, ...zs) + 1, behindDoc: 0, locked: 0, layoutInCell: 1, allowOverlap: 1 });
     anchor.appendChild(composeWpEl(doc, "simplePos", { x: 0, y: 0 }));
-    // obraz zostaje tam, gdzie stał: wyrównanie akapitu → wyrównanie w kolumnie. Wyjątek: przyległe
-    // z obrazem na środku — Word puściłby tekst z obu stron, czego podgląd (float) nie narysuje;
-    // obraz idzie do lewej krawędzi kolumny, tekst opływa go z prawej (podgląd = plik = Word)
+    // obraz zostaje tam, gdzie stał: wyrównanie akapitu → wyrównanie w kolumnie (także wyśrodkowany w Przyległe, jak Word)
     const jc = composeDirectChild(composeDirectChild(p, "pPr") || p, "jc")?.getAttributeNS(W_NS, "val");
-    const h = jc === "right" || jc === "end" ? "right" : jc === "center" && mode !== "square" ? "center" : "left";
+    const h = jc === "right" || jc === "end" ? "right" : jc === "center" ? "center" : "left";
     composeAnchorPositionH(doc, anchor, h);
     const pv = composeWpEl(doc, "positionV", { relativeFrom: "paragraph" });
     pv.appendChild(composeWpEl(doc, "posOffset", null, 0));
@@ -3070,6 +3068,14 @@ function composeWrapDrawing(doc, p, box, mode) {
       if (x) anchor.appendChild(x);
     });
     box.parentNode.replaceChild(anchor, box);
+  } else if (mode === "square") {
+    // kotwica z PDF / wrapNone miała distL=0, distR=0 — przy Przyległe dajemy domyślny odstęp Worda (0,32 cm)
+    const dl = parseInt(anchor.getAttribute("distL") || "0", 10) || 0;
+    const dr = parseInt(anchor.getAttribute("distR") || "0", 10) || 0;
+    if (dl === 0 && dr === 0) {
+      anchor.setAttribute("distL", "114300");
+      anchor.setAttribute("distR", "114300");
+    }
   }
   Array.from(anchor.childNodes).filter((n) => n.nodeType === 1 && /^wrap/.test(n.localName)).forEach((n) => anchor.removeChild(n));
   const wrap = mode === "square" ? composeWpEl(doc, "wrapSquare", { wrapText: "bothSides" }) : mode === "topBottom" ? composeWpEl(doc, "wrapTopAndBottom") : composeWpEl(doc, "wrapNone");

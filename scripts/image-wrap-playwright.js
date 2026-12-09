@@ -76,7 +76,7 @@ const idle = (page) => page.waitForFunction(() => document.getElementById("loadi
   await pick("square");
   let a = await anchor(), pv = await preview();
   check("Przyległe: wp:anchor, wrapSquare, kolumna / akapit, kolejność elementów jak w schemacie", a.kind === "anchor" && a.wrap === "wrapSquare" && a.behind === "0" && a.h === "column" && a.v === "paragraph" && /^anchor,simplePos,positionH,(posOffset|align),positionV,posOffset,extent,effectExtent,wrapSquare,docPr/.test(a.order), JSON.stringify(a));
-  check("…podgląd: obraz pływający z oblewaniem", pv?.w === "wrapSquare" && !!(await page.evaluate(() => document.querySelector(".dwb-anchor-wrap"))), JSON.stringify(pv));
+  check("…podgląd: obraz pływający z oblewaniem", pv?.w === "wrapSquare" && !!(await page.evaluate(() => document.querySelector(".dwb-anchor-wrap, .dwb-wrap-hole"))), JSON.stringify(pv));
   await pick("behind");
   a = await anchor(); pv = await preview();
   check("Za tekstem: wrapNone + behindDoc 1, w podglądzie pod tekstem", a.wrap === "wrapNone" && a.behind === "1" && pv?.b === 1, JSON.stringify({ a, pv }));

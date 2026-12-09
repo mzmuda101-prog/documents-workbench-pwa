@@ -242,7 +242,7 @@ function modelDomRange(el, at) {
       pos += 1;
       continue;
     }
-    if (n.parentElement?.closest('[data-cm-kind="math"]')) continue;
+    if (n.parentElement?.closest('[data-cm-kind="math"], .dwb-anchor-abs, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-slot')) continue;
     const len = n.data.length;
     if (at <= pos + len) { const r = document.createRange(); r.setStart(n, at - pos); r.collapse(true); return r; }
     pos += len;
@@ -410,7 +410,7 @@ function stampRevisionWraps(xp, el) {
     // tekst wysp (numer przypisu, symbol) nie jest tekstem fragmentów — w pliku ma zero znaków w w:t
     // „\uFEFF” — miejsce na kursor za odnośnikiem przypisu (doc-notes.js), nie treść
     if (n.nodeType === 3) {
-      if (n.parentElement?.closest(".docx-tab, [data-cm]") || /^\uFEFF*$/.test(n.data)) continue;
+      if (n.parentElement?.closest(".docx-tab, [data-cm], .dwb-anchor-abs, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-slot") || /^\uFEFF*$/.test(n.data)) continue;
       if (n.data.includes("\uFEFF")) return false;
       nodes.push(n);
     }
@@ -768,11 +768,80 @@ function replaceWordFromInput(e, p) {
   p.dispatchEvent(new Event("input", { bubbles: true })); // jak po zwykłym pisaniu (granice stron, szkic)
 }
 
+// Sąsiedni niewidoczny dystans oblewania (.dwb-wrap-hole / .dwb-anchor-wrap) przy zwiniętym kursorze.
+function adjacentWrapGap(p, range, dir) {
+  if (!p || !range || !range.collapsed) return null;
+  let node = range.startContainer;
+  let off = range.startOffset;
+  while (node && node !== p) {
+    if (node.nodeType === 3) {
+      if (dir < 0 && off > 0) return null;
+      if (dir > 0 && off < node.data.length) return null;
+      const sib = dir < 0 ? node.previousSibling : node.nextSibling;
+      if (sib) {
+        if (sib.nodeType === 1 && sib.matches?.(".dwb-wrap-hole, .dwb-anchor-wrap")) return sib;
+        return null;
+      }
+      const par = node.parentNode;
+      off = Array.prototype.indexOf.call(par.childNodes, node) + (dir > 0 ? 1 : 0);
+      node = par;
+      continue;
+    }
+    const idx = dir < 0 ? off - 1 : off;
+    if (idx >= 0 && idx < node.childNodes.length) {
+      const sib = node.childNodes[idx];
+      if (sib.nodeType === 1 && sib.matches?.(".dwb-wrap-hole, .dwb-anchor-wrap")) return sib;
+      return null;
+    }
+    const par = node.parentNode;
+    if (!par || par === p.parentNode) return null;
+    off = Array.prototype.indexOf.call(par.childNodes, node) + (dir > 0 ? 1 : 0);
+    node = par;
+  }
+  if (node === p) {
+    const idx = dir < 0 ? off - 1 : off;
+    const sib = idx >= 0 && idx < p.childNodes.length ? p.childNodes[idx] : null;
+    if (sib?.nodeType === 1 && sib.matches?.(".dwb-wrap-hole, .dwb-anchor-wrap")) return sib;
+  }
+  return null;
+}
+
+function unwrapParaWrapKeepingCaret(p) {
+  if (!p || typeof clearParagraphWrap !== "function" || !p.querySelector(".dwb-wrap-hole")) return;
+  const sel = window.getSelection?.();
+  const off = sel?.rangeCount && sel.isCollapsed && typeof paraCaretOffset === "function"
+    ? paraCaretOffset(p, sel.anchorNode, sel.anchorOffset)
+    : null;
+  clearParagraphWrap(p);
+  if (off != null && typeof locateParaCaret === "function") {
+    const pt = locateParaCaret(p, off);
+    const r = document.createRange();
+    r.setStart(pt.node, pt.offset);
+    r.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(r);
+  }
+  const sec = p.closest("section.docx");
+  if (sec && typeof layoutSectionWraps === "function") {
+    requestAnimationFrame(() => {
+      if (sec.isConnected && !window.__dwbImeComposing) layoutSectionWraps(sec);
+    });
+  }
+}
+
 function onParagraphBeforeInput(e) {
   if (readOnlyMode || e.defaultPrevented) return; // już obsłużone (np. pisanie na krawędzi linku — compose-ui.js)
   // zaznaczenie przez kilka akapitów, Backspace na granicy akapitów itp. (doc-selection.js)
   if (typeof dwbSel !== "undefined" && dwbSel.beforeInput(e)) return;
   if (e.isComposing) return;
+  if (e.inputType === "deleteContentBackward" || e.inputType === "deleteContentForward") {
+    const pDel = docCaretParagraph(e.target);
+    const selDel = window.getSelection?.();
+    if (pDel && selDel?.rangeCount && selDel.isCollapsed && adjacentWrapGap(pDel, selDel.getRangeAt(0), e.inputType === "deleteContentBackward" ? -1 : 1)) {
+      unwrapParaWrapKeepingCaret(pDel);
+    }
+    return;
+  }
   if (e.inputType !== "insertText" && e.inputType !== "insertReplacementText") return;
   const p = docCaretParagraph(e.target);
   if (!p) return;
@@ -1207,7 +1276,8 @@ function insertInternalCommentFragment(html, opts = {}) {
   if (!sel?.rangeCount) return false;
   const template = document.createElement("template");
   template.innerHTML = html;
-  template.content.querySelectorAll("br[data-dwb-ph], .dwb-page-break, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-anchor-slot").forEach((x) => x.remove());
+  template.content.querySelectorAll("br[data-dwb-ph], .dwb-page-break, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-anchor-slot, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-abs").forEach((x) => x.remove());
+  template.content.querySelectorAll("[data-dwb-wrap-split]").forEach((x) => x.removeAttribute("data-dwb-wrap-split"));
   template.content.querySelectorAll("[id]").forEach((x) => x.removeAttribute("id"));
   const marks = [...template.content.querySelectorAll("[data-cm]")];
   // XML znacznika z fragmentu (doc-selection.js fragmentHtml); stary klucz tylko awaryjnie
@@ -3105,17 +3175,43 @@ async function onDocCanvasKeydown(e) {
   const paraIndex = resolveParaIndex(p);
   if (paraIndex < 0) return;
 
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      const sel = window.getSelection?.();
+      if (sel?.rangeCount && sel.isCollapsed && p.querySelector(".dwb-wrap-hole")) {
+        const dir = e.key === "ArrowLeft" ? -1 : 1;
+        const hole = adjacentWrapGap(p, sel.getRangeAt(0), dir);
+        if (hole?.classList?.contains("dwb-wrap-hole")) {
+          const r = document.createRange();
+          if (dir > 0) r.setStartAfter(hole); else r.setStartBefore(hole);
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+        }
+      }
+    }
+    return;
+  }
+
   if (e.key === "Enter") {
+    unwrapParaWrapKeepingCaret(p);
     await handleInlineEnter(p, paraIndex, e);
     return;
   }
   if (e.key === "Backspace") {
+    const sel = window.getSelection?.();
+    if (sel?.rangeCount && sel.isCollapsed && adjacentWrapGap(p, sel.getRangeAt(0), -1)) {
+      unwrapParaWrapKeepingCaret(p);
+    }
     await handleInlineBackspace(p, paraIndex, e);
     return;
   }
   if (e.key === "Delete") {
     const sel = window.getSelection();
-    if (sel?.rangeCount && sel.isCollapsed) removeIslandAfterCaret(p, sel, e);
+    if (sel?.rangeCount && sel.isCollapsed) {
+      if (adjacentWrapGap(p, sel.getRangeAt(0), 1)) unwrapParaWrapKeepingCaret(p);
+      removeIslandAfterCaret(p, sel, e);
+    }
     return;
   }
   if (e.key === "Tab") {
@@ -3167,6 +3263,14 @@ function bindInlineEditKeyboard() {
   docCanvasEl.addEventListener("input", (e) => { if (docCaretParagraph(e.target) || e.target?.classList?.contains("docx-edit-root")) onInlineParagraphInput(); });
   docCanvasEl.addEventListener("beforeinput", onParagraphBeforeInput);
   docCanvasEl.addEventListener("input", dropBrowserTrailingBr);
+  docCanvasEl.addEventListener("compositionstart", () => { window.__dwbImeComposing = true; });
+  docCanvasEl.addEventListener("compositionend", (e) => {
+    window.__dwbImeComposing = false;
+    const sec = (e.target?.nodeType === 1 ? e.target : e.target?.parentElement)?.closest?.("section.docx");
+    if (sec && typeof layoutSectionWraps === "function" && !docCanvasEl.classList.contains("doc-reflow-mode")) {
+      requestAnimationFrame(() => { if (sec.isConnected) layoutSectionWraps(sec); });
+    }
+  });
   docCanvasEl.addEventListener("pointerover", onHangingProbe, { passive: true });
   docCanvasEl.addEventListener("focusin", onHangingProbe);
 }

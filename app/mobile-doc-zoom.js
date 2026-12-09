@@ -448,23 +448,76 @@ function applyMobileReflowLayout(host) {
     const ml = parseFloat(cs.marginLeft) || 0;
     if (ti < 0 && ml + ti < 0) p.style.textIndent = `${-ml}px`;
   });
-  // Obrazy przypięte do strony (warstwa grafiki, tło skanu z PDF): w tekście zawiniętym do
-  // ekranu nie mają już „swojego” miejsca. Na stronie z tekstem — tło/ozdobniki chowamy; na
-  // stronie bez tekstu (sam skan) — zwykły obraz na szerokość ekranu.
+  // Obrazy pływające w Widoku mobilnym (390 px):
+  // - pełnostronicowe tła „Za tekstem” (np. skan z PDF ≥ 80% kartki) na stronie z tekstem chowamy;
+  // - mniejsze obrazy „Za tekstem” i „Przed tekstem” idą w biegu tekstu bez sztucznego rozciągania na 100%;
+  // - szerokie obrazy „Przyległe” (> 45% ekranu) albo wyśrodkowane / przeciągnięte stają w bloku nad tekstem,
+  //   żeby nie dusić tekstu w wąskim pasku na telefonie; małe przy krawędzi opływają obok.
+  const pxLen = (v) => {
+    const m = /^(-?[\d.]+)(pt|px|cm|in)$/.exec(String(v || "").trim());
+    if (!m) return 0;
+    const n = parseFloat(m[1]);
+    return m[2] === "pt" ? n * 96 / 72 : m[2] === "cm" ? n * 96 / 2.54 : m[2] === "in" ? n * 96 : n;
+  };
   host.querySelectorAll("section.docx").forEach((sec) => {
-    const anchors = sec.querySelectorAll(":scope > .dwb-page-anchor");
-    if (!anchors.length) return;
+    const csSec = getComputedStyle(sec);
+    const secContentW = Math.max(180, sec.clientWidth - (parseFloat(csSec.paddingLeft) || 0) - (parseFloat(csSec.paddingRight) || 0));
+    const pageW = pxLen(sec.style.width) || 794;
+    const pageH = pxLen(sec.style.minHeight) || 1122;
     const hasText = (sec.textContent || "").replace(/\s+/g, "").length > 40;
-    anchors.forEach((a) => {
-      if (hasText && a.style.zIndex === "-1") a.style.display = "none";
-      else {
+    sec.querySelectorAll(":scope > .dwb-page-anchor").forEach((a) => {
+      const img = a.querySelector("img");
+      const iw = pxLen(img?.style.width) || pxLen(a.style.width) || img?.naturalWidth || 0;
+      const ih = pxLen(img?.style.height) || pxLen(a.style.height) || img?.naturalHeight || 0;
+      const fullBg = iw >= pageW * 0.8 && ih >= pageH * 0.8;
+      if (hasText && a.style.zIndex === "-1" && fullBg) {
+        a.style.display = "none";
+      } else {
         a.style.position = "static";
-        a.style.width = "100%";
+        a.style.zIndex = "auto";
         a.style.height = "auto";
-        a.querySelectorAll("img").forEach((img) => {
-          img.style.width = "100%";
-          img.style.height = "auto";
-        });
+        a.style.margin = hasText ? "6px 0 8px" : "0";
+        if (!hasText) {
+          a.style.width = "100%";
+          a.querySelectorAll("img").forEach((im) => { im.style.width = "100%"; im.style.height = "auto"; });
+        } else {
+          a.style.width = "auto";
+          a.style.maxWidth = "100%";
+          a.querySelectorAll("img").forEach((im) => { im.style.maxWidth = "100%"; im.style.height = "auto"; });
+        }
+      }
+    });
+    sec.querySelectorAll("[data-dwb-anchor]").forEach((el) => {
+      if (el.closest("td, th, header, footer") || el.classList.contains("dwb-page-anchor")) return;
+      let d = null;
+      try { d = JSON.parse(el.dataset.dwbAnchor); } catch (_) { return; }
+      if (!d) return;
+      const img = el.querySelector("img, svg");
+      const iw = pxLen(img?.style.width) || pxLen(el.style.width) || img?.offsetWidth || 0;
+      if (d.w === "wrapTopAndBottom") {
+        el.style.position = "static";
+        el.style.float = "none";
+        el.style.display = "block";
+        el.style.width = "auto";
+        el.style.height = "auto";
+        el.style.margin = "6px 0";
+      } else if (/^wrap(Square|Tight|Through)$/.test(d.w)) {
+        const canFloat = (d.ha === "left" || d.ha === "right") && iw > 0 && iw <= secContentW * 0.45;
+        el.style.position = "static";
+        el.style.height = "auto";
+        if (canFloat) {
+          el.style.float = d.ha;
+          el.style.display = "block";
+          el.style.width = `${Math.round(iw)}px`;
+          el.style.maxWidth = "45%";
+          el.style.margin = d.ha === "left" ? "2px 10px 6px 0" : "2px 0 6px 10px";
+        } else {
+          el.style.float = "none";
+          el.style.display = "block";
+          el.style.width = "auto";
+          el.style.maxWidth = "100%";
+          el.style.margin = "6px 0";
+        }
       }
     });
   });

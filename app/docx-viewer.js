@@ -150,13 +150,13 @@ async function renderDocxPreview(bytes, container, opts = {}) {
   addFallbackSymbolLines(wrapper); // ✓ ✗ ＋ — linijka w wysokości kroju zastępczego Worda (po zerowaniu spacji)
   hangTrailingSpaces(wrapper); // spacje na końcu akapitu do prawej/środka za marginesem (Word)
   if (!mobileReflow) {
-    applyScreenLastLines(wrapper); // ostatnia linijka wyjustowanego: zwykłe spacje (Word), bez zmian w DOM
     applyMergedCellFirstLine(wrapper); // scalenie w pionie: 1. wiersz ≥ pierwsza linijka (Word)
     addCellMarginsToRowMinimum(wrapper); // marginesy komórek ponad minimum wysokości wiersza (Word)
     addTableBorderHeights(wrapper); // linie tabeli ponad wysokość wiersza (Word)
     applyLegacyTableIndent(wrapper, await docxCompatMode(bytes)); // wcięcie tabeli do tekstu komórki w starszym trybie zgodności (Word)
     applySectionStartSpacing(wrapper); // odstęp „przed” na początku sekcji minus „po” z poprzedniej strony (Word)
     positionAnchoredDrawings(wrapper); // logotypy / zdjęcia z oblewaniem — miejsce jak w Wordzie (po układzie akapitów)
+    applyScreenLastLines(wrapper); // ostatnia linijka wyjustowanego: zwykłe spacje (Word), już po oblewaniu obrazów
   }
   if (mobileReflow) markReflowBlankTabs(wrapper); // linie do wpisywania widoczne też na telefonie
   if (!mobileReflow) {
@@ -164,7 +164,14 @@ async function renderDocxPreview(bytes, container, opts = {}) {
     // Czcionki osadzone w pliku (np. z PDF) docx-preview wczytuje z opóźnieniem — po ich
     // dojściu szerokości tekstu się zmieniają: liczymy tabulatory jeszcze raz.
     if (document.fonts) {
-      const again = () => { if (wrapper.isConnected) { applyJustifySpaceCompression(wrapper); layoutTabStops(wrapper); hangTrailingSpaces(wrapper); applyScreenLastLines(wrapper); } };
+      const again = () => {
+        if (!wrapper.isConnected) return;
+        applyJustifySpaceCompression(wrapper);
+        if (typeof relayoutSectionWrapsInHost === "function") relayoutSectionWrapsInHost(wrapper);
+        layoutTabStops(wrapper);
+        hangTrailingSpaces(wrapper);
+        applyScreenLastLines(wrapper);
+      };
       document.fonts.ready.then(again).catch(() => {});
       let t = 0;
       const onDone = () => { clearTimeout(t); t = setTimeout(again, 60); };

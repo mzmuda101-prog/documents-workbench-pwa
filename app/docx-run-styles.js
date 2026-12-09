@@ -193,6 +193,9 @@ function extractRunsFromPreviewParagraph(pEl) {
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
+    // pomocnicze elementy oblewania i kotwic pływających (docx-render-fixes.js) nie są treścią akapitu
+    if (node.classList?.contains("dwb-anchor-wrap") || node.classList?.contains("dwb-wrap-hole")
+      || node.classList?.contains("dwb-anchor-abs") || node.classList?.contains("dwb-anchor-slot")) return;
     // śledzona wstawka (docx-inline-edit.js stampRevisionWraps): tekst w niej = fragment w w:ins
     if (node.dataset?.dwbRev) inherited = { ...inherited, rev: node.dataset.dwbRev };
     // tabulator z pliku: docx-preview rysuje <span class="docx-tab">&emsp;</span>. Dawniej szedł do

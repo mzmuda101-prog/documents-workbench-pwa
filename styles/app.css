@@ -1176,6 +1176,8 @@ html.dwb-reflow-text .doc-zoom-shell { min-width: 0; }
   position: static !important; width: auto !important; height: auto !important; margin: 2px 0 6px !important;
 }
 .doc-canvas.doc-reflow-mode .docx [data-dwb-anchor*='"w":"wrapNone"'] img { position: static !important; display: block; }
+.doc-canvas.doc-reflow-mode .dwb-anchor-wrap,
+.doc-canvas.doc-reflow-mode .dwb-wrap-hole { display: none !important; }
 /* linia kropek do wypełnienia: jedna linijka na szerokość ekranu — opcja w panelu Widok
    (applyMobileReflowLayout + syncReflowOptions); domyślnie łamana jak w Wordzie na iPhonie */
 html.dwb-reflow-fill-one .doc-canvas.doc-reflow-mode.read-only .docx p.dwb-fill-line { white-space: nowrap; overflow: hidden; }
@@ -2547,6 +2549,32 @@ section.docx > article:first-of-type > p:first-child[style*="--dwb-sect-mt"] { m
 .dwb-page-anchor img { max-width: none; }
 .docx-edit-root .dwb-page-anchor img { pointer-events: auto; }
 .docx-edit-root .img-anchor-selected { z-index: 6 !important; }
+section.docx p[data-dwb-wrap-mt] { margin-top: var(--dwb-wrap-mt) !important; }
+.dwb-anchor-wrap {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.dwb-wrap-hole {
+  display: inline-block;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  vertical-align: baseline;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background: transparent !important;
+  text-decoration: none !important;
+}
+.dwb-wrap-hole-skip {
+  vertical-align: top;
+}
 
 /* Tabulatory rozłożone wg pozycji (docx-render-fixes.js → layoutTabStops): wypełnienie kropkami
    na linii bazowej jak w Wordzie, kreska/podkreślnik jako linia. */
@@ -2918,6 +2946,7 @@ section.docx p.dwb-exact:has(math) .docx-tab.docx-tab-laid { height: 0; vertical
   box-shadow: 0 8px 24px rgba(8, 14, 28, 0.18); animation: compose-pop-in 120ms ease-out; overflow-x: auto; scrollbar-width: none;
 }
 .image-card .tb-btn { min-width: 32px; height: 32px; border-color: transparent; background: none; flex: none; transition: transform 120ms var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)), background-color 120ms ease; }
+.image-card .tb-btn.active { background: var(--accent-light); color: var(--accent); border-color: var(--accent-border); }
 .image-card .tb-btn:active { transform: scale(0.95); }
 @media (hover: hover) {
   .image-card .tb-btn:hover { background: var(--accent-light); }

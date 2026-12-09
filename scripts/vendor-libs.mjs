@@ -253,10 +253,10 @@ function patchBundle() {
   src = src.replace(reAnchorAlign, (_, KT, PT, KT2, YT) => `${KT}&&(${PT}.align=${KT2}.textContent,${PT}.__a=1),${YT}&&(${PT}.offset=`);
   const reAnchorWrap = new RegExp(`case"wrapNone":${OW}="wrapNone";break;`);
   if (!reAnchorWrap.test(src)) throw new Error("łatka kotwic: wzorzec wrapNone (switch) nie pasuje");
-  src = src.replace(reAnchorWrap, (m0) => `${m0}case"wrapSquare":case"wrapTight":case"wrapThrough":${OW}=${LV}.localName;break;`);
+  src = src.replace(reAnchorWrap, (m0) => `${m0}case"wrapSquare":case"wrapTight":case"wrapThrough":${OW}=${LV}.localName,${PXK}.__wt=${XMK}.attr(${LV},"wrapText")||null;break;`);
   const reAnchorEnd = new RegExp(`:${RA}&&\\(${PXK}\\.align=="left"\\|\\|${PXK}\\.align=="right"\\)&&\\(${EL}\\.cssStyle\\.float=${PXK}\\.align\\),${EL}\\}parseGraphic`);
   if (!reAnchorEnd.test(src)) throw new Error("łatka kotwic: wzorzec float na końcu parseDrawingWrapper nie pasuje");
-  src = src.replace(reAnchorEnd, () => `:${RA}&&${PXK}.__a&&(${PXK}.align=="left"||${PXK}.align=="right")&&(${EL}.cssStyle.float=${PXK}.align),${RA}&&(${EL}.cssStyle["$data-dwb-anchor"]=JSON.stringify({w:${OW}||"",hr:${PXK}.relative,ha:${PXK}.__a?${PXK}.align:null,ho:${PXK}.offset,vr:${PYK}.relative,va:${PYK}.__a?${PYK}.align:null,vo:${PYK}.offset,b:__dwbBehind?1:0,dl:${XMK}.lengthAttr(${ND},"distL",${LU}.Emu),dr:${XMK}.lengthAttr(${ND},"distR",${LU}.Emu)})),${EL}}parseGraphic`);
+  src = src.replace(reAnchorEnd, () => `:${RA}&&${PXK}.__a&&(${PXK}.align=="left"||${PXK}.align=="right")&&(${EL}.cssStyle.float=${PXK}.align),${RA}&&(${EL}.cssStyle["$data-dwb-anchor"]=JSON.stringify({w:${OW}||"",hr:${PXK}.relative,ha:${PXK}.__a?${PXK}.align:null,ho:${PXK}.offset,vr:${PYK}.relative,va:${PYK}.__a?${PYK}.align:null,vo:${PYK}.offset,b:__dwbBehind?1:0,dl:${XMK}.lengthAttr(${ND},"distL",${LU}.Emu),dr:${XMK}.lengthAttr(${ND},"distR",${LU}.Emu),dt:${XMK}.lengthAttr(${ND},"distT",${LU}.Emu),db:${XMK}.lengthAttr(${ND},"distB",${LU}.Emu),wt:${PXK}.__wt||null})),${EL}}parseGraphic`);
   console.log("  ✅  łatka: obrazy zakotwiczone z oblewaniem — dane kotwicy, bez fałszywego float:left");
 
   // 17) Dzielenie wyrazów. docx-preview miał w domyślnym CSS na sztywno „hyphens: auto” —

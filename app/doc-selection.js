@@ -531,7 +531,7 @@ const dwbSel = (() => {
         if (i === ib) r.setEnd(end.node, end.offset); else r.setEnd(p, p.childNodes.length);
         const tmp = document.createElement("p");
         tmp.appendChild(cloneWithFormat(r));
-        tmp.querySelectorAll(".dwb-page-break, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band").forEach((x) => x.remove());
+        tmp.querySelectorAll(".dwb-page-break, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-abs, .dwb-anchor-slot").forEach((x) => x.remove());
         paras.push({ index: i, runs: extractRunsFromPreviewParagraph(tmp), mark: i < ib || lastMark });
       }
       // inteligentne wklejanie (Word): skopiowano całe słowa? — wtedy przy wklejeniu obok słowa spacja
@@ -598,7 +598,9 @@ const dwbSel = (() => {
   function clipboardBox(range) {
     const box = document.createElement("div");
     box.appendChild(cloneWithFormat(range));
-    box.querySelectorAll('[contenteditable], .dwb-page-break').forEach((el) => { if (el.classList.contains("dwb-page-break")) el.remove(); else el.removeAttribute("contenteditable"); });
+    box.querySelectorAll(".dwb-page-break, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-abs, .dwb-anchor-slot").forEach((el) => el.remove());
+    box.querySelectorAll("[contenteditable]").forEach((el) => el.removeAttribute("contenteditable"));
+    box.querySelectorAll("[data-dwb-wrap-split]").forEach((el) => el.removeAttribute("data-dwb-wrap-split"));
     const whole = wholeCommentIds(box.querySelectorAll(COMMENT_MARKS));
     /** @type {NodeListOf<HTMLElement>} */ (box.querySelectorAll(COMMENT_MARKS)).forEach((mark) => { if (!whole.has(mark.dataset.cmId)) mark.remove(); });
     return box;

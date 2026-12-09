@@ -462,10 +462,12 @@ function watchParagraphLayout(wrapper) {
   let pending = false;
   const touched = new Set(); // akapity z pisaniem — spacje na końcu liczone tylko dla nich
   const mo = new MutationObserver((list) => {
-    const own = (n) => n.nodeType === 1 && n.matches?.(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-page-break, .dwb-page-repeat, .dwb-page-notes");
+    if (window.__dwbWrapBusy) return;
+    const own = (n) => n.nodeType === 1 && n.matches?.(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-page-break, .dwb-page-repeat, .dwb-page-notes, .dwb-anchor-wrap, .dwb-wrap-hole");
     for (const m of list) {
-      // przerwy stron (page-breaks.js) to nie pisanie — inaczej przeliczenia granic i akapitów się nakręcały
+      // przerwy stron (page-breaks.js) i znaczniki oblewania to nie pisanie — inaczej przeliczenia się nakręcały
       if (m.type === "childList" && [...m.addedNodes, ...m.removedNodes].every(own)) continue;
+      if (m.target?.nodeType === 1 && m.target.closest?.(".dwb-anchor-wrap, .dwb-wrap-hole")) continue;
       const p = (m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest?.("p"); if (p) touched.add(p);
     }
     if (pending) return;
@@ -478,6 +480,14 @@ function watchParagraphLayout(wrapper) {
       if (touched.size) applyCellAutospacing(wrapper, touched); // nowy pierwszy / ostatni akapit komórki
       fixEmptyParagraphHeights(wrapper);
       touched.forEach((p) => { if (p.isConnected) { zeroWhitespaceRun(p); hangTrailingSpace(p); addFallbackSymbolLine(p); } });
+      if (touched.size && !window.__dwbImeComposing && !wrapper.closest?.(".doc-reflow-mode")) {
+        const secs = new Set();
+        touched.forEach((p) => {
+          const sec = p.isConnected ? p.closest("section.docx") : null;
+          if (sec && sec.querySelector(".dwb-anchor-abs[data-dwb-anchor], [data-dwb-wrapped], [data-dwb-wrap-mt]")) secs.add(sec);
+        });
+        secs.forEach((sec) => { if (typeof layoutSectionWraps === "function") layoutSectionWraps(sec); });
+      }
       const just = [...touched].filter((p) => p.isConnected && p.classList.contains("dwb-justify"));
       if (just.length) applyScreenLastLines(wrapper, just);
       touched.clear();
@@ -1099,112 +1109,906 @@ function alignHeaderAnchorX(el, d) {
   if (Math.abs(next - now) > 0.2) el.style.left = `${next}px`;
 }
 
-function applyAnchorWrapPlaceholders(p, placed, pLeft, pTop, pW) {
-  p.querySelectorAll(":scope > .dwb-anchor-wrap").forEach((x) => x.remove());
-  const wraps = placed.filter((x) => x.wrapText && x.y + x.h > pTop);
-  const side = (x) => x.x + x.w / 2 > pLeft + pW / 2;
-  const make = (o, right, gap) => {
-    const ph = document.createElement("span");
-    ph.className = "dwb-anchor-wrap";
-    ph.setAttribute("aria-hidden", "true");
-    const topOff = Math.max(0, Math.round((o.y - pTop) * 100) / 100);
-    const hVis = Math.max(0, Math.round((o.y < pTop ? o.y + o.h - pTop : o.h) * 100) / 100);
-    ph.style.cssText = `float:${right ? "right" : "left"};display:block;width:${o.w}px;height:${hVis}px;margin-top:${topOff}px;`
-      + (right ? `margin-right:${Math.max(0, gap)}px;margin-left:${cssLengthPx(o.d.dl) ?? 12}px;` : `margin-left:${Math.max(0, gap)}px;margin-right:${cssLengthPx(o.d.dr) ?? 12}px;`);
-    return ph;
-  };
-  const out = [];
-  let edge = pLeft + pW;
-  wraps.filter(side).sort((a, b) => (b.x + b.w) - (a.x + a.w)).forEach((o) => { out.push(make(o, true, edge - (o.x + o.w))); edge = o.x - (cssLengthPx(o.d.dl) ?? 12); });
-  edge = pLeft;
-  wraps.filter((o) => !side(o)).sort((a, b) => a.x - b.x).forEach((o) => { out.push(make(o, false, o.x - edge)); edge = o.x + o.w + (cssLengthPx(o.d.dr) ?? 12); });
-  placed.filter((x) => x.wrapTB && x.y + x.h > pTop).forEach((o) => {
-    const ph = document.createElement("span");
-    ph.className = "dwb-anchor-wrap dwb-anchor-wrap-tb";
-    ph.setAttribute("aria-hidden", "true");
-    const dt = cssLengthPx(o.d.dt) ?? 0;
-    const db = cssLengthPx(o.d.db) ?? 0;
-    const topOff = Math.max(0, Math.round((o.y - pTop) * 100) / 100);
-    ph.style.cssText = `display:block;clear:both;width:100%;height:${Math.round((topOff + o.h + dt + db) * 100) / 100}px;pointer-events:none;`;
-    out.push(ph);
-  });
-  if (out.length) p.prepend(...out);
+// Minimalna szerokość paska tekstu obok obrazu w Wordzie (wyrocznia Worda: 16 pt pominięte,
+// 21 pt opływane → 18 pt = 0,25 cala = 24 px przy 96 dpi).
+const DWB_WRAP_MIN_STRIP = 24;
+const DWB_WRAP_IGNORE_SEL = ".dwb-anchor-abs, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-slot, .cm-mark, br[data-dwb-ph]";
+
+function anchorDistPx(v, fallback) {
+  if (v === 0 || v === "0") return 0;
+  const px = cssLengthPx(v);
+  return px != null ? px : fallback;
 }
 
-function positionAnchoredDrawings(host) {
-  if (!host) return 0;
-  const byPara = new Map();
-  host.querySelectorAll("section.docx [data-dwb-anchor]").forEach((el) => {
-    let d;
-    try { d = JSON.parse(el.dataset.dwbAnchor); } catch (_) { return; }
-    const wrapText = /^wrap(Square|Tight|Through)$/.test(d.w);
-    const wrapTB = d.w === "wrapTopAndBottom";
-    if (!wrapText && !wrapTB && !(d.w === "wrapNone" && !(d.hr === "page" && d.vr === "page"))) return; // reszta jak dotąd
-    if (el.closest("header, footer") && !el.closest("td")) { alignHeaderAnchorX(el, d); return; }
-    if (el.closest("td, header, footer")) return; // w komórce: układ docx-preview
-    const p = el.closest("p");
-    if (!p || !el.closest("section.docx")) return;
-    if (!byPara.has(p)) byPara.set(p, []);
-    byPara.get(p).push({ el, d, wrapText, wrapTB });
+function wrapRound2(v) {
+  return Math.round(v * 100) / 100;
+}
+
+function withWrapGuard(fn) {
+  window.__dwbWrapBusy = (window.__dwbWrapBusy || 0) + 1;
+  try {
+    return fn();
+  } finally {
+    queueMicrotask(() => { window.__dwbWrapBusy = Math.max(0, (window.__dwbWrapBusy || 1) - 1); });
+  }
+}
+
+function isWrapIgnoredNode(node) {
+  return node?.nodeType === 1 && !!node.matches?.(DWB_WRAP_IGNORE_SEL);
+}
+
+function isWrapAtomicEl(el) {
+  if (!el || el.nodeType !== 1) return false;
+  const tag = el.tagName;
+  if (tag === "IMG" || tag === "SVG" || tag === "CANVAS" || tag === "BR") return true;
+  if (el.classList?.contains("docx-tab") || el.classList?.contains("ff-field")) return true;
+  const cm = el.dataset?.cmKind;
+  return cm === "math" || cm === "note" || cm === "sym" || cm === "obj";
+}
+
+function paraCaretOffset(p, targetNode, targetOffset) {
+  if (!p || !targetNode || !p.contains(targetNode)) return null;
+  let total = 0;
+  let found = false;
+  function walk(node) {
+    if (found) return;
+    if (node === targetNode) {
+      if (node.nodeType === 3) { total += targetOffset; found = true; return; }
+      if (node.nodeType === 1) {
+        const lim = Math.min(targetOffset, node.childNodes.length);
+        for (let i = 0; i < lim; i++) walk(node.childNodes[i]);
+        found = true;
+        return;
+      }
+    }
+    if (isWrapIgnoredNode(node)) return;
+    if (node.nodeType === 3) { total += node.data.length; return; }
+    if (node.nodeType !== 1) return;
+    if (node.tagName === "BR") { total += 1; return; }
+    if (isWrapAtomicEl(node)) { total += 1; return; }
+    for (let c = node.firstChild; c; c = c.nextSibling) {
+      walk(c);
+      if (found) return;
+    }
+  }
+  walk(p);
+  return found ? total : null;
+}
+
+function locateParaCaret(p, target) {
+  let pos = 0;
+  let last = null;
+  function walk(node) {
+    if (isWrapIgnoredNode(node)) return null;
+    if (node.nodeType === 3) {
+      const len = node.data.length;
+      if (target <= pos + len) return { node, offset: Math.max(0, target - pos) };
+      pos += len;
+      last = { node, offset: len };
+      return null;
+    }
+    if (node.nodeType !== 1) return null;
+    if (node.tagName === "BR" || isWrapAtomicEl(node)) {
+      const idx = Array.prototype.indexOf.call(node.parentNode.childNodes, node);
+      if (target <= pos) return { node: node.parentNode, offset: idx };
+      pos += 1;
+      last = { node: node.parentNode, offset: idx + 1 };
+      return null;
+    }
+    for (let c = node.firstChild; c; c = c.nextSibling) {
+      const hit = walk(c);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  const hit = walk(p);
+  return hit || last || { node: p, offset: 0 };
+}
+
+function saveSectionSelection(sec) {
+  const sel = window.getSelection?.();
+  if (!sel || !sel.rangeCount || !sec) return null;
+  const aP = (sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement)?.closest?.("p");
+  const fP = (sel.focusNode?.nodeType === 1 ? sel.focusNode : sel.focusNode?.parentElement)?.closest?.("p");
+  if ((!aP || !sec.contains(aP)) && (!fP || !sec.contains(fP))) return null;
+  return {
+    aP: aP && sec.contains(aP) ? aP : null,
+    aOff: aP && sec.contains(aP) ? paraCaretOffset(aP, sel.anchorNode, sel.anchorOffset) : null,
+    fP: fP && sec.contains(fP) ? fP : null,
+    fOff: fP && sec.contains(fP) ? paraCaretOffset(fP, sel.focusNode, sel.focusOffset) : null,
+    aNode: sel.anchorNode,
+    aNodeOff: sel.anchorOffset,
+    fNode: sel.focusNode,
+    fNodeOff: sel.focusOffset,
+  };
+}
+
+function restoreSectionSelection(saved) {
+  if (!saved) return;
+  const sel = window.getSelection?.();
+  if (!sel) return;
+  try {
+    const a = saved.aP && saved.aOff != null ? locateParaCaret(saved.aP, saved.aOff) : { node: saved.aNode, offset: saved.aNodeOff };
+    const f = saved.fP && saved.fOff != null ? locateParaCaret(saved.fP, saved.fOff) : { node: saved.fNode, offset: saved.fNodeOff };
+    if (!a?.node?.isConnected || !f?.node?.isConnected) return;
+    if (typeof sel.setBaseAndExtent === "function") sel.setBaseAndExtent(a.node, a.offset, f.node, f.offset);
+    else {
+      const r = document.createRange();
+      r.setStart(a.node, a.offset);
+      r.setEnd(f.node, f.offset);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
+  } catch (_) { /* zaznaczenie mogło zniknąć przy zmianie DOM */ }
+}
+
+function mergeSplitSiblings(leftEl, rightEl) {
+  if (!leftEl || !rightEl || leftEl.nodeType !== 1 || rightEl.nodeType !== 1 || leftEl.tagName !== rightEl.tagName) return;
+  const boundaryLeft = leftEl.lastChild;
+  const boundaryRight = rightEl.firstChild;
+  while (rightEl.firstChild) leftEl.appendChild(rightEl.firstChild);
+  rightEl.remove();
+  if (boundaryLeft?.nodeType === 3 && boundaryRight?.nodeType === 3) {
+    boundaryLeft.appendData(boundaryRight.data);
+    boundaryRight.remove();
+  } else if (boundaryLeft?.nodeType === 1 && boundaryRight?.nodeType === 1 && boundaryRight.dataset?.dwbWrapSplit === "1") {
+    mergeSplitSiblings(boundaryLeft, boundaryRight);
+  }
+}
+
+function clearParagraphWrap(p) {
+  if (!p) return;
+  withWrapGuard(() => {
+    p.querySelectorAll(".dwb-anchor-wrap").forEach((x) => x.remove());
+    const holes = [...p.querySelectorAll(".dwb-wrap-hole")];
+    for (let i = holes.length - 1; i >= 0; i--) {
+      const h = holes[i];
+      const prev = h.previousSibling;
+      const next = h.nextSibling;
+      h.remove();
+      if (next?.nodeType === 1 && next.dataset?.dwbWrapSplit === "1" && prev?.nodeType === 1 && prev.tagName === next.tagName) {
+        mergeSplitSiblings(prev, next);
+      } else if (prev?.nodeType === 3 && next?.nodeType === 3) {
+        prev.appendData(next.data);
+        next.remove();
+      }
+    }
+    // gdyby jakiś rozdzielony span został po zewnętrznej edycji — scal bez śladu
+    const splits = [...p.querySelectorAll('[data-dwb-wrap-split="1"]')];
+    for (let i = splits.length - 1; i >= 0; i--) {
+      const s = splits[i];
+      delete s.dataset.dwbWrapSplit;
+      if (s.previousSibling?.nodeType === 1 && s.previousSibling.tagName === s.tagName) mergeSplitSiblings(s.previousSibling, s);
+    }
+    if (p.dataset.dwbWrapMt != null) {
+      delete p.dataset.dwbWrapMt;
+      p.style.removeProperty("--dwb-wrap-mt");
+    }
+    delete p.dataset.dwbWrapped;
   });
-  let n = 0;
-  byPara.forEach((items, p) => {
-    const sec = p.closest("section.docx");
+}
+
+function isDecoratedInlineAncestor(el) {
+  if (!el || el.nodeType !== 1) return false;
+  const cs = getComputedStyle(el);
+  if (cs.backgroundColor && !/^(transparent|rgba\(0,\s*0,\s*0,\s*0\))$/.test(cs.backgroundColor)) return true;
+  if (cs.textDecorationLine && cs.textDecorationLine !== "none") return true;
+  if ((parseFloat(cs.borderTopWidth) || 0) > 0 || (parseFloat(cs.borderBottomWidth) || 0) > 0
+    || (parseFloat(cs.borderLeftWidth) || 0) > 0 || (parseFloat(cs.borderRightWidth) || 0) > 0) return true;
+  return false;
+}
+
+function makeWrapSpan(cls, css) {
+  const sp = document.createElement("span");
+  sp.className = cls;
+  sp.setAttribute("contenteditable", "false");
+  sp.setAttribute("aria-hidden", "true");
+  if (css) sp.style.cssText = css;
+  return sp;
+}
+
+function insertWrapHoleAt(targetNode, targetOffset, holeCss, extraClass, p, atoms, fromIdx) {
+  const hole = makeWrapSpan(extraClass ? `dwb-wrap-hole ${extraClass}` : "dwb-wrap-hole", holeCss);
+  let origText = null;
+  let rightText = null;
+  let splitOff = 0;
+  let refNode = targetNode;
+  if (targetNode.nodeType === 3) {
+    if (targetOffset > 0 && targetOffset < targetNode.data.length) {
+      origText = targetNode;
+      splitOff = targetOffset;
+      rightText = targetNode.splitText(targetOffset);
+      refNode = rightText;
+      for (let k = fromIdx; k < atoms.length; k++) {
+        if (atoms[k].node === origText && atoms[k].start >= splitOff) {
+          atoms[k].node = rightText;
+          atoms[k].start -= splitOff;
+          atoms[k].end -= splitOff;
+        }
+      }
+    } else if (targetOffset >= targetNode.data.length) {
+      refNode = targetNode.nextSibling;
+    }
+  }
+
+  // Jeśli miejsce wstawienia leży wewnątrz podświetlonego / podkreślonego spanu albo linku,
+  // rozcinamy tymczasowo tylko ten dekorowany element, żeby tło/podkreślenie nie przecinało obrazu.
+  const parentStart = targetNode.parentElement;
+  let topDecor = null;
+  for (let a = parentStart; a && a !== p; a = a.parentElement) {
+    if (isDecoratedInlineAncestor(a)) topDecor = a;
+  }
+  const splitClones = [];
+  if (topDecor) {
+    let cur = refNode;
+    let curParent = parentStart;
+    while (curParent && curParent !== topDecor.parentElement) {
+      const clone = curParent.cloneNode(false);
+      clone.removeAttribute("id");
+      clone.dataset.dwbWrapSplit = "1";
+      while (cur) {
+        const nxt = cur.nextSibling;
+        clone.appendChild(cur);
+        cur = nxt;
+      }
+      curParent.parentNode.insertBefore(clone, curParent.nextSibling);
+      splitClones.push({ orig: curParent, clone });
+      cur = clone;
+      curParent = curParent.parentElement;
+    }
+    const topClone = splitClones[splitClones.length - 1].clone;
+    topClone.parentNode.insertBefore(hole, topClone);
+  } else if (refNode) {
+    refNode.parentNode.insertBefore(hole, refNode);
+  } else {
+    parentStart.appendChild(hole);
+  }
+  return { hole, origText, rightText, splitOff, splitClones };
+}
+
+function undoWrapHole(ins, atoms, fromIdx) {
+  if (!ins) return;
+  const oldLen = ins.origText ? ins.origText.data.length : 0;
+  ins.hole?.remove();
+  for (let i = ins.splitClones.length - 1; i >= 0; i--) {
+    const { orig, clone } = ins.splitClones[i];
+    if (orig?.isConnected && clone?.isConnected) mergeSplitSiblings(orig, clone);
+  }
+  if (ins.origText && ins.rightText) {
+    if (ins.origText.isConnected && ins.rightText.isConnected) {
+      ins.origText.appendData(ins.rightText.data);
+      ins.rightText.remove();
+    }
+    for (let k = fromIdx; k < atoms.length; k++) {
+      if (atoms[k].node === ins.rightText) {
+        atoms[k].node = ins.origText;
+        atoms[k].start += oldLen;
+        atoms[k].end += oldLen;
+      }
+    }
+  }
+}
+
+function collectWrapAtoms(p) {
+  const atoms = [];
+  function walk(node) {
+    if (isWrapIgnoredNode(node)) return;
+    if (node.nodeType === 3) {
+      const data = node.data;
+      let i = 0;
+      while (i < data.length) {
+        if (data[i] === "\n") {
+          atoms.push({ node, start: i, end: i + 1, isSpace: false, isBreak: true });
+          i++;
+          continue;
+        }
+        if (data[i] === " " || data[i] === "\t") {
+          let j = i + 1;
+          while (j < data.length && (data[j] === " " || data[j] === "\t")) j++;
+          atoms.push({ node, start: i, end: j, isSpace: true, isBreak: false });
+          i = j;
+          continue;
+        }
+        let j = i;
+        while (j < data.length && data[j] !== " " && data[j] !== "\t" && data[j] !== "\n") {
+          j++;
+          if (data[j - 1] === "-" || data[j - 1] === "\u00AD") break;
+        }
+        atoms.push({ node, start: i, end: j, isSpace: false, isBreak: false });
+        i = j;
+      }
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    if (node.tagName === "BR") {
+      atoms.push({ el: node, isSpace: false, isBreak: true });
+      return;
+    }
+    if (isWrapAtomicEl(node)) {
+      atoms.push({ el: node, isSpace: false, isBreak: false });
+      return;
+    }
+    for (let c = node.firstChild; c; c = c.nextSibling) walk(c);
+  }
+  walk(p);
+  return atoms;
+}
+
+function measureParaTextBottom(p, secRect, scale) {
+  const range = document.createRange();
+  let maxB = null;
+  function walk(node) {
+    if (isWrapIgnoredNode(node)) return;
+    if (node.nodeType === 3) {
+      if (!node.data || !node.data.replace(/\uFEFF/g, "")) return;
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) {
+        if (r.height > 0.5) {
+          const b = (r.bottom - secRect.top) / scale;
+          if (maxB === null || b > maxB) maxB = b;
+        }
+      }
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    if (isWrapAtomicEl(node) && node.tagName !== "BR") {
+      const inner = getComputedStyle(node).display === "inline" ? node.querySelector("img, svg, canvas") : null;
+      const r = (inner || node).getBoundingClientRect();
+      if (r.height > 0.5 && r.width > 0.5) {
+        const b = (r.bottom - secRect.top) / scale;
+        if (maxB === null || b > maxB) maxB = b;
+      }
+      return;
+    }
+    for (let c = node.firstChild; c; c = c.nextSibling) walk(c);
+  }
+  walk(p);
+  return maxB;
+}
+
+function applyLineWrapHoles(p, boxes, secRect, scale, cL, cR) {
+  const atoms = collectWrapAtoms(p);
+  if (!atoms.length) return;
+  const sorted = [...boxes].sort((a, b) => a.blockL - b.blockL || a.exT - b.exT);
+  const maxExB = Math.max(...sorted.map((b) => b.exB));
+  const justified = getComputedStyle(p).textAlign === "justify";
+  const range = document.createRange();
+
+  const measure = (a) => {
+    if (!a) return null;
+    if (a.el) {
+      const inner = getComputedStyle(a.el).display === "inline" ? a.el.querySelector("img, svg, canvas") : null;
+      const r = (inner || a.el).getBoundingClientRect();
+      return r.width > 0 || r.height > 0
+        ? { L: (r.left - secRect.left) / scale, T: (r.top - secRect.top) / scale, R: (r.right - secRect.left) / scale, B: (r.bottom - secRect.top) / scale }
+        : null;
+    }
+    if (!a.node?.isConnected) return null;
+    range.setStart(a.node, a.start);
+    range.setEnd(a.node, a.end);
+    const rects = range.getClientRects();
+    if (!rects.length) return null;
+    const r0 = rects[0];
+    const r1 = rects[rects.length - 1];
+    return {
+      L: (r0.left - secRect.left) / scale,
+      T: (r0.top - secRect.top) / scale,
+      R: (r1.right - secRect.left) / scale,
+      B: (r1.bottom - secRect.top) / scale,
+    };
+  };
+
+  const hitBox = (r) => {
+    for (const b of sorted) {
+      if (b.exT < r.B - 1.5 && b.exB > r.T + 1.5 && r.R > b.blockL + 0.5 && r.L < b.blockR - 0.5) return b;
+    }
+    return null;
+  };
+
+  const MAX_HOLES = 180;
+  let holes = 0;
+  let prevIdx = -1;
+  let prevLineT = -Infinity;
+  let prevWordR = cL;
+  let lastHandledKey = "";
+
+  for (let i = 0; i < atoms.length && holes < MAX_HOLES;) {
+    const a = atoms[i];
+    if (a.isSpace || a.isBreak) {
+      if (a.isBreak) prevIdx = -1;
+      i++;
+      continue;
+    }
+    const r = measure(a);
+    if (!r) { i++; continue; }
+    if (r.T >= maxExB + 2) break;
+    if (prevIdx >= 0 && Math.abs(r.T - prevLineT) > 4) prevIdx = -1;
+
+    const b = hitBox(r);
+    if (!b) {
+      prevIdx = i;
+      prevLineT = r.T;
+      prevWordR = r.R;
+      lastHandledKey = "";
+      i++;
+      continue;
+    }
+
+    const key = `${i}:${Math.round(r.T)}:${Math.round(b.blockL)}:${Math.round(b.blockR)}`;
+    if (key === lastHandledKey) { i++; continue; }
+    lastHandledKey = key;
+
+    const wordW = r.R - r.L;
+    const targetL = b.blockR;
+    const targetNode = a.el || a.node;
+    const targetOff = a.el ? 0 : a.start;
+
+    // 1) Słowo mieści się po prawej stronie przeszkody w tej samej linijce
+    if (targetL < cR - 2 && targetL + wordW <= cR + 1.5) {
+      const gapW = Math.max(0, wrapRound2(targetL - r.L));
+      const ins = insertWrapHoleAt(targetNode, targetOff, `width:${gapW}px;`, "", p, atoms, i);
+      holes++;
+      const r2 = measure(a);
+      if (r2 && r2.T <= r.T + 4) {
+        // Wyrównanie wyjustowane: jeśli rozciągnięcie spacji wypchnęło poprzednie słowo w obraz, cofnij na poprzednie słowo
+        if (justified && prevIdx >= 0) {
+          const pr2 = measure(atoms[prevIdx]);
+          if (pr2 && pr2.R > b.blockL + 1.5) {
+            undoWrapHole(ins, atoms, i);
+            i = prevIdx;
+            prevIdx = -1;
+            continue;
+          }
+        }
+        if (Math.abs(r2.L - targetL) > 0.75) {
+          const adj = Math.max(0, wrapRound2(gapW + targetL - r2.L));
+          ins.hole.style.width = `${adj}px`;
+          const r3 = measure(a);
+          if (r3 && r3.T > r.T + 4) ins.hole.style.width = `${gapW}px`;
+        }
+        const rFinal = measure(a) || r2;
+        prevIdx = i;
+        prevLineT = rFinal.T;
+        prevWordR = rFinal.R;
+        const bNext = hitBox(rFinal);
+        if (bNext && bNext !== b) continue; // kolejne zdjęcie dalej w prawo w tej samej linijce
+        i++;
+        continue;
+      }
+      // Słowo jednak zawinęło się do nowej linijki — cofnij próbny dystans i przejdź do przypadku 2/3
+      undoWrapHole(ins, atoms, i);
+    }
+
+    // 2) Słowo nie mieści się już po prawej, ale przed nim w tej linijce jest tekst — dokończ linijkę, żeby słowo zeszło niżej
+    if (prevIdx >= 0) {
+      const pa = atoms[prevIdx];
+      const fillW = Math.max(1, wrapRound2(cR - prevWordR - 0.5));
+      if (pa.el) {
+        const hole = makeWrapSpan("dwb-wrap-hole", `width:${fillW}px;`);
+        pa.el.parentNode.insertBefore(hole, pa.el.nextSibling);
+      } else {
+        insertWrapHoleAt(pa.node, pa.end, `width:${fillW}px;`, "", p, atoms, prevIdx + 1);
+      }
+      holes++;
+      prevIdx = -1;
+      const r2 = measure(a);
+      if (r2 && r2.T > r.T + 2) continue; // oceń to samo słowo w nowej linijce
+      i++;
+      continue;
+    }
+
+    // 3) Pierwsze słowo w linijce nie mieści się ani z lewej, ani z prawej — zsuń pod przeszkodę
+    const skipH = Math.max(1, Math.ceil(b.exB - r.T));
+    insertWrapHoleAt(targetNode, targetOff, `width:100%;height:${skipH}px;`, "dwb-wrap-hole-skip", p, atoms, i);
+    holes++;
+    prevIdx = -1;
+    const r2 = measure(a);
+    if (r2 && r2.T > r.T + 2) continue;
+    i++;
+  }
+}
+
+function classifyBoxesForPara(boxes, cL, cR) {
+  const out = [];
+  for (const b of boxes) {
+    if (b.kind === "tb") {
+      out.push({ ...b, eff: "tb", blockL: cL, blockR: cR });
+      continue;
+    }
+    const leftAvail = Math.max(0, b.exL - cL);
+    const rightAvail = Math.max(0, cR - b.exR);
+    const wt = b.wt || "bothSides";
+    if (wt === "left") {
+      if (leftAvail >= DWB_WRAP_MIN_STRIP) out.push({ ...b, eff: "right", blockL: b.exL, blockR: cR });
+      else out.push({ ...b, eff: "tb", blockL: cL, blockR: cR });
+    } else if (wt === "right") {
+      if (rightAvail >= DWB_WRAP_MIN_STRIP) out.push({ ...b, eff: "left", blockL: cL, blockR: b.exR });
+      else out.push({ ...b, eff: "tb", blockL: cL, blockR: cR });
+    } else if (wt === "largest") {
+      if (Math.max(leftAvail, rightAvail) < DWB_WRAP_MIN_STRIP) out.push({ ...b, eff: "tb", blockL: cL, blockR: cR });
+      else if (leftAvail > rightAvail) out.push({ ...b, eff: "right", blockL: b.exL, blockR: cR });
+      else out.push({ ...b, eff: "left", blockL: cL, blockR: b.exR });
+    } else {
+      // bothSides (domyślne w Wordzie)
+      if (leftAvail >= DWB_WRAP_MIN_STRIP && rightAvail >= DWB_WRAP_MIN_STRIP) {
+        out.push({ ...b, eff: "both", blockL: b.exL, blockR: b.exR });
+      } else if (leftAvail >= DWB_WRAP_MIN_STRIP) {
+        out.push({ ...b, eff: "right", blockL: b.exL, blockR: cR });
+      } else if (rightAvail >= DWB_WRAP_MIN_STRIP) {
+        out.push({ ...b, eff: "left", blockL: cL, blockR: b.exR });
+      } else {
+        out.push({ ...b, eff: "tb", blockL: cL, blockR: cR });
+      }
+    }
+  }
+  return out;
+}
+
+function canUsePureFloatWrap(classified) {
+  if (classified.some((b) => b.eff === "both")) return false;
+  const tbs = classified.filter((b) => b.eff === "tb");
+  if (tbs.length > 1) return false;
+  if (tbs.length === 1 && classified.length > 1) return false;
+  for (const side of ["left", "right"]) {
+    const arr = classified.filter((b) => b.eff === side).sort((a, b) => a.exT - b.exT);
+    for (let i = 1; i < arr.length; i++) {
+      if (arr[i].exT < arr[i - 1].exB - 1) return false; // dwa obrazy na tej samej wysokości po tej samej stronie
+    }
+  }
+  return true;
+}
+
+function applyPureFloatWrap(p, classified, secRect, scale, pBoxTop, cL, cR, cT) {
+  // Przypadek „Góra i dół” (jeden blok pełnej szerokości)
+  if (classified.length === 1 && classified[0].eff === "tb") {
+    const b = classified[0];
+    const topOff = Math.max(0, wrapRound2(b.exT - cT));
+    const hTB = Math.max(0, wrapRound2(b.exB - Math.max(cT, b.exT)));
+    if (hTB <= 0.5) return false;
+    const textBot = measureParaTextBottom(p, secRect, scale);
+    // Cały niepusty akapit zaczyna się już w strefie obrazu → zsuwamy cały akapit margin-top,
+    // żeby tło/ramka (np. ramka „Spróbuj”) nie rozciągała się na pusty obszar nad tekstem.
+    if (topOff <= 1 && textBot !== null) {
+      const curMt = parseFloat(getComputedStyle(p).marginTop) || 0;
+      const wantTop = b.exB;
+      const delta = wantTop - pBoxTop;
+      if (delta > 0.5) {
+        p.dataset.dwbWrapMt = "1";
+        p.style.setProperty("--dwb-wrap-mt", `${wrapRound2(curMt + delta)}px`);
+        // Kompensacja zapadania marginesów CSS (margin collapsing) z poprzednim akapitem
+        const actualTop = (p.getBoundingClientRect().top - secRect.top) / scale;
+        const err = wantTop - actualTop;
+        if (Math.abs(err) > 0.75) {
+          p.style.setProperty("--dwb-wrap-mt", `${wrapRound2(Math.max(0, curMt + delta + err))}px`);
+        }
+        return true;
+      }
+      return false;
+    }
+    if (textBot === null) {
+      // Pusty akapit kotwicy — zachowujemy rezerwację wysokości wewnątrz akapitu
+      const ph = makeWrapSpan("dwb-anchor-wrap dwb-anchor-wrap-tb", `display:block;clear:both;width:100%;height:${wrapRound2(topOff + hTB)}px;`);
+      p.prepend(ph);
+      return true;
+    }
+    // Akapit ma tekst NAD obrazem: dwuelementowy spacer CSS (wiersze nad exT na pełną szerokość!)
+    const els = [];
+    if (topOff > 0.5) els.push(makeWrapSpan("dwb-anchor-wrap dwb-anchor-wrap-spacer", `float:left;width:0;height:${topOff}px;`));
+    els.push(makeWrapSpan("dwb-anchor-wrap dwb-anchor-wrap-tb", `float:left;${topOff > 0.5 ? "clear:left;" : ""}width:100%;height:${hTB}px;`));
+    p.prepend(...els);
+    const afterBot = measureParaTextBottom(p, secRect, scale);
+    if (afterBot !== null && afterBot <= cT + topOff + 1) {
+      els.forEach((x) => x.remove());
+      return false;
+    }
+    return true;
+  }
+
+  // Przypadek jednostronnego opływania (lewo i/lub prawo, z opcjonalnym odsunięciem od góry bez blokowania wierszy nad obrazem)
+  const created = [];
+  for (const side of ["left", "right"]) {
+    const arr = classified.filter((b) => b.eff === side).sort((a, b) => a.exT - b.exT);
+    if (!arr.length) continue;
+    let curY = cT;
+    let hasPrev = false;
+    for (const b of arr) {
+      const startY = Math.max(curY, b.exT);
+      const hVis = Math.max(0, wrapRound2(b.exB - startY));
+      if (hVis <= 0.5) continue;
+      const topGap = Math.max(0, wrapRound2(startY - curY));
+      const blockW = side === "left" ? Math.max(0, wrapRound2(b.exR - cL)) : Math.max(0, wrapRound2(cR - b.exL));
+      if (blockW <= 0.5) continue;
+      let sp = null;
+      if (topGap > 0.5) {
+        sp = makeWrapSpan("dwb-anchor-wrap dwb-anchor-wrap-spacer", `float:${side};${hasPrev ? `clear:${side};` : ""}width:0;height:${topGap}px;`);
+        created.push({ el: sp, isSpacer: true, side });
+        hasPrev = true;
+      }
+      const fl = makeWrapSpan("dwb-anchor-wrap", `float:${side};${hasPrev ? `clear:${side};` : ""}width:${blockW}px;height:${hVis}px;`);
+      created.push({ el: fl, isSpacer: false, side, startY, hVis, spacer: sp });
+      hasPrev = true;
+      curY = b.exB;
+    }
+  }
+  if (!created.length) return false;
+  p.prepend(...created.map((x) => x.el));
+
+  // Przycinamy floaty do końca rzeczywistego tekstu tego akapitu, żeby float z ramki z paddingiem
+  // nie wylewał się z błędnym przesunięciem w kolejny akapit — kolejny akapit policzy własne opływanie.
+  const textBot = measureParaTextBottom(p, secRect, scale);
+  let kept = 0;
+  for (const item of created) {
+    if (item.isSpacer) continue;
+    if (textBot === null || textBot <= item.startY + 1) {
+      item.el.remove();
+      item.spacer?.remove();
+    } else {
+      const maxH = Math.max(1, Math.ceil(textBot - item.startY));
+      if (item.hVis > maxH + 1) item.el.style.height = `${maxH}px`;
+      kept++;
+    }
+  }
+  // Gdyby został samotny spacer bez floatu po nim na danej stronie, usuwamy
+  for (const item of created) {
+    if (item.isSpacer && item.el.isConnected) {
+      let hasFollowing = false;
+      for (const other of created) {
+        if (!other.isSpacer && other.side === item.side && other.el.isConnected) { hasFollowing = true; break; }
+      }
+      if (!hasFollowing) item.el.remove();
+    }
+  }
+  return kept > 0;
+}
+
+function syncAnchorAbsEl(box, secRect, scale) {
+  if (!box.anchorEl?.isConnected || !box.anchorP?.isConnected) return;
+  const pr = box.anchorP.getBoundingClientRect();
+  const pcs = getComputedStyle(box.anchorP);
+  const pPadL = (pr.left - secRect.left) / scale + (parseFloat(pcs.borderLeftWidth) || 0);
+  const pPadT = (pr.top - secRect.top) / scale + (parseFloat(pcs.borderTopWidth) || 0);
+  const nextL = wrapRound2(box.x - pPadL);
+  const nextT = wrapRound2(box.y - pPadT);
+  if (Math.abs((cssLengthPx(box.anchorEl.style.left) ?? 0) - nextL) > 0.25) box.anchorEl.style.left = `${nextL}px`;
+  if (Math.abs((cssLengthPx(box.anchorEl.style.top) ?? 0) - nextT) > 0.25) box.anchorEl.style.top = `${nextT}px`;
+}
+
+function sheetIndexForY(sec, y) {
+  if (typeof window.dwbSnap === "undefined") return 0;
+  const sh = window.dwbSnap.sheetAt(sec, y);
+  return sh ? Math.round(sh.top) : 0;
+}
+
+// Wspólny silnik oblewania dla jednej sekcji (Edycja, Czytanie, Podgląd wydruku, skalowanie na żywo).
+function layoutSectionWraps(sec, opts = {}) {
+  if (!sec || !sec.isConnected) return 0;
+  const pageRel = /^(page|margin|topMargin|bottomMargin)$/;
+  const off = (v) => cssLengthPx(v) ?? 0;
+  const savedSel = opts.preserveSelection === false ? null : saveSectionSelection(sec);
+
+  return withWrapGuard(() => {
     const scale = sec.getBoundingClientRect().height / sec.offsetHeight || 1;
     const cs = getComputedStyle(sec);
     const padL = parseFloat(cs.paddingLeft) || 0, padR = parseFloat(cs.paddingRight) || 0;
     const padT = parseFloat(cs.paddingTop) || 0, padB = parseFloat(cs.paddingBottom) || 0;
     const pageW = sec.offsetWidth;
     const pageH = parseFloat(cs.minHeight) || pageW * Math.SQRT2;
-    const sr = sec.getBoundingClientRect();
-    const pr = p.getBoundingClientRect();
-    const pTop = (pr.top - sr.top) / scale, pLeft = (pr.left - sr.left) / scale;
-    const pW = pr.width / scale, pH = pr.height / scale;
     const bodyH = Math.max(1, pageH - padT - padB);
-    const pageTop = Math.max(0, Math.floor((pTop - padT) / bodyH)) * pageH; // strona akapitu
-    const off = (v) => cssLengthPx(v) ?? 0;
-    const placed = items.map(({ el, d, wrapText, wrapTB }) => {
-      // wrapNone / wrapTopAndBottom: docx-preview daje kotwicy 0×0 lub width:100% — rozmiar z samego obrazu
-      const img = el.querySelector("img, svg");
-      const w = (wrapTB ? 0 : cssLengthPx(el.style.width)) || cssLengthPx(img?.style.width) || (img ? img.getBoundingClientRect().width / scale : 0);
-      const h = (wrapTB ? 0 : cssLengthPx(el.style.height)) || cssLengthPx(img?.style.height) || (img ? img.getBoundingClientRect().height / scale : 0);
-      const hF = d.hr === "page" ? [0, pageW] : d.hr === "leftMargin" ? [0, padL] : d.hr === "rightMargin" ? [pageW - padR, pageW] : [padL, pageW - padR];
-      let x = hF[0] + off(d.ho);
-      if (d.ha === "right" || d.ha === "outside") x = hF[1] - w;
-      else if (d.ha === "center") x = (hF[0] + hF[1] - w) / 2;
-      else if (d.ha === "left" || d.ha === "inside") x = hF[0];
-      const vF = d.vr === "page" ? [pageTop, pageTop + pageH]
-        : d.vr === "margin" ? [pageTop + padT, pageTop + pageH - padB]
-        : d.vr === "topMargin" ? [pageTop, pageTop + padT]
-        : d.vr === "bottomMargin" ? [pageTop + pageH - padB, pageTop + pageH]
-        : [pTop, pTop + pH]; // paragraph / line
-      let y = vF[0] + off(d.vo);
-      if (d.va === "bottom" || d.va === "outside") y = vF[1] - h;
-      else if (d.va === "center") y = (vF[0] + vF[1] - h) / 2;
-      else if (d.va === "top" || d.va === "inside") y = vF[0];
-      return { el, d, wrapText, wrapTB, x, y, w, h, pageY: y - pageTop };
+
+    // 1) Najpierw sprzątamy stare opływanie w całej sekcji, żeby pomiar akapitów był czysty
+    const paras = opts.paragraphs
+      ? [...opts.paragraphs]
+      : [...sec.querySelectorAll(":scope > article p, :scope > ol p, :scope > ul p")].filter((p) => !p.closest("td, th, header, footer"));
+    paras.forEach((p) => {
+      if (p.dataset.dwbWrapped || p.dataset.dwbWrapMt || p.querySelector(".dwb-anchor-wrap, .dwb-wrap-hole")) {
+        clearParagraphWrap(p);
+      }
     });
-    if (getComputedStyle(p).position === "static") p.style.position = "relative";
-    placed.forEach(({ el, d, wrapText, wrapTB, x, y, w, h, pageY }) => {
-      el.style.position = "absolute";
-      el.style.float = "none";
-      el.style.margin = "0";
-      el.style.left = `${Math.round((x - pLeft) * 100) / 100}px`;
-      el.style.top = `${Math.round((y - pTop) * 100) / 100}px`;
-      el.style.zIndex = d.b ? "-1" : "1";
-      el.classList.add("dwb-anchor-abs");
-      el.__dwbPageY = pageY;
-      if (wrapText || wrapTB) { el.style.width = `${w}px`; el.style.height = `${h}px`; }
-      n++;
-    });
-    applyAnchorWrapPlaceholders(p, placed, pLeft, pTop, pW);
+
+    const sr = sec.getBoundingClientRect();
+    let boxes = [];
+
+    if (opts.boxes) {
+      boxes = opts.boxes.map((b) => ({ ...b }));
+    } else {
+      const computeX = (d, w) => {
+        const hF = d.hr === "page" ? [0, pageW] : d.hr === "leftMargin" ? [0, padL] : d.hr === "rightMargin" ? [pageW - padR, pageW] : [padL, pageW - padR];
+        if (d.ha === "right" || d.ha === "outside") return hF[1] - w;
+        if (d.ha === "center") return (hF[0] + hF[1] - w) / 2;
+        if (d.ha === "left" || d.ha === "inside") return hF[0];
+        return hF[0] + off(d.ho);
+      };
+      const computeY = (d, sheetTop, sheetH, sPt, sPb, pTop, pH, h) => {
+        const vF = d.vr === "page" ? [sheetTop, sheetTop + sheetH]
+          : d.vr === "margin" ? [sheetTop + sPt, sheetTop + sheetH - sPb]
+          : d.vr === "topMargin" ? [sheetTop, sheetTop + sPt]
+          : d.vr === "bottomMargin" ? [sheetTop + sheetH - sPb, sheetTop + sheetH]
+          : [pTop, pTop + pH];
+        if (d.va === "bottom" || d.va === "outside") return vF[1] - h;
+        if (d.va === "center") return (vF[0] + vF[1] - h) / 2;
+        if (d.va === "top" || d.va === "inside") return vF[0];
+        return vF[0] + off(d.vo);
+      };
+
+      const anchors = [...sec.querySelectorAll("[data-dwb-anchor]")];
+      for (const el of anchors) {
+        if (el.classList.contains("is-dragging")) continue;
+        let d;
+        try { d = JSON.parse(el.dataset.dwbAnchor); } catch (_) { continue; }
+        const wrapText = /^wrap(Square|Tight|Through)$/.test(d.w);
+        const wrapTB = d.w === "wrapTopAndBottom";
+        if (!wrapText && !wrapTB && !(d.w === "wrapNone" && !(d.hr === "page" && d.vr === "page"))) continue;
+        if (el.closest("header, footer") && !el.closest("td")) { alignHeaderAnchorX(el, d); continue; }
+        if (el.closest("td, header, footer")) continue;
+        const p = el.closest("p");
+        if (!p) continue;
+        if (getComputedStyle(p).position === "static") p.style.position = "relative";
+
+        const pr = p.getBoundingClientRect();
+        const pcs = getComputedStyle(p);
+        const pTop = (pr.top - sr.top) / scale;
+        const pH = pr.height / scale;
+        const pPadL = (pr.left - sr.left) / scale + (parseFloat(pcs.borderLeftWidth) || 0);
+        const pPadT = pTop + (parseFloat(pcs.borderTopWidth) || 0);
+        const sheet = opts.sheetForY
+          ? opts.sheetForY(pTop)
+          : (typeof window.dwbSnap !== "undefined" ? window.dwbSnap.sheetAt(sec, pTop) : null);
+        const sheetTop = sheet ? sheet.top : Math.max(0, Math.floor((pTop - padT) / bodyH)) * pageH;
+        const sheetH = (sheet && sheet.H) || pageH;
+        const sPt = (sheet && sheet.pt) || padT;
+        const sPb = (sheet && sheet.pb) || padB;
+
+        const img = el.querySelector("img, svg");
+        let w, h, x, y;
+        if (opts.live && el.classList.contains("dwb-anchor-abs")) {
+          const ir = (img || el).getBoundingClientRect();
+          w = ir.width / scale;
+          h = ir.height / scale;
+          x = (ir.left - sr.left) / scale;
+          y = (ir.top - sr.top) / scale;
+        } else {
+          w = (wrapTB ? 0 : cssLengthPx(el.style.width)) || cssLengthPx(img?.style.width) || (img ? img.getBoundingClientRect().width / scale : 0);
+          h = (wrapTB ? 0 : cssLengthPx(el.style.height)) || cssLengthPx(img?.style.height) || (img ? img.getBoundingClientRect().height / scale : 0);
+          x = computeX(d, w);
+          y = computeY(d, sheetTop, sheetH, sPt, sPb, pTop, pH, h);
+          el.style.position = "absolute";
+          el.style.float = "none";
+          el.style.margin = "0";
+          el.style.left = `${wrapRound2(x - pPadL)}px`;
+          el.style.top = `${wrapRound2(y - pPadT)}px`;
+          el.style.zIndex = d.b ? "-1" : "1";
+          el.classList.add("dwb-anchor-abs");
+          el.__dwbPageY = y - sheetTop;
+          if (wrapText || wrapTB) { el.style.width = `${wrapRound2(w)}px`; el.style.height = `${wrapRound2(h)}px`; }
+        }
+        if (wrapText || wrapTB) {
+          const dl = anchorDistPx(d.dl, 12);
+          const dr = anchorDistPx(d.dr, 12);
+          const dt = anchorDistPx(d.dt, 0);
+          const db = anchorDistPx(d.db, 0);
+          boxes.push({
+            kind: wrapTB ? "tb" : "sq",
+            wt: d.wt || "bothSides",
+            x, y, w, h,
+            dl, dr, dt, db,
+            exL: x - dl, exR: x + w + dr,
+            exT: y - dt, exB: y + h + db,
+            anchorEl: el,
+            anchorP: p,
+            d,
+            vrPage: pageRel.test(d.vr || ""),
+            sheetKey: sheet ? Math.round(sheet.top) : 0,
+          });
+        }
+      }
+    }
+
+    if (!boxes.length) {
+      restoreSectionSelection(savedSel);
+      return 0;
+    }
+
+    const hasSheets = !opts.boxes && (!!opts.sheetForY || !!sec.querySelector(":scope > .dwb-page-gap-band"));
+    let wrappedCount = 0;
+
+    // 2) Przechodzimy po wszystkich akapitach od góry do dołu: każdy nachodzący akapit dostaje własne opływanie
+    for (const p of paras) {
+      const pr = p.getBoundingClientRect();
+      if (!pr.width) continue;
+      const pcs = getComputedStyle(p);
+      const bL = parseFloat(pcs.borderLeftWidth) || 0;
+      const bR = parseFloat(pcs.borderRightWidth) || 0;
+      const bT = parseFloat(pcs.borderTopWidth) || 0;
+      const padPL = parseFloat(pcs.paddingLeft) || 0;
+      const padPR = parseFloat(pcs.paddingRight) || 0;
+      const padPT = parseFloat(pcs.paddingTop) || 0;
+      const pBoxTop = (pr.top - sr.top) / scale;
+      const pBoxBottom = (pr.bottom - sr.top) / scale;
+      const cL = (pr.left - sr.left) / scale + bL + padPL;
+      const cR = (pr.right - sr.left) / scale - bR - padPR;
+      const cT = pBoxTop + bT + padPT;
+
+      // Jeśli wcześniejszy akapit zmienił wysokość, aktualizujemy pozycję obrazów zakotwiczonych w tym akapicie
+      for (const box of boxes) {
+        if (box.anchorP !== p || opts.live || opts.boxes) continue;
+        if (box.vrPage) {
+          syncAnchorAbsEl(box, sr, scale);
+        } else {
+          const pH = pr.height / scale;
+          const vF = [pBoxTop, pBoxTop + pH];
+          let ny = vF[0] + off(box.d.vo);
+          if (box.d.va === "bottom" || box.d.va === "outside") ny = vF[1] - box.h;
+          else if (box.d.va === "center") ny = (vF[0] + vF[1] - box.h) / 2;
+          else if (box.d.va === "top" || box.d.va === "inside") ny = vF[0];
+          if (Math.abs(ny - box.y) > 0.5) {
+            box.y = ny;
+            box.exT = ny - box.dt;
+            box.exB = ny + box.h + box.db;
+            syncAnchorAbsEl(box, sr, scale);
+          }
+        }
+      }
+
+      const pSheet = hasSheets ? (opts.sheetForY ? Math.round((opts.sheetForY(pBoxTop + 2)?.top) || 0) : sheetIndexForY(sec, pBoxTop + 2)) : 0;
+      const candidates = boxes.filter((b) => (!hasSheets || b.sheetKey === pSheet) && b.exB > cT + 0.5 && b.exT < pBoxBottom + 600);
+      if (!candidates.length) continue;
+      if (candidates.every((b) => b.exT >= pBoxBottom - 1)) continue;
+
+      const classified = classifyBoxesForPara(candidates, cL, cR);
+      if (canUsePureFloatWrap(classified)) {
+        if (applyPureFloatWrap(p, classified, sr, scale, pBoxTop, cL, cR, cT)) {
+          p.dataset.dwbWrapped = "1";
+          wrappedCount++;
+        }
+      } else {
+        applyLineWrapHoles(p, classified, sr, scale, cL, cR);
+        p.dataset.dwbWrapped = "1";
+        wrappedCount++;
+      }
+
+      // Po ewentualnym przesunięciu tego akapitu (np. wrapTopAndBottom margin-top) trzymamy obraz w miejscu
+      for (const box of boxes) {
+        if (box.anchorP === p && !opts.live && !opts.boxes) syncAnchorAbsEl(box, sr, scale);
+      }
+    }
+
+    // 3) Końcowa synchronizacja obrazów zakotwiczonych do strony (gdy wcześniejszy akapit się rozciągnął)
+    if (!opts.live && !opts.boxes) {
+      for (const box of boxes) {
+        if (box.vrPage) syncAnchorAbsEl(box, sr, scale);
+      }
+    }
+
+    restoreSectionSelection(savedSel);
+    return wrappedCount;
+  });
+}
+
+function relayoutSectionWrapsInHost(host) {
+  if (!host) return 0;
+  let n = 0;
+  host.querySelectorAll("section.docx").forEach((sec) => {
+    if (sec.querySelector(".dwb-anchor-abs[data-dwb-anchor], [data-dwb-wrapped], [data-dwb-wrap-mt]")) {
+      n += layoutSectionWraps(sec);
+    }
+  });
+  return n;
+}
+
+function positionAnchoredDrawings(host) {
+  if (!host) return 0;
+  let n = 0;
+  host.querySelectorAll("section.docx").forEach((sec) => {
+    const anchors = sec.querySelectorAll("[data-dwb-anchor]");
+    if (!anchors.length) return;
+    n += layoutSectionWraps(sec, { preserveSelection: false });
   });
   return n;
 }
 
 // Po ułożeniu stron (page-breaks.js): obrazy zakotwiczone do strony / marginesu w wielostronicowej
 // sekcji section.docx dostają przesunięcie o górę kartki akapitu kotwicy (sheetAt) oraz aktualne
-// rezerwacje oblewania (.dwb-anchor-wrap).
+// opływanie tekstu na wszystkich nachodzących akapitach.
 function relayoutAnchoredDrawings(wrapper) {
   if (!wrapper || typeof window.dwbSnap === "undefined") return 0;
   let n = 0;
@@ -1253,71 +2057,27 @@ function relayoutAnchoredDrawings(wrapper) {
       : (el.__dwbBaseTop ?? (cssLengthPx(el.style.top) || 0)) + sheetTop;
     const curTop = cssLengthPx(el.style.top) ?? 0;
     if (Math.abs(targetTop - curTop) > 0.5) {
-      el.style.top = `${Math.round(targetTop * 100) / 100}px`;
+      el.style.top = `${wrapRound2(targetTop)}px`;
       n++;
     }
-    if (d && d.ha) {
+    if (d && (d.ha || (d.hr && d.hr !== "page"))) {
       const targetLeft = computeX(d, sec.offsetWidth, padL, padR, w);
       const curLeft = cssLengthPx(el.style.left) ?? 0;
       if (Math.abs(targetLeft - curLeft) > 0.5) {
-        el.style.left = `${Math.round(targetLeft * 100) / 100}px`;
+        el.style.left = `${wrapRound2(targetLeft)}px`;
         n++;
       }
     }
     el.__dwbPageY = targetTop - sheetTop;
   });
 
-  const absByPara = new Map();
-  wrapper.querySelectorAll("section.docx .dwb-anchor-abs:not(.is-dragging)").forEach((el) => {
-    if (el.closest("td, header, footer")) return;
-    let d = null;
-    try { if (el.dataset.dwbAnchor) d = JSON.parse(el.dataset.dwbAnchor); } catch (_) { return; }
-    if (!d || !pageRel.test(d.vr)) return;
-    const p = el.closest("p");
-    const sec = p?.closest("section.docx");
-    if (!p || !sec) return;
-    if (!absByPara.has(p)) absByPara.set(p, { sec, items: [] });
-    absByPara.get(p).items.push({ el, d });
-  });
-
-  absByPara.forEach(({ sec, items }, p) => {
-    const s = window.dwbSnap.scaleOf(sec);
-    const sr = sec.getBoundingClientRect();
-    const pr = p.getBoundingClientRect();
-    const pTop = (pr.top - sr.top) / s;
-    const pLeft = (pr.left - sr.left) / s;
-    const pW = pr.width / s;
-    const sheet = window.dwbSnap.sheetAt(sec, pTop);
-    const cs = getComputedStyle(sec);
-    const sheetTop = sheet ? sheet.top : 0;
-    const sheetH = (sheet && sheet.H) || parseFloat(cs.minHeight) || sec.offsetHeight;
-    const padT = (sheet && sheet.pt) || parseFloat(cs.paddingTop) || 0;
-    const padB = (sheet && sheet.pb) || parseFloat(cs.paddingBottom) || 0;
-    const padL = parseFloat(cs.paddingLeft) || 0;
-    const padR = parseFloat(cs.paddingRight) || 0;
-    const pageW = sec.offsetWidth;
-    let paraChanged = false;
-    const placed = items.map(({ el, d }) => {
-      const wrapText = /^wrap(Square|Tight|Through)$/.test(d.w);
-      const wrapTB = d.w === "wrapTopAndBottom";
-      const img = el.querySelector("img, svg");
-      const w = cssLengthPx(el.style.width) || cssLengthPx(img?.style.width) || (img ? img.getBoundingClientRect().width / s : 0);
-      const h = cssLengthPx(el.style.height) || cssLengthPx(img?.style.height) || (img ? img.getBoundingClientRect().height / s : 0);
-      const y = computeY(d, sheetTop, sheetH, padT, padB, h);
-      const x = computeX(d, pageW, padL, padR, w);
-      const nextTop = Math.round((y - pTop) * 100) / 100;
-      const nextLeft = Math.round((x - pLeft) * 100) / 100;
-      const curTop = cssLengthPx(el.style.top) ?? 0;
-      const curLeft = cssLengthPx(el.style.left) ?? 0;
-      if (Math.abs(nextTop - curTop) > 0.5) { el.style.top = `${nextTop}px`; paraChanged = true; n++; }
-      if (Math.abs(nextLeft - curLeft) > 0.5) { el.style.left = `${nextLeft}px`; paraChanged = true; n++; }
-      el.__dwbPageY = y - sheetTop;
-      return { el, d, wrapText, wrapTB, x, y, w, h };
+  if (!wrapper.closest?.(".doc-reflow-mode")) {
+    wrapper.querySelectorAll("section.docx").forEach((sec) => {
+      if (sec.querySelector(".dwb-anchor-abs:not(.is-dragging)[data-dwb-anchor]")) {
+        n += layoutSectionWraps(sec);
+      }
     });
-    if (paraChanged && placed.some((x) => x.wrapText || x.wrapTB)) {
-      applyAnchorWrapPlaceholders(p, placed, pLeft, pTop, pW);
-    }
-  });
+  }
 
   // Obrazy „Przed tekstem / Za tekstem” (wrapNone) w wielostronicowej sekcji: jak w prawdziwym
   // Wordzie nie przechodzą przez przerwę na następną kartkę — przycinamy je równo do krawędzi strony.

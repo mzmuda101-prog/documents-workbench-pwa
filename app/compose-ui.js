@@ -3799,8 +3799,8 @@ const composeUi = (() => {
     // Zawijanie tekstu (jak „Opcje układu” obok obrazu w Wordzie)
     const wrapBtn = el.querySelector(".ic-wrap");
     hint(wrapBtn, "imageWrap");
-    wrapBtn.innerHTML = ICON(WRAP_ICONS.square);
     wrapBtn.addEventListener("click", () => openPop(wrapBtn, (pop) => buildWrapMenu(pop, imgCard.index, imgCard.img)));
+    syncImageCardState(el, img, p);
     const repl = el.querySelector(".ic-replace");
     hint(repl, "imageReplace");
     repl.innerHTML = ICON('<rect x="3" y="5" width="13" height="11" rx="1.5"/><path d="m3 14 4-4 3 3"/><path d="M14 20h5a2 2 0 0 0 2-2v-5"/><polyline points="18 16 21 13 24 16" transform="translate(-3 0)"/>');
@@ -3871,14 +3871,17 @@ const composeUi = (() => {
       if (floating && anchorEl && sec) {
         const sr = sec.getBoundingClientRect();
         const ar = anchorEl.getBoundingClientRect();
-        const par = anchorEl.parentElement;
+        const par = anchorEl.offsetParent || anchorEl.parentElement;
         const pr = par && par !== sec ? par.getBoundingClientRect() : sr;
+        const pcs = par && par !== sec ? getComputedStyle(par) : null;
+        const bL = pcs ? parseFloat(pcs.borderLeftWidth) || 0 : 0;
+        const bT = pcs ? parseFloat(pcs.borderTopWidth) || 0 : 0;
         x0Doc = (r.left - sr.left) / s;
         y0Doc = (r.top - sr.top) / s;
         offX = (r.left - ar.left) / s;
         offY = (r.top - ar.top) / s;
-        pLeft = (pr.left - sr.left) / s;
-        pTop = (pr.top - sr.top) / s;
+        pLeft = (pr.left - sr.left) / s + bL;
+        pTop = (pr.top - sr.top) / s + bT;
       }
       hdrag = {
         id: e.pointerId, h: h.dataset.h, x0: e.clientX, y0: e.clientY,
@@ -4006,6 +4009,29 @@ const composeUi = (() => {
     if (d.w === "wrapNone") return d.b ? "behind" : "front";
     return "square";
   }
+  function syncImageCardState(cardEl, img, p) {
+    if (!cardEl || !img) return;
+    const mode = wrapModeOf(img);
+    const wrapBtn = cardEl.querySelector(".ic-wrap");
+    if (wrapBtn) wrapBtn.innerHTML = ICON(WRAP_ICONS[mode] || WRAP_ICONS.square);
+    let curAlign = null;
+    const anc = img.closest?.("[data-dwb-anchor]");
+    if (anc) {
+      let d = null;
+      try { d = JSON.parse(anc.dataset.dwbAnchor); } catch (_) { d = null; }
+      if (d?.ha === "left" || d?.ha === "center" || d?.ha === "right") curAlign = d.ha;
+    } else if (p) {
+      const ta = getComputedStyle(p).textAlign;
+      if (ta === "center") curAlign = "center";
+      else if (ta === "right" || ta === "end") curAlign = "right";
+      else if (ta === "left" || ta === "start") curAlign = "left";
+    }
+    cardEl.querySelectorAll("[data-align]").forEach((b) => {
+      const on = b.dataset.align === curAlign;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+  }
   function buildWrapMenu(el, index, img) {
     el.classList.add("compose-pop-insert", "compose-pop-wrap");
     popCap(el, t("imageWrap"));
@@ -4075,6 +4101,7 @@ const composeUi = (() => {
       imgCard.p = anchorParaOf(img);
       imgCard.index = nextIndex;
       imgCard.busy = false;
+      syncImageCardState(imgCard.el, imgCard.img, imgCard.p);
       placeImageCard();
       return n;
     }
@@ -4115,11 +4142,10 @@ const composeUi = (() => {
       if (anchorEl.style.height && h > 0) anchorEl.style.height = `${Math.round(h * 100) / 100}px`;
       if (relLeft != null) anchorEl.style.left = `${Math.round(relLeft * 100) / 100}px`;
       if (relTop != null) anchorEl.style.top = `${Math.round(relTop * 100) / 100}px`;
-      const wraps = p?.querySelectorAll?.(":scope > .dwb-anchor-wrap");
-      if (wraps && wraps.length === 1 && h > 0) {
-        const wr = wraps[0];
-        if (!wr.classList.contains("dwb-anchor-wrap-tb")) wr.style.width = `${Math.round(w * 100) / 100}px`;
-        wr.style.height = `${Math.round(h * 100) / 100}px`;
+      const mode = wrapModeOf(im);
+      const sec = anchorEl.closest?.("section.docx");
+      if (sec && (mode === "square" || mode === "topBottom") && typeof layoutSectionWraps === "function" && !docCanvasEl?.classList.contains("doc-reflow-mode")) {
+        layoutSectionWraps(sec, { live: true, preserveSelection: false });
       }
     }
   }
@@ -4258,14 +4284,17 @@ const composeUi = (() => {
       const sr = sec.getBoundingClientRect();
       const ir = img.getBoundingClientRect();
       const ar = anchorEl.getBoundingClientRect();
-      const p = anchorEl.parentElement;
+      const p = anchorEl.offsetParent || anchorEl.parentElement;
       const pr = p && p !== sec ? p.getBoundingClientRect() : sr;
+      const pcs = p && p !== sec ? getComputedStyle(p) : null;
+      const bL = pcs ? parseFloat(pcs.borderLeftWidth) || 0 : 0;
+      const bT = pcs ? parseFloat(pcs.borderTopWidth) || 0 : 0;
       imgNudge = {
         img, anchorEl, sec, index: imgCard.index, tg: imageTarget(img),
         x: (ir.left - sr.left) / s, y: (ir.top - sr.top) / s,
         w: ir.width / s, h: ir.height / s,
         offX: (ir.left - ar.left) / s, offY: (ir.top - ar.top) / s,
-        pLeft: (pr.left - sr.left) / s, pTop: (pr.top - sr.top) / s,
+        pLeft: (pr.left - sr.left) / s + bL, pTop: (pr.top - sr.top) / s + bT,
         m: snap.sectionMetrics(sec), timer: 0,
       };
     }
@@ -4278,6 +4307,10 @@ const composeUi = (() => {
     const relY = anchorEl.parentElement === sec ? imgNudge.y : imgNudge.y - imgNudge.pTop;
     anchorEl.style.left = `${Math.round((relX - imgNudge.offX) * 100) / 100}px`;
     anchorEl.style.top = `${Math.round((relY - imgNudge.offY) * 100) / 100}px`;
+    const nudgeMode = wrapModeOf(img);
+    if ((nudgeMode === "square" || nudgeMode === "topBottom") && typeof layoutSectionWraps === "function" && !docCanvasEl?.classList.contains("doc-reflow-mode")) {
+      layoutSectionWraps(sec, { live: true, preserveSelection: false });
+    }
     placeImageCard();
     clearTimeout(imgNudge.timer);
     imgNudge.timer = setTimeout(flushImageNudge, 350);
@@ -4405,10 +4438,14 @@ const composeUi = (() => {
     if (d.origParent?.isConnected && d.origParent !== d.section && d.curSection === d.section) {
       const s = window.dwbSnap.scaleOf(d.section);
       const sr = d.section.getBoundingClientRect();
-      const pr = d.origParent.getBoundingClientRect();
       d.origParent.insertBefore(d.anchorEl, d.origNext?.isConnected ? d.origNext : null);
-      d.anchorEl.style.left = `${Math.round((d.x - (pr.left - sr.left) / s - d.offX) * 100) / 100}px`;
-      d.anchorEl.style.top = `${Math.round((d.y - (pr.top - sr.top) / s - d.offY) * 100) / 100}px`;
+      const cb = d.anchorEl.offsetParent || d.origParent;
+      const pr = cb && cb !== d.section ? cb.getBoundingClientRect() : sr;
+      const pcs = cb && cb !== d.section ? getComputedStyle(cb) : null;
+      const bL = pcs ? parseFloat(pcs.borderLeftWidth) || 0 : 0;
+      const bT = pcs ? parseFloat(pcs.borderTopWidth) || 0 : 0;
+      d.anchorEl.style.left = `${Math.round((d.x - ((pr.left - sr.left) / s + bL) - d.offX) * 100) / 100}px`;
+      d.anchorEl.style.top = `${Math.round((d.y - ((pr.top - sr.top) / s + bT) - d.offY) * 100) / 100}px`;
     }
     commitImageMove(d.img, d.anchorEl, d.curSection, d.x, d.y, d.tg, d.index);
   }
