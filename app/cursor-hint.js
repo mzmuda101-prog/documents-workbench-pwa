@@ -270,11 +270,13 @@ window.MateuszCursorHint = (() => {
       const hintW = rect.width || 0;
       const hintH = rect.height || 0;
 
-      // Domyślna pozycja: prawo-góra względem kursora
+      // Domyślna pozycja: prawo-góra względem kursora; dla przycisków górnej wstążki / paska
+      // pod spodem, żeby dymek nie zasłaniał rzędu kart (.rb-r1) ani pola wyszukiwania
+      const preferBelow = !!activeHintEl?.closest?.(".ribbon, .doc-toolbar");
       let tx = x + offsetX;
-      let ty = y - offsetY - hintH;
+      let ty = preferBelow ? y + offsetY : y - offsetY - hintH;
       let originX = "left";
-      let originY = "bottom";
+      let originY = preferBelow ? "top" : "bottom";
 
       // Wychodzi poza prawą krawędź → przesuń w lewo od kursora
       if (tx + hintW + MARGIN > W) {
@@ -282,10 +284,13 @@ window.MateuszCursorHint = (() => {
         originX = "right";
       }
 
-      // Wychodzi poza górną krawędź → pokaż pod kursorem
-      if (ty < MARGIN) {
+      // Wychodzi poza górną krawędź → pokaż pod kursorem; pod spodem brak miejsca → nad kursorem
+      if (!preferBelow && ty < MARGIN) {
         ty = y + offsetY;
         originY = "top";
+      } else if (preferBelow && ty + hintH + MARGIN > H) {
+        ty = y - offsetY - hintH;
+        originY = "bottom";
       }
 
       // Zabezpieczenia przed wyjściem poza lewą i dolną krawędź

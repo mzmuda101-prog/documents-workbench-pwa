@@ -153,7 +153,7 @@ const dwbPhoneBar = (() => {
     // Cofnij obok Ponów: górny pasek z „Cofnij” chowa się przy otwartym arkuszu — sam „Ponów” wyglądał jak brak cofania
     home: [["click:#undoBtn", "phUndo", IC.undo], ["click:#redoBtn", "phRedo", IC.redo], ["fontForm", "phFont", IC.font], ["click:#fmtBold", "phBold", IC.bold, "fmtBold"], ["click:#fmtItalic", "phItalic", IC.italic, "fmtItalic"], ["click:#fmtUnderline", "phUnderline", IC.under, "fmtUnderline"],
       ["click:#fmtStrike", "phStrike", IC.strike, "fmtStrike"], ["click:#fmtSub", "phSub", IC.sub, "fmtSub"], ["click:#fmtSuper", "phSuper", IC.sup, "fmtSuper"], ["click:#fmtPainterBtn", "phPainter", IC.painter, "fmtPainterBtn"],
-      ["menu:fmtColorBtn", "phColor", IC.color], ["highlight", "rbHighlight"], ["style", "paraStyleLabel", IC.pil],
+      ["menu:fmtColorBtn", "phColor", IC.color], ["menu:fmtHighlightBtn", "rbHighlight"], ["style", "paraStyleLabel", IC.pil],
       ["bullets", "rbBullets"], ["numbering", "rbNumbering"], ["menu:fmtListBtn", "listLabel", IC.listlv], ["menu:fmtAlignBtn", "phAlign", IC.al], ["menu:fmtSpacingBtn", "spacingLabel", IC.spacing], ["paraBorder", "paraBorderBtn"],
       ["indent", "indentMore"], ["outdent", "indentLess"], ["menu:fmtCaseBtn", "phCase", IC.caseI], ["click:#fmtClearBtn", "phClear", IC.clear]],
     insert: [["table", "insertTable"], ["image", "insertImage"], ["link", "insertLink"], ["footnote", "insertFootnote"], ["pageBreak", "insertPageBreak"], ["hrule", "insertHrule"],
@@ -169,11 +169,11 @@ const dwbPhoneBar = (() => {
       ["click:#formatMarksBtn", "formatMarksLabel", IC.marks, "formatMarksBtn"], ["panel:panel-view", "phViewOpts", IC.view], ["sectionStrip", "rbSectionStrip"]],
     ai: [["click:#rewriteBtn", "rewriteBtn", IC.wand], ["panel:panel-ask", "askTitle", IC.ask], ["panel:panel-semantic-search", "semanticPanel", IC.sense], ["aiSettings", "aiMenu"]],
     table: [["tbl:rowAbove", "tableRowAbove", IC.rowA], ["tbl:rowBelow", "tableRowBelow", IC.rowB], ["tbl:colLeft", "tableColLeft", IC.colL], ["tbl:colRight", "tableColRight", IC.colR],
-      ["tblp:merge", "tableMergeGroup"], ["tbl:headerRow", "rbHeaderRow"], ["tbl:cantSplit", "rbCantSplit"], ["tblp:borders", "rbBorders"], ["tblp:shade", "tableShadeGroup"], ["tblp:textdir", "tableTextDir"], ["tbl:evenCols", "rbEvenCols"], ["tblSize", "tableSizeMore"], ["tblp:sort", "tableSortGroup"], ["tblp:delete", "tableDeleteGroup"]],
+      ["tblp:merge", "tableMergeGroup"], ["tbl:headerRow", "rbHeaderRow"], ["tbl:cantSplit", "rbCantSplit"], ["tblp:borders", "rbBorders"], ["tblp:shade", "tableShadeGroup"], ["tblp:align", "tableAlignGroup"], ["tblp:textdir", "tableTextDir"], ["tbl:evenCols", "rbEvenCols"], ["tblSize", "tableSizeMore"], ["tblp:sort", "tableSortGroup"], ["tblp:delete", "tableDeleteGroup"]],
   };
   const TAB_KEYS = { home: "phTabHome", insert: "rbTabInsert", layout: "rbTabLayout", review: "rbTabReview", mail: "rbTabMail", view: "rbTabView", ai: "rbTabAi", table: "rbTabTable" };
   const ribbonIcon = (act) => ribbonRoot?.querySelector(`.rb-panel:not(.rb-cl) [data-rb-act="${CSS.escape(act)}"] svg:not(.rb-dd)`)?.outerHTML;
-  const iconFor = ([act, , icon]) => (icon ? svg(icon, 20) : ribbonIcon(act)?.replace(/width="\d+" height="\d+"/, 'width="20" height="20"') || svg(IC.cmt, 20));
+  const iconFor = ([act, , icon]) => (icon ? svg(icon, 20) : ribbonIcon(act === "menu:fmtHighlightBtn" ? "highlight" : act)?.replace(/width="\d+" height="\d+"/, 'width="20" height="20"') || svg(IC.cmt, 20));
 
   const bar = document.createElement("div");
   bar.className = "ph-cmd";
@@ -278,8 +278,17 @@ const dwbPhoneBar = (() => {
     }
     composeUi.openMenu(anchor, items);
   }
+  function ensurePhoneCaret() {
+    if (typeof restoreDocCaret === "function" && restoreDocCaret()) return;
+    if (typeof focusParagraphAtOffset !== "function" || !docCanvasEl) return;
+    const first = docCanvasEl.querySelector(".docx-preview-host .docx-editable-p:not([data-lock])");
+    if (!first) return;
+    const idx = typeof resolveParaIndex === "function" ? resolveParaIndex(first) : 0;
+    if (idx >= 0) focusParagraphAtOffset(idx, 0);
+  }
   function runCmd(act, btn) {
     restoreSel();
+    if (/^(fontForm|paraBorder|layoutForm|tabsForm|menu:fmt)/.test(act)) ensurePhoneCaret();
     if (act === "style") { styleMenu(btn); return; }
     if (act.startsWith("menu:")) { composeUi?.openMenuFor(act.slice(5), btn); return; }
     if (typeof dwbRibbon !== "undefined" && dwbRibbon) dwbRibbon.run(act, btn);
@@ -292,7 +301,7 @@ const dwbPhoneBar = (() => {
     if (b === tsw) { openSheet(true); return; }
     if (b === done) { openSheet(false); return; }
     if (b === hideKb) { $("docDismissBtn")?.click(); placeSoon(); return; } // to samo co „Gotowe” (touch.js)
-    if (b.classList.contains("ph-chip")) { tab = b.dataset.tab; render(); return; }
+    if (b.classList.contains("ph-chip")) { tab = b.dataset.tab; render(); body.scrollTop = 0; return; }
     if (b.dataset.act) runCmd(b.dataset.act, b);
   });
 
@@ -335,7 +344,11 @@ const dwbPhoneBar = (() => {
   narrow.addEventListener("change", placeSoon);
   readModeEl?.addEventListener("change", placeSoon);
   const tblBtn = $("tableToolsBtn");
-  if (tblBtn) new MutationObserver(() => { render(); placeSoon(); }).observe(tblBtn, { attributes: true, attributeFilter: ["hidden"] });
+  if (tblBtn) new MutationObserver(() => {
+    render();
+    placeSoon();
+    if (!sheet.hidden && tableOn()) showChip(chips.querySelector('.ph-chip[data-tab="table"]'));
+  }).observe(tblBtn, { attributes: true, attributeFilter: ["hidden"] });
   let sq = 0;
   document.addEventListener("selectionchange", () => { if (bar.hidden) return; cancelAnimationFrame(sq); sq = requestAnimationFrame(syncPressed); });
   document.addEventListener("dwb:track", syncPressed);

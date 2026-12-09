@@ -77,6 +77,7 @@ const dwbRibbon = (() => {
       }
     }
     if (typeof select === "function" && typeof current !== "undefined") select(current);
+    if (typeof syncExtras === "function") syncExtras();
   }
   function prefsLayout() { return typeof prefs !== "undefined" ? prefs.layout : "simple"; }
 
@@ -308,9 +309,18 @@ const dwbRibbon = (() => {
     sectionStrip: () => document.getElementById("showSectionChips")?.click(),
     zoomOut: () => document.getElementById("zoomOutBtn")?.click(),
     paste: () => pasteFromClipboard(),
-    cut: () => document.execCommand("cut"),
-    copy: () => document.execCommand("copy"),
-    highlight: () => cu()?.applyColor("highlight", "yellow"),
+    cut: () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.toString()) { toast(t("rbCopyNoSel"), "info"); return; }
+      document.execCommand("cut");
+    },
+    copy: () => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.toString()) { toast(t("rbCopyNoSel"), "info"); return; }
+      document.execCommand("copy");
+    },
+    highlight: () => cu()?.toggleHighlight(),
+    highlightMenu: (b) => cu()?.openHighlightMenu(b),
     bullets: () => cu()?.applyList("bullet"),
     numbering: () => cu()?.applyList("number"),
     outdent: () => cu()?.stepIndentAtCaret(-1),
@@ -336,11 +346,19 @@ const dwbRibbon = (() => {
     removeComments: () => proxy("rvRemoveCommentsBtn"),
     zoomIn: () => document.getElementById("zoomInBtn")?.click(),
     // wstążka Klasyczna (ribbon-classic.js): przyciski, których Uproszczona nie ma
-    fontForm: () => cu()?.openFontForm(),
+    fontForm: (b) => cu()?.openFontForm(b),
     find: () => dwbShortcuts?.openToolPanel("panel-search", document.getElementById("searchQuery")),
     replace: () => dwbShortcuts?.openReplace(),
-    a11y: () => { dwbShortcuts?.openToolPanel("panel-grammar"); setTimeout(() => document.getElementById("a11yScanBtn")?.click(), 320); },
-    lang: () => { const sel = document.getElementById("grammarLang"); dwbShortcuts?.openToolPanel("panel-grammar"); setTimeout(() => sel?.focus(), 320); },
+    a11y: async () => {
+      dwbShortcuts?.openToolPanel("panel-grammar");
+      if (typeof ensureLazyFeature === "function") await ensureLazyFeature("grammar");
+      document.getElementById("a11yScanBtn")?.click();
+    },
+    lang: async () => {
+      dwbShortcuts?.openToolPanel("panel-grammar");
+      if (typeof ensureLazyFeature === "function") await ensureLazyFeature("grammar");
+      document.getElementById("grammarLang")?.focus();
+    },
     suggest: () => clickMode(currentMode() === "suggest" ? "edit" : "suggest"),
     zoomFit: () => document.getElementById("zoomFitBtn")?.click(),
   };
@@ -388,10 +406,17 @@ const dwbRibbon = (() => {
     if (!b || b.disabled) return;
     run(b.dataset.rbAct, b);
   });
+  // Korespondencja seryjna (#mmPickBtn): moduł mail-merge.js ładuje się leniwie razem z panel-placeholders.
+  // Bez doczytania pierwszy klik był martwy (Uproszczona, Klasyczna i telefon).
+  async function clickMailMerge() {
+    if (typeof ensureLazyFeature === "function") await ensureLazyFeature("placeholders");
+    document.getElementById("mmPickBtn")?.click();
+  }
   // jedno wykonanie polecenia dla wstążki i rzędu poleceń telefonu (phone-bar.js)
   function run(a, b) {
     if (a.startsWith("panel:")) { dwbShortcuts?.openToolPanel(a.slice(6)); return; }
     if (a.startsWith("align:")) { cu()?.applyAlign(a.slice(6)); return; }
+    if (a === "click:#mmPickBtn") { clickMailMerge(); return; }
     if (a.startsWith("click:")) { document.querySelector(a.slice(6))?.click(); return; }
     if (a.startsWith("ps:")) { cu()?.openPageSetupPart(b, a.slice(3)); return; }
     // karta Tabela: polecenie wprost albo część menu tabeli (te same pozycje, bez dubli z przyciskami)
@@ -408,7 +433,11 @@ const dwbRibbon = (() => {
   function syncExtras() {
     if (fsBtn && fsItem) fsBtn.hidden = fsItem.hidden;
     const strip = document.getElementById("showSectionChips");
-    root.querySelectorAll('[data-rb-act="sectionStrip"]').forEach((b) => b.setAttribute("aria-pressed", String(!!strip?.checked)));
+    const stripOn = !!strip?.checked;
+    root.querySelectorAll('[data-rb-act="sectionStrip"]').forEach((b) => {
+      b.classList.toggle("is-on", stripOn);
+      b.setAttribute("aria-pressed", String(stripOn));
+    });
   }
   if (fsItem) new MutationObserver(syncExtras).observe(fsItem, { attributes: true, attributeFilter: ["hidden"] });
   document.getElementById("showSectionChips")?.addEventListener("change", syncExtras);
@@ -559,6 +588,7 @@ const dwbRibbon = (() => {
   syncMode();
   syncTableTab();
   syncExtras();
+  cu()?.syncHighlightBar?.();
   // zmiana języka: napis trybu i podpowiedzi strzałek
   document.addEventListener("dwb:lang", () => {
     syncMode();

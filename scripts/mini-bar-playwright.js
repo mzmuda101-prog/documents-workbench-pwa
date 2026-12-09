@@ -72,7 +72,7 @@ async function run() {
   let st = await state();
   check("zaznaczenie myszą w Edycji: pasek nad zaznaczeniem", st.shown && st.text.length > 3 && st.bottom <= st.selTop && st.selTop - st.bottom < 20, JSON.stringify(st));
   const items = await page.evaluate(() => Array.from(dwbMiniBar.el.querySelectorAll("select, button")).map((b) => b.getAttribute("aria-label") || ""));
-  check("pasek: krój, rozmiar, B, I, U, wyróżnienie, kolor, punktory, styl, komentarz, Przepisz (każdy z nazwą)", items.length === 11 && items.every(Boolean), JSON.stringify(items));
+  check("pasek: krój, rozmiar, B, I, U, wyróżnienie (dzielony), kolor (dzielony), punktory, styl, komentarz, Przepisz (każdy z nazwą)", items.length === 13 && items.every(Boolean), JSON.stringify(items));
 
   // ── 2. B na zaznaczeniu ───────────────────────────────────────────────────
   const before = st.text;
@@ -176,6 +176,9 @@ async function run() {
   await page.evaluate(() => document.querySelector('.mode-btn[data-mode="edit"]').click());
   await page.setViewportSize({ width: 600, height: 800 });
   await sleep(500);
+  // zmiana szerokości ≤768 px przełącza podgląd na układ mobilny (rerenderKeepingEdits);
+  // przy śledzeniu pokrycia CSS trwa to >500 ms, więc czekamy na koniec przebudowy zanim oznaczymy akapit
+  await page.evaluate(() => (typeof relayoutJob !== "undefined" ? relayoutJob : null));
   await dragSelect();
   check("bez wstążki (wąsko): bez paska", !(await state()).shown);
 

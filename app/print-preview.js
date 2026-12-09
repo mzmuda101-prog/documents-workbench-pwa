@@ -587,9 +587,13 @@ const dwbPrint = (() => {
       // rzeczywisty początek swojej kartki (ws − contentTop), żeby opływanie i wyciągnięty obraz stały w tym samym miejscu.
       let rewrapPrint = false;
       if (typeof layoutSectionWraps === "function") {
+        const pageRelV = /^(page|margin|topMargin|bottomMargin)$/;
         sections.forEach((S) => {
           if (!S.cuts.length) return;
-          if (!S.sec.querySelector(".dwb-anchor-abs[data-dwb-anchor]")) return;
+          const hasPageRel = [...S.sec.querySelectorAll(".dwb-anchor-abs[data-dwb-anchor]")].some((el) => {
+            try { return pageRelV.test(JSON.parse(el.dataset.dwbAnchor).vr || ""); } catch (_) { return false; }
+          });
+          if (!hasPageRel) return;
           const starts = [S.contentTop, ...S.cuts.map((c) => c.top)];
           layoutSectionWraps(S.sec, {
             preserveSelection: false,

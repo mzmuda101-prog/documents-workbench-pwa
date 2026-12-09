@@ -52,16 +52,17 @@ const dwbRibbonClassic = (() => {
   const L = (sel, o = {}) => ({ k: "slot", sel, ...o });
   const ST = (...items) => ({ k: "stack", items });
   const RW = (...items) => ({ k: "row", items });
+  const SP = (...items) => ({ k: "split", items });
   const G = (key, items, launch) => ({ key, items, launch });
   const TXT = (key, icon) => ({ k: "txt", key, icon });
   const ALIGN = (k, key) => I(`align:${k}`, { iconHtml: alignIcon(k), key });
 
   const SPEC = {
     home: [
-      G("rbGClipboard", [B("paste", { dd: 1 }), ST(S("cut"), S("copy"), L("#fmtPainterBtn", { lbl: 1 }))]),
+      G("rbGClipboard", [B("paste"), ST(S("cut"), S("copy"), L("#fmtPainterBtn", { lbl: 1 }))]),
       G("rbGFont", [ST(
         RW(L("#fmtFontFamily"), L("#fmtFontSize"), L("#fmtGrow"), L("#fmtShrink"), L("#fmtCaseBtn")),
-        RW(L("#fmtBold"), L("#fmtItalic"), L("#fmtUnderline"), L("#fmtStrike"), L("#fmtSub"), L("#fmtSuper"), I("highlight"), L("#fmtColorBtn"), L("#fmtClearBtn")),
+        RW(L("#fmtBold"), L("#fmtItalic"), L("#fmtUnderline"), L("#fmtStrike"), L("#fmtSub"), L("#fmtSuper"), SP(I("highlight"), I("highlightMenu", { cls: "rb-dd-btn" })), L("#fmtColorSplit"), L("#fmtClearBtn")),
       )], "fontForm"),
       G("rbGPara", [ST(
         RW(I("bullets"), I("numbering"), L("#fmtListBtn"), I("outdent"), I("indent"), L("#formatMarksBtn")),
@@ -81,12 +82,12 @@ const dwbRibbonClassic = (() => {
     ],
     layout: [
       G("rbGPage", [B("ps:margins", { dd: 1 }), B("ps:orient", { dd: 1 }), B("ps:size", { dd: 1 }), B("ps:cols", { dd: 1 }), ST(S("ps:breaks", { dd: 1 }), S("ps:valign", { dd: 1 }))], "pageSetup"),
-      G("rbGParaLayout", [B("layoutForm")], "layoutForm"),
+      G("rbGParaLayout", [B("layoutForm")]),
       G("rbGTabs", [B("tabsForm")]),
     ],
     review: [
       G("rbGProof", [B("panel:panel-grammar", { icon: IC.spell, key: "railProof" }), ST(S("panel:panel-stats"), S("a11y", { icon: IC.a11y, key: "rbA11y" }))]),
-      G("rbGLang", [B("lang", { icon: IC.globe, key: "rbLang", dd: 1 })]),
+      G("rbGLang", [B("lang", { icon: IC.globe, key: "rbLang" })]),
       G("rbGComments", [B("comment"), ST(S("removeComments"))]),
       G("rbGTracking", [B("suggest", { icon: IC.track, key: "modeSuggest" }), ST(S("markupMenu"), S("panel:panel-review", { icon: IC.cmt, key: "rbReviewPane" }))]),
       G("rbGChanges", [B("acceptAll"), B("rejectAll"), ST(S("walk"))]),
@@ -175,9 +176,9 @@ const dwbRibbonClassic = (() => {
     return s;
   }
   function node(it) {
-    if (it.k === "stack" || it.k === "row") {
-      const d = document.createElement("div");
-      d.className = it.k === "stack" ? "rb-cst" : "rb-crw";
+    if (it.k === "stack" || it.k === "row" || it.k === "split") {
+      const d = document.createElement(it.k === "split" ? "span" : "div");
+      d.className = it.k === "stack" ? "rb-cst" : it.k === "split" ? "rb-split hl-split" : "rb-crw";
       d.append(...it.items.map(node));
       return d;
     }
@@ -247,12 +248,14 @@ const dwbRibbonClassic = (() => {
     return wrap;
   }
   const styleSel = () => /** @type {HTMLSelectElement | null} */ (document.getElementById("fmtParaStyle"));
+  const baseStyleVal = (v) => String(v || "").replace(/^plus:/, "");
   const styleOpts = () => Array.from(styleSel()?.options || []).filter((o) => o.value && !o.value.startsWith("act:") && !o.value.startsWith("plus:") && !o.dataset.plus && !o.dataset.cur && !o.disabled && !o.hidden);
   function allStyles(anchor) {
     const sel = styleSel();
     if (typeof composeUi === "undefined" || !sel) return;
+    const curVal = baseStyleVal(sel.value);
     /** @type {Array<{ cap?: string, label?: string, checked?: boolean, onPick?: () => void }>} */
-    const items = styleOpts().map((o) => ({ label: o.textContent.trim(), checked: o.value === sel.value, onPick: () => composeUi.applyStyle(o.value) }));
+    const items = styleOpts().map((o) => ({ label: o.textContent.trim(), checked: o.value === curVal, onPick: () => composeUi.applyStyle(o.value) }));
     const acts = Array.from(sel.options).filter((o) => o.value === "act:new" || o.value === "act:update");
     if (acts.length) {
       items.push({ cap: t("styleActGroup") });
@@ -263,6 +266,7 @@ const dwbRibbonClassic = (() => {
   function renderStyles() {
     if (!gallery) return;
     const sel = styleSel();
+    const curVal = baseStyleVal(sel?.value);
     gallery.replaceChildren(...styleOpts().map((o) => {
       const name = o.textContent.trim();
       const kind = /heading|nagłówek|^h\d/i.test(o.value + " " + name) ? "h" : /title|tytuł/i.test(o.value + " " + name) ? "t" : /quote|cytat/i.test(o.value + " " + name) ? "q" : "n";
@@ -270,7 +274,8 @@ const dwbRibbonClassic = (() => {
       b.type = "button";
       b.className = `rb-sty-i is-${kind}`;
       b.dataset.style = o.value;
-      b.setAttribute("aria-pressed", String(o.value === sel.value));
+      b.title = name;
+      b.setAttribute("aria-pressed", String(o.value === curVal));
       const pv = document.createElement("b");
       pv.textContent = kind === "n" ? "Aa" : name;
       const nm = document.createElement("small");
@@ -282,7 +287,7 @@ const dwbRibbonClassic = (() => {
     }));
   }
   function syncStyles() {
-    const v = styleSel()?.value;
+    const v = baseStyleVal(styleSel()?.value);
     gallery?.querySelectorAll(".rb-sty-i").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.style === v)));
   }
 

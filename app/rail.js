@@ -127,6 +127,7 @@ const dwbRail = (() => {
   };
   if (typeof ResizeObserver === "function") new ResizeObserver(placeSoon).observe(rail);
   window.addEventListener("resize", placeSoon, { passive: true });
+  document.addEventListener("dwb:lang", () => { if (active.length) show(active); else sync(); });
 
   // start: bez panelu — dokument ma całe miejsce (panel otwiera szyna albo polecenie)
   place();

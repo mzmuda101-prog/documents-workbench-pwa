@@ -479,14 +479,20 @@ const dwbPageBreaks = (() => {
       for (const g of sec.querySelectorAll(GAP_SEL)) if (g.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) top -= gapDisplacement(g);
       columnPages(a, top < pageH - bottomZone ? pageH - bottomZone - top : bodyH, bodyH, scale);
     }
-    const contentTop = (article.getBoundingClientRect().top - secRect.top) / scale;
+    const rawContentTop = (article.getBoundingClientRect().top - secRect.top) / scale;
+    // Wyrównanie strony w pionie (w:vAlign="center|bottom") daje article margin-top: auto —
+    // to przesunięcie treści, NIE wysokość nagłówka (inaczej topZone ≥ pageH i nextBodyH ≤ 0 → pętla).
+    const vAlignShift = (sec.dataset.dwbVAlign === "center" || sec.dataset.dwbVAlign === "bottom")
+      ? (parseFloat(getComputedStyle(article).marginTop) || 0)
+      : 0;
+    const contentTop = Math.max(padT, rawContentTop - vAlignShift);
     // Nagłówek wyższy niż górny margines spycha tekst KAŻDEJ strony (jak w Wordzie i w podglądzie
     // wydruku, który zaczyna treść stron od contentTop) — dawniej od strony 2 tekst zaczynał się na
     // marginesie, pod kopią nagłówka (testerzy AI 2026-11-27). Lustro bottomZone dla stopki.
     const topZone = Math.max(padT, contentTop);
     const nextBodyH = pageH - topZone - bottomZone;
     const out = { sec, pageW, pageH, padT, padB, padL, padR, bodyH, bottomZone, topZone, contentTop, cuts: [], end: contentTop };
-    if (!(bodyH > 40)) return out;
+    if (!(bodyH > 40) || !(nextBodyH > 40)) return out;
     const u = articles.flatMap((a) => lineUnits(a, secRect.top, scale));
     // Położenia BEZ obecnych odstępów między stronami (każdy przesuwa dalszą treść o data-shift) —
     // przeliczenie nie musi ich zdejmować (dawniej zdejmowanie i wstawianie co chwilę przestawiało
@@ -605,7 +611,7 @@ const dwbPageBreaks = (() => {
       } else {
         // jedna rzecz wyższa niż strona (duży obraz, wysoki wiersz) — granica w środku niej
         let firstCut = true;
-        while (u[k].bottom > limit + 1) {
+        while (nextBodyH > 1 && u[k].bottom > limit + 1) {
           out.cuts.push({ y: limit, top: limit });
           if (noteH) out.pageNotes.push(firstCut ? notesOf(first, k + 1) : []);
           firstCut = false;

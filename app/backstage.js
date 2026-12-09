@@ -31,6 +31,11 @@ const dwbBackstage = (() => {
     // panele przeniesione do sekcji: zawsze rozwinięte (nagłówek <summary> schowany w CSS)
     secs.find((s) => s.dataset.bsSec === sec)?.querySelectorAll("details.panel").forEach((d) => { d.open = true; });
     if (sec === "new" && recentHost && typeof dwbComfort !== "undefined") dwbComfort.renderRecent(recentHost);
+    // Statystyki i Metadane: details.open jest już true przy kolejnym otwarciu, więc zdarzenie „toggle” nie odpala się ponownie
+    if (sec === "info") {
+      if (typeof renderDocumentStats === "function") renderDocumentStats();
+      if (typeof loadMetadataFromDocument === "function") loadMetadataFromDocument().catch(() => {});
+    }
     // wskaźnik języka liczy się z wymiarów — w schowanym miejscu były zerowe
     if (sec === "opts" && typeof syncLangSwitchPill === "function") requestAnimationFrame(syncLangSwitchPill);
   }

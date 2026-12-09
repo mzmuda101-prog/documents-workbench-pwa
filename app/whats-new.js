@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.92",
+    pl: [
+      "Kolor czcionki i zakreślacz działają jak w Wordzie: przyciski dzielone pozwalają jednym kliknięciem użyć ostatniego koloru (strzałka otwiera paletę), stały kolor ustawiony w pustych komórkach tabeli i pustych akapitach zostaje po kliknięciu dalej i po zapisaniu pliku, a „Automatyczny” kolor dziedziczy styl nagłówka zamiast wymuszać czerń.",
+      "Naprawione błędy we wstążkach i układzie strony: brak zawieszania karty przy podziale sekcji z wyrównaniem pionowym, działająca lista zakładek w Odsyłaczu i Korespondencja seryjna od pierwszego kliknięcia (także we wstążce Uproszczonej), dopasowanie tabel po zmniejszeniu strony np. z A4 na A5, wstawianie linku przy obrazku bez jego duplikowania oraz poprawne oblewanie obrazów „Przyległe” w Podglądzie wydruku.",
+      "Wygodniejsze wstążki, panele i dotyk: karta Tabela nie ucieka po edycji, przyciski list i opcji tabeli pokazują aktywny stan, statystyki i metadane w Plik → Informacje odświeżają się przy każdym otwarciu, na telefonie dodano wyrównanie tabeli i automatyczny kursor przy formatowaniu, a na iPadzie powiększono cele dotykowe na paskach i w paletach.",
+    ],
+    en: [
+      "Word-style font color and highlight: split buttons apply the last color in one click (arrow opens the palette), a fixed color set on empty table cells or empty paragraphs now persists across navigation and file save/reopen, and Automatic color inherits heading styles instead of forcing black.",
+      "Ribbon and page layout fixes: fixed browser freeze on section break with vertical alignment, fixed empty bookmark list in Cross-reference, Mail Merge now works on first click and is available in the Simple ribbon, tables automatically fit when shrinking page size (e.g. A4 to A5), inserting a link next to an image no longer duplicates it, and Square-wrapped images no longer cover text in Print Preview.",
+      "Cleaner ribbons, panels, and touch ergonomics: the Table tab stays open after edits, list and table row toggles reflect active state, File → Info stats and metadata refresh on every open, phones gain table alignment and auto-caret formatting, and iPad touch targets were enlarged across ribbons and palettes.",
+    ],
+  },
+  {
     v: "v1.01.91",
     pl: [
       "Oblewanie tekstu z obu boków dla obrazów „Przyległe”: obraz ustawiony na środku strony albo w ramce (np. „Spróbuj”) ma teraz tekst po lewej i po prawej stronie tak jak w Wordzie, a linijki nad górną krawędzią obrazu idą na pełną szerokość bez pustej przerwy.",

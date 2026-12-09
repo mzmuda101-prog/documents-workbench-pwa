@@ -1085,9 +1085,11 @@ function applyLinkInXml(xml, edit) {
   let middle = mid;
   const curText = previewRunsToPlainText(mid);
   if (edit.text != null && edit.text !== curText) {
-    // nowy tekst linku w formatowaniu miejsca (bez dawnego linku)
-    const base = { ...(mid.find((r) => !r.break) || before.filter((r) => !r.break).pop() || {}) };
+    // nowy tekst linku w formatowaniu miejsca (bez dawnego linku ani wysp obrazów/pól)
+    const base = { ...(mid.find((r) => !r.break && !r.island && !r.tab) || before.filter((r) => !r.break && !r.island && !r.tab).pop() || {}) };
     delete base.break;
+    delete base.island;
+    delete base.tab;
     middle = edit.text ? [{ ...base, text: String(edit.text) }] : [];
   }
   middle = middle.map((r) => {
@@ -1832,9 +1834,61 @@ function applyPageSetupInXml(xml, edit) {
     set(pgSz, "h", h);
     if (w > h) pgSz.setAttributeNS(W_NS, "w:orient", "landscape"); else pgSz.removeAttributeNS(W_NS, "orient");
     if (edit.margins) ["top", "bottom", "left", "right"].forEach((k) => { if (Number.isFinite(edit.margins[k])) set(mar, k, edit.margins[k]); });
+    const textW = Math.max(1440, w - get(mar, "left") - get(mar, "right"));
+    composeFitTablesToWidth(doc, sect, textW);
     count++;
   }
   return { xml: composeSerialize(doc), count };
+}
+
+// Tabela szersza niż nowa szerokość tekstu sekcji (np. po zmianie A4 → A5 albo zwiększeniu marginesów)
+// zwęża się proporcjonalnie do kolumny, żeby nie wystawała poza kartkę i margines druku.
+function composeFitTablesToWidth(doc, sect, maxW) {
+  const body = doc.getElementsByTagNameNS(W_NS, "body")[0];
+  if (!body) return;
+  const kids = Array.from(body.childNodes).filter((n) => n.nodeType === 1 && n.namespaceURI === W_NS);
+  let curTables = [];
+  let sectTables = [];
+  for (const el of kids) {
+    if (el.localName === "tbl") curTables.push(el);
+    else if (el.localName === "p") {
+      const sp = composeDirectChild(composeDirectChild(el, "pPr") || el, "sectPr");
+      if (sp) {
+        if (sp === sect) { sectTables = curTables; break; }
+        curTables = [];
+      }
+    } else if (el.localName === "sectPr") {
+      if (el === sect) { sectTables = curTables; break; }
+    }
+  }
+  for (const tbl of sectTables) {
+    const gridEl = composeDirectChild(tbl, "tblGrid");
+    const gridCols = gridEl ? Array.from(gridEl.childNodes).filter((n) => n.localName === "gridCol") : [];
+    const tblPr = composeDirectChild(tbl, "tblPr");
+    const tblWEl = tblPr && composeDirectChild(tblPr, "tblW");
+    const tblWType = tblWEl?.getAttributeNS(W_NS, "type") || "";
+    const tblWVal = tblWType === "dxa" ? (parseInt(tblWEl.getAttributeNS(W_NS, "w"), 10) || 0) : 0;
+    const gridSum = gridCols.reduce((s, g) => s + (parseInt(g.getAttributeNS(W_NS, "w"), 10) || 0), 0);
+    const curW = Math.max(gridSum, tblWVal);
+    if (!(curW > maxW + 10)) continue;
+    const k = maxW / curW;
+    let newSum = maxW;
+    if (gridCols.length) {
+      const scaled = gridCols.map((g) => Math.max(200, Math.round((parseInt(g.getAttributeNS(W_NS, "w"), 10) || 0) * k)));
+      newSum = scaled.reduce((a, b) => a + b, 0);
+      if (scaled.length * 200 <= maxW && newSum !== maxW) {
+        scaled[scaled.length - 1] = Math.max(200, scaled[scaled.length - 1] + (maxW - newSum));
+        newSum = scaled.reduce((a, b) => a + b, 0);
+      }
+      gridCols.forEach((g, idx) => g.setAttributeNS(W_NS, "w:w", String(scaled[idx])));
+      composeRows(tbl).forEach((r) => composeCells(r).forEach((c) => {
+        const st = composeGridStart(c);
+        const cw = scaled.slice(st, st + composeSpan(c)).reduce((a, b) => a + b, 0);
+        if (cw) composeSetCellWidth(c, cw);
+      }));
+    }
+    if (tblWEl && tblWType === "dxa") tblWEl.setAttributeNS(W_NS, "w:w", String(newSum));
+  }
 }
 
 // Wyrównanie strony w pionie w sekcji akapitu (do zaznaczenia w menu).
@@ -3224,10 +3278,71 @@ function applyImageInXml(xml, edit) {
 // edit.ranges = [{ index, start, end }] — zaznaczenie przez kilka akapitów (jak w Wordzie);
 // stara postać { index, start, end } = jeden akapit
 const COMPOSE_FONT_KEYS = ["fontFamily", "fontSize", "bold", "italic", "underline", "uStyle", "strike", "vertAlign", "caps", "smallCaps", "spacing", "position", "color"];
+const PARA_RPR_KEY_TAGS = {
+  fontFamily: ["rFonts"], fontSize: ["sz", "szCs"], bold: ["b", "bCs"], italic: ["i", "iCs"],
+  underline: ["u"], uStyle: ["u"], strike: ["strike"], vertAlign: ["vertAlign"],
+  caps: ["caps"], smallCaps: ["smallCaps"], spacing: ["spacing"], position: ["position"],
+  color: ["color"], highlight: ["highlight", "shd"],
+};
+function applyRunStyleToParaRPr(p, edit) {
+  const doc = p.ownerDocument;
+  const pPr = composeEnsurePPr(p);
+  const cur = typeof xmlRunStyle === "function" ? xmlRunStyle(pPr) : {};
+  const next = { ...cur };
+  const touched = new Set();
+  if (edit.color !== undefined) {
+    touched.add("color");
+    if (!edit.color || edit.color === "auto") delete next.color;
+    else next.color = edit.color;
+  }
+  if (edit.highlight !== undefined) {
+    touched.add("highlight");
+    if (!edit.highlight || edit.highlight === "none") delete next.highlight;
+    else next.highlight = edit.highlight;
+  }
+  Object.entries(edit.font || {}).forEach(([k, v]) => {
+    if (!COMPOSE_FONT_KEYS.includes(k)) return;
+    touched.add(k);
+    if (v == null || v === "") delete next[k];
+    else next[k] = v;
+  });
+  if (next.underline === false || !next.underline) {
+    delete next.uStyle;
+    if (touched.has("underline")) touched.add("uStyle");
+  }
+  if (next.vertAlign) {
+    delete next.position;
+    if (touched.has("vertAlign")) touched.add("position");
+  }
+  if (!touched.size) return false;
+  let rPr = composeDirectChild(pPr, "rPr");
+  if (!rPr) rPr = composeEl(doc, "rPr");
+  const fresh = createRunElement(doc, { ...next, text: "" });
+  const freshPr = composeDirectChild(fresh, "rPr");
+  const tags = new Set();
+  touched.forEach((k) => (PARA_RPR_KEY_TAGS[k] || []).forEach((tg) => tags.add(tg)));
+  tags.forEach((tg) => {
+    Array.from(rPr.childNodes).filter((c) => c.nodeType === 1 && c.localName === tg).forEach((c) => rPr.removeChild(c));
+    if (freshPr) Array.from(freshPr.childNodes).filter((c) => c.nodeType === 1 && c.localName === tg).forEach((c) => rPr.appendChild(c.cloneNode(true)));
+  });
+  const paraOrder = ["ins", "del", "moveFrom", "moveTo", ...RPR_ORDER, "rPrChange"];
+  const rankOf = (n) => {
+    const idx = paraOrder.indexOf(n.localName);
+    return idx >= 0 ? idx : paraOrder.length - 1;
+  };
+  Array.from(rPr.childNodes).sort((x, y) => rankOf(x) - rankOf(y)).forEach((c) => rPr.appendChild(c));
+  if (rPr.firstElementChild) composeSetPPrChild(pPr, "rPr", rPr);
+  else {
+    composeSetPPrChild(pPr, "rPr", null);
+    if (!pPr.firstChild) p.removeChild(pPr);
+  }
+  return true;
+}
 function applyRunStyleInXml(xml, edit) {
   const doc = composeParse(xml);
   const paragraphs = collectParagraphElements(doc.documentElement, "all");
-  const ranges = Array.isArray(edit.ranges) ? edit.ranges : [{ index: edit.index, start: edit.start, end: edit.end }];
+  const ranges = Array.isArray(edit.ranges) ? edit.ranges : (edit.index != null ? [{ index: edit.index, start: edit.start, end: edit.end }] : []);
+  const emptyIndices = Array.isArray(edit.emptyIndices) ? edit.emptyIndices : [];
   let count = 0;
   ranges.forEach((rg) => {
     const p = paragraphs[rg.index];
@@ -3242,7 +3357,7 @@ function applyRunStyleInXml(xml, edit) {
       if (r.break || r.island) return r;
       const out = { ...r };
       if (edit.color !== undefined) { if (!edit.color || edit.color === "auto") delete out.color; else out.color = edit.color; }
-      if (edit.highlight !== undefined) { if (!edit.highlight) delete out.highlight; else out.highlight = edit.highlight; }
+      if (edit.highlight !== undefined) { if (!edit.highlight || edit.highlight === "none") delete out.highlight; else out.highlight = edit.highlight; }
       // okno „Czcionka…”: tylko cechy zmienione w oknie; null = zdejmij (wraca do stylu akapitu)
       Object.entries(edit.font || {}).forEach(([k, v]) => {
         if (!COMPOSE_FONT_KEYS.includes(k)) return;
@@ -3253,7 +3368,15 @@ function applyRunStyleInXml(xml, edit) {
       return out;
     });
     applyRunsToParagraphXml(p, [...before, ...styled, ...after]);
+    // cały akapit/komórka zaznaczone — zapisz format także na znaku akapitu (<w:pPr><w:rPr>),
+    // jak w Wordzie (po skasowaniu tekstu kolor/czcionka zostaje dla dalszego pisania)
+    if (start === 0 && end === total) applyRunStyleToParaRPr(p, edit);
     count++;
+  });
+  emptyIndices.forEach((idx) => {
+    const p = paragraphs[idx];
+    if (!p) return;
+    if (applyRunStyleToParaRPr(p, edit)) count++;
   });
   return count ? { xml: composeSerialize(doc), count } : { xml, count: 0 };
 }

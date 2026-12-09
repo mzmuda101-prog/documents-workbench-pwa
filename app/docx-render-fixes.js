@@ -1908,7 +1908,8 @@ function layoutSectionWraps(sec, opts = {}) {
       return 0;
     }
 
-    const hasSheets = !opts.boxes && (!!opts.sheetForY || !!sec.querySelector(":scope > .dwb-page-gap-band"));
+    const hasGapBands = !opts.boxes && !!sec.querySelector(":scope > .dwb-page-gap-band");
+    const hasSheets = hasGapBands || (!opts.boxes && !!opts.sheetForY);
     let wrappedCount = 0;
 
     // 2) Przechodzimy po wszystkich akapitach od góry do dołu: każdy nachodzący akapit dostaje własne opływanie
@@ -1950,7 +1951,9 @@ function layoutSectionWraps(sec, opts = {}) {
       }
 
       const pSheet = hasSheets ? (opts.sheetForY ? Math.round((opts.sheetForY(pBoxTop + 2)?.top) || 0) : sheetIndexForY(sec, pBoxTop + 2)) : 0;
-      const candidates = boxes.filter((b) => (!hasSheets || b.sheetKey === pSheet) && b.exB > cT + 0.5 && b.exT < pBoxBottom + 600);
+      // Bez fizycznych odstępów między stronami (print-preview src) obrazy zakotwiczone do akapitu (!b.vrPage)
+      // płyną ciurkiem z tekstem — nie wolno ich odfiltrować po starym sheetKey sprzed zdjęcia dziur
+      const candidates = boxes.filter((b) => (!(hasGapBands || (hasSheets && b.vrPage)) || b.sheetKey === pSheet) && b.exB > cT + 0.5 && b.exT < pBoxBottom + 600);
       if (!candidates.length) continue;
       if (candidates.every((b) => b.exT >= pBoxBottom - 1)) continue;
 

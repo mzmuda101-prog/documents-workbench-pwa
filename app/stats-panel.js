@@ -107,6 +107,7 @@ function renderDocumentStats() {
     long.slice(0, 12).forEach((s) => {
       const label = s.text.length > 90 ? `${s.text.slice(0, 89)}…` : s.text;
       stLongEl.appendChild(stListRow(label, t("statsWordsShort", { n: s.n, w: countWord("words", s.n) }), () => {
+        if (typeof dwbBackstage !== "undefined" && dwbBackstage?.isOpen()) dwbBackstage.close({ refocus: false });
         jumpToStructureItem({ el: s.el, id: "stats" }, { silentSelect: true });
         if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
       }));

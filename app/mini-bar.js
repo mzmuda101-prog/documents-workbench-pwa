@@ -77,13 +77,25 @@ const dwbMiniBar = (() => {
   const ai = document.createElement("span");
   ai.className = "mini-ai";
   ai.append(button("#rewriteBtn", () => { if (typeof dwbRewrite !== "undefined") dwbRewrite.open(); }));
+  function splitWrap(...els) {
+    const s = document.createElement("span");
+    s.className = "rb-split mini-split";
+    s.append(...els);
+    return s;
+  }
+  const hlApplyBtn = button('[data-rb-act="highlight"]', () => cu()?.toggleHighlight(), { mirror: true, cls: "rb-btn" });
+  const hlMenuBtn = button('[data-rb-act="highlightMenu"]', (b) => cu()?.openHighlightMenu(b), { cls: "rb-dd-btn mini-dd" });
+  hlMenuBtn.classList.remove("mini-btn"); // bez klasy mini-btn — selektor menu stylu w testach zostaje jednoznaczny
+  hlMenuBtn.setAttribute("aria-haspopup", "menu");
+  const colorApplyBtn = button("#fmtColorApplyBtn", () => cu()?.applyLastColor(), { cls: "color-apply-btn" });
+  const colorMenuBtn = button("#fmtColorBtn", (b) => cu()?.openColorMenu(b), { menu: true, cls: "color-btn color-dd-btn rb-dd-btn" });
   bar.append(
     fam.el, size.el, sep(),
     button("#fmtBold", click("fmtBold"), { mirror: true }),
     button("#fmtItalic", click("fmtItalic"), { mirror: true }),
     button("#fmtUnderline", click("fmtUnderline"), { mirror: true }),
-    button('[data-rb-act="highlight"]', () => cu()?.applyColor("highlight", "yellow"), { cls: "rb-btn" }),
-    button("#fmtColorBtn", (b) => cu()?.openColorMenu(b), { menu: true, cls: "color-btn" }),
+    splitWrap(hlApplyBtn, hlMenuBtn),
+    splitWrap(colorApplyBtn, colorMenuBtn),
     sep(),
     button('[data-rb-act="bullets"]', () => cu()?.applyList("bullet")),
     styleBtn,
@@ -135,8 +147,11 @@ const dwbMiniBar = (() => {
       }
     }
     const barSrc = $("fmtColorBar");
-    const barDst = /** @type {HTMLElement | null} */ (bar.querySelector(".color-btn .color-btn-bar"));
+    const barDst = /** @type {HTMLElement | null} */ (bar.querySelector(".color-btn-bar"));
     if (barSrc && barDst) barDst.style.background = barSrc.style.background;
+    const hlSrc = /** @type {HTMLElement | null} */ (document.querySelector(".rb-hl-bar"));
+    const hlDst = /** @type {HTMLElement | null} */ (bar.querySelector(".rb-hl-bar"));
+    if (hlSrc && hlDst) hlDst.style.background = hlSrc.style.background;
     styleBtn.setAttribute("aria-label", $("fmtParaStyle")?.getAttribute("aria-label") || "");
   }
 

@@ -102,14 +102,14 @@ function runStyleToCss(run) {
   if (run.smallCaps) parts.push("font-variant:small-caps");
   if (run.spacing) parts.push(`letter-spacing:${run.spacing}pt`);
   if (run.position && !VERT_ALIGN_CSS[run.vertAlign]) parts.push(`vertical-align:${run.position}pt`);
-  if (run.color) parts.push(`color:${run.color}`);
+  if (run.color && run.color !== "auto") parts.push(`color:${run.color}`);
   if (run.fontFamily) {
     // z rodziną ogólną (bezszeryfowy/szeryfowy) — krój spoza urządzenia nie spada na Times
     const ff = `"${run.fontFamily}"`;
     parts.push(`font-family:${(typeof withGenericFontFallback === "function" && withGenericFontFallback(ff)) || ff}`);
   }
   if (run.fontSize) parts.push(`font-size:${run.fontSize}`);
-  if (run.highlight) parts.push(`background-color:${run.highlight}`);
+  if (run.highlight && run.highlight !== "none") parts.push(`background-color:${run.highlight}`);
   if (VERT_ALIGN_CSS[run.vertAlign]) parts.push(`vertical-align:${VERT_ALIGN_CSS[run.vertAlign]}`);
   return parts.join(";");
 }
@@ -222,6 +222,15 @@ function extractRunsFromPreviewParagraph(pEl) {
     }
     const style = { ...inherited };
     if (tag === "span") Object.assign(style, parseSpanStyle(node.getAttribute("style") || ""));
+    // po skasowaniu całego tekstu w kolorowym akapicie / komórce przeglądarka potrafi owinąć nowy
+    // tekst w <font color="#..."> zamiast <span style="color:..."> — zachowujemy kolor i krój przy zapisie
+    if (tag === "font") {
+      Object.assign(style, parseSpanStyle(node.getAttribute("style") || ""));
+      const c = node.getAttribute("color");
+      if (c) style.color = c;
+      const f = node.getAttribute("face");
+      if (f) style.fontFamily = f.split(",")[0].trim().replace(/^["']+|["']+$/g, "").trim();
+    }
     if (tag === "b" || tag === "strong") style.bold = true;
     if (tag === "i" || tag === "em") style.italic = true;
     if (tag === "u") style.underline = true;
@@ -794,9 +803,9 @@ function runStyleHasProps(style) {
     || styleTurnsOff(style); // np. pogrubienie WYŁĄCZONE (Ctrl/⌘+B bez zaznaczenia) — też format do wstawienia
 }
 
-// Format „wyłączony” dla dalszego pisania (pogrubienie/kursywa/podkreślenie = false).
+// Format „wyłączony” dla dalszego pisania (pogrubienie/kursywa/podkreślenie = false, kolor = auto, wyróżnienie = none).
 function styleTurnsOff(style) {
-  return style?.bold === false || style?.italic === false || style?.underline === false || style?.strike === false || style?.vertAlign === "baseline";
+  return style?.bold === false || style?.italic === false || style?.underline === false || style?.strike === false || style?.vertAlign === "baseline" || style?.color === "auto" || style?.highlight === "none";
 }
 
 // Wyjście z fragmentów tekstu (<span>, <b>…) w miejscu kursora aż do akapitu: fragmenty dzielone
@@ -807,7 +816,7 @@ function styleTurnsOff(style) {
 function breakOutOfRunsAtCaret(range, rootEl) {
   const marker = document.createTextNode("");
   range.insertNode(marker);
-  const SPLITTABLE = new Set(["span", "b", "strong", "i", "em", "u", "s", "strike", "sup", "sub"]);
+  const SPLITTABLE = new Set(["span", "font", "b", "strong", "i", "em", "u", "s", "strike", "sup", "sub"]);
   for (let parent = marker.parentElement; parent && parent !== rootEl && SPLITTABLE.has(parent.localName) && parent.getAttribute("contenteditable") !== "false"; parent = marker.parentElement) {
     const tail = parent.cloneNode(false);
     while (marker.nextSibling) tail.appendChild(marker.nextSibling);
@@ -823,6 +832,13 @@ function accumulateElementStyle(el, style) {
   if (!el || el.nodeType !== 1) return;
   const tag = el.localName.toLowerCase();
   if (tag === "span") Object.assign(style, parseSpanStyle(el.getAttribute("style") || ""));
+  if (tag === "font") {
+    Object.assign(style, parseSpanStyle(el.getAttribute("style") || ""));
+    const col = el.getAttribute("color");
+    if (col) style.color = col;
+    const face = el.getAttribute("face");
+    if (face) style.fontFamily = face.split(",")[0].trim().replace(/^["']+|["']+$/g, "").trim();
+  }
   if (tag === "b" || tag === "strong") style.bold = true;
   if (tag === "i" || tag === "em") style.italic = true;
   if (tag === "u") style.underline = true;
@@ -832,10 +848,9 @@ function accumulateElementStyle(el, style) {
 }
 
 // Formatowanie, które dostanie tekst wpisany w miejscu kursora: jak w Wordzie — znaku PRZED
-// kursorem (na początku akapitu: pierwszego znaku za nim). Najgłębszy element wygrywa, tak samo
-// jak w CSS i przy zapisie (extractRunsFromPreviewParagraph). Dawniej przodkowie nadpisywali
-// potomków: po zmianie rozmiaru fragmentu wewnątrz tekstu z innym rozmiarem (zagnieżdżone
-// <span>) kursor „widział” rozmiar zewnętrzny i dalsze pisanie dziedziczyło zły rozmiar/krój.
+// kursorem (na początku akapitu: pierwszego znaku za nim), a w pustym akapicie / pustej komórce —
+// domyślny format akapitu z <w:pPr><w:rPr> (data-dwb-para-rpr). Najgłębszy element wygrywa, tak
+// samo jak w CSS i przy zapisie (extractRunsFromPreviewParagraph).
 function getInheritedRunStyleAtCaret(rootEl) {
   const sel = window.getSelection();
   if (!sel?.rangeCount || !rootEl) return {};
@@ -843,6 +858,9 @@ function getInheritedRunStyleAtCaret(rootEl) {
   if (!rootEl.contains(range.startContainer)) return {};
   const src = caretStyleSourceNode(rootEl, range.startContainer, range.startOffset);
   const style = {};
+  if (rootEl.dataset?.dwbParaRpr && !(rootEl.textContent || "").replace(/\uFEFF/g, "")) {
+    try { Object.assign(style, JSON.parse(rootEl.dataset.dwbParaRpr)); } catch (_) { /* uszkodzony wpis */ }
+  }
   const chain = [];
   for (let el = src?.nodeType === 1 ? src : src?.parentElement; el && el !== rootEl && rootEl.contains(el); el = el.parentElement) chain.push(el);
   for (let i = chain.length - 1; i >= 0; i--) accumulateElementStyle(chain[i], style); // od zewnątrz do środka
@@ -922,6 +940,8 @@ function insertStyledTextAtCaret(text, style, rootEl, opts = {}) {
         const style2 = { ...style };
         for (const k of ["bold", "italic", "underline", "strike"]) if (style2[k] === false && !flags[k]) delete style2[k];
         if (style2.vertAlign === "baseline") delete style2.vertAlign; // poza indeksem — zwykły tekst
+        if (style2.color === "auto") delete style2.color; // kolor ze stylu akapitu (np. nagłówek), bez #000000
+        if (style2.highlight === "none") delete style2.highlight; // poza wyróżnieniem — zwykłe tło
         style = style2;
         css = runStyleToCss(style);
       }

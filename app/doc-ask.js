@@ -255,6 +255,7 @@ async function docAskRun() {
 if (typeof LocalAI !== "undefined") LocalAI.onChange(docAskSyncEngine);
 document.getElementById("panel-ask")?.addEventListener("toggle", (e) => { if (/** @type {HTMLDetailsElement} */ (e.target).open) docAskSyncEngine(); });
 document.addEventListener("DOMContentLoaded", docAskSyncEngine);
+document.addEventListener("dwb:lang", docAskSyncEngine);
 
 docAskBtn?.addEventListener("click", docAskRun);
 docAskInputEl?.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); docAskRun(); } });

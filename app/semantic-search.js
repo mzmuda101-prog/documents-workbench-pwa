@@ -33,8 +33,20 @@ let semanticVariantCached = null;
 function semanticText(key, vars) { return typeof t === "function" ? t(key, vars) : key; }
 function setSemanticStatus(key, vars) { if (semanticStatusEl) semanticStatusEl.textContent = key ? semanticText(key, vars) : ""; }
 
+let semanticGpuAdapter = null; // null = niesprawdzone, true/false po requestAdapter() (zgodnie z local-ai.js)
 function semanticCanRun() {
-  return !!navigator.gpu;
+  if (!navigator.gpu) return false;
+  return semanticGpuAdapter !== false;
+}
+function probeSemanticGpu() {
+  if (!navigator.gpu || semanticGpuAdapter !== null) return;
+  navigator.gpu.requestAdapter().then((a) => {
+    semanticGpuAdapter = !!a;
+    syncSemanticUi();
+  }).catch(() => {
+    semanticGpuAdapter = false;
+    syncSemanticUi();
+  });
 }
 
 function syncSemanticUi() {
@@ -353,6 +365,8 @@ semanticDimensionsEl?.addEventListener("change", () => {
   if (semanticReady) setSemanticStatus("semanticDimensionsChanged");
   syncSemanticUi();
 });
-semanticPanelEl?.addEventListener("toggle", () => { if (semanticPanelEl.open) refreshSemanticCacheStatus(); });
+semanticPanelEl?.addEventListener("toggle", () => { if (semanticPanelEl.open) { probeSemanticGpu(); refreshSemanticCacheStatus(); } });
+document.addEventListener("dwb:lang", syncSemanticUi);
 
+probeSemanticGpu();
 syncSemanticUi();

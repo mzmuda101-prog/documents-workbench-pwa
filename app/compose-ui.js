@@ -22,6 +22,7 @@ const composeUi = (() => {
   const tableBtn = document.getElementById("tableToolsBtn");
   const layoutBtn = document.getElementById("pageLayoutBtn");
   const colorBtn = document.getElementById("fmtColorBtn");
+  const colorApplyBtn = document.getElementById("fmtColorApplyBtn");
   const colorBar = document.getElementById("fmtColorBar");
   const dialog = document.getElementById("newDocDialog");
 
@@ -596,7 +597,7 @@ const composeUi = (() => {
     const built = build(el);
     syncRole();
     // okienko budowane asynchronicznie (czyta plik, np. Układ strony) — położenie po zbudowaniu
-    if (built?.then) built.then(() => { if (pop?.el === el) { syncRole(); placePop(el, anchor); } }).catch(() => {});
+    if (built?.then) built.then(() => { if (pop?.el === el && el.isConnected) { syncRole(); placePop(el, anchor); } }).catch(() => {});
     // przyciski nie zabierają fokusu z dokumentu (kursor i klawiatura ekranowa zostają)
     el.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
     el.addEventListener("keydown", (e) => {
@@ -653,7 +654,7 @@ const composeUi = (() => {
     b.type = "button";
     b.className = "compose-item";
     b.setAttribute("role", "menuitem");
-    b.innerHTML = `<span class="compose-item-icon" aria-hidden="true">${icon || ""}</span><span class="compose-item-text"><span class="compose-item-label"></span>${desc ? '<span class="compose-item-desc"></span>' : ""}</span>${kbd ? `<span class="app-menu-kbd">${kbd}</span>` : ""}`;
+    b.innerHTML = `${icon ? `<span class="compose-item-icon" aria-hidden="true">${icon}</span>` : ""}<span class="compose-item-text"><span class="compose-item-label"></span>${desc ? '<span class="compose-item-desc"></span>' : ""}</span>${kbd ? `<span class="app-menu-kbd">${kbd}</span>` : ""}`;
     b.querySelector(".compose-item-label").textContent = label;
     if (desc) b.querySelector(".compose-item-desc").textContent = desc;
     b.addEventListener("click", () => { closePop(); onPick(); });
@@ -1568,7 +1569,7 @@ const composeUi = (() => {
         b.type = "button";
         b.dataset.r = r;
         b.dataset.c = c;
-        b.setAttribute("aria-label", t("insertTableCells", { cols: c, rows: r }));
+        b.setAttribute("aria-label", t("insertTableCells", { cols: c, cw: countWord("cols", c), rows: r, rw: countWord("rows", r) }));
         b.addEventListener("mouseenter", () => mark(r, c));
         b.addEventListener("focus", () => mark(r, c));
         b.addEventListener("click", () => { closePop(); insertTable(r, c); });
@@ -2272,6 +2273,7 @@ const composeUi = (() => {
     el.classList.add("compose-pop-insert");
     await mergeInlineEditsIntoBytes().catch(() => {});
     const ctx = await pageSetupAtCaret();
+    if (pop?.el !== el || !el.isConnected) return;
     const cur = ctx.cur || { w: 11906, h: 16838, orient: "portrait", top: 1418, bottom: 1418, left: 1418, right: 1418, sections: 1 };
     const mark = (b, on) => { b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(on)); b.classList.toggle("is-current", on); };
     popCap(el, t("pageMargins"));
@@ -3075,9 +3077,10 @@ const composeUi = (() => {
         if (/^h[1-6]$/.test(k) && lbl) headings.push({ label: lbl, paraIndex: idx, page: pages[idx] || 1 });
       });
     }
-    const bookmarks = doc && typeof scanDocumentBookmarks === "function"
-      ? scanDocumentBookmarks(doc).filter((b) => !b.hidden).map((b) => ({ label: b.name, text: b.text || b.name, bookmark: b.name, paraIndex: b.paraIndex, page: pages[b.paraIndex] || 1 }))
-      : [];
+    const rawBookmarks = typeof docBookmarksFresh === "function" ? await docBookmarksFresh().catch(() => []) : [];
+    const bookmarks = rawBookmarks
+      .filter((b) => !b.hidden)
+      .map((b) => ({ label: b.name, text: b.text || b.name, bookmark: b.name, paraIndex: b.paraIndex, page: pages[b.paraIndex] || 1 }));
     const collectNotes = (kind) => {
       const out = [];
       if (!doc) return out;
@@ -4598,11 +4601,36 @@ const composeUi = (() => {
     return [[hex, key, ""], ...variants.map(([h, d]) => [h, key, d])];
   }
 
+  const HIGHLIGHT_KEY = "dwb.lastHighlight";
+  const HIGHLIGHT_HEX = Object.fromEntries(HIGHLIGHTS.map(([name, hex]) => [name, `#${hex}`]));
   function lastColor() {
     try { return localStorage.getItem(COLOR_KEY) || "C00000"; } catch (_) { return "C00000"; }
   }
+  function lastHighlight() {
+    try {
+      const v = localStorage.getItem(HIGHLIGHT_KEY) || "yellow";
+      return HIGHLIGHT_HEX[v] ? v : "yellow";
+    } catch (_) { return "yellow"; }
+  }
   function syncColorBar() {
-    if (colorBar) colorBar.style.background = `#${lastColor()}`;
+    const col = `#${lastColor()}`;
+    if (colorBar) colorBar.style.background = col;
+    document.querySelectorAll(".color-btn-bar").forEach((el) => { el.style.background = col; });
+  }
+  function syncHighlightBar() {
+    const col = HIGHLIGHT_HEX[lastHighlight()] || "#FFFF00";
+    document.querySelectorAll(".rb-hl-bar").forEach((el) => { el.style.background = col; });
+  }
+  function patchParaRpr(p, patch) {
+    if (!p) return;
+    let cur = {};
+    if (p.dataset.dwbParaRpr) { try { cur = JSON.parse(p.dataset.dwbParaRpr); } catch (_) { cur = {}; } }
+    Object.entries(patch || {}).forEach(([k, v]) => {
+      if (v == null || v === "" || (k === "color" && v === "auto") || (k === "highlight" && v === "none")) delete cur[k];
+      else cur[k] = v;
+    });
+    if (Object.keys(cur).length) p.dataset.dwbParaRpr = JSON.stringify(cur);
+    else delete p.dataset.dwbParaRpr;
   }
 
   // Zaznaczenie w akapicie z kursorem (przycięte do akapitu) jako przesunięcia w jego tekście.
@@ -4611,7 +4639,7 @@ const composeUi = (() => {
   // (focus) — przeciągnięcie do końca wiersza kończy się na początku NASTĘPNEGO akapitu, a zakres
   // liczony w nim wychodził pusty. Teraz: początek i koniec z zakresu (zawsze w kolejności),
   // koniec na samym początku następnego akapitu = do końca poprzedniego (jak w Wordzie), a dla
-  // kilku akapitów — fragment w każdym (ranges).
+  // kilku akapitów — fragment w każdym (ranges) oraz puste akapity/komórki (emptyIndices).
   const plainLen = (p) => previewRunsToPlainText(extractRunsFromPreviewParagraph(p)).length;
   function selectionInParagraph() {
     if (!caretParagraph()) return null;
@@ -4636,18 +4664,27 @@ const composeUi = (() => {
     }
     const start = a.contains(range.startContainer) ? textOffset(a, range.startContainer, range.startOffset) : 0;
     let end = b.contains(range.endContainer) ? textOffset(b, range.endContainer, range.endOffset) : plainLen(b);
-    while (ib > ia && end === 0) { ib -= 1; b = list[ib]; end = plainLen(b); }
+    const endAtParaStart = (el) => el.contains(range.endContainer) && textOffset(el, range.endContainer, range.endOffset) === 0;
+    while (ib > ia && end === 0 && endAtParaStart(b) && (plainLen(b) > 0 || (plainLen(list[ib - 1]) > 0 && b.closest("td, th") === list[ib - 1]?.closest("td, th")))) {
+      ib -= 1; b = list[ib]; end = plainLen(b);
+    }
     const ranges = [];
+    const emptyIndices = [];
     for (let i = ia; i <= ib; i++) {
       const p = list[i];
       if (!p.classList.contains("docx-editable-p") || p.dataset.lock) continue;
+      const len = plainLen(p);
+      if (!len) {
+        emptyIndices.push(resolveParaIndex(p));
+        continue;
+      }
       const from = i === ia ? start : 0;
-      const to = i === ib ? end : plainLen(p);
+      const to = i === ib ? end : len;
       if (to > from) ranges.push({ index: resolveParaIndex(p), start: from, end: to });
     }
     const index = resolveParaIndex(a);
     const firstEnd = ia === ib ? end : plainLen(a);
-    return { p: a, index, start, end: firstEnd, collapsed: range.collapsed || !ranges.length, ranges, last: { index: resolveParaIndex(b), end } };
+    return { p: a, index, start, end: firstEnd, collapsed: range.collapsed || !ranges.length, rangeCollapsed: range.collapsed, ranges, emptyIndices, last: { index: resolveParaIndex(b), end } };
   }
 
   // Zaznaczenie z powrotem po przerysowaniu (od początku w pierwszym akapicie do końca w ostatnim).
@@ -4671,19 +4708,46 @@ const composeUi = (() => {
     const ctx = selectionInParagraph();
     if (!ctx) return;
     if (kind === "color" && value) { try { localStorage.setItem(COLOR_KEY, value); } catch (_) { /* prywatne */ } syncColorBar(); }
-    const css = kind === "color" ? (value ? `#${value}` : "#000000") : (value ? (value.length === 6 && /^[0-9A-F]+$/i.test(value) ? `#${value}` : value.toLowerCase()) : "");
-    if (ctx.collapsed) {
-      // bez zaznaczenia — kolor dla dalszego pisania (jak w Wordzie)
+    if (kind === "highlight" && value && HIGHLIGHT_HEX[value]) { try { localStorage.setItem(HIGHLIGHT_KEY, value); } catch (_) { /* prywatne */ } syncHighlightBar(); }
+    const css = kind === "color" ? (value ? `#${value}` : "auto") : (value ? (value.length === 6 && /^[0-9A-F]+$/i.test(value) ? `#${value}` : value.toLowerCase()) : "");
+    const typingVal = kind === "color" ? css : (css || "none");
+    if (ctx.rangeCollapsed) {
+      // bez zaznaczenia — kolor/wyróżnienie dla dalszego pisania (jak w Wordzie);
+      // w pustym akapicie / pustej komórce zapisujemy także w <w:pPr><w:rPr>, żeby kolor
+      // został po przejściu Tabem, powrocie i zapisie pliku
       restoreDocCaret();
-      setTypingStyle({ [kind]: css || undefined }); // obowiązuje w tym miejscu kursora (docx-inline-edit.js)
-      if (!css && activeTypingStyle) delete activeTypingStyle[kind];
+      if (!plainLen(ctx.p) && ctx.emptyIndices.length === 1 && !ctx.p.dataset.lock) {
+        const update = () => patchParaRpr(ctx.p, { [kind]: typingVal });
+        if (typeof asUndoStep === "function") asUndoStep("undoOpFormat", update); else update();
+        setTypingStyle({ [kind]: typingVal });
+        if (typeof syncBiuButtons === "function") syncBiuButtons();
+        const edit = { op: "runStyle", ranges: [], emptyIndices: [ctx.index] };
+        edit[kind] = kind === "color" ? css : css;
+        await applyInlineStructuralEdit(edit);
+        return;
+      }
+      setTypingStyle({ [kind]: typingVal }); // obowiązuje w tym miejscu kursora (docx-inline-edit.js)
+      if (typeof syncBiuButtons === "function") syncBiuButtons();
       return;
     }
-    const edit = { op: "runStyle", ranges: ctx.ranges };
-    edit[kind] = kind === "color" ? (value ? `#${value}` : "auto") : css;
+    if (!ctx.ranges.length && !ctx.emptyIndices.length) return;
+    const edit = { op: "runStyle", ranges: ctx.ranges, emptyIndices: ctx.emptyIndices };
+    edit[kind] = css;
     await applyDocumentEdit(edit).catch((err) => log(`Kolor: ${err.message || err}`, "error"));
     await whenEditable();
-    if (!readOnlyMode) reselect(ctx.index, ctx.start, ctx.end, ctx.ranges.length > 1 ? ctx.last : null); // zaznaczenie zostaje — można dodać wyróżnienie
+    if (!readOnlyMode) {
+      if (ctx.ranges.length) reselect(ctx.index, ctx.start, ctx.end, ctx.ranges.length > 1 ? ctx.last : null); // zaznaczenie zostaje — można dodać wyróżnienie
+      else focusParagraphAtOffset(ctx.index, 0);
+    }
+    if (typeof syncBiuButtons === "function") syncBiuButtons();
+  }
+  function applyLastColor() {
+    return applyColor("color", lastColor());
+  }
+  function toggleHighlight() {
+    const r = typeof docSelectionRange === "function" ? docSelectionRange() : null;
+    const on = !!(r && typeof highlightAt === "function" && highlightAt(r));
+    return applyColor("highlight", on ? "" : lastHighlight());
   }
 
   // ── okno „Czcionka…” (Ctrl/⌘+D, jak w Wordzie): krój, rozmiar, styl, podkreślenie, efekty,
@@ -4706,6 +4770,9 @@ const composeUi = (() => {
     const p = (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.("p");
     const st = {};
     if (!p) return st;
+    if (p.dataset?.dwbParaRpr && !(p.textContent || "").replace(/\uFEFF/g, "")) {
+      try { Object.assign(st, JSON.parse(p.dataset.dwbParaRpr)); } catch (_) {}
+    }
     const chain = [];
     for (let el = node.nodeType === 1 ? node : node.parentElement; el && el !== p; el = el.parentElement) chain.unshift(el);
     chain.forEach((el) => accumulateElementStyle(el, st));
@@ -4717,13 +4784,15 @@ const composeUi = (() => {
     st.shownItalic = st.italic ?? cs.fontStyle === "italic";
     return st;
   }
-  function openFontForm() {
+  function openFontForm(anchorArg) {
     const p = caretParagraph();
     if (!p || readOnlyMode) return;
     const sel = window.getSelection();
     const range = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    const okRect = (el) => !!el && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().right <= innerWidth;
     const fam = document.getElementById("fmtFontFamily");
-    const anchor = fam && fam.getBoundingClientRect().width && fam.getBoundingClientRect().right <= innerWidth ? fam : document.getElementById("fmtParaStyle") || p;
+    const st = document.getElementById("fmtParaStyle");
+    const anchor = okRect(anchorArg) ? anchorArg : okRect(fam) ? fam : okRect(st) ? st : p;
     openPop(anchor, (el) => buildFontForm(el, range));
   }
   function buildFontForm(el, range) {
@@ -4837,16 +4906,29 @@ const composeUi = (() => {
       if (r) { const s2 = window.getSelection(); s2.removeAllRanges(); s2.addRange(r); }
       const ctx = selectionInParagraph();
       if (!ctx) return;
-      if (ctx.collapsed) {
+      if (ctx.rangeCollapsed) {
         restoreDocCaret();
         const typing = {};
         Object.entries(font).forEach(([k, val]) => { typing[k] = val == null ? undefined : val; });
+        if (!plainLen(ctx.p) && ctx.emptyIndices.length === 1 && !ctx.p.dataset.lock) {
+          const update = () => patchParaRpr(ctx.p, font);
+          if (typeof asUndoStep === "function") asUndoStep("undoOpFormat", update); else update();
+          setTypingStyle(typing);
+          await applyInlineStructuralEdit({ op: "runStyle", ranges: [], emptyIndices: [ctx.index], font });
+          if (typeof syncFormatIndicators === "function") syncFormatIndicators();
+          return;
+        }
         setTypingStyle(typing);
+        if (typeof syncFormatIndicators === "function") syncFormatIndicators();
         return;
       }
-      await applyDocumentEdit({ op: "runStyle", ranges: ctx.ranges, font }).catch((err) => log(`Czcionka: ${err.message || err}`, "error"));
+      if (!ctx.ranges.length && !ctx.emptyIndices.length) return;
+      await applyDocumentEdit({ op: "runStyle", ranges: ctx.ranges, emptyIndices: ctx.emptyIndices, font }).catch((err) => log(`Czcionka: ${err.message || err}`, "error"));
       await whenEditable();
-      if (!readOnlyMode) reselect(ctx.index, ctx.start, ctx.end, ctx.ranges.length > 1 ? ctx.last : null);
+      if (!readOnlyMode) {
+        if (ctx.ranges.length) reselect(ctx.index, ctx.start, ctx.end, ctx.ranges.length > 1 ? ctx.last : null);
+        else focusParagraphAtOffset(ctx.index, 0);
+      }
     };
     $(".ff-ok").addEventListener("click", submit);
     el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.closest("input")) { e.preventDefault(); submit(); } });
@@ -4905,6 +4987,22 @@ const composeUi = (() => {
     const none = swatch("FFFFFF", t("colorNoHighlight"), () => applyColor("highlight", ""), "is-none");
     hl.appendChild(none);
     el.appendChild(hl);
+  }
+
+  function buildHighlightMenu(el) {
+    el.classList.add("compose-pop-color", "compose-pop-hl");
+    popCap(el, t("colorHighlight"));
+    const hl = document.createElement("div");
+    hl.className = "color-grid color-grid-hl";
+    HIGHLIGHTS.forEach(([name, hex, key]) => hl.appendChild(swatch(hex, t(key), () => applyColor("highlight", name))));
+    el.appendChild(hl);
+    const none = document.createElement("button");
+    none.type = "button";
+    none.className = "compose-item compose-item-sm color-auto hl-none";
+    none.innerHTML = '<span class="color-swatch is-none" aria-hidden="true"></span><span class="compose-item-label"></span>';
+    none.querySelector(".compose-item-label").textContent = t("colorNoHighlight");
+    none.addEventListener("click", () => { closePop(); applyColor("highlight", ""); });
+    el.appendChild(none);
   }
 
   // ── komentarze ────────────────────────────────────────────────────────────
@@ -5713,6 +5811,43 @@ const composeUi = (() => {
     return null;
   }
 
+  function listKindOf(p) {
+    if (!p || !isListParagraph(p)) return "";
+    if (p.classList.contains("docx-list-numbered-fixed")) return "number";
+    if (p.classList.contains("docx-bullet-fixed")) return "bullet";
+    const raw = (getComputedStyle(p, "::before").content || "").replace(/^["']|["']$/g, "");
+    const c = raw.replace(/\\[0-9a-fA-F]{1,6}\s?/g, " ").trim();
+    if (!c || c === "none") {
+      const lt = getComputedStyle(p).listStyleType;
+      return /^(disc|circle|square)$/.test(lt) ? "bullet" : "";
+    }
+    return /[0-9a-zA-Z]/.test(c) ? "number" : "bullet";
+  }
+
+  let rowStateKey = "";
+  let rowStateSeq = 0;
+  function syncTableRowToggles(target) {
+    const tr = !readOnlyMode && target?.isConnected ? target.closest("tr") : null;
+    if (!tr) {
+      rowStateKey = "";
+      document.querySelectorAll('[data-rb-act="tbl:headerRow"], [data-rb-act="tbl:cantSplit"]').forEach((b) => {
+        b.classList.remove("is-on");
+        b.setAttribute("aria-pressed", "false");
+      });
+      return;
+    }
+    const idx = resolveParaIndex(target);
+    const key = `${idx}:${originalFileBytes?.byteLength || 0}`;
+    if (key === rowStateKey) return;
+    rowStateKey = key;
+    const seq = ++rowStateSeq;
+    rowProps(target).then(({ header, cantSplit }) => {
+      if (seq !== rowStateSeq) return;
+      document.querySelectorAll('[data-rb-act="tbl:headerRow"]').forEach((b) => { b.classList.toggle("is-on", !!header); b.setAttribute("aria-pressed", String(!!header)); });
+      document.querySelectorAll('[data-rb-act="tbl:cantSplit"]').forEach((b) => { b.classList.toggle("is-on", !!cantSplit); b.setAttribute("aria-pressed", String(!!cantSplit)); });
+    }).catch(() => {});
+  }
+
   let linkCardMuted = null; // link po Ctrl/⌘+kliku — bez karty, aż kursor go opuści
   function syncState() {
     const p = activeParagraph();
@@ -5748,8 +5883,17 @@ const composeUi = (() => {
     const curAlign = currentAlign();
     document.querySelectorAll('[data-rb-act^="align:"]').forEach((b) => { const on = b.dataset.rbAct === `align:${curAlign}`; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); });
     listBtn?.classList.toggle("is-on", !!target && isListParagraph(target) && !pop);
-    // tylko gdy kursor stoi (albo ostatnio stał — fokus mógł przejść na pasek) w tabeli
-    if (tableBtn) tableBtn.hidden = !(target?.isConnected && target.closest("td, th") && !readOnlyMode);
+    const lKind = !readOnlyMode && target?.isConnected ? listKindOf(target) : "";
+    document.querySelectorAll('[data-rb-act="bullets"]').forEach((b) => { const on = lKind === "bullet"; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); });
+    document.querySelectorAll('[data-rb-act="numbering"]').forEach((b) => { const on = lKind === "number"; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); });
+    // tylko gdy kursor stoi (albo ostatnio stał — fokus mógł przejść na pasek) w tabeli;
+    // podczas przerysowania (target odłączony + pendingInlineCursor) zostaw stan, żeby karta Tabela nie uciekała na Główne
+    if (tableBtn) {
+      if (readOnlyMode) tableBtn.hidden = true;
+      else if (target?.isConnected) tableBtn.hidden = !target.closest("td, th");
+      else if (typeof pendingInlineCursor === "undefined" || !pendingInlineCursor) tableBtn.hidden = true;
+    }
+    syncTableRowToggles(target);
     const sel = window.getSelection();
     const a = !readOnlyMode && !pop && sel?.isCollapsed ? linkAtCaret() : null;
     if (a !== linkCardMuted) linkCardMuted = null;
@@ -5870,9 +6014,12 @@ const composeUi = (() => {
     openPop(spacingBtn, document.body.classList.contains("rb-on") ? async (el) => { await buildSpacingMenu(el); trimForRibbon(el, ["[data-indent]", "[data-more]", "[data-pborder]", "[data-tabs]"], ["indentCap"]); } : buildSpacingMenu);
   });
   styleSel?.addEventListener("change", () => applyStyle(styleSel.value));
+  colorApplyBtn?.addEventListener("mousedown", (e) => e.preventDefault());
+  colorApplyBtn?.addEventListener("click", () => { closePop(); applyLastColor(); });
   colorBtn?.addEventListener("mousedown", (e) => e.preventDefault());
   colorBtn?.addEventListener("click", () => openPop(colorBtn, buildColorMenu));
   syncColorBar();
+  syncHighlightBar();
   tableBtn?.addEventListener("mousedown", (e) => e.preventDefault());
   tableBtn?.addEventListener("click", () => openPop(tableBtn, buildTableMenu));
 
@@ -6167,15 +6314,18 @@ const composeUi = (() => {
     e.stopPropagation();
     openCommentForm(insertBtn);
   }, true);
-  // przewinięcie rzędu paska: okienko jedzie za swoim przyciskiem; znika, gdy przycisk schowa się
+  // przewinięcie rzędu paska / wstążki: okienko jedzie za swoim przyciskiem; znika, gdy przycisk schowa się
   // pod krawędzią (okienko komentarza zostaje zawsze — B / I / U są w tym rzędzie)
-  bar?.addEventListener("scroll", () => {
+  const onToolbarScroll = (scroller) => () => {
     if (!pop) return;
     const a = pop.anchor.getBoundingClientRect();
-    const b = bar.getBoundingClientRect();
-    const visible = bar.contains(pop.anchor) ? a.right > b.left + 4 && a.left < b.right - 4 : true;
+    const b = scroller.getBoundingClientRect();
+    const visible = scroller.contains(pop.anchor) && a.width > 0 ? a.right > b.left + 4 && a.left < b.right - 4 : true;
     if (visible || pop.el.classList.contains("compose-pop-comment")) placePop(pop.el, pop.anchor); else closePop();
-  }, { passive: true });
+  };
+  bar?.addEventListener("scroll", onToolbarScroll(bar), { passive: true });
+  const rbCmdSc = document.querySelector('#ribbon [data-strip="cmds"] .rb-sc');
+  rbCmdSc?.addEventListener("scroll", onToolbarScroll(rbCmdSc), { passive: true });
   window.addEventListener("resize", () => closePop());
   // klawiatura ekranowa wysuwa się / chowa: okienko i karty liczą miejsce od nowa (karta ułożona
   // przy klawiaturze była ściśnięta do jednej linijki i taka zostawała)
@@ -6323,11 +6473,11 @@ const composeUi = (() => {
 
   // menu przycisku paska formatowania otwarte przy INNYM przycisku (rząd poleceń telefonu, phone-bar.js)
   function openMenuFor(id, anchor) {
-    const build = { fmtCaseBtn: buildCaseMenu, fmtAlignBtn: buildAlignMenu, fmtColorBtn: buildColorMenu, fmtListBtn: buildListMenu, fmtSpacingBtn: buildSpacingMenu }[id];
+    const build = { fmtCaseBtn: buildCaseMenu, fmtAlignBtn: buildAlignMenu, fmtColorBtn: buildColorMenu, fmtHighlightBtn: buildHighlightMenu, fmtListBtn: buildListMenu, fmtSpacingBtn: buildSpacingMenu }[id];
     if (!build) return;
     if (id === "fmtSpacingBtn") spacingAnchor = anchor;
     openPop(anchor, build);
   }
 
-  return { openMenuFor, alignSvg: (k) => alignSvg(k), openColorMenu: (anchor) => openPop(anchor, buildColorMenu), openTablePicker, openTableSizeForm, openSymbolPicker, openMathForm, openXrefForm, openParaBorderForm, openNotesNumberingForm, openFormFieldDialog, pickImage, insertToday, openPageSetupPart, openTabsForm, openLayoutForm, openFormFieldMenu, openTablePart, stepIndentAtCaret, openMenu, openFontForm, commentAction, commentById, showCommentById, commentRanges, richRunEl: (r) => richRunEl(r), openPageSetup, insertNote, openHeaderFooterForm, fixPreviewPageNumbers, pageNumberSelector, pageNumberText, stampPageNumbers, openImageAlt, openCommentForm, paintCommentHighlights, loadComments, applyColor, insertTable, tableAction, tableTab, insertImageFile, imageEdit, showImageCard, hideImageCard, flushImageNudge, insertToc, insertFormField, applyList, changeListLevel, endListAt, clearIndentAt, hasTextRule, clearRuleAt, plainStyleAt, isBoxParagraph, openLinkForm, openBookmarkForm, removeLink, hideLinkCard, openNewDialog, createNew, applyStyle, applyAlign, insertPageBreak, insertColumnBreak, insertHrule, insertText, syncState };
+  return { openMenuFor, alignSvg: (k) => alignSvg(k), openColorMenu: (anchor) => openPop(anchor, buildColorMenu), openHighlightMenu: (anchor) => openPop(anchor, buildHighlightMenu), applyLastColor, toggleHighlight, syncHighlightBar, lastColor, lastHighlight, openTablePicker, openTableSizeForm, openSymbolPicker, openMathForm, openXrefForm, openParaBorderForm, openNotesNumberingForm, openFormFieldDialog, pickImage, insertToday, openPageSetupPart, openTabsForm, openLayoutForm, openFormFieldMenu, openTablePart, stepIndentAtCaret, openMenu, openFontForm, commentAction, commentById, showCommentById, commentRanges, richRunEl: (r) => richRunEl(r), openPageSetup, insertNote, openHeaderFooterForm, fixPreviewPageNumbers, pageNumberSelector, pageNumberText, stampPageNumbers, openImageAlt, openCommentForm, paintCommentHighlights, loadComments, applyColor, insertTable, tableAction, tableTab, insertImageFile, imageEdit, showImageCard, hideImageCard, flushImageNudge, insertToc, insertFormField, applyList, changeListLevel, endListAt, clearIndentAt, hasTextRule, clearRuleAt, plainStyleAt, isBoxParagraph, openLinkForm, openBookmarkForm, removeLink, hideLinkCard, openNewDialog, createNew, applyStyle, applyAlign, insertPageBreak, insertColumnBreak, insertHrule, insertText, syncState };
 })();

@@ -548,6 +548,12 @@ async function markLockedParagraphs(bytes) {
     if (!lock && !stampRevisionWraps(xp, el)) lock = "lockTracked";
     if (lock) el.dataset.lock = lock;
     else delete el.dataset.lock;
+    // domyślny format znaku pustego akapitu / komórki (<w:pPr><w:rPr> — jak w Wordzie):
+    // pisanie w pustej komórce po ustawieniu koloru/wyróżnienia/czcionki dziedziczy go też po przejściu dalej i zapisie
+    const pPr = Array.from(xp.childNodes).find((n) => n.localName === "pPr" && n.namespaceURI === W_NS);
+    const paraRpr = pPr && typeof xmlRunStyle === "function" ? xmlRunStyle(pPr) : null;
+    if (paraRpr && Object.keys(paraRpr).length) el.dataset.dwbParaRpr = JSON.stringify(paraRpr);
+    else delete el.dataset.dwbParaRpr;
   });
   // druga połówka akapitu z podziałem strony — ta sama blokada co pierwsza
   let owner = null;
@@ -969,11 +975,24 @@ function isDocTextNode(n) {
   return !!el && !!el.closest("p") && !el.closest("header, footer, .dwb-page-break");
 }
 
+function paraRprOf(p) {
+  if (!p?.dataset?.dwbParaRpr || (p.textContent || "").replace(/\uFEFF/g, "")) return null;
+  try { return JSON.parse(p.dataset.dwbParaRpr); } catch (_) { return null; }
+}
+
 function currentTextFormat() {
   const range = docSelectionRange();
   if (!range) return null;
   const fmt = textFormatOfRange(range, isDocTextNode);
   if (!fmt) return null;
+  const p = range.collapsed ? (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p") : null;
+  const rpr = p ? paraRprOf(p) : null;
+  if (rpr) {
+    if (rpr.fontSize) fmt.sizePt = cssFontSizeToPt(rpr.fontSize) || fmt.sizePt;
+    if (rpr.fontFamily) fmt.family = rpr.fontFamily;
+    fmt.families = [fmt.family];
+    fmt.sizes = [fmt.sizePt];
+  }
   const pending = range.collapsed ? currentTypingStyle() : null;
   if (pending) {
     if (pending.fontSize) fmt.sizePt = cssFontSizeToPt(pending.fontSize) || fmt.sizePt;
@@ -2525,6 +2544,8 @@ function formatFlagsAt(range) {
     const p = elOf(range.startContainer)?.closest(".docx-editable-p");
     const src = p ? caretStyleSourceNode(p, range.startContainer, range.startOffset) : range.startContainer;
     const f = flagsOfEl(elOf(src));
+    const rpr = p ? paraRprOf(p) : null;
+    if (rpr) ["bold", "italic", "underline", "strike"].forEach((k) => { if (rpr[k] != null) f[k] = !!rpr[k]; });
     const pending = currentTypingStyle();
     ["bold", "italic", "underline", "strike"].forEach((k) => { if (pending && pending[k] != null) f[k] = !!pending[k]; });
     return f;
@@ -2569,6 +2590,56 @@ function syncBiuButtons() {
     b.classList.toggle("is-on", va === kind);
     b.setAttribute("aria-pressed", va === kind ? "true" : "false");
   });
+  // Wyróżnienie (wstążka Uproszczona i Klasyczna): wciśnięty, gdy kursor / zaznaczenie ma wyróżnienie
+  const hlOn = !ed && originalFileBytes && !readOnlyMode && !!highlightAt(docSelectionRange());
+  document.querySelectorAll('[data-rb-act="highlight"]').forEach((b) => {
+    b.classList.toggle("is-on", hlOn);
+    b.setAttribute("aria-pressed", hlOn ? "true" : "false");
+  });
+}
+
+function highlightOfNode(n, rootEl) {
+  for (let a = n?.nodeType === 1 ? n : n?.parentElement; a && a !== rootEl && !a.classList?.contains("docx-editable-p"); a = a.parentElement) {
+    const st = a.getAttribute?.("style");
+    if (st) {
+      const h = parseSpanStyle(st).highlight;
+      if (h) return h;
+    }
+  }
+  return "";
+}
+
+function highlightAt(range) {
+  if (!range) return "";
+  if (range.collapsed) {
+    const pending = currentTypingStyle()?.highlight;
+    if (pending === "none") return "";
+    if (pending) return pending;
+    const p = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p");
+    const rpr = p ? paraRprOf(p) : null;
+    if (rpr?.highlight) return rpr.highlight;
+    const src = p ? caretStyleSourceNode(p, range.startContainer, range.startOffset) : null;
+    return src ? highlightOfNode(src, p) : "";
+  }
+  let hl = "";
+  let any = false;
+  const root = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!range.intersectsNode(n) || !/\S/.test(n.data) || !isDocTextNode(n)) continue;
+    if (n === range.endContainer && range.endOffset === 0) continue;
+    if (n === range.startContainer && range.startOffset >= n.length) continue;
+    const h = highlightOfNode(n, null);
+    if (!h) return "";
+    any = true;
+    hl = h;
+  }
+  if (any) return hl;
+  // zaznaczenie obejmujące same puste komórki/akapity z wyróżnieniem w pPr/rPr
+  const host = docPreviewHost();
+  const paras = host ? collectPreviewParagraphElements(host).filter((p) => range.intersectsNode(p) && p.classList.contains("docx-editable-p")) : [];
+  if (paras.length && paras.every((p) => paraRprOf(p)?.highlight)) return paraRprOf(paras[0]).highlight;
+  return "";
 }
 
 function vertAlignAt(range) {
@@ -2622,8 +2693,13 @@ function applyRunFormat(props) {
 
 function applyFontSizePt(pt) {
   if (readOnlyMode) return;
-  const n = parseFloat(String(pt || "").replace(",", "."));
-  if (!(n >= 1 && n <= 1638)) { syncFormatIndicators(); return; } // Word: 1–1638 pt
+  const raw = String(pt ?? "").trim();
+  const n = parseFloat(raw.replace(",", "."));
+  if (!(n >= 1 && n <= 1638)) {
+    if (raw) toast(t("fontBad"), "info");
+    syncFormatIndicators();
+    return;
+  } // Word: 1–1638 pt
   applyRunFormat({ fontSize: `${Math.round(n * 2) / 2}pt` });
 }
 
@@ -2799,6 +2875,7 @@ function clearTextFormatting() {
     range.selectNodeContents(p);
   }
   const paras = collectPreviewParagraphElements(host).filter((p) => range.intersectsNode(p) && p.classList.contains("docx-editable-p"));
+  paras.forEach((p) => { delete p.dataset.dwbParaRpr; });
   const pieces = selectedTextPieces(range);
   pieces.forEach((n) => {
     const top = isolatePiece(n);
