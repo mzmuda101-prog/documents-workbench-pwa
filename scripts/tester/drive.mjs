@@ -7,7 +7,7 @@
 //   node scripts/tester/drive.mjs start <imię> --device=iphone|iphone-landscape|ipad|desktop [--run=<przebieg>]
 //   look <imię>                     zrzut (piksele CSS) + widoczne elementy do stuknięcia + pobrane pliki
 //   tap <imię> --el=<i> | --xy=x,y | "<tekst>"
-//   type <imię> "<tekst>"   key <imię> <Klawisz>   drag <imię> x1,y1 x2,y2   scroll <imię> <dy> [--xy=x,y]
+//   type <imię> "<tekst>"   key <imię> <Klawisz>   drag <imię> x1,y1 x2,y2 [--finger] [--hold=ms]   hold <imię> --el|--xy|"<tekst>" [--ms=600]   scroll <imię> <dy> [--xy=x,y]
 //   open-file <imię> <ścieżka>   select <imię> --el=<i> "<opcja>"   paste <imię> --text=… [--html=…]
 //   text <imię>   reopen <imię>   feel <imię>   wait <imię> <ms≤5000>   errors <imię>   stop <imię>   stop-all
 //
@@ -204,6 +204,37 @@ async function serve(name, device, dir) {
 
   const touch = spec.hasTouch;
   const tapAt = async (x, y) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  // Palec: Playwright ma tylko stuknięcie dotykiem; przytrzymanie i przeciąganie składamy z PointerEvent
+  // (pointerType "touch") i TouchEvent, bo apki rozróżniają dotyk od myszy (menu po przytrzymaniu itp.).
+  // Chromium: new Touch; WebKit: tylko document.createTouch + createTouchList. holdMs = postój przed ruchem.
+  const fingerPath = (from, to, steps, gapMs, holdMs = 0) => page.evaluate(async ([f, t, n, gap, hold]) => {
+    const target = document.elementFromPoint(f[0], f[1]);
+    if (!target) return;
+    const d = /** @type {any} */ (document);
+    const touchList = (x, y) => {
+      try {
+        return [new Touch({ identifier: 31, target, clientX: x, clientY: y, pageX: x + scrollX, pageY: y + scrollY, screenX: x, screenY: y })];
+      } catch (_) {
+        return d.createTouchList(d.createTouch(window, target, 31, x + scrollX, y + scrollY, x, y));
+      }
+    };
+    const fire = (kind, x, y) => {
+      const last = kind === "end";
+      target.dispatchEvent(new PointerEvent(kind === "start" ? "pointerdown" : last ? "pointerup" : "pointermove", { bubbles: true, cancelable: true, composed: true, pointerId: 31, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, button: 0, buttons: last ? 0 : 1 }));
+      try {
+        const l = touchList(x, y);
+        const none = Array.isArray(l) ? [] : d.createTouchList();
+        target.dispatchEvent(new TouchEvent(`touch${kind}`, { bubbles: true, cancelable: true, composed: true, touches: last ? none : l, targetTouches: last ? none : l, changedTouches: l }));
+      } catch (_) { /* brak TouchEvent — zostają same pointer */ }
+    };
+    fire("start", f[0], f[1]);
+    if (hold) await new Promise((r) => setTimeout(r, hold));
+    for (let i = 1; i <= n; i++) {
+      await new Promise((r) => setTimeout(r, gap));
+      if (f[0] !== t[0] || f[1] !== t[1]) fire("move", f[0] + (t[0] - f[0]) * i / n, f[1] + (t[1] - f[1]) * i / n);
+    }
+    fire("end", t[0], t[1]);
+  }, [from, to, steps, gapMs, holdMs]);
   const xy = (s) => { const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(s || ""); return m ? [Number(m[1]), Number(m[2])] : null; };
 
   const commands = {
@@ -294,13 +325,29 @@ async function serve(name, device, dir) {
       await page.waitForTimeout(250);
       return { ok: true };
     },
+    async hold(args, at) {
+      const ms = Math.min(2000, Math.max(250, Number(flag(args, "ms")) || 600));
+      const r = at ? { at } : await commands.resolveTap(args);
+      if (r.error) return r;
+      if (touch) await fingerPath(r.at, r.at, 1, ms);
+      else { await page.mouse.move(r.at[0], r.at[1]); await page.mouse.down(); await page.waitForTimeout(ms); await page.mouse.up(); }
+      await page.waitForTimeout(250);
+      return { ok: true, heldMs: ms };
+    },
     async type(args) { await page.keyboard.type(args.join(" "), { delay: 15 }); return { ok: true }; },
     async key(args) { await page.keyboard.press(args[0]); await page.waitForTimeout(200); return { ok: true }; },
     async drag(args) {
       const a = xy(args[0]), b = xy(args[1]);
-      if (!a || !b) return { error: "drag x1,y1 x2,y2" };
-      // także na dotyku myszą: przeciągnięcie palcem przez zdarzenia nie działa w WebKit (jak w testach)
-      await page.mouse.move(a[0], a[1]); await page.mouse.down(); await page.mouse.move(b[0], b[1], { steps: 12 }); await page.mouse.up();
+      if (!a || !b) return { error: "drag x1,y1 x2,y2 [--finger] [--hold=ms]" };
+      const holdMs = Math.min(2000, Math.max(0, Number(flag(args, "hold")) || 0));
+      // Domyślnie myszą także na dotyku: zaznaczanie tekstu sztucznymi zdarzeniami palca nie działa (jak w testach).
+      // --finger = palec (przesuwanie powiadomień, uchwyty obrazów, rzeczy rozróżniające dotyk).
+      if (touch && args.includes("--finger")) await fingerPath(a, b, 8, 60, holdMs);
+      else {
+        await page.mouse.move(a[0], a[1]); await page.mouse.down();
+        if (holdMs) await page.waitForTimeout(holdMs);
+        await page.mouse.move(b[0], b[1], { steps: 12 }); await page.mouse.up();
+      }
       return { ok: true };
     },
     // Przewija to, co jest pod punktem (najbliższy przewijany przodek w danej osi, jak pod palcem
@@ -402,7 +449,7 @@ async function serve(name, device, dir) {
   // środkiem ekranu przesunęła się o > 80 px po stuknięciu lub pisaniu (nie po przewijaniu).
   // zrzut do porównania: bez kursora i dymków (znikają same z czasu — to nie reakcja na czynność)
   const CMP_SHOT = { scale: /** @type {"css"} */ ("css"), caret: /** @type {"hide"} */ ("hide"), style: ".toast{visibility:hidden!important}" };
-  const MEASURED = new Set(["tap", "type", "key", "paste", "drag", "scroll"]);
+  const MEASURED = new Set(["tap", "hold", "type", "key", "paste", "drag", "scroll"]);
   const feelLog = path.join(dir, "feel.jsonl");
   const feelBefore = () => page.evaluate(() => {
     const st = { t0: performance.now(), first: /** @type {number|null} */ (null), sel: false };
@@ -458,7 +505,7 @@ async function serve(name, device, dir) {
       if (!fn) result = { error: `nieznane polecenie: ${cmd}` };
       else if (MEASURED.has(cmd)) {
         let at = null;
-        if (cmd === "tap") {
+        if (cmd === "tap" || cmd === "hold") {
           const r = await commands.resolveTap(args);
           if (r.error) return r;
           at = r.at;
