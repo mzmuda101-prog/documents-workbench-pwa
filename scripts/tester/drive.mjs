@@ -448,6 +448,10 @@ async function serve(name, device, dir) {
   // Reakcja = czas do pierwszej zmiany DOM, zaznaczenia albo przewinięcia. Skok = treść pod
   // środkiem ekranu przesunęła się o > 80 px po stuknięciu lub pisaniu (nie po przewijaniu).
   // zrzut do porównania: bez kursora i dymków (znikają same z czasu — to nie reakcja na czynność)
+  // Zrzuty do porównania ukrywają dymki (znikający stary dymek nie może udawać reakcji), więc NOWY
+  // dymek liczymy osobno — inaczej „Skopiowano…” po Kopiuj wyglądało na martwe stuknięcie (2026-12-11).
+  const toastSig = () => page.evaluate(() => [...document.querySelectorAll(".toast, #toast")]
+    .filter((e) => e.getBoundingClientRect().height > 0).map((e) => (e.textContent || "").trim()).join("|")).catch(() => "");
   const CMP_SHOT = { scale: /** @type {"css"} */ ("css"), caret: /** @type {"hide"} */ ("hide"), style: ".toast{visibility:hidden!important}" };
   const MEASURED = new Set(["tap", "hold", "type", "key", "paste", "drag", "scroll"]);
   const feelLog = path.join(dir, "feel.jsonl");
@@ -512,6 +516,7 @@ async function serve(name, device, dir) {
         }
         const chooserBefore = chooser;
         const shot0 = await page.screenshot(CMP_SHOT).catch(() => null);
+        const toast0 = await toastSig();
         await feelBefore();
         result = await fn(args, at);
         const feel = await feelAfter(cmd);
@@ -519,7 +524,7 @@ async function serve(name, device, dir) {
         // się okno wyboru pliku (to widzi człowiek; zmiany DOM bez widocznego skutku się nie liczą)
         if (feel && shot0) {
           const shot1 = await page.screenshot(CMP_SHOT).catch(() => null);
-          feel.dead = !!shot1 && shot0.equals(shot1) && !feel.selMoved && chooser === chooserBefore;
+          feel.dead = !!shot1 && shot0.equals(shot1) && !feel.selMoved && chooser === chooserBefore && (await toastSig()) === toast0;
           if (feel.dead) feel.reactMs = null;
         }
         if (feel) delete feel.selMoved;
