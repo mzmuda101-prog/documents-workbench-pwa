@@ -171,6 +171,25 @@
     return true;
   }
 
+  // Asynchroniczna wersja findPage (Web Worker + WASM) dla processPhoto — nie blokuje wątku UI.
+  async function findPageAsync(src, W, H) {
+    if (window.DwbWasm?.photoFindPageAsync && window.__dwbWasmMode !== "off") {
+      const f = Math.min(1, 640 / Math.max(W, H));
+      const w = Math.max(8, Math.round(W * f)), h = Math.max(8, Math.round(H * f));
+      const c = canvasOf(w, h);
+      const x = c.getContext("2d", { willReadFrequently: true });
+      x.imageSmoothingQuality = "high";
+      x.drawImage(src, 0, 0, w, h);
+      const d = x.getImageData(0, 0, w, h).data;
+      c.width = c.height = 0;
+      const wasmQuad = await window.DwbWasm.photoFindPageAsync(d, w, h);
+      if (wasmQuad !== undefined) {
+        return wasmQuad ? wasmQuad.map(([px, py]) => [px / f, py / f]) : null;
+      }
+    }
+    return findPage(src, W, H);
+  }
+
   // ── 2. perspektywa ──────────────────────────────────────────────────────────────
   // Homografia: punkt prostokąta wyniku (u, v) → punkt zdjęcia (x, y). Układ 8×8 (eliminacja Gaussa).
   function homography(dst, src) {
@@ -196,7 +215,7 @@
     return B.map((v, i) => v / A[i][i]);
   }
 
-  function warp(src, W, H, quad, alsoWhiten = false) {
+  async function warp(src, W, H, quad, alsoWhiten = false) {
     const len = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
     let ow = Math.max(len(quad[0], quad[1]), len(quad[3], quad[2]));
     let oh = Math.max(len(quad[0], quad[3]), len(quad[1], quad[2]));
@@ -214,6 +233,13 @@
     sc.width = sc.height = 0;
     const out = canvasOf(ow, oh);
     const ox = out.getContext("2d", { willReadFrequently: true });
+    if (window.DwbWasm?.photoWarpRgbaAsync) {
+      const warped = await window.DwbWasm.photoWarpRgbaAsync(sd, W, H, ow, oh, h8, alsoWhiten);
+      if (warped) {
+        ox.putImageData(new ImageData(/** @type {any} */ (warped), ow, oh), 0, 0);
+        return out;
+      }
+    }
     const od = ox.createImageData(ow, oh);
     const d = od.data;
     if (window.DwbWasm?.photoWarpRgba?.(sd, W, H, d, ow, oh, h8, alsoWhiten)) {
@@ -294,11 +320,18 @@
     }
   }
 
-  function whiten(canvas) {
+  async function whiten(canvas) {
     const w = canvas.width, h = canvas.height;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     const id = ctx.getImageData(0, 0, w, h);
     const d = id.data;
+    if (window.DwbWasm?.photoWhitenRgbaAsync) {
+      const whitened = await window.DwbWasm.photoWhitenRgbaAsync(d, w, h);
+      if (whitened) {
+        ctx.putImageData(new ImageData(/** @type {any} */ (whitened), w, h), 0, 0);
+        return;
+      }
+    }
     if (window.DwbWasm?.photoWhitenRgba?.(d, w, h)) {
       ctx.putImageData(id, 0, 0);
       return;
@@ -417,11 +450,11 @@
     const W = bmp.width || ("naturalWidth" in bmp ? bmp.naturalWidth : 0);
     const H = bmp.height || ("naturalHeight" in bmp ? bmp.naturalHeight : 0);
     if (!W || !H) throw new Error("decode");
-    const quad = findPage(bmp, W, H);
-    const fused = !!(quad && window.DwbWasm?.isReady?.());
-    const canvas = quad ? warp(bmp, W, H, quad, fused) : scaled(bmp, W, H);
+    const quad = await findPageAsync(bmp, W, H);
+    const fused = !!(quad && (window.DwbWasm?.isWorkerReady?.() || window.DwbWasm?.isReady?.()));
+    const canvas = quad ? await warp(bmp, W, H, quad, fused) : scaled(bmp, W, H);
     if ("close" in bmp && typeof bmp.close === "function") bmp.close();
-    if (!fused) whiten(canvas);
+    if (!fused) await whiten(canvas);
     return { canvas, cropped: !!quad };
   }
 
@@ -431,7 +464,7 @@
    * @returns {Promise<{ file: File, cropped: number, pages: number }>}
    */
   async function toPdf(files, name) {
-    await window.DwbWasm?.ready?.();
+    await (window.DwbWasm?.readyWorker?.() || window.DwbWasm?.ready?.());
     const pages = [];
     let cropped = 0;
     for (const f of files) {

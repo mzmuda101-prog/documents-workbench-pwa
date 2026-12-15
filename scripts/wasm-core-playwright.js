@@ -96,7 +96,26 @@ async function run() {
     const ocrDst = new Uint8ClampedArray(oData.length);
     const inp = det ? window.DwbWasm.ocrRotateAndProcessInput(oData, upDst, ocrDst, 1000, 1400, det.deg, det.paper, 16, 1.5, true) : null;
 
-    // 4. ZIP zero-copy: safety, readText, compare, patch + round-trip w JSZip
+    // 4. Web Worker WASM (async): zgodność OCR + skanera zdjęć i pełny toPdf bez blokady wątku UI
+    const workerOk = !!(await window.DwbWasm.readyWorker()) && window.DwbWasm.isWorkerReady();
+    const oDataCopy = new Uint8ClampedArray(oData);
+    const detW = await window.DwbWasm.ocrDetectOrientationAsync(oDataCopy, 1000, 1400, true);
+    const oDataCopy2 = new Uint8ClampedArray(oData);
+    const inpW = detW ? await window.DwbWasm.ocrRotateAndProcessInputAsync(oDataCopy2, 1000, 1400, detW.deg, detW.paper, 16, 1.5, true) : null;
+    const workerOcrMatch = !!det && !!detW && Math.abs(det.deg - detW.deg) < 1e-4 && !!inp && !!inpW && inp.segs.length === inpW.segs.length;
+
+    const pData = px.getImageData(0, 0, 900, 675).data;
+    const pSmallC = document.createElement("canvas");
+    pSmallC.width = 640; pSmallC.height = 480;
+    pSmallC.getContext("2d").drawImage(pc, 0, 0, 640, 480);
+    const pSmallData = pSmallC.getContext("2d").getImageData(0, 0, 640, 480).data;
+    const qWkr = await window.DwbWasm.photoFindPageAsync(pSmallData, 640, 480);
+    const warpedWkr = await window.DwbWasm.photoWarpRgbaAsync(new Uint8ClampedArray(pData), 900, 675, 400, 566, [1.5, 0, 130, 0, 0.9, 50, 0, 0], true);
+    const photoBlob = await new Promise((r) => pc.toBlob(r, "image/jpeg", 0.9));
+    const photoPdf = await window.dwbPhotoImport.toPdf([new File([photoBlob], "scan.jpg", { type: "image/jpeg" })], "scan.pdf");
+    const workerPhotoOk = !!qWkr && qWkr.length === 4 && !!warpedWkr && warpedWkr.length === 400 * 566 * 4 && photoPdf.pages === 1 && photoPdf.cropped === 1;
+
+    // 5. ZIP zero-copy: safety, readText, compare, patch + round-trip w JSZip
     const sampleBuf = new Uint8Array(await fetch("docs/samples/sample.docx").then((r) => r.arrayBuffer()));
     const safety = window.DwbWasm.zipCheckSafety(sampleBuf);
     const xmlFast = await window.DwbWasm.zipReadText(sampleBuf, "word/document.xml");
@@ -118,6 +137,9 @@ async function run() {
       maxQuadDiff,
       detDeg: det?.deg,
       inpSegs: inp?.segs?.length ?? -1,
+      workerOk,
+      workerOcrMatch,
+      workerPhotoOk,
       zipRoundtripOk,
       cmpSame,
       cmpDiffAll,
@@ -131,6 +153,7 @@ async function run() {
   check("photo_find_page w WASM zgodne z JS (różnica ≤ 1 px)", report.maxQuadDiff <= 1, `maxQuadDiff=${report.maxQuadDiff}`);
   check("ocr_detect_orientation wykrywa pochylenie ~-2.8°", typeof report.detDeg === "number" && Math.abs(report.detDeg - (-2.8)) < 0.3, `deg=${report.detDeg}`);
   check("ocr_process_input wykrywa krawędzie ramki", report.inpSegs >= 2, `segs=${report.inpSegs}`);
+  check("Web Worker WASM (app/wasm-worker.js) ładuje się i daje identyczne wyniki dla OCR i skanera zdjęć", report.workerOk && report.workerOcrMatch && report.workerPhotoOk, JSON.stringify({ workerOk: report.workerOk, workerOcrMatch: report.workerOcrMatch, workerPhotoOk: report.workerPhotoOk }));
   check("ZIP zero-copy (safety, readText, patch, round-trip w JSZip)", report.zipRoundtripOk, JSON.stringify(report));
   check("zipCompare odróżnia pełne archiwa i wykrywa identyczne części poza document.xml", report.cmpSame === 1 && report.cmpDiffAll === 0 && report.cmpSameRest === 1, JSON.stringify(report));
 

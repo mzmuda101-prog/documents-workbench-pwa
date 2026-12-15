@@ -269,50 +269,81 @@ pub fn warp_rgba(src: &[u8], sw: usize, sh: usize, dst: &mut [u8], dw: usize, dh
 }
 
 /// 1D horizontal morphological dilation (`IS_MAX = true`) or erosion (`IS_MAX = false`)
-/// using a monotonic deque in O(w * h), 100% sequential memory access.
+/// using the branchless van Herk / Gil-Werman prefix-suffix block algorithm in O(w * h)
+/// (at most 3 min/max ops per pixel, 100% sequential memory access, exact match to sliding window).
 fn morph1d_horiz<const IS_MAX: bool>(
     src: &[u8],
     dst: &mut [u8],
     w: usize,
     h: usize,
     r: usize,
-    q_idx: &mut [usize],
-    q_val: &mut [u8],
+    pref: &mut [u8],
+    suff: &mut [u8],
 ) {
-    let init_end = w.min(r);
+    if r == 0 || w <= 1 {
+        dst[..w * h].copy_from_slice(&src[..w * h]);
+        return;
+    }
+    let k = 2 * r + 1;
+    let last_b0 = ((w - 1) / k) * k;
     for y in 0..h {
         let srow = &src[y * w..(y + 1) * w];
         let drow = &mut dst[y * w..(y + 1) * w];
-        let mut head = 0usize;
-        let mut tail = 0usize;
-        for i in 0..init_end {
-            let v = srow[i];
-            if IS_MAX {
-                while tail > head && q_val[tail - 1] <= v { tail -= 1; }
-            } else {
-                while tail > head && q_val[tail - 1] >= v { tail -= 1; }
+
+        // Prefix and suffix extrema within each block of size k = 2r + 1
+        let mut b0 = 0usize;
+        while b0 < w {
+            let b1 = (b0 + k).min(w);
+            let mut p = srow[b0];
+            pref[b0] = p;
+            for i in (b0 + 1)..b1 {
+                let v = srow[i];
+                p = if IS_MAX { p.max(v) } else { p.min(v) };
+                pref[i] = p;
             }
-            q_idx[tail] = i;
-            q_val[tail] = v;
-            tail += 1;
+            let mut s = srow[b1 - 1];
+            suff[b1 - 1] = s;
+            let mut i = b1 - 1;
+            while i > b0 {
+                i -= 1;
+                let v = srow[i];
+                s = if IS_MAX { s.max(v) } else { s.min(v) };
+                suff[i] = s;
+            }
+            b0 = b1;
         }
-        for x in 0..w {
-            let add = x + r;
-            if add < w {
-                let v = srow[add];
-                if IS_MAX {
-                    while tail > head && q_val[tail - 1] <= v { tail -= 1; }
+
+        if w <= k {
+            for x in 0..w {
+                drow[x] = if x <= r {
+                    pref[(x + r).min(w - 1)]
                 } else {
-                    while tail > head && q_val[tail - 1] >= v { tail -= 1; }
-                }
-                q_idx[tail] = add;
-                q_val[tail] = v;
-                tail += 1;
+                    suff[x - r]
+                };
             }
-            if x > r && q_idx[head] < x - r {
-                head += 1;
-            }
-            drow[x] = q_val[head];
+            continue;
+        }
+
+        // Left border: window [0 .. x + r] lies inside block 0
+        for x in 0..r {
+            drow[x] = pref[x + r];
+        }
+        // Interior: window [x - r .. x + r] of length k touches 1 or 2 adjacent blocks;
+        // op(suff[x - r], pref[x + r]) is exact in both cases (op(A, A) == A on block boundaries).
+        for x in r..(w - r) {
+            let a = suff[x - r];
+            let b = pref[x + r];
+            drow[x] = if IS_MAX { a.max(b) } else { a.min(b) };
+        }
+        // Right border: window [x - r .. w - 1]
+        let split = (last_b0 + r).clamp(w - r, w);
+        let p_end = pref[w - 1];
+        for x in (w - r)..split {
+            let a = suff[x - r];
+            drow[x] = if IS_MAX { a.max(p_end) } else { a.min(p_end) };
+        }
+        for x in split..w {
+            drow[x] = suff[x - r];
         }
     }
 }
@@ -338,13 +369,19 @@ fn transpose_u8(src: &[u8], dst: &mut [u8], w: usize, h: usize) {
     }
 }
 
+#[inline(always)]
+fn scale_by_bg4(px: u8, bg4: usize, inv_lut: &[u32; 1021]) -> u8 {
+    let v = ((px as u32) * inv_lut[bg4] + 32768) >> 16;
+    if v >= 255 { 255 } else { v as u8 }
+}
+
 pub fn whiten_rgba(rgba: &mut [u8], w: usize, h: usize) {
     let sw = ((w + 1) >> 1).max(1);
     let sh = ((h + 1) >> 1).max(1);
     let r = (((sw.max(sh) as f32) / 140.0).round() as usize).clamp(6, 16);
-    let q_cap = sw.max(sh) + 2;
-    let mut q_idx = vec![0usize; q_cap];
-    let mut q_val = vec![0u8; q_cap];
+    let line_cap = sw.max(sh);
+    let mut pref = vec![0u8; line_cap];
+    let mut suff = vec![0u8; line_cap];
     let sn = sw * sh;
     let mut tmp_a = vec![0u8; sn];
     let mut tmp_b = vec![0u8; sn];
@@ -373,12 +410,12 @@ pub fn whiten_rgba(rgba: &mut [u8], w: usize, h: usize) {
     for bg in &mut maps {
         // Closing: dilate_H -> transpose -> dilate_V -> erode_V -> transpose -> erode_H
         // (erode_H(erode_V(X)) == erode_V(erode_H(X)) because min is commutative!)
-        morph1d_horiz::<true>(bg, &mut tmp_a, sw, sh, r, &mut q_idx, &mut q_val);
+        morph1d_horiz::<true>(bg, &mut tmp_a, sw, sh, r, &mut pref, &mut suff);
         transpose_u8(&tmp_a, &mut tmp_b, sw, sh);
-        morph1d_horiz::<true>(&tmp_b, &mut tmp_a, sh, sw, r, &mut q_idx, &mut q_val);
-        morph1d_horiz::<false>(&tmp_a, &mut tmp_b, sh, sw, r, &mut q_idx, &mut q_val);
+        morph1d_horiz::<true>(&tmp_b, &mut tmp_a, sh, sw, r, &mut pref, &mut suff);
+        morph1d_horiz::<false>(&tmp_a, &mut tmp_b, sh, sw, r, &mut pref, &mut suff);
         transpose_u8(&tmp_b, &mut tmp_a, sh, sw);
-        morph1d_horiz::<false>(&tmp_a, bg, sw, sh, r, &mut q_idx, &mut q_val);
+        morph1d_horiz::<false>(&tmp_a, bg, sw, sh, r, &mut pref, &mut suff);
 
         // 1px smoothing horizontal (bg -> tmp_a)
         for y in 0..sh {
@@ -409,52 +446,157 @@ pub fn whiten_rgba(rgba: &mut [u8], w: usize, h: usize) {
         }
     }
 
-    // Bilinear upsampling + in-place division on RGBA
-    let [m0, m1, m2] = &maps;
-    let max_fx = (sw as f32) - 1.001;
-    let max_fy = (sh as f32) - 1.001;
-    let mut x_ix = vec![0usize; w];
-    let mut x_ix1 = vec![0usize; w];
-    let mut x_ax = vec![0.0f32; w];
-    for x in 0..w {
-        let fx = ((x as f32) * 0.5).clamp(0.0, max_fx);
-        let ix = fx as usize;
-        x_ix[x] = ix;
-        x_ix1[x] = (ix + 1).min(sw - 1);
-        x_ax[x] = fx - (ix as f32);
+    // Exact 2x2 bilinear upsampling + fixed-point reciprocal LUT (0 floats, 0 divisions per pixel).
+    // Every map entry is clamped to >= 50, so 4 * bg is always in [200..=1020].
+    let mut inv_lut = [0u32; 1021];
+    for s in 200..=1020usize {
+        inv_lut[s] = ((255u64 * 4 * 65536 + (s as u64 / 2)) / (s as u64)) as u32;
     }
 
+    let [m0, m1, m2] = &maps;
+    let pairs = w >> 1;
+    let has_tail = (w & 1) != 0;
+
     for y in 0..h {
-        let fy = ((y as f32) * 0.5).clamp(0.0, max_fy);
-        let iy = fy as usize;
-        let ay = fy - (iy as f32);
-        let om_ay = 1.0 - ay;
-        let r0 = iy * sw;
-        let r1 = (iy + 1).min(sh - 1) * sw;
+        let sy = y >> 1;
         let dst_row = &mut rgba[y * stride..(y + 1) * stride];
-        for x in 0..w {
-            let ix = x_ix[x];
-            let ix1 = x_ix1[x];
-            let ax = x_ax[x];
-            let om_ax = 1.0 - ax;
-            let w00 = om_ax * om_ay;
-            let w10 = ax * om_ay;
-            let w01 = om_ax * ay;
-            let w11 = ax * ay;
-            let i00 = r0 + ix;
-            let i10 = r0 + ix1;
-            let i01 = r1 + ix;
-            let i11 = r1 + ix1;
-            let o = x * 4;
-            let bg0 = m0[i00] as f32 * w00 + m0[i10] as f32 * w10 + m0[i01] as f32 * w01 + m0[i11] as f32 * w11;
-            let bg1 = m1[i00] as f32 * w00 + m1[i10] as f32 * w10 + m1[i01] as f32 * w01 + m1[i11] as f32 * w11;
-            let bg2 = m2[i00] as f32 * w00 + m2[i10] as f32 * w10 + m2[i01] as f32 * w01 + m2[i11] as f32 * w11;
-            let v0 = (dst_row[o] as f32 * 255.0) / bg0;
-            let v1 = (dst_row[o + 1] as f32 * 255.0) / bg1;
-            let v2 = (dst_row[o + 2] as f32 * 255.0) / bg2;
-            dst_row[o] = if v0 >= 255.0 { 255 } else { (v0 + 0.5) as u8 };
-            dst_row[o + 1] = if v1 >= 255.0 { 255 } else { (v1 + 0.5) as u8 };
-            dst_row[o + 2] = if v2 >= 255.0 { 255 } else { (v2 + 0.5) as u8 };
+        let r0 = sy * sw;
+        if (y & 1) == 0 {
+            let m0_r0 = &m0[r0..r0 + sw];
+            let m1_r0 = &m1[r0..r0 + sw];
+            let m2_r0 = &m2[r0..r0 + sw];
+            for sx in 0..pairs {
+                let sx1 = (sx + 1).min(sw - 1);
+                let a0 = m0_r0[sx] as usize;
+                let a1 = m1_r0[sx] as usize;
+                let a2 = m2_r0[sx] as usize;
+                let b0 = m0_r0[sx1] as usize;
+                let b1 = m1_r0[sx1] as usize;
+                let b2 = m2_r0[sx1] as usize;
+                let o = sx * 8;
+                dst_row[o] = scale_by_bg4(dst_row[o], a0 << 2, &inv_lut);
+                dst_row[o + 1] = scale_by_bg4(dst_row[o + 1], a1 << 2, &inv_lut);
+                dst_row[o + 2] = scale_by_bg4(dst_row[o + 2], a2 << 2, &inv_lut);
+                dst_row[o + 4] = scale_by_bg4(dst_row[o + 4], (a0 + b0) << 1, &inv_lut);
+                dst_row[o + 5] = scale_by_bg4(dst_row[o + 5], (a1 + b1) << 1, &inv_lut);
+                dst_row[o + 6] = scale_by_bg4(dst_row[o + 6], (a2 + b2) << 1, &inv_lut);
+            }
+            if has_tail {
+                let sx = pairs;
+                let o = sx * 8;
+                dst_row[o] = scale_by_bg4(dst_row[o], (m0_r0[sx] as usize) << 2, &inv_lut);
+                dst_row[o + 1] = scale_by_bg4(dst_row[o + 1], (m1_r0[sx] as usize) << 2, &inv_lut);
+                dst_row[o + 2] = scale_by_bg4(dst_row[o + 2], (m2_r0[sx] as usize) << 2, &inv_lut);
+            }
+        } else {
+            let r1 = (sy + 1).min(sh - 1) * sw;
+            let m0_r0 = &m0[r0..r0 + sw];
+            let m1_r0 = &m1[r0..r0 + sw];
+            let m2_r0 = &m2[r0..r0 + sw];
+            let m0_r1 = &m0[r1..r1 + sw];
+            let m1_r1 = &m1[r1..r1 + sw];
+            let m2_r1 = &m2[r1..r1 + sw];
+            for sx in 0..pairs {
+                let sx1 = (sx + 1).min(sw - 1);
+                let c0_l = m0_r0[sx] as usize + m0_r1[sx] as usize;
+                let c1_l = m1_r0[sx] as usize + m1_r1[sx] as usize;
+                let c2_l = m2_r0[sx] as usize + m2_r1[sx] as usize;
+                let c0_r = m0_r0[sx1] as usize + m0_r1[sx1] as usize;
+                let c1_r = m1_r0[sx1] as usize + m1_r1[sx1] as usize;
+                let c2_r = m2_r0[sx1] as usize + m2_r1[sx1] as usize;
+                let o = sx * 8;
+                dst_row[o] = scale_by_bg4(dst_row[o], c0_l << 1, &inv_lut);
+                dst_row[o + 1] = scale_by_bg4(dst_row[o + 1], c1_l << 1, &inv_lut);
+                dst_row[o + 2] = scale_by_bg4(dst_row[o + 2], c2_l << 1, &inv_lut);
+                dst_row[o + 4] = scale_by_bg4(dst_row[o + 4], c0_l + c0_r, &inv_lut);
+                dst_row[o + 5] = scale_by_bg4(dst_row[o + 5], c1_l + c1_r, &inv_lut);
+                dst_row[o + 6] = scale_by_bg4(dst_row[o + 6], c2_l + c2_r, &inv_lut);
+            }
+            if has_tail {
+                let sx = pairs;
+                let o = sx * 8;
+                dst_row[o] = scale_by_bg4(dst_row[o], (m0_r0[sx] as usize + m0_r1[sx] as usize) << 1, &inv_lut);
+                dst_row[o + 1] = scale_by_bg4(dst_row[o + 1], (m1_r0[sx] as usize + m1_r1[sx] as usize) << 1, &inv_lut);
+                dst_row[o + 2] = scale_by_bg4(dst_row[o + 2], (m2_r0[sx] as usize + m2_r1[sx] as usize) << 1, &inv_lut);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn naive_morph1d(src: &[u8], w: usize, h: usize, r: usize, is_max: bool) -> Vec<u8> {
+        let mut out = vec![0u8; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let lo = x.saturating_sub(r);
+                let hi = (x + r).min(w - 1);
+                let mut acc = src[y * w + lo];
+                for i in (lo + 1)..=hi {
+                    let v = src[y * w + i];
+                    acc = if is_max { acc.max(v) } else { acc.min(v) };
+                }
+                out[y * w + x] = acc;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn van_herk_matches_naive_exact() {
+        let mut seed = 0x1234_5678u32;
+        let mut rnd = || -> u8 {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 24) as u8
+        };
+        for w in [1, 2, 3, 5, 7, 12, 13, 14, 25, 33, 64, 97] {
+            for r in [0, 1, 2, 6, 8, 16] {
+                let h = 3;
+                let src: Vec<u8> = (0..w * h).map(|_| rnd()).collect();
+                let mut dst = vec![0u8; w * h];
+                let mut pref = vec![0u8; w];
+                let mut suff = vec![0u8; w];
+
+                morph1d_horiz::<true>(&src, &mut dst, w, h, r, &mut pref, &mut suff);
+                assert_eq!(dst, naive_morph1d(&src, w, h, r, true), "dilate mismatch w={w} r={r}");
+
+                morph1d_horiz::<false>(&src, &mut dst, w, h, r, &mut pref, &mut suff);
+                assert_eq!(dst, naive_morph1d(&src, w, h, r, false), "erode mismatch w={w} r={r}");
+            }
+        }
+    }
+
+    #[test]
+    fn whiten_handles_odd_and_even_dimensions() {
+        for (w, h) in [(1, 1), (3, 5), (32, 32), (63, 45), (120, 90)] {
+            let mut rgba = vec![200u8; w * h * 4];
+            for i in 0..(w * h) {
+                rgba[i * 4] = 180;
+                rgba[i * 4 + 1] = 170;
+                rgba[i * 4 + 2] = 160;
+                rgba[i * 4 + 3] = 255;
+            }
+            // Dark text patch
+            if w > 20 && h > 20 {
+                for y in 10..15 {
+                    for x in 10..18 {
+                        let o = (y * w + x) * 4;
+                        rgba[o] = 25;
+                        rgba[o + 1] = 25;
+                        rgba[o + 2] = 25;
+                    }
+                }
+            }
+            whiten_rgba(&mut rgba, w, h);
+            // Uniform paper background must whiten to ~255
+            assert!(rgba[0] >= 253 && rgba[1] >= 253 && rgba[2] >= 253, "w={w} h={h} rgb={:?}", &rgba[0..3]);
+            // Dark text stays dark
+            if w > 20 && h > 20 {
+                let o = (12 * w + 14) * 4;
+                assert!(rgba[o] < 60, "text erased w={w} h={h} v={}", rgba[o]);
+            }
         }
     }
 }

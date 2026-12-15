@@ -140,8 +140,8 @@ fn paper_color(rgba: &[u8], gray: &[u8]) -> [f32; 3] {
     ]
 }
 
-fn fill_row_profile(xs: &[i32], ys: &[i32], deg: f32, span: usize, prof: &mut [f32]) {
-    prof.fill(0.0);
+fn fill_row_profile(xs: &[i32], ys: &[i32], deg: f32, span: usize, prof: &mut [u32]) {
+    prof.fill(0);
     let rad = (deg as f64) * (core::f64::consts::PI / 180.0);
     let s_fp = (rad.sin() * 65536.0).round() as i32;
     let c_fp = (rad.cos() * 65536.0).round() as i32;
@@ -150,27 +150,30 @@ fn fill_row_profile(xs: &[i32], ys: &[i32], deg: f32, span: usize, prof: &mut [f
     for (&x, &y) in xs.iter().zip(ys.iter()) {
         // arithmetic right shift floors negative values; add span_i matches (x*s + y*c + span) | 0
         let idx = (((x * s_fp + y * c_fp) >> 16) + span_i).clamp(0, max_idx) as usize;
-        prof[idx] += 1.0;
+        prof[idx] += 1;
     }
 }
 
-fn sharpness(prof: &[f32]) -> f32 {
-    let mut sc = 0.0f32;
-    for k in 1..prof.len() {
-        let d = prof[k] - prof[k - 1];
+fn sharpness(prof: &[u32]) -> f32 {
+    let mut sc = 0.0f64;
+    let mut prev = prof[0] as i64;
+    for &cur_u in &prof[1..] {
+        let cur = cur_u as i64;
+        let d = (cur - prev) as f64;
         sc += d * d;
+        prev = cur;
     }
-    sc
+    sc as f32
 }
 
-fn upside_down(prof: &[f32], span: usize) -> bool {
-    let mut max_v = 0.0f32;
+fn upside_down(prof: &[u32], span: usize) -> bool {
+    let mut max_v = 0u32;
     for &v in prof {
         if v > max_v {
             max_v = v;
         }
     }
-    let lo = max_v * 0.03;
+    let lo = (max_v as f32) * 0.03;
     let mut above = 0.0f32;
     let mut below = 0.0f32;
     let mut lines = 0usize;
@@ -178,42 +181,42 @@ fn upside_down(prof: &[f32], span: usize) -> bool {
     let n_prof = prof.len();
     let max_band = span / 8;
     while k < n_prof {
-        if prof[k] <= lo {
+        if (prof[k] as f32) <= lo {
             k += 1;
             continue;
         }
         let mut e = k;
-        while e < n_prof && prof[e] > lo {
+        while e < n_prof && (prof[e] as f32) > lo {
             e += 1;
         }
         let n = e - k;
         if n >= 4 && (n as f32) < (span as f32) / 8.0 && n <= max_band + 1 {
-            let mut m = 0.0f32;
+            let mut m = 0u32;
             for &v in &prof[k..e] {
                 if v > m {
                     m = v;
                 }
             }
-            let thr = m * 0.45;
+            let thr = (m as f32) * 0.45;
             let mut cs = k;
             let mut ce = e - 1;
-            while cs < e && prof[cs] < thr {
+            while cs < e && (prof[cs] as f32) < thr {
                 cs += 1;
             }
-            while ce > cs && prof[ce] < thr {
+            while ce > cs && (prof[ce] as f32) < thr {
                 ce -= 1;
             }
-            let mut up = 0.0f32;
-            let mut dn = 0.0f32;
+            let mut up = 0u64;
+            let mut dn = 0u64;
             for &v in &prof[k..cs] {
-                up += v;
+                up += v as u64;
             }
             for &v in &prof[(ce + 1)..e] {
-                dn += v;
+                dn += v as u64;
             }
-            if up + dn > 0.0 {
-                above += up;
-                below += dn;
+            if up + dn > 0 {
+                above += up as f32;
+                below += dn as f32;
                 lines += 1;
             }
         }
@@ -222,23 +225,23 @@ fn upside_down(prof: &[f32], span: usize) -> bool {
     lines >= 3 && below > above * 1.25
 }
 
-fn typical_line_height(prof: &[f32]) -> f32 {
-    let mut max_v = 0.0f32;
+fn typical_line_height(prof: &[u32]) -> f32 {
+    let mut max_v = 0u32;
     for &v in prof {
         if v > max_v {
             max_v = v;
         }
     }
-    let lo = max_v * 0.03;
+    let lo = (max_v as f32) * 0.03;
     let mut hs: Vec<usize> = Vec::new();
     let mut k = 0usize;
     while k < prof.len() {
-        if prof[k] <= lo {
+        if (prof[k] as f32) <= lo {
             k += 1;
             continue;
         }
         let mut e = k;
-        while e < prof.len() && prof[e] > lo {
+        while e < prof.len() && (prof[e] as f32) > lo {
             e += 1;
         }
         if e - k >= 3 {
@@ -306,48 +309,50 @@ pub fn detect_orientation(rgba: &[u8], w: usize, h: usize, straighten: bool, out
     let mut xs: Vec<i32> = Vec::with_capacity(n / 16);
     let mut ys: Vec<i32> = Vec::with_capacity(n / 16);
     let mut heights: Vec<usize> = Vec::new();
-    let mut stack: Vec<usize> = Vec::with_capacity(1024);
-    let mut comp: Vec<usize> = Vec::with_capacity(256);
+    let mut stack: Vec<(usize, usize, usize)> = Vec::with_capacity(1024);
+    let mut comp: Vec<(i32, i32)> = Vec::with_capacity(256);
 
-    for i in 0..n {
-        if mask[i] != 1 {
-            continue;
-        }
-        let mut x0 = w;
-        let mut x1 = 0usize;
-        let mut y0 = h;
-        let mut y1 = 0usize;
-        comp.clear();
-        stack.push(i);
-        mask[i] = 2;
-        while let Some(j) = stack.pop() {
-            let x = j % w;
-            let y = j / w;
-            comp.push(j);
-            if x < x0 { x0 = x; }
-            if x > x1 { x1 = x; }
-            if y < y0 { y0 = y; }
-            if y > y1 { y1 = y; }
-            if x > 0 && mask[j - 1] == 1 { mask[j - 1] = 2; stack.push(j - 1); }
-            if x + 1 < w && mask[j + 1] == 1 { mask[j + 1] = 2; stack.push(j + 1); }
-            if y > 0 && mask[j - w] == 1 { mask[j - w] = 2; stack.push(j - w); }
-            if y + 1 < h && mask[j + w] == 1 { mask[j + w] = 2; stack.push(j + w); }
-        }
-        let ch = y1 - y0 + 1;
-        let cw = x1 - x0 + 1;
-        if (ch as f32) > max_h || (cw as f32) > max_w || comp.len() < 2 {
-            continue;
-        }
-        if y1 - y0 >= 3 {
-            heights.push(ch);
-        }
-        let step = if comp.len() > 400 { 2 } else { 1 };
-        let mut k = 0;
-        while k < comp.len() {
-            let p = comp[k];
-            xs.push((p % w) as i32);
-            ys.push((p / w) as i32);
-            k += step;
+    for sy in 0..h {
+        let row_off = sy * w;
+        for sx in 0..w {
+            let i = row_off + sx;
+            if mask[i] != 1 {
+                continue;
+            }
+            let mut x0 = sx;
+            let mut x1 = sx;
+            let mut y0 = sy;
+            let mut y1 = sy;
+            comp.clear();
+            stack.push((i, sx, sy));
+            mask[i] = 2;
+            while let Some((j, x, y)) = stack.pop() {
+                comp.push((x as i32, y as i32));
+                if x < x0 { x0 = x; }
+                if x > x1 { x1 = x; }
+                if y < y0 { y0 = y; }
+                if y > y1 { y1 = y; }
+                if x > 0 && mask[j - 1] == 1 { mask[j - 1] = 2; stack.push((j - 1, x - 1, y)); }
+                if x + 1 < w && mask[j + 1] == 1 { mask[j + 1] = 2; stack.push((j + 1, x + 1, y)); }
+                if y > 0 && mask[j - w] == 1 { mask[j - w] = 2; stack.push((j - w, x, y - 1)); }
+                if y + 1 < h && mask[j + w] == 1 { mask[j + w] = 2; stack.push((j + w, x, y + 1)); }
+            }
+            let ch = y1 - y0 + 1;
+            let cw = x1 - x0 + 1;
+            if (ch as f32) > max_h || (cw as f32) > max_w || comp.len() < 2 {
+                continue;
+            }
+            if y1 - y0 >= 3 {
+                heights.push(ch);
+            }
+            let step = if comp.len() > 400 { 2 } else { 1 };
+            let mut k = 0;
+            while k < comp.len() {
+                let (cx, cy) = comp[k];
+                xs.push(cx);
+                ys.push(cy);
+                k += step;
+            }
         }
     }
 
@@ -359,7 +364,7 @@ pub fn detect_orientation(rgba: &[u8], w: usize, h: usize, straighten: bool, out
     };
 
     let span = ((w as f64).hypot(h as f64)).ceil() as usize;
-    let mut prof = vec![0.0f32; span * 2 + 2];
+    let mut prof = vec![0u32; span * 2 + 2];
     let mut deg: f32 = 0.0;
     let mut base0: f32 = 0.0;
     let mut best_sc: f32 = 0.0;
@@ -482,49 +487,54 @@ pub fn rotate_rgba_bilinear(src: &[u8], dst: &mut [u8], w: usize, h: usize, deg:
     }
 }
 
-/// Cache-friendly 2x separable box blur + unsharp mask (row-major vertical pass!).
+/// Cache-friendly 2x separable box blur + unsharp mask in 12.4 fixed-point u16
+/// (halves working RAM vs f32 and eliminates float conversions in the inner loops).
 fn unsharp(gray: &mut [u8], w: usize, h: usize, k: f32, radius: f32) {
-    let r = (radius.round() as isize).max(1) as usize;
-    let inv_n = 1.0f32 / ((2 * r + 1) as f32);
+    let r = (radius.round() as isize).clamp(1, 64) as usize;
+    let win = (2 * r + 1) as u64;
+    // 0.18 fixed-point reciprocal: max(acc * inv_fp) <= (255<<4) * (1<<18) ~ 1.07e9 < u32::MAX
+    let inv_fp = (((1u64 << 18) + (win >> 1)) / win) as u32;
     let n = w * h;
-    let mut src: Vec<f32> = gray.iter().map(|&v| v as f32).collect();
-    let mut dst = vec![0.0f32; n];
-    let mut col_acc = vec![0.0f32; w];
+    let mut src: Vec<u16> = gray.iter().map(|&v| (v as u16) << 4).collect();
+    let mut dst = vec![0u16; n];
+    let mut col_acc = vec![0u32; w];
 
     for _ in 0..2 {
         // Horizontal pass: src -> dst
         for y in 0..h {
             let row = &src[y * w..(y + 1) * w];
             let out = &mut dst[y * w..(y + 1) * w];
-            let mut acc = row[0] * ((r + 1) as f32);
+            let mut acc = (row[0] as u32) * ((r + 1) as u32);
             for i in 1..=r {
-                acc += row[i.min(w - 1)];
+                acc += row[i.min(w - 1)] as u32;
             }
             let mid_start = r.min(w);
             let mid_end = w.saturating_sub(r + 1).max(mid_start);
+            let first = row[0] as u32;
+            let last = row[w - 1] as u32;
             for x in 0..mid_start {
-                out[x] = acc * inv_n;
-                acc += row[(x + r + 1).min(w - 1)] - row[0];
+                out[x] = ((acc * inv_fp + (1 << 17)) >> 18) as u16;
+                acc = acc + (row[(x + r + 1).min(w - 1)] as u32) - first;
             }
             for x in mid_start..mid_end {
-                out[x] = acc * inv_n;
-                acc += row[x + r + 1] - row[x - r];
+                out[x] = ((acc * inv_fp + (1 << 17)) >> 18) as u16;
+                acc = acc + (row[x + r + 1] as u32) - (row[x - r] as u32);
             }
             for x in mid_end..w {
-                out[x] = acc * inv_n;
-                acc += row[w - 1] - row[x.saturating_sub(r)];
+                out[x] = ((acc * inv_fp + (1 << 17)) >> 18) as u16;
+                acc = acc + last - (row[x.saturating_sub(r)] as u32);
             }
         }
 
         // Vertical pass (row-major, sequential L1-friendly!): dst -> src
-        let r1 = (r + 1) as f32;
+        let r1 = (r + 1) as u32;
         for x in 0..w {
-            col_acc[x] = dst[x] * r1;
+            col_acc[x] = (dst[x] as u32) * r1;
         }
         for i in 1..=r {
             let row = &dst[i.min(h - 1) * w..(i.min(h - 1) + 1) * w];
             for x in 0..w {
-                col_acc[x] += row[x];
+                col_acc[x] += row[x] as u32;
             }
         }
         for y in 0..h {
@@ -534,16 +544,19 @@ fn unsharp(gray: &mut [u8], w: usize, h: usize, k: f32, radius: f32) {
             let row_add = &dst[add_y * w..(add_y + 1) * w];
             let row_sub = &dst[sub_y * w..(sub_y + 1) * w];
             for x in 0..w {
-                out[x] = col_acc[x] * inv_n;
-                col_acc[x] += row_add[x] - row_sub[x];
+                let acc = col_acc[x];
+                out[x] = ((acc * inv_fp + (1 << 17)) >> 18) as u16;
+                col_acc[x] = acc + (row_add[x] as u32) - (row_sub[x] as u32);
             }
         }
     }
 
+    let k_fp = (k * 256.0).round() as i32;
     for i in 0..n {
-        let g = gray[i] as f32;
-        let v = g + k * (g - src[i]);
-        gray[i] = v.clamp(0.0, 255.0) as u8;
+        let g16 = (gray[i] as i32) << 4;
+        let diff = g16 - (src[i] as i32);
+        let v = (g16 + ((k_fp * diff) >> 8)) >> 4;
+        gray[i] = v.clamp(0, 255) as u8;
     }
 }
 
@@ -651,6 +664,7 @@ fn find_segs_both(gray: &[u8], w: usize, h: usize, min_h: usize, min_v: usize, m
     let mut col_run = vec![0usize; w];
 
     // Single row-major pass collects BOTH horizontal and vertical runs! (100% cache-friendly!)
+    // Fast-path for light paper pixels (>= 170, ~90%+ of page): avoid dirtying col_run[x] when already 0.
     for y in 0..h {
         let row = &gray[y * w..(y + 1) * w];
         let mut r_list: Vec<(i32, i32)> = Vec::new();
@@ -660,14 +674,19 @@ fn find_segs_both(gray: &[u8], w: usize, h: usize, min_h: usize, min_v: usize, m
                 h_run += 1;
                 col_run[x] += 1;
             } else {
-                if h_run >= min_h {
-                    r_list.push(((x - h_run) as i32, (x - 1) as i32));
+                if h_run != 0 {
+                    if h_run >= min_h {
+                        r_list.push(((x - h_run) as i32, (x - 1) as i32));
+                    }
+                    h_run = 0;
                 }
-                h_run = 0;
-                if col_run[x] >= min_v {
-                    v_runs[x].push(((y - col_run[x]) as i32, (y - 1) as i32));
+                let cr = col_run[x];
+                if cr != 0 {
+                    if cr >= min_v {
+                        v_runs[x].push(((y - cr) as i32, (y - 1) as i32));
+                    }
+                    col_run[x] = 0;
                 }
-                col_run[x] = 0;
             }
         }
         if h_run >= min_h {
@@ -771,11 +790,11 @@ fn process_gray_to_rgba(
         let mut x = 0;
         while x < w {
             let b = bg.sample(x, y);
-            let k = 255.0 / b.max(40.0);
+            let k_fp = ((255.0 * 65536.0) / b.max(40.0)) as u32;
             let e = (x + 8).min(w);
             for v in &mut row[x..e] {
-                let scaled = (*v as f32) * k;
-                *v = if scaled >= 255.0 { 255 } else { scaled as u8 };
+                let scaled = ((*v as u32) * k_fp) >> 16;
+                *v = if scaled >= 255 { 255 } else { scaled as u8 };
             }
             x += 8;
         }
@@ -876,4 +895,30 @@ fn process_gray_to_rgba(
         written += 1;
     }
     written
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsharp_fixed_point_matches_edge_and_flat() {
+        // Flat image must remain unchanged
+        let mut flat = vec![180u8; 64 * 48];
+        unsharp(&mut flat, 64, 48, 1.5, 2.0);
+        assert!(flat.iter().all(|&v| v == 180));
+
+        // High-contrast step edge must be sharpened without overflow/underflow
+        let mut img = vec![240u8; 64 * 48];
+        for y in 16..32 {
+            for x in 16..48 {
+                img[y * 64 + x] = 30;
+            }
+        }
+        unsharp(&mut img, 64, 48, 1.5, 1.0);
+        assert_eq!(img[0], 240);
+        assert!(img[24 * 64 + 32] <= 30);
+        assert!(img[16 * 64 + 16] < 30); // dark side of edge gets darker (sharpened)
+        assert!(img[15 * 64 + 16] >= 240); // bright side stays >= 240
+    }
 }

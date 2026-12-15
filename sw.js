@@ -30,6 +30,7 @@ const SHELL_ASSETS = [
   `./app/theme-boot.js?v=${ASSET_V}`,
   `./app/core.js?v=${ASSET_V}`,
   `./app/wasm-core.js?v=${ASSET_V}`,
+  `./app/wasm-worker.js?v=${ASSET_V}`,
   `./app/language.js?v=${ASSET_V}`,
   `./app/docx-metadata.js?v=${ASSET_V}`,
   `./app/docx-compare.js?v=${ASSET_V}`,

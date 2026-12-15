@@ -321,7 +321,7 @@
   // Wielokrotność 90° — kanwą (bez strat), reszta (pochylenie) — interpolacja dwuliniowa w JS:
   // Safari obraca kanwę o „krzywy” kąt bez wygładzania i postrzępione litery psuły OCR
   // (pewność 93% → 75% na tym samym skanie).
-  function rotateCanvas(src, deg, paper) {
+  async function rotateCanvas(src, deg, paper) {
     const q = ((Math.round(deg / 90) % 4) + 4) % 4;
     const rest = deg - Math.round(deg / 90) * 90;
     let c = src;
@@ -341,6 +341,14 @@
     out.width = w;
     out.height = h;
     const ox = out.getContext("2d", { willReadFrequently: true });
+    if (window.DwbWasm?.ocrRotateRgbaAsync) {
+      const rot = await window.DwbWasm.ocrRotateRgbaAsync(sd, w, h, rest, paper);
+      if (rot) {
+        ox.putImageData(new ImageData(/** @type {any} */ (rot), w, h), 0, 0);
+        if (c !== src) c.width = c.height = 0;
+        return out;
+      }
+    }
     const od = ox.createImageData(w, h);
     const d = od.data;
     if (window.DwbWasm?.ocrRotateRgba?.(sd, d, w, h, rest, paper)) {
@@ -386,14 +394,16 @@
   // Kopia dla tesseracta: szarość z tłem wyrównanym do bieli (cień, szary papier), bez długich
   // kresek (linie tabel, ramki, podkreślenia pól) — tesseract brał je za tekst albo dzielił
   // przez nie wiersze. Litery są krótsze niż `minRun`, więc zostają.
-  function ocrInput(canvas, textPx) {
+  async function ocrInput(canvas, textPx) {
     const T0i = performance.now();
     const w = canvas.width, h = canvas.height;
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     const id = ctx.getImageData(0, 0, w, h);
     const d = id.data;
     const sharp = window.__dwbOcrSharpen ?? 1.5; // zmierzone ocr:score: 0,8 → 93,4%, 1,5 → 94,6%, 2,5 → 93,7%
-    const wasmInp = window.DwbWasm?.ocrProcessInput?.(d, w, h, textPx, sharp || 0, !window.__dwbOcrNoLines);
+    const wasmInp = window.DwbWasm?.ocrProcessInputAsync
+      ? await window.DwbWasm.ocrProcessInputAsync(d, w, h, textPx, sharp || 0, !window.__dwbOcrNoLines)
+      : window.DwbWasm?.ocrProcessInput?.(d, w, h, textPx, sharp || 0, !window.__dwbOcrNoLines);
     if (wasmInp) {
       if (Array.isArray(window.__dwbOcrTrace)) {
         window.__dwbOcrTrace.push({ textPx: Math.round(textPx), w, h });
@@ -403,7 +413,8 @@
       const out = document.createElement("canvas");
       out.width = w;
       out.height = h;
-      out.getContext("2d").putImageData(id, 0, 0);
+      const outId = wasmInp.rgba ? new ImageData(/** @type {any} */ (wasmInp.rgba), w, h) : id;
+      out.getContext("2d").putImageData(outId, 0, 0);
       return { canvas: out, segs: wasmInp.segs, shortH: wasmInp.shortH, gray: wasmInp.gray };
     }
     const g = new Uint8Array(w * h);
@@ -592,9 +603,9 @@
   }
 
   // Cała obróbka: kąt + góra/dół → obraz wyprostowany (tło dokumentu) + kopia dla OCR.
-  function prepare(canvas, opts = {}) {
+  async function prepare(canvas, opts = {}) {
     const T = [performance.now()];
-    if (window.DwbWasm?.isReady?.() && !window.__dwbOcrMask) {
+    if ((window.DwbWasm?.isWorkerReady?.() || window.DwbWasm?.isReady?.()) && !window.__dwbOcrMask) {
       const f = Math.min(1, Math.sqrt((1400 * 990) / (canvas.width * canvas.height)));
       const sw = Math.max(1, Math.round(canvas.width * f)), sh = Math.max(1, Math.round(canvas.height * f));
       let src = canvas;
@@ -607,7 +618,9 @@
         x.drawImage(canvas, 0, 0, sw, sh);
       }
       const sd = src.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, sw, sh).data;
-      const det = window.DwbWasm.ocrDetectOrientation(sd, sw, sh, opts.straighten !== false);
+      const det = window.DwbWasm.ocrDetectOrientationAsync
+        ? await window.DwbWasm.ocrDetectOrientationAsync(sd, sw, sh, opts.straighten !== false)
+        : window.DwbWasm.ocrDetectOrientation(sd, sw, sh, opts.straighten !== false);
       if (src !== canvas) src.width = src.height = 0;
       if (det) {
         T.push(performance.now());
@@ -615,10 +628,10 @@
           window.__dwbOcrTrace.push({ pts: det.nPts, base0: det.base0.toExponential(2), best: det.deg, sc: det.bestSc.toExponential(2), s90: det.s90.toExponential(2) });
         }
         const letterH = det.letterH ? det.letterH / f : (det.typLineH / f) * 0.75;
-        // Ścieżka złączona: gdy jest pochylenie (rest != 0), obrót + wejście OCR lecą na jednym buforze w WASM
+        // Ścieżka złączona: gdy jest pochylenie (rest != 0), obrót + wejście OCR lecą na jednym buforze w WASM (w workerze)
         const q = ((Math.round(det.deg / 90) % 4) + 4) % 4;
         const rest = det.deg - Math.round(det.deg / 90) * 90;
-        if (Math.abs(rest) >= 0.01 && window.DwbWasm?.ocrRotateAndProcessInput) {
+        if (Math.abs(rest) >= 0.01 && (window.DwbWasm?.ocrRotateAndProcessInputAsync || window.DwbWasm?.ocrRotateAndProcessInput)) {
           let c = canvas;
           if (q) {
             c = document.createElement("canvas");
@@ -630,17 +643,28 @@
             x.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
           }
           const w = c.width, h = c.height;
-          const sd = c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+          const sdFull = c.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, w, h).data;
+          const sharp = window.__dwbOcrSharpen ?? 1.5;
+          let fused = null;
+          let upId = null;
+          let ocrId = null;
           const upC = document.createElement("canvas"); upC.width = w; upC.height = h;
           const upX = upC.getContext("2d", { willReadFrequently: true });
-          const upId = upX.createImageData(w, h);
           const ocrC = document.createElement("canvas"); ocrC.width = w; ocrC.height = h;
           const ocrX = ocrC.getContext("2d");
-          const ocrId = ocrX.createImageData(w, h);
-          const sharp = window.__dwbOcrSharpen ?? 1.5;
-          const fused = window.DwbWasm.ocrRotateAndProcessInput(sd, upId.data, ocrId.data, w, h, rest, det.paper, letterH, sharp || 0, !window.__dwbOcrNoLines);
+          if (window.DwbWasm.ocrRotateAndProcessInputAsync) {
+            fused = await window.DwbWasm.ocrRotateAndProcessInputAsync(sdFull, w, h, rest, det.paper, letterH, sharp || 0, !window.__dwbOcrNoLines);
+            if (fused) {
+              upId = new ImageData(/** @type {any} */ (fused.upright), w, h);
+              ocrId = new ImageData(/** @type {any} */ (fused.ocr), w, h);
+            }
+          } else {
+            upId = upX.createImageData(w, h);
+            ocrId = ocrX.createImageData(w, h);
+            fused = window.DwbWasm.ocrRotateAndProcessInput(sdFull, upId.data, ocrId.data, w, h, rest, det.paper, letterH, sharp || 0, !window.__dwbOcrNoLines);
+          }
           if (c !== canvas) c.width = c.height = 0;
-          if (fused) {
+          if (fused && upId && ocrId) {
             upX.putImageData(upId, 0, 0);
             ocrX.putImageData(ocrId, 0, 0);
             T.push(performance.now());
@@ -652,9 +676,9 @@
             return { deg: det.deg, upright: upC, ocr: ocrC, gray: fused.gray, segs: fused.segs, shortH: fused.shortH, paper: det.paper, letterH };
           }
         }
-        const upright = det.deg ? rotateCanvas(canvas, det.deg, det.paper) : canvas;
+        const upright = det.deg ? await rotateCanvas(canvas, det.deg, det.paper) : canvas;
         T.push(performance.now());
-        const inp = ocrInput(upright, letterH);
+        const inp = await ocrInput(upright, letterH);
         T.push(performance.now());
         if (Array.isArray(window.__dwbOcrTrace)) window.__dwbOcrTrace.push({ timing: { detect: T[1] - T[0], rotate: T[2] - T[1], input: T[3] - T[2] } });
         return { deg: det.deg, upright, ocr: inp.canvas, gray: inp.gray, segs: inp.segs, shortH: inp.shortH, paper: det.paper, letterH };
@@ -672,11 +696,11 @@
     deg = ((deg % 360) + 360) % 360;
     if (deg > 180) deg -= 360;
     T.push(performance.now());
-    const upright = deg ? rotateCanvas(canvas, deg, a.paper) : canvas;
+    const upright = deg ? await rotateCanvas(canvas, deg, a.paper) : canvas;
     T.push(performance.now());
     // wysokość wysokich liter w pikselach pełnej rozdzielczości (próg „to już linia, nie litera”)
     const letterH = pts.letterH ? pts.letterH / a.f : typicalLineHeight(pts, a, deg) * 0.75;
-    const inp = ocrInput(upright, letterH);
+    const inp = await ocrInput(upright, letterH);
     T.push(performance.now());
     if (Array.isArray(window.__dwbOcrTrace)) window.__dwbOcrTrace.push({ timing: { gray: T[1] - T[0], ink: T[2] - T[1], angle: T[3] - T[2], rotate: T[4] - T[3], input: T[5] - T[4] } });
     return { deg, upright, ocr: inp.canvas, gray: inp.gray, segs: inp.segs, shortH: inp.shortH, paper: a.paper, letterH };
@@ -834,12 +858,13 @@
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await Promise.all([
       page.render({ canvasContext: ctx, viewport: vp, annotationMode: 0 }).promise,
-      window.DwbWasm?.ready?.(),
+      window.DwbWasm?.readyWorker?.() || window.DwbWasm?.ready?.(),
     ]);
     if (opts.signal?.cancelled) throw new (window.DWPdf?.CancelledError || Error)("cancelled");
     // prosto, do góry, tło wyrównane, bez linii tabel (patrz prepare)
     const tm0 = performance.now();
-    let prep = prepare(canvas, { straighten: opts.straighten });
+    let prep = await prepare(canvas, { straighten: opts.straighten });
+    if (opts.signal?.cancelled) throw new (window.DWPdf?.CancelledError || Error)("cancelled");
     const tm1 = performance.now();
     let data = await recognizeOn(prep.ocr, opts.onProgress);
     if (Array.isArray(window.__dwbOcrTrace)) window.__dwbOcrTrace.push({ timing: { prep: Math.round(tm1 - tm0), ocr: Math.round(performance.now() - tm1) } });
@@ -849,8 +874,8 @@
     if (opts.straighten !== false && Math.abs(Math.abs(prep.deg) - 90) < 15 && (data.confidence || 0) < 80) {
       if (opts.signal?.cancelled) throw new (window.DWPdf?.CancelledError || Error)("cancelled");
       const deg0 = prep.deg - 90 * Math.sign(prep.deg);
-      const straight = Math.abs(deg0) < 0.01 ? copyCanvas(canvas) : rotateCanvas(canvas, deg0, prep.paper);
-      const inp = ocrInput(straight, prep.letterH || 12 * scale);
+      const straight = Math.abs(deg0) < 0.01 ? copyCanvas(canvas) : await rotateCanvas(canvas, deg0, prep.paper);
+      const inp = await ocrInput(straight, prep.letterH || 12 * scale);
       const alt = { deg: deg0, upright: straight, ocr: inp.canvas, gray: inp.gray, segs: inp.segs, shortH: inp.shortH, paper: prep.paper, letterH: prep.letterH };
       const data0 = await recognizeOn(alt.ocr, opts.onProgress);
       if (Array.isArray(window.__dwbOcrTrace)) window.__dwbOcrTrace.push({ sideways: prep.deg, conf90: Math.round(data.confidence || 0), conf0: Math.round(data0.confidence || 0) });
@@ -860,8 +885,8 @@
     // obrócona o 180°; zostaje lepsza.
     if (opts.straighten !== false && (data.confidence || 0) < 55) {
       if (opts.signal?.cancelled) throw new (window.DWPdf?.CancelledError || Error)("cancelled");
-      const flipped = rotateCanvas(prep.upright, 180, prep.paper);
-      const inp = ocrInput(flipped, (prep.letterH || 12 * scale));
+      const flipped = await rotateCanvas(prep.upright, 180, prep.paper);
+      const inp = await ocrInput(flipped, (prep.letterH || 12 * scale));
       const alt = { deg: prep.deg > 0 ? prep.deg - 180 : prep.deg + 180, upright: flipped, ocr: inp.canvas, gray: inp.gray, segs: inp.segs, shortH: inp.shortH, paper: prep.paper, letterH: prep.letterH };
       const data2 = await recognizeOn(alt.ocr, opts.onProgress);
       if ((data2.confidence || 0) > (data.confidence || 0) + 10) { prep = alt; data = data2; }

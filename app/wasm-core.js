@@ -6,10 +6,32 @@
   "use strict";
 
   const WASM_PATH = "lib/dwb-wasm/dwb-core.wasm";
+  const WORKER_PATH = "app/wasm-worker.js";
   const ALREADY_COMPRESSED_RE = /\.(?:jpe?g|png|gif|webp|mp4|webm|woff2|zip|gz|br)$/i;
   let inst = null;
   let loadPromise = null;
   let _hasDeflateRaw = null;
+  /** @type {Worker | null} */
+  let worker = null;
+  let workerReady = false;
+  let workerFailed = false;
+  /** @type {Promise<Worker | null> | null} */
+  let workerPromise = null;
+  let workerSeq = 1;
+  /** @type {Map<number, { resolve: (v: any) => void, reject: (e: any) => void }>} */
+  const workerPending = new Map();
+
+  function assetVersion() {
+    return typeof lazyAssetVersion === "function" ? lazyAssetVersion() : (typeof APP_BUILD_VERSION === "string" ? APP_BUILD_VERSION : "1");
+  }
+
+  function wasmUrl() {
+    return new URL(`${WASM_PATH}?v=${encodeURIComponent(assetVersion())}`, document.baseURI).href;
+  }
+
+  function workerUrl() {
+    return new URL(`${WORKER_PATH}?v=${encodeURIComponent(assetVersion())}`, document.baseURI).href;
+  }
 
   function hasDeflateRaw() {
     if (_hasDeflateRaw !== null) return _hasDeflateRaw;
@@ -75,9 +97,7 @@
     if (window.__dwbWasmMode === "off") return null;
     if (inst) return inst;
     if (loadPromise) return loadPromise;
-    const v = typeof lazyAssetVersion === "function" ? lazyAssetVersion() : (typeof APP_BUILD_VERSION === "string" ? APP_BUILD_VERSION : "1");
-    const url = new URL(`${WASM_PATH}?v=${encodeURIComponent(v)}`, document.baseURI).href;
-    loadPromise = instantiateUrl(url).then((exp) => {
+    loadPromise = instantiateUrl(wasmUrl()).then((exp) => {
       inst = exp;
       return exp;
     }).catch((err) => {
@@ -86,6 +106,76 @@
       return null;
     });
     return loadPromise;
+  }
+
+  function failWorker(reason) {
+    workerFailed = true;
+    workerReady = false;
+    workerPromise = null;
+    if (worker) {
+      try { worker.terminate(); } catch (_) { /* ignoruj */ }
+      worker = null;
+    }
+    for (const p of workerPending.values()) p.reject(reason);
+    workerPending.clear();
+  }
+
+  /** @param {Worker} wkr @param {any} payload @param {Transferable[]} [transfer] */
+  function callWorker(wkr, payload, transfer = []) {
+    return new Promise((resolve, reject) => {
+      const id = workerSeq++;
+      workerPending.set(id, { resolve, reject });
+      try {
+        wkr.postMessage({ ...payload, id, wasmUrl: wasmUrl() }, transfer);
+      } catch (err) {
+        workerPending.delete(id);
+        reject(err);
+      }
+    });
+  }
+
+  async function ensureWorker() {
+    if (window.__dwbWasmMode === "off" || window.__dwbWasmWorker === "off") return null;
+    if (workerFailed || typeof Worker !== "function") return null;
+    if (worker && workerReady) return worker;
+    if (workerPromise) return workerPromise;
+    workerPromise = (async () => {
+      try {
+        const wkr = new Worker(workerUrl(), { name: "dwb-wasm" });
+        wkr.onmessage = (e) => {
+          const msg = e.data;
+          if (!msg || typeof msg.id !== "number") return;
+          const entry = workerPending.get(msg.id);
+          if (!entry) return;
+          workerPending.delete(msg.id);
+          entry.resolve(msg);
+        };
+        wkr.onerror = (err) => failWorker(err);
+        wkr.onmessageerror = (err) => failWorker(err);
+        worker = wkr;
+        const res = await callWorker(wkr, { cmd: "ping" });
+        if (!res?.ok) throw new Error(res?.error || "wasm worker init failed");
+        workerReady = true;
+        return wkr;
+      } catch (err) {
+        failWorker(err);
+        return null;
+      }
+    })();
+    return workerPromise;
+  }
+
+  async function readyWorker() {
+    if (window.__dwbWasmMode === "off") return false;
+    const wkr = await ensureWorker();
+    if (wkr) return true;
+    return !!(await ready());
+  }
+
+  /** @param {Uint8Array | Uint8ClampedArray} view */
+  function toOwnedBuffer(view) {
+    if (view.byteOffset === 0 && view.byteLength === view.buffer.byteLength) return view.buffer;
+    return view.slice().buffer;
   }
 
   function preload() {
@@ -543,18 +633,161 @@
     }
   }
 
+  // ── Async (Web Worker) wersje ciężkich operacji obrazowych (0 blokady UI na telefonie) ──
+  // Gdy Worker jest niedostępny (albo wyłączony przez __dwbWasmWorker = "off"), cichy fallback
+  // na synchroniczny WASM na wątku głównym; przy __dwbWasmMode = "off" fallback na JS.
+
+  async function ocrDetectOrientationAsync(rgba, w, h, straighten) {
+    if (window.__dwbWasmMode === "off") return null;
+    const wkr = await ensureWorker();
+    if (wkr) {
+      try {
+        const buf = toOwnedBuffer(rgba);
+        const res = await callWorker(wkr, { cmd: "ocrDetectOrientation", rgbaBuf: buf, w, h, straighten: !!straighten }, [buf]);
+        if (res?.ok) return res.result;
+      } catch (_) { /* fallback poniżej */ }
+    }
+    if (!getExports()) await ready();
+    return rgba.byteLength ? ocrDetectOrientation(rgba, w, h, straighten) : null;
+  }
+
+  async function ocrRotateRgbaAsync(srcRgba, w, h, deg, paper) {
+    if (window.__dwbWasmMode === "off") return null;
+    const wkr = await ensureWorker();
+    if (wkr) {
+      try {
+        const buf = toOwnedBuffer(srcRgba);
+        const res = await callWorker(wkr, { cmd: "ocrRotateRgba", srcBuf: buf, w, h, deg, paper }, [buf]);
+        if (res?.ok && res.dstBuf) return new Uint8ClampedArray(res.dstBuf);
+      } catch (_) { /* fallback poniżej */ }
+    }
+    if (!srcRgba.byteLength) return null;
+    if (!getExports()) await ready();
+    const dst = new Uint8ClampedArray(w * h * 4);
+    return ocrRotateRgba(srcRgba, dst, w, h, deg, paper) ? dst : null;
+  }
+
+  async function ocrProcessInputAsync(rgba, w, h, textPx, sharp, doLines) {
+    if (window.__dwbWasmMode === "off") return null;
+    const wkr = await ensureWorker();
+    if (wkr) {
+      try {
+        const buf = toOwnedBuffer(rgba);
+        const res = await callWorker(wkr, { cmd: "ocrProcessInput", rgbaBuf: buf, w, h, textPx, sharp, doLines: !!doLines }, [buf]);
+        if (res?.ok && res.rgbaBuf && res.grayBuf) {
+          return {
+            rgba: new Uint8ClampedArray(res.rgbaBuf),
+            gray: new Uint8Array(res.grayBuf),
+            segs: res.segs,
+            shortH: res.shortH,
+          };
+        }
+      } catch (_) { /* fallback poniżej */ }
+    }
+    if (!rgba.byteLength) return null;
+    if (!getExports()) await ready();
+    const r = ocrProcessInput(rgba, w, h, textPx, sharp, doLines);
+    return r ? { rgba, ...r } : null;
+  }
+
+  async function ocrRotateAndProcessInputAsync(srcRgba, w, h, deg, paper, textPx, sharp, doLines) {
+    if (window.__dwbWasmMode === "off") return null;
+    const wkr = await ensureWorker();
+    if (wkr) {
+      try {
+        const buf = toOwnedBuffer(srcRgba);
+        const res = await callWorker(
+          wkr,
+          { cmd: "ocrRotateAndProcessInput", srcBuf: buf, w, h, deg, paper, textPx, sharp, doLines: !!doLines },
+          [buf]
+        );
+        if (res?.ok && res.upBuf && res.ocrBuf && res.grayBuf) {
+          return {
+            upright: new Uint8ClampedArray(res.upBuf),
+            ocr: new Uint8ClampedArray(res.ocrBuf),
+            gray: new Uint8Array(res.grayBuf),
+            segs: res.segs,
+            shortH: res.shortH,
+          };
+        }
+      } catch (_) { /* fallback poniżej */ }
+    }
+    if (!srcRgba.byteLength) return null;
+    if (!getExports()) await ready();
+    const nBytes = w * h * 4;
+    const upDst = new Uint8ClampedArray(nBytes);
+    const ocrDst = new Uint8ClampedArray(nBytes);
+    const r = ocrRotateAndProcessInput(srcRgba, upDst, ocrDst, w, h, deg, paper, textPx, sharp, doLines);
+    return r ? { upright: upDst, ocr: ocrDst, ...r } : null;
+  }
+
+  async function photoFindPageAsync(rgba, w, h) {
+    if (window.__dwbWasmMode === "off") return undefined;
+    const wkr = await ensureWorker();
+    if (wkr) {
+      try {
+        const buf = toOwnedBuffer(rgba);
+        const res = await callWorker(wkr, { cmd: "photoFindPage", rgbaBuf: buf, w, h }, [buf]);
+        if (res?.ok) return res.quad;
+      } catch (_) { /* fallback poniżej */ }
+    }
+    if (!rgba.byteLength) return undefined;
+    if (!getExports()) await ready();
+    return photoFindPage(rgba, w, h);
+  }
+
+  async function photoWarpRgbaAsync(srcRgba, sw, sh, dw, dh, h8, alsoWhiten = false) {
+    if (window.__dwbWasmMode === "off") return null;
+    const wkr = await ensureWorker();
+    if (wkr) {
+      try {
+        const buf = toOwnedBuffer(srcRgba);
+        const res = await callWorker(wkr, { cmd: "photoWarpRgba", srcBuf: buf, sw, sh, dw, dh, h8, alsoWhiten: !!alsoWhiten }, [buf]);
+        if (res?.ok && res.dstBuf) return new Uint8ClampedArray(res.dstBuf);
+      } catch (_) { /* fallback poniżej */ }
+    }
+    if (!srcRgba.byteLength) return null;
+    if (!getExports()) await ready();
+    const dst = new Uint8ClampedArray(dw * dh * 4);
+    return photoWarpRgba(srcRgba, sw, sh, dst, dw, dh, h8, alsoWhiten) ? dst : null;
+  }
+
+  async function photoWhitenRgbaAsync(rgba, w, h) {
+    if (window.__dwbWasmMode === "off") return null;
+    const wkr = await ensureWorker();
+    if (wkr) {
+      try {
+        const buf = toOwnedBuffer(rgba);
+        const res = await callWorker(wkr, { cmd: "photoWhitenRgba", rgbaBuf: buf, w, h }, [buf]);
+        if (res?.ok && res.rgbaBuf) return new Uint8ClampedArray(res.rgbaBuf);
+      } catch (_) { /* fallback poniżej */ }
+    }
+    if (!rgba.byteLength) return null;
+    if (!getExports()) await ready();
+    return photoWhitenRgba(rgba, w, h) ? rgba : null;
+  }
+
   window.DwbWasm = {
     ready,
+    readyWorker,
     preload,
     isReady: () => !!getExports(),
+    isWorkerReady: () => !!worker && workerReady,
     canFastZip: () => !!getExports() && hasDeflateRaw(),
     ocrDetectOrientation,
     ocrRotateRgba,
     ocrProcessInput,
     ocrRotateAndProcessInput,
+    ocrDetectOrientationAsync,
+    ocrRotateRgbaAsync,
+    ocrProcessInputAsync,
+    ocrRotateAndProcessInputAsync,
     photoFindPage,
     photoWarpRgba,
     photoWhitenRgba,
+    photoFindPageAsync,
+    photoWarpRgbaAsync,
+    photoWhitenRgbaAsync,
     diffStrings,
     zipCrc32,
     zipCheckSafety,
