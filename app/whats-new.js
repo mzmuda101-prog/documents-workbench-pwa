@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.94",
+    pl: [
+      "Znacznie szybsze porównywanie dokumentów i śledzenie zmian w dużych plikach Worda (.docx): odczyt i wykrywanie zmienionych akapitów obsługuje teraz natywny skaner XML w Rust/WASM zamiast pełnego parsowania DOM w przeglądarce.",
+      "Szybsza reakcja podczas edycji, cofania i porównywania długich dokumentów z tabelami, polami tekstowymi i obrazami — bez utraty zgodności z Wordem.",
+    ],
+    en: [
+      "Much faster document comparison and change tracking in large Word (.docx) files: paragraph extraction and diff detection now use a native Rust/WASM XML scanner instead of full browser DOM parsing.",
+      "Quicker response when editing, undoing, and comparing long documents with tables, text boxes, and images — with full Word compatibility preserved.",
+    ],
+  },
+  {
     v: "v1.01.93",
     pl: [
       "Płynniejszy skaner zdjęć dokumentów i OCR: ciężkie przetwarzanie obrazu (prostowanie, wybielanie stron i przygotowanie skanów do odczytu tekstu) działa teraz w wątku w tle, więc ekran na telefonie nie przycina się podczas konwersji.",
