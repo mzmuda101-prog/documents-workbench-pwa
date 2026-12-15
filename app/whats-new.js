@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.01.93",
+    pl: [
+      "Płynniejszy skaner zdjęć dokumentów i OCR: ciężkie przetwarzanie obrazu (prostowanie, wybielanie stron i przygotowanie skanów do odczytu tekstu) działa teraz w wątku w tle, więc ekran na telefonie nie przycina się podczas konwersji.",
+      "Dwukrotnie szybsze wybielanie sfotografowanych stron i wyraźnie szybsze przygotowanie skanów pod OCR przy mniejszym zużyciu pamięci.",
+    ],
+    en: [
+      "Smoother document photo scanner and OCR: heavy image processing (deskewing, page whitening, and scan preparation for text recognition) now runs in a background thread so the screen stays responsive on phones.",
+      "Twice as fast page whitening for photographed documents and noticeably faster OCR scan preparation with lower memory usage.",
+    ],
+  },
+  {
     v: "v1.01.92",
     pl: [
       "Kolor czcionki i zakreślacz działają jak w Wordzie: przyciski dzielone pozwalają jednym kliknięciem użyć ostatniego koloru (strzałka otwiera paletę), stały kolor ustawiony w pustych komórkach tabeli i pustych akapitach zostaje po kliknięciu dalej i po zapisaniu pliku, a „Automatyczny” kolor dziedziczy styl nagłówka zamiast wymuszać czerń.",
