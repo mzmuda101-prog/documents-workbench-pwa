@@ -382,6 +382,9 @@ function docxCached(kind, bytes, make) {
 function loadDocxZipCached(bytes) {
   return docxCached("zip", bytes, () => window.JSZip.loadAsync(bytes));
 }
+function getCachedDocumentXmlString(bytes) {
+  return bytes && docxCache.xml[0] === bytes ? docxCache.xml[1] : null;
+}
 function getDocumentXmlString(bytes) {
   return docxCached("xml", bytes, async () => {
     const fast = await window.DwbWasm?.zipReadText?.(bytes, "word/document.xml");

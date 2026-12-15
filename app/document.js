@@ -624,7 +624,14 @@ async function changedParagraphIndices(before, after) {
   let xa = null, xb = null;
   // Szybka ścieżka Rust/WASM: porównuje wszystkie wpisy poza document.xml i docProps/ bez dekompresji mediów
   if (window.DwbWasm?.zipCompare?.(before, after, 1) === 1) {
-    [xa, xb] = await Promise.all([getDocumentXmlString(before), getDocumentXmlString(after)]);
+    const readFast = (buf) => {
+      const cached = typeof getCachedDocumentXmlString === "function" ? getCachedDocumentXmlString(buf) : null;
+      if (cached) return cached;
+      return window.DwbWasm?.zipReadBytes
+        ? window.DwbWasm.zipReadBytes(buf, "word/document.xml").then((r) => r || getDocumentXmlString(buf))
+        : getDocumentXmlString(buf);
+    };
+    [xa, xb] = await Promise.all([readFast(before), readFast(after)]);
   } else {
     const [za, zb] = await Promise.all([JSZip.loadAsync(before), JSZip.loadAsync(after)]);
     const names = (z) => Object.keys(z.files).filter((n) => !z.files[n].dir && n !== "word/document.xml" && !n.startsWith("docProps/")).sort();
@@ -637,10 +644,15 @@ async function changedParagraphIndices(before, after) {
       if (n === "word/_rels/document.xml.rels" && relsCompatible(new TextDecoder().decode(a), new TextDecoder().decode(b))) continue;
       return null;
     }
-    [xa, xb] = await Promise.all([za.file("word/document.xml")?.async("string"), zb.file("word/document.xml")?.async("string")]);
+    const mode = window.DwbWasm?.isReady?.() ? "uint8array" : "string";
+    [xa, xb] = await Promise.all([za.file("word/document.xml")?.async(mode), zb.file("word/document.xml")?.async(mode)]);
   }
   if (!xa || !xb) return null;
-  const da = new DOMParser().parseFromString(xa, "application/xml"), db = new DOMParser().parseFromString(xb, "application/xml");
+  const fastIdx = window.DwbWasm?.xmlChangedParagraphs?.(xa, xb);
+  if (fastIdx !== undefined) return fastIdx;
+  const sa = typeof xa === "string" ? xa : new TextDecoder().decode(xa);
+  const sb = typeof xb === "string" ? xb : new TextDecoder().decode(xb);
+  const da = new DOMParser().parseFromString(sa, "application/xml"), db = new DOMParser().parseFromString(sb, "application/xml");
   const pa = collectParagraphElements(da.documentElement, "all"), pb = collectParagraphElements(db.documentElement, "all");
   if (pa.length !== pb.length) return null;
   const ser = new XMLSerializer();

@@ -127,6 +127,59 @@ async function run() {
     const vxml = await vz.file("word/document.xml").async("string");
     const zipRoundtripOk = vxml.includes("WASM ZIP Roundtrip Test") && !!safety && safety.count >= 3 && typeof xmlFast === "string" && xmlFast.includes("<w:document");
 
+    // 6. Skaner bajtowy XML w WASM (dwbCompareParagraphs + changedParagraphIndices): 100% zgodności z JS
+    const sampleNames = [
+      "przewodnik.docx", "review-sample.docx", "forms-sample.docx", "links-sample.docx",
+      "notes-sample.docx", "headings-sample.docx", "styled-sample.docx", "sample.docx",
+    ];
+    let xmlCompareParityOk = true;
+    let xmlCompareDiff = "";
+    let xmlChangedParityOk = true;
+    let xmlChangedDiff = "";
+    for (const name of sampleNames) {
+      const buf = new Uint8Array(await fetch(`docs/samples/${name}`).then((r) => r.arrayBuffer()));
+      window.__dwbWasmMode = "off";
+      const jsParas = await dwbCompareParagraphs(buf);
+      window.__dwbWasmMode = "on";
+      const wasmParas = await dwbCompareParagraphs(buf);
+      if (jsParas.length !== wasmParas.length || jsParas.some((s, i) => s !== wasmParas[i])) {
+        xmlCompareParityOk = false;
+        const k = jsParas.findIndex((s, i) => s !== wasmParas[i]);
+        xmlCompareDiff = `${name} len=${jsParas.length}/${wasmParas.length} @${k}: ${JSON.stringify(jsParas[k])} vs ${JSON.stringify(wasmParas[k])}`;
+        break;
+      }
+      const p1 = (await buildPatchedDocx(buf, [{ op: "paragraphBatch", items: [{ index: 0, text: `Zmiana & <test> ${name}` }] }])).bytes;
+      window.__dwbWasmMode = "off";
+      const jsIdx = await changedParagraphIndices(buf, p1);
+      window.__dwbWasmMode = "on";
+      const wasmIdx = await changedParagraphIndices(buf, p1);
+      if (JSON.stringify(jsIdx) !== JSON.stringify(wasmIdx)) {
+        xmlChangedParityOk = false;
+        xmlChangedDiff = `${name}: js=${JSON.stringify(jsIdx)} wasm=${JSON.stringify(wasmIdx)}`;
+        break;
+      }
+    }
+    // Edge-case XML: encje, NBSP, tabele zagnieżdżone, w:tab, w:br, track changes, textbox, drawn, malformed
+    const edgeXmlA = `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>`
+      + `<w:p><w:r><w:t xml:space="preserve">  Ala &amp; ma&#160;kota </w:t><w:tab/><w:br/><w:t><![CDATA[<ok>]]></w:t></w:r><w:del><w:r><w:delText>stare</w:delText></w:r></w:del><w:ins><w:r><w:t> nowe</w:t></w:r></w:ins></w:p>`
+      + `<w:tbl><w:tblPr/><w:tr><w:tc><w:p><w:r><w:t>T1</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>T2</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:tc></w:tr></w:tbl>`
+      + `<w:p><w:r><w:drawing><w:txbxContent><w:p><w:r><w:t>Ramka</w:t></w:r></w:p></w:txbxContent></w:drawing></w:r></w:p>`
+      + `</w:body></w:document>`;
+    const edgeXmlB = edgeXmlA.replace("T2", "T2_EDIT");
+    const edgeXmlDrawnEdit = edgeXmlA.replace("Ramka", "Ramka2");
+    const edgeXmlExtra = edgeXmlA.replace("</w:body>", "<w:p><w:r><w:t>Extra</w:t></w:r></w:p></w:body>");
+    window.__dwbWasmMode = "on";
+    const edgeCmp = window.DwbWasm.xmlCompareParagraphs(edgeXmlA);
+    const edgeChg = window.DwbWasm.xmlChangedParagraphs(edgeXmlA, edgeXmlB);
+    const edgeDrawn = window.DwbWasm.xmlChangedParagraphs(edgeXmlA, edgeXmlDrawnEdit);
+    const edgeExtra = window.DwbWasm.xmlChangedParagraphs(edgeXmlA, edgeXmlExtra);
+    const edgeBad = window.DwbWasm.xmlCompareParagraphs("<w:document><w:p></w:r></w:document>");
+    const xmlEdgeOk = JSON.stringify(edgeCmp) === JSON.stringify(["Ala & ma kota <ok> nowe", "T1", "T2", "Ramka", "Ramka"])
+      && JSON.stringify(edgeChg) === JSON.stringify([2])
+      && edgeDrawn === null
+      && edgeExtra === null
+      && edgeBad === null;
+
     return {
       ready,
       diffExactOk,
@@ -144,6 +197,16 @@ async function run() {
       cmpSame,
       cmpDiffAll,
       cmpSameRest,
+      xmlCompareParityOk,
+      xmlCompareDiff,
+      xmlChangedParityOk,
+      xmlChangedDiff,
+      xmlEdgeOk,
+      edgeCmp,
+      edgeChg,
+      edgeDrawn,
+      edgeExtra,
+      edgeBad,
     };
   });
 
@@ -156,6 +219,9 @@ async function run() {
   check("Web Worker WASM (app/wasm-worker.js) ładuje się i daje identyczne wyniki dla OCR i skanera zdjęć", report.workerOk && report.workerOcrMatch && report.workerPhotoOk, JSON.stringify({ workerOk: report.workerOk, workerOcrMatch: report.workerOcrMatch, workerPhotoOk: report.workerPhotoOk }));
   check("ZIP zero-copy (safety, readText, patch, round-trip w JSZip)", report.zipRoundtripOk, JSON.stringify(report));
   check("zipCompare odróżnia pełne archiwa i wykrywa identyczne części poza document.xml", report.cmpSame === 1 && report.cmpDiffAll === 0 && report.cmpSameRest === 1, JSON.stringify(report));
+  check("skaner bajtowy XML: dwbCompareParagraphs 100% zgodne z JS na wszystkich plikach próbnych", report.xmlCompareParityOk, report.xmlCompareDiff);
+  check("skaner bajtowy XML: changedParagraphIndices 100% zgodne z JS na wszystkich plikach próbnych", report.xmlChangedParityOk, report.xmlChangedDiff);
+  check("skaner bajtowy XML: encje, NBSP, zagnieżdżone tabele, textbox, obiekty rysowane, fallback", report.xmlEdgeOk, JSON.stringify({ edgeCmp: report.edgeCmp, edgeChg: report.edgeChg, edgeDrawn: report.edgeDrawn, edgeExtra: report.edgeExtra, edgeBad: report.edgeBad }));
 
   assertNoErrors(errors, "wasm-core");
   await browser.close();

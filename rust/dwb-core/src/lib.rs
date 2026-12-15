@@ -4,6 +4,7 @@
 mod diff;
 mod ocr;
 mod photo;
+mod xml;
 mod zip;
 
 use std::alloc::{alloc as std_alloc, dealloc as std_dealloc, Layout};
@@ -340,4 +341,108 @@ pub unsafe extern "C" fn zip_patch_archive(
     core::ptr::copy_nonoverlapping(res.as_ptr(), ptr, len);
     *out_len_ptr = len as u32;
     ptr
+}
+
+/// Fast byte-level extractor for `dwbCompareParagraphs` on `word/document.xml` UTF-8 bytes.
+/// Returns newly `dwb_alloc`'d buffer of `\0`-separated UTF-8 paragraph texts (non-empty only),
+/// writing its byte length to `*out_len_ptr`:
+///   > 0 : valid XML, caller decodes UTF-8, splits on `\0`, and frees via `dwb_dealloc(ptr, len)`.
+///     0 : valid XML with 0 non-empty paragraphs (returns null, no dealloc needed).
+///    -1 : fallback to JS DOMParser (malformed XML, DOCTYPE, exotic namespace rebinding, etc.).
+#[no_mangle]
+pub unsafe extern "C" fn xml_compare_paragraphs(
+    xml_ptr: *const u8,
+    xml_len: usize,
+    out_len_ptr: *mut i32,
+) -> *mut u8 {
+    if out_len_ptr.is_null() {
+        return core::ptr::null_mut();
+    }
+    if xml_ptr.is_null() || xml_len == 0 {
+        *out_len_ptr = -1;
+        return core::ptr::null_mut();
+    }
+    let buf = core::slice::from_raw_parts(xml_ptr, xml_len);
+    let res = match xml::compare_paragraphs(buf) {
+        Some(v) => v,
+        None => {
+            *out_len_ptr = -1;
+            return core::ptr::null_mut();
+        }
+    };
+    let len = res.len();
+    if len == 0 {
+        *out_len_ptr = 0;
+        return core::ptr::null_mut();
+    }
+    if len > i32::MAX as usize {
+        *out_len_ptr = -1;
+        return core::ptr::null_mut();
+    }
+    let ptr = dwb_alloc(len);
+    if ptr.is_null() {
+        *out_len_ptr = -1;
+        return core::ptr::null_mut();
+    }
+    core::ptr::copy_nonoverlapping(res.as_ptr(), ptr, len);
+    *out_len_ptr = len as i32;
+    ptr
+}
+
+/// Fast byte-level comparator for `changedParagraphIndices` on two `word/document.xml` UTF-8 buffers.
+/// Writes result code / count to `*out_count_ptr`:
+///   > 0 : exact count of changed paragraph indices; returns `dwb_alloc`'d `*mut u32` of `count * 4` bytes
+///         (caller frees via `dwb_dealloc(ptr as *mut u8, count * 4)`).
+///     0 : documents match with 0 changed paragraphs (returns null, no dealloc needed).
+///    -1 : definitely `null` (paragraph count mismatch, drawn element in changed paragraph, or skeleton differs).
+///    -2 : fallback to JS DOMParser (malformed XML, DOCTYPE, exotic namespace rebinding, etc.).
+#[no_mangle]
+pub unsafe extern "C" fn xml_changed_paragraphs(
+    a_ptr: *const u8,
+    a_len: usize,
+    b_ptr: *const u8,
+    b_len: usize,
+    out_count_ptr: *mut i32,
+) -> *mut u32 {
+    if out_count_ptr.is_null() {
+        return core::ptr::null_mut();
+    }
+    if a_ptr.is_null() || b_ptr.is_null() || a_len == 0 || b_len == 0 {
+        *out_count_ptr = -2;
+        return core::ptr::null_mut();
+    }
+    let a = core::slice::from_raw_parts(a_ptr, a_len);
+    let b = core::slice::from_raw_parts(b_ptr, b_len);
+    match xml::changed_paragraphs(a, b) {
+        xml::ChangedResult::Fallback => {
+            *out_count_ptr = -2;
+            core::ptr::null_mut()
+        }
+        xml::ChangedResult::Null => {
+            *out_count_ptr = -1;
+            core::ptr::null_mut()
+        }
+        xml::ChangedResult::Changed(indices) => {
+            let count = indices.len();
+            if count == 0 {
+                *out_count_ptr = 0;
+                return core::ptr::null_mut();
+            }
+            let byte_len = match count.checked_mul(4) {
+                Some(n) if count <= i32::MAX as usize => n,
+                _ => {
+                    *out_count_ptr = -2;
+                    return core::ptr::null_mut();
+                }
+            };
+            let ptr = dwb_alloc(byte_len) as *mut u32;
+            if ptr.is_null() {
+                *out_count_ptr = -2;
+                return core::ptr::null_mut();
+            }
+            core::ptr::copy_nonoverlapping(indices.as_ptr(), ptr, count);
+            *out_count_ptr = count as i32;
+            ptr
+        }
+    }
 }

@@ -8,6 +8,8 @@
   const WASM_PATH = "lib/dwb-wasm/dwb-core.wasm";
   const WORKER_PATH = "app/wasm-worker.js";
   const ALREADY_COMPRESSED_RE = /\.(?:jpe?g|png|gif|webp|mp4|webm|woff2|zip|gz|br)$/i;
+  const utf8Enc = new TextEncoder();
+  const utf8Dec = new TextDecoder();
   let inst = null;
   let loadPromise = null;
   let _hasDeflateRaw = null;
@@ -513,23 +515,103 @@
     }
   }
 
-  // ── ZIP: szybki odczyt pojedynczego pliku tekstowego (Rust Central Directory + natywny inflate-raw) ──
-  async function zipReadText(bytes, name) {
+  // ── ZIP: szybki odczyt surowych bajtów pojedynczego wpisu (Rust Central Directory + natywny inflate-raw) ──
+  async function zipReadBytes(bytes, name) {
     const ex = getExports();
     if (!ex || !bytes?.length) return null;
     const info = zipFindEntry(bytes, name);
     if (!info) return null;
     const raw = bytes.subarray(info.dataStart, info.dataStart + info.compSize);
-    if (info.method === 0) return new TextDecoder().decode(raw);
+    if (info.method === 0) return raw;
     if (info.method === 8 && hasDeflateRaw()) {
       try {
-        const plain = await inflateRaw(raw);
-        return new TextDecoder().decode(plain);
+        return await inflateRaw(raw);
       } catch (_) {
         return null;
       }
     }
     return null;
+  }
+
+  // ── ZIP: szybki odczyt pojedynczego pliku tekstowego (Rust Central Directory + natywny inflate-raw) ──
+  async function zipReadText(bytes, name) {
+    const plain = await zipReadBytes(bytes, name);
+    return plain ? utf8Dec.decode(plain) : null;
+  }
+
+  /** @param {Uint8Array | string} input */
+  function toUtf8Bytes(input) {
+    if (input instanceof Uint8Array) return input;
+    if (typeof input === "string") return utf8Enc.encode(input);
+    return null;
+  }
+
+  // ── XML: szybka ekstrakcja tekstów akapitów dla dwbCompareParagraphs (bez DOMParser) ──
+  // Zwraca string[] przy poprawnym XML, lub null gdy potrzebny fallback na JS DOMParser.
+  function xmlCompareParagraphs(xmlInput) {
+    const ex = getExports();
+    if (!ex || typeof ex.xml_compare_paragraphs !== "function") return null;
+    const bytes = toUtf8Bytes(xmlInput);
+    if (!bytes?.length) return null;
+    const pXml = ex.dwb_alloc(bytes.length);
+    const pOutLen = ex.dwb_alloc(4);
+    if (!pXml || !pOutLen) {
+      if (pXml) ex.dwb_dealloc(pXml, bytes.length);
+      if (pOutLen) ex.dwb_dealloc(pOutLen, 4);
+      return null;
+    }
+    let pRes = 0;
+    let resLen = 0;
+    try {
+      new Uint8Array(ex.memory.buffer, pXml, bytes.length).set(bytes);
+      pRes = ex.xml_compare_paragraphs(pXml, bytes.length, pOutLen);
+      const outLen = new Int32Array(ex.memory.buffer, pOutLen, 1)[0];
+      if (outLen < 0) return null;
+      if (outLen === 0) return [];
+      resLen = outLen;
+      return utf8Dec.decode(new Uint8Array(ex.memory.buffer, pRes, outLen)).split("\0");
+    } finally {
+      if (pRes && resLen > 0) ex.dwb_dealloc(pRes, resLen);
+      ex.dwb_dealloc(pXml, bytes.length);
+      ex.dwb_dealloc(pOutLen, 4);
+    }
+  }
+
+  // ── XML: szybkie wykrywanie zmienionych indeksów akapitów dla changedParagraphIndices ──
+  // Zwraca number[] (indeksy), null (pełny render), lub undefined (fallback na JS DOMParser).
+  function xmlChangedParagraphs(aInput, bInput) {
+    const ex = getExports();
+    if (!ex || typeof ex.xml_changed_paragraphs !== "function") return undefined;
+    const aBytes = toUtf8Bytes(aInput);
+    const bBytes = toUtf8Bytes(bInput);
+    if (!aBytes?.length || !bBytes?.length) return undefined;
+    const pA = ex.dwb_alloc(aBytes.length);
+    const pB = ex.dwb_alloc(bBytes.length);
+    const pOutCount = ex.dwb_alloc(4);
+    if (!pA || !pB || !pOutCount) {
+      if (pA) ex.dwb_dealloc(pA, aBytes.length);
+      if (pB) ex.dwb_dealloc(pB, bBytes.length);
+      if (pOutCount) ex.dwb_dealloc(pOutCount, 4);
+      return undefined;
+    }
+    let pRes = 0;
+    let resBytes = 0;
+    try {
+      new Uint8Array(ex.memory.buffer, pA, aBytes.length).set(aBytes);
+      new Uint8Array(ex.memory.buffer, pB, bBytes.length).set(bBytes);
+      pRes = ex.xml_changed_paragraphs(pA, aBytes.length, pB, bBytes.length, pOutCount);
+      const count = new Int32Array(ex.memory.buffer, pOutCount, 1)[0];
+      if (count === -2) return undefined;
+      if (count === -1) return null;
+      if (count === 0) return [];
+      resBytes = count * 4;
+      return Array.from(new Uint32Array(ex.memory.buffer, pRes, count));
+    } finally {
+      if (pRes && resBytes > 0) ex.dwb_dealloc(pRes, resBytes);
+      ex.dwb_dealloc(pA, aBytes.length);
+      ex.dwb_dealloc(pB, bBytes.length);
+      ex.dwb_dealloc(pOutCount, 4);
+    }
   }
 
   // ── ZIP: porównanie 2 archiwów bez dekompresji (mode 0 = całość, mode 1 = bez document.xml i docProps/) ──
@@ -792,9 +874,12 @@
     zipCrc32,
     zipCheckSafety,
     zipFindEntry,
+    zipReadBytes,
     zipReadText,
     zipCompare,
     zipPatch,
+    xmlCompareParagraphs,
+    xmlChangedParagraphs,
     generateDocxZip,
   };
 })();

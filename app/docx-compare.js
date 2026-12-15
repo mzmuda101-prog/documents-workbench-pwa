@@ -11,6 +11,15 @@ function dwbCompareText(el) {
 async function dwbCompareParagraphs(bytes) {
   window.DwbWasm?.preload?.();
   if (typeof ensureDocLibs === "function" && !(await ensureDocLibs(true))) throw new Error("libraries");
+  const u8 = bytes instanceof Uint8Array ? bytes : (bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : null);
+  if (u8 && window.DwbWasm?.xmlCompareParagraphs) {
+    if (!window.DwbWasm.isReady()) await window.DwbWasm.ready();
+    const raw = await window.DwbWasm.zipReadBytes?.(u8, "word/document.xml");
+    if (raw) {
+      const fast = window.DwbWasm.xmlCompareParagraphs(raw);
+      if (fast) return fast;
+    }
+  }
   const zip = await window.JSZip.loadAsync(bytes);
   const file = zip.file("word/document.xml");
   if (!file) throw new Error("documentXml");
