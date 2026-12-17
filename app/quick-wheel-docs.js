@@ -135,10 +135,13 @@ const dwbWheelCommands = (() => {
 const dwbQuickWheel = (() => {
   if (typeof SwbQuickWheel === "undefined") return null;
   const { POOL, items, setCenter } = dwbWheelCommands;
-  const coarseMq = matchMedia("(pointer: coarse)"), fineAnyMq = matchMedia("(any-pointer: fine)");
+  // Telefon (dotyk jako główne wejście i krótszy bok ekranu < 700 px) = koła nie ma. Tablet = krótszy bok ≥ 700 px —
+  // niezależnie od myszy, gładzika czy klawiatury (iPad z Magic Keyboard zgłasza (any-pointer: fine), a dwa dotknięcia
+  // i tak są typu touch; wcześniejszy warunek „bez myszy” wyłączał gest na takim iPadzie).
+  const coarseMq = matchMedia("(pointer: coarse)");
   const shortSide = () => Math.min(screen.width, screen.height);
-  const isPhone = () => coarseMq.matches && shortSide() < 700;                         // dotyk jako główne wejście i mały ekran
-  const isTablet = () => coarseMq.matches && !fineAnyMq.matches && shortSide() >= 700; // iPad bez myszy / gładzika
+  const isPhone = () => coarseMq.matches && shortSide() < 700;
+  const isTablet = () => shortSide() >= 700;
 
   const wheel = SwbQuickWheel.createQuickWheel({
     items,

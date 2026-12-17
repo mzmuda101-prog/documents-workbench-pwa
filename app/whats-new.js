@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.01",
+    pl: [
+      "Stuknięcie dwoma palcami na iPadzie otwiera koło poleceń pewniej: nie trzeba trafić w ułamek sekundy, a gest działa też, gdy do iPada podłączona jest klawiatura lub gładzik.",
+    ],
+    en: [
+      "Tapping with two fingers on iPad now opens the command wheel more reliably: no split-second timing needed, and it also works when a keyboard or trackpad is attached.",
+    ],
+  },
+  {
     v: "v1.02.00",
     pl: [
       "Szybkie koło poleceń: środkowy przycisk myszy (albo przytrzymany klawisz Q, gdy kursor stoi poza tekstem — przydatne na gładziku Maca i iPadzie z klawiaturą) otwiera pod kursorem koło z ośmioma poleceniami: Szukaj, Czytanie/Edycja, Nawigacja, Drukuj/PDF, Zapisz, Cofnij i dwa ostatnio używane. Kliknij wycinek albo wciśnij, przeciągnij w jego stronę i puść.",
