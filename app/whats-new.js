@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.00",
+    pl: [
+      "Szybkie koło poleceń: środkowy przycisk myszy (albo przytrzymany klawisz Q, gdy kursor stoi poza tekstem — przydatne na gładziku Maca i iPadzie z klawiaturą) otwiera pod kursorem koło z ośmioma poleceniami: Szukaj, Czytanie/Edycja, Nawigacja, Drukuj/PDF, Zapisz, Cofnij i dwa ostatnio używane. Kliknij wycinek albo wciśnij, przeciągnij w jego stronę i puść.",
+      "Na iPadzie bez myszy koło otwiera stuknięcie dwoma palcami; przewijanie i powiększanie dwoma palcami działa jak dotąd. Na telefonie koła nie ma. Środkowy przycisk na karcie dokumentu nadal ją zamyka.",
+    ],
+    en: [
+      "Quick command wheel: the middle mouse button (or holding the Q key while the cursor is outside the text — handy on a Mac trackpad or an iPad with a keyboard) opens a wheel of eight commands under the pointer: Find, Read/Edit, Navigation, Print/PDF, Save, Undo and your two most recent ones. Click a slice, or press, drag towards it and release.",
+      "On an iPad without a mouse, a two-finger tap opens the wheel; two-finger scrolling and zooming work as before. There is no wheel on phones. The middle button on a document tab still closes the tab.",
+    ],
+  },
+  {
     v: "v1.01.94",
     pl: [
       "Znacznie szybsze porównywanie dokumentów i śledzenie zmian w dużych plikach Worda (.docx): odczyt i wykrywanie zmienionych akapitów obsługuje teraz natywny skaner XML w Rust/WASM zamiast pełnego parsowania DOM w przeglądarce.",

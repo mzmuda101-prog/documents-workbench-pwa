@@ -5357,3 +5357,6 @@ html.is-mobile body.is-pdf-view .doc-canvas { background: transparent !important
   .ff-kind, .ff-label, .ff-lock, .nn-f-fmt, .nn-e-fmt, .nn-f-start, .nn-e-start, .nn-f-rest, .nn-e-rest, .nn-scope { font-size: 16px; }
   .math-tpl-btn, .math-sym-btn { min-height: 36px; min-width: 36px; }
 }
+
+/* Szybkie koło poleceń (app/quick-wheel.js): wskaźnik na wypełnionym kolorze akcentu, żeby biały napis miał kontrast także w ciemnym motywie (4,5:1+) */
+body .qw { --qw-accent: var(--accent-fill); }

@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.01.94";
+const CACHE_VERSION = "v1.02.00";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -25,6 +25,7 @@ const SHELL_ASSETS = [
   "./index.html",
   "./manifest.json",
   `./styles/app.css?v=${ASSET_V}`,
+  `./styles/quick-wheel.css?v=${ASSET_V}`,
   "./assets/fonts/space-grotesk-latin.woff2",
   "./assets/fonts/space-grotesk-latin-ext.woff2",
   `./app/theme-boot.js?v=${ASSET_V}`,
@@ -102,6 +103,8 @@ const SHELL_ASSETS = [
   `./app/local-ai-worker.js?v=${ASSET_V}`,
   `./app/doc-ask.js?v=${ASSET_V}`,
   `./app/doc-rewrite.js?v=${ASSET_V}`,
+  `./app/quick-wheel.js?v=${ASSET_V}`,
+  `./app/quick-wheel-docs.js?v=${ASSET_V}`,
   `./app/bootstrap.js?v=${ASSET_V}`,
   "./assets/images/favicon.png?v=20261114-logo",
   "./assets/images/apple-touch-icon.png?v=20261114-logo",

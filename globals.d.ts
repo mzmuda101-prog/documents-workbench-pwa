@@ -27,3 +27,6 @@ interface File {
 declare var XLSX: any;
 declare var JSZip: any;
 declare var LanguageModel: any;
+
+// Szybkie koło poleceń (app/quick-wheel.js, wspólny plik z Sheet Workbench)
+declare const SwbQuickWheel: any;
