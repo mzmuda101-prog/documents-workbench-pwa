@@ -114,29 +114,54 @@ const dwbWheelCommands = (() => {
     cu()?.showImageCard(img);
     /** @type {HTMLElement | null} */ (document.querySelector(`.image-card ${btn}`))?.click();
   };
-  // polecenia tabeli działają na komórce z kursorem — gdy kursor jest gdzie indziej, wchodzi do komórki pod kołem
-  const inCell = (/** @type {() => unknown} */ run) => () => {
-    const cell = target?.closest?.(SEL.cell);
-    const sel = window.getSelection();
-    const table = cell?.closest("table");
-    if (cell && table && !(sel?.anchorNode && table.contains(sel.anchorNode))) {
-      const p = /** @type {HTMLElement | null} */ (cell.querySelector("[contenteditable]:not([contenteditable='false'])") || cell.querySelector("p"));
-      if (p) {
-        p.focus({ preventScroll: true });
+  // Środkowy przycisk nie przenosi kursora (mousedown ma preventDefault), a polecenia dokumentu (lista, podział strony,
+  // spis treści, tabela, obraz, odsyłacz) działają tam, gdzie stoi kursor. Dlatego tuż przed wykonaniem ustawiamy kursor
+  // w miejscu otwarcia koła; zaznaczenie obejmujące to miejsce zostaje nietknięte. Pozycję liczymy PRZY OTWARCIU
+  // (items), bo potem nad miejscem leży już koło i caretPositionFromPoint trafiłby w nie.
+  /** @type {Range | null} */
+  let caretAt = null;
+  /** @param {number} x @param {number} y */
+  const rangeFromPoint = (x, y) => {
+    const d = /** @type {any} */ (document);
+    try {
+      if (d.caretPositionFromPoint) {
+        const p = d.caretPositionFromPoint(x, y);
+        if (!p) return null;
         const r = document.createRange();
-        r.selectNodeContents(p);
-        r.collapse(false);
-        sel?.removeAllRanges();
-        sel?.addRange(r);
+        r.setStart(p.offsetNode, p.offset);
+        r.collapse(true);
+        return r;
       }
-    }
-    return run();
+      return d.caretRangeFromPoint ? d.caretRangeFromPoint(x, y) : null;
+    } catch (_) { return null; }
   };
+  const editableAt = (/** @type {Node | null | undefined} */ n) => /** @type {HTMLElement | null} */ ((n && n.nodeType === 1 ? /** @type {Element} */ (n) : n?.parentElement)?.closest?.(".docx-editable-p") || null);
+  const placeCaretAtTarget = () => {
+    const sel = window.getSelection();
+    const block = target?.closest?.(SEL.block);
+    if (!sel || !block) return;
+    if (sel.rangeCount && !sel.isCollapsed && sel.getRangeAt(0).intersectsNode(block)) return; // zaznaczenie obejmuje to miejsce
+    let r = caretAt;
+    let p = editableAt(r?.startContainer);
+    if (!r || !p || !block.contains(p) && !p.contains(block)) { // brak trafienia (puste pole, margines): koniec akapitu pod kołem
+      p = editableAt(target);
+      if (!p) return;
+      r = document.createRange();
+      r.selectNodeContents(p);
+      r.collapse(false);
+    }
+    p.focus({ preventScroll: true });
+    sel.removeAllRanges();
+    sel.addRange(r);
+  };
+  const atTarget = (/** @type {() => unknown} */ run) => () => { placeCaretAtTarget(); return run(); };
+  // polecenia tabeli działają na komórce pod kołem (też gdy kursor stoi w innej komórce tej samej tabeli)
+  const inCell = (/** @type {() => unknown} */ run) => () => { placeCaretAtTarget(); return run(); };
 
   /** @type {WheelCmd[]} */
   const ALL = [
     // kotwice (góra, dół)
-    cmd("find", "Szukaj", "Find", "find", ribbon("find"), { disabled: noDoc, hintId: "find" }),
+    cmd("find", "Znajdź", "Find", "find", ribbon("find"), { disabled: noDoc, hintId: "find" }),
     cmd("save", "Zapisz", "Save", "save", () => saveDocument(), { disabled: noDoc, hintId: "save" }),
     // dokument
     {
@@ -150,18 +175,18 @@ const dwbWheelCommands = (() => {
     cmd("stats", "Statystyki", "Statistics", "stats", ribbon("panel:panel-stats"), { disabled: noDoc, track: act("panel:panel-stats") }),
     cmd("export", "Eksportuj", "Export", "exportDoc", ribbon("panel:panel-export"), { disabled: noDoc }),
     // tekst
-    cmd("bullets", "Punkty", "Bullets", "bullets", ribbon("bullets"), { disabled: noEdit, track: act("bullets") }),
-    cmd("table", "Tabela", "Table", "table", ribbon("table"), { disabled: noEdit, track: act("table") }),
-    cmd("image", "Obraz", "Image", "image", ribbon("image"), { disabled: noEdit, track: act("image") }),
+    cmd("bullets", "Punktory", "Bullets", "bullets", atTarget(ribbon("bullets")), { disabled: noEdit, track: act("bullets") }),
+    cmd("table", "Tabela", "Table", "table", atTarget(ribbon("table")), { disabled: noEdit, track: act("table") }),
+    cmd("image", "Obraz", "Image", "image", atTarget(ribbon("image")), { disabled: noEdit, track: act("image") }),
     // zaznaczenie
     cmd("comment", "Komentarz", "Comment", "comment", ribbon("comment"), { disabled: noEdit, hintId: "comment", track: act("comment") }),
     cmd("link", "Link", "Link", "link", ribbon("link"), { disabled: noEdit, hintId: "link", track: act("link") }),
-    cmd("highlight", "Podświetl", "Highlight", "highlight", ribbon("highlight"), { disabled: noEdit, track: act("highlight") }),
+    cmd("highlight", "Wyróżnienie", "Text highlight", "highlight", ribbon("highlight"), { disabled: noEdit, track: act("highlight") }),
     cmd("copy", "Kopiuj", "Copy", "copy", ribbon("copy"), { disabled: noDoc, track: act("copy") }),
     // nagłówek
-    cmd("toc", "Spis treści", "Table of contents", "toc", ribbon("toc"), { disabled: noEdit, track: act("toc") }),
-    cmd("pageBreak", "Podział strony", "Page break", "pageBreak", ribbon("pageBreak"), { disabled: noEdit, hintId: "pageBreak", track: act("pageBreak") }),
-    cmd("xref", "Odsyłacz", "Cross-reference", "xref", ribbon("xref"), { disabled: noEdit, track: act("xref") }),
+    cmd("toc", "Spis treści", "Table of contents", "toc", atTarget(ribbon("toc")), { disabled: noEdit, track: act("toc") }),
+    cmd("pageBreak", "Podział strony", "Page break", "pageBreak", atTarget(ribbon("pageBreak")), { disabled: noEdit, hintId: "pageBreak", track: act("pageBreak") }),
+    cmd("xref", "Odsyłacz", "Cross-reference", "xref", atTarget(ribbon("xref")), { disabled: noEdit, track: act("xref") }),
     // tabela
     cmd("tblInsert", "Wstaw w tabeli", "Insert in table", "tblInsert", inCell(ribbon("tblp:insert")), { disabled: noEdit, track: act("tblp:insert") }),
     cmd("tblDelete", "Usuń w tabeli", "Delete in table", "tblDelete", inCell(ribbon("tblp:delete")), { disabled: noEdit, track: act("tblp:delete") }),
@@ -181,24 +206,24 @@ const dwbWheelCommands = (() => {
     cmd("undo", "Cofnij", "Undo", "undo", () => dwbUndo.undo(), { disabled: () => typeof dwbUndo === "undefined" || !dwbUndo.canUndo(), hintId: "undo" }),
     cmd("redo", "Ponów", "Redo", "redo", () => dwbUndo.redo(), { disabled: () => typeof dwbUndo === "undefined" || !dwbUndo.canRedo(), track: "#redoBtn" }),
     cmd("replace", "Zamień", "Replace", "replace", ribbon("replace"), { disabled: noDoc, track: act("replace") }),
-    cmd("numbering", "Numeracja", "Numbering", "numbering", ribbon("numbering"), { disabled: noEdit, track: act("numbering") }),
-    cmd("pageSetup", "Układ strony", "Page setup", "pageSetup", ribbon("pageSetup"), { disabled: noEdit, track: act("pageSetup") }),
-    cmd("acceptAll", "Akceptuj zmiany", "Accept changes", "accept", ribbon("acceptAll"), { disabled: noDocx, track: act("acceptAll") }),
-    cmd("rejectAll", "Odrzuć zmiany", "Reject changes", "reject", ribbon("rejectAll"), { disabled: noDocx, track: act("rejectAll") }),
-    cmd("walk", "Przejrzyj zmiany", "Review changes", "walk", ribbon("walk"), { disabled: noDocx, track: act("walk") }),
-    cmd("compare", "Porównaj", "Compare", "compare", ribbon("panel:panel-compare"), { disabled: noDocx, track: act("panel:panel-compare") }),
-    cmd("mailMerge", "Listy seryjne", "Mail merge", "mail", ribbon("click:#mmPickBtn"), { disabled: noDocx, track: act("click:#mmPickBtn") }),
+    cmd("numbering", "Numeracja", "Numbering", "numbering", atTarget(ribbon("numbering")), { disabled: noEdit, track: act("numbering") }),
+    cmd("pageSetup", "Marginesy i układ", "Margins and layout", "pageSetup", ribbon("pageSetup"), { disabled: noEdit, track: act("pageSetup") }),
+    cmd("acceptAll", "Akceptuj wszystkie", "Accept all", "accept", ribbon("acceptAll"), { disabled: noDocx, track: act("acceptAll") }),
+    cmd("rejectAll", "Odrzuć wszystkie", "Reject all", "reject", ribbon("rejectAll"), { disabled: noDocx, track: act("rejectAll") }),
+    cmd("walk", "Przejrzyj po kolei", "Review one by one", "walk", ribbon("walk"), { disabled: noDocx, track: act("walk") }),
+    cmd("compare", "Porównaj wersje", "Compare versions", "compare", ribbon("panel:panel-compare"), { disabled: noDocx, track: act("panel:panel-compare") }),
+    cmd("mailMerge", "Seria z CSV/XLSX", "Merge from CSV/XLSX", "mail", ribbon("click:#mmPickBtn"), { disabled: noDocx, track: act("click:#mmPickBtn") }),
   ];
 
   // Opis w środku koła po 400 ms nad wycinkiem: JEDNO zdanie, PL / EN.
   /** @type {Record<string, [string, string]>} */
   const DESC = {
-    find: ["Szuka tekstu w całym dokumencie.", "Searches the whole document for text."],
+    find: ["Znajduje tekst w całym dokumencie.", "Finds text in the whole document."],
     save: ["Zapisuje dokument do pliku.", "Saves the document to a file."],
     mode: ["Przełącza dokument między Czytaniem a Edycją.", "Switches the document between reading and editing."],
     nav: ["Otwiera panel z nagłówkami, z którego przeskoczysz w dowolne miejsce.", "Opens the headings panel so you can jump anywhere."],
     print: ["Pokazuje podgląd wydruku i pozwala zapisać PDF.", "Shows the print preview and lets you save a PDF."],
-    suggest: ["Włącza śledzenie zmian: Twoje poprawki zostają widoczne jako propozycje.", "Turns on track changes: your edits stay visible as suggestions."],
+    suggest: ["Włącza Sugerowanie: Twoje poprawki zostają widoczne jako propozycje.", "Turns on Suggesting: your edits stay visible as suggestions."],
     stats: ["Pokazuje liczbę słów, znaków i stron.", "Shows word, character and page counts."],
     export: ["Zapisuje dokument w innym formacie.", "Saves the document in another format."],
     bullets: ["Zamienia akapit w listę punktowaną.", "Turns the paragraph into a bulleted list."],
@@ -228,11 +253,11 @@ const dwbWheelCommands = (() => {
     replace: ["Zamienia znalezione fragmenty tekstu na inne.", "Replaces found pieces of text with others."],
     numbering: ["Zamienia akapit w listę numerowaną.", "Turns the paragraph into a numbered list."],
     pageSetup: ["Ustawia rozmiar strony, marginesy i orientację.", "Sets the page size, margins and orientation."],
-    acceptAll: ["Przyjmuje wszystkie zmiany w dokumencie.", "Accepts all changes in the document."],
+    acceptAll: ["Akceptuje wszystkie zmiany w dokumencie.", "Accepts all changes in the document."],
     rejectAll: ["Odrzuca wszystkie zmiany w dokumencie.", "Rejects all changes in the document."],
     walk: ["Przechodzi po zmianach jedna po drugiej.", "Steps through the changes one by one."],
     compare: ["Porównuje dokument z innym plikiem.", "Compares the document with another file."],
-    mailMerge: ["Wstawia dane z listy do wielu kopii dokumentu.", "Fills many copies of the document with data from a list."],
+    mailMerge: ["Wypełnia szablon danymi z tabeli CSV lub XLSX.", "Fills the template with data from a CSV or XLSX table."],
   };
   for (const c of ALL) { const d = DESC[c.id]; if (d) c.desc = () => (en() ? d[1] : d[0]); }
   const BY_ID = new Map(ALL.map((c) => [c.id, c]));
@@ -249,7 +274,7 @@ const dwbWheelCommands = (() => {
     text: ["bullets", "table", "mode", "image"], // Edycja, zwykły akapit bez zaznaczenia: wstawianie
     selection: ["comment", "link", "highlight", "copy"], // Edycja, zaznaczony tekst
     heading: ["nav", "toc", "pageBreak", "xref"], // Edycja, nagłówek: struktura dokumentu
-    table: ["tblInsert", "tblDelete", "tblMerge", "tblBorders"], // Edycja, komórka tabeli
+    table: ["tblInsert", "tblMerge", "tblBorders", "tblDelete"], // Edycja, komórka tabeli; Usuń (niszczące) na skosie, nie po drodze
     image: ["imgView", "imgReplace", "imgAlt", "imgWrap"], // Edycja, obraz
     reading: ["nav", "print", "mode", "stats"], // Czytanie
     readSel: ["copy", "print", "mode", "stats"], // Czytanie, zaznaczony tekst
@@ -260,7 +285,7 @@ const dwbWheelCommands = (() => {
   const SEL = {
     image: ".docx-preview-host img",
     cell: ".docx-preview-host td, .docx-preview-host th",
-    block: ".docx-preview-host p, .docx-preview-host td, .docx-preview-host th",
+    block: ".docx-preview-host p, .docx-preview-host h1, .docx-preview-host h2, .docx-preview-host h3, .docx-preview-host h4, .docx-preview-host h5, .docx-preview-host h6, .docx-preview-host td, .docx-preview-host th",
     para: ".docx-preview-host p, .docx-preview-host h1, .docx-preview-host h2, .docx-preview-host h3, .docx-preview-host h4, .docx-preview-host h5, .docx-preview-host h6",
   };
 
@@ -308,9 +333,10 @@ const dwbWheelCommands = (() => {
     isHeading: (/** @type {Element} */ p) => /^H[1-6]$/.test(p.tagName) || (typeof styleHeadingLevel === "function" && styleHeadingLevel(p) > 0),
   });
 
-  /** @param {{ target?: Element | null } | undefined} ctx  kontekst otwarcia z modułu koła: target = element pod kursorem */
+  /** @param {{ target?: Element | null, x?: number, y?: number } | undefined} ctx  kontekst otwarcia z modułu koła: target = element pod kursorem, x/y = punkt otwarcia */
   const contextFor = (ctx) => {
     target = ctx?.target || null;
+    caretAt = typeof ctx?.x === "number" ? rangeFromPoint(ctx.x, ctx.y) : null;
     return contextOf(target, liveState());
   };
 
@@ -322,7 +348,7 @@ const dwbWheelCommands = (() => {
   const anchors = () => ANCHORS.map(forWheel);
   /** 4 polecenia miejsca w kolejności prawy górny skos, prawo, lewo, lewy górny skos. */
   const layout = (/** @type {string} */ key) => CONTEXTS[key] || CONTEXTS.default;
-  const items = (/** @type {{ target?: Element | null } | undefined} */ ctx) => {
+  const items = (/** @type {{ target?: Element | null, x?: number, y?: number } | undefined} */ ctx) => {
     const key = contextFor(ctx);
     if (ctx) /** @type {any} */ (ctx).docs = key; // onPick i testy widzą, jaki zestaw wybrano
     return layout(key).map(forWheel);

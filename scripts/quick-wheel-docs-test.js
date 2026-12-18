@@ -71,12 +71,25 @@ for (const lang of ["pl", "en"]) {
   ctx.currentLang = lang;
   for (const c of W.ALL) {
     const l = c.label();
-    assert.ok(l && l.length <= 17, `${lang} ${c.id}: napis „${l}” (max 17 znaków)`);
+    assert.ok(l && l.length <= 19, `${lang} ${c.id}: napis „${l}” (max 19 znaków)`);
   }
 }
 ctx.currentLang = "pl";
 ctx.readOnlyMode = true; assert.strictEqual(W.ALL.find((c) => c.id === "mode").label(), "Edycja");
 ctx.readOnlyMode = false; assert.strictEqual(W.ALL.find((c) => c.id === "mode").label(), "Czytanie");
+
+// ── napisy zgodne z menu aplikacji (ribbon, okienka): te same nazwy, nie własne wymysły koła ──
+const lab = (id, lang) => { ctx.currentLang = lang; return W.ALL.find((c) => c.id === id).label(); };
+for (const [id, pl, en] of [["find", "Znajdź", "Find"], ["bullets", "Punktory", "Bullets"], ["numbering", "Numeracja", "Numbering"], ["highlight", "Wyróżnienie", "Text highlight"], ["mailMerge", "Seria z CSV/XLSX", "Merge from CSV/XLSX"], ["walk", "Przejrzyj po kolei", "Review one by one"], ["compare", "Porównaj wersje", "Compare versions"], ["acceptAll", "Akceptuj wszystkie", "Accept all"], ["rejectAll", "Odrzuć wszystkie", "Reject all"], ["suggest", "Sugerowanie", "Suggesting"]]) {
+  assert.strictEqual(lab(id, "pl"), pl, `PL ${id}`);
+  assert.strictEqual(lab(id, "en"), en, `EN ${id}`);
+}
+ctx.currentLang = "pl";
+assert.ok(!/śledzeni|track/i.test(W.ALL.find((c) => c.id === "suggest").desc()), "Sugerowanie nie nazywa się Śledzenie zmian");
+// polecenie niszczące (Usuń w tabeli) nie stoi na głównym kierunku (prawo, lewo): tylko na skosie
+assert.ok(!["tblDelete"].some((id) => [W.CONTEXTS.table[1], W.CONTEXTS.table[2]].includes(id)), "Usuń w tabeli nie na prawo/lewo");
+// prawdziwe nagłówki <h1>–<h6> są miejscem tekstu, nie „poza tekstem”
+assert.ok(/h1/.test(W.SEL.block) && /h6/.test(W.SEL.block) && /h1/.test(W.SEL.para));
 
 // ── pula „ostatnich”: wszystko, bez dubli; podpowiedź przy pustej historii: Zamień, Sugerowanie ──
 const pool = W.POOL.map((c) => c.id);
@@ -92,7 +105,7 @@ const enabled = (items) => items.filter((i) => i.disabled?.()).map((i) => i.id);
 setDoc();
 same(itemIds(undefined), ["nav", "print", "mode", "suggest"], "bez kontekstu = domyślny");
 same(itemIds(el("para", "block")), ["bullets", "table", "mode", "image"]);
-same(itemIds(el("para", "block", "cell")), ["tblInsert", "tblDelete", "tblMerge", "tblBorders"]);
+same(itemIds(el("para", "block", "cell")), ["tblInsert", "tblMerge", "tblBorders", "tblDelete"]);
 same(itemIds(el("image", "para", "block")), ["imgView", "imgReplace", "imgAlt", "imgWrap"]);
 same(W.anchors().map((i) => i.id), ["find", "save"], "kotwice: Szukaj u góry, Zapisz na dole");
 { const c = { target: el("para", "block") }; W.items(c); assert.strictEqual(c.docs, "text", "ctx dostaje nazwę wybranego zestawu"); }
