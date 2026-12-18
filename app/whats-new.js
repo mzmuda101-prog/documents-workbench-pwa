@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.02",
+    pl: [
+      "Koło poleceń zależy teraz od tego, w co klikniesz. Szukaj (u góry) i Zapisz (na dole) zawsze stoją na swoim miejscu, a cztery polecenia po bokach zmieniają się: w zwykłym tekście to Punktory, Tabela, Czytanie i Obraz; przy zaznaczonym tekście Komentarz, Link, Wyróżnienie i Kopiuj; w nagłówku Nawigacja, Spis treści, Podział strony i Odsyłacz; w tabeli wstawianie i usuwanie wierszy i kolumn, scalanie i obramowanie; na obrazie podgląd, zamiana, opis ALT i zawijanie tekstu. W Czytaniu i w PDF zostają tylko polecenia, które tam działają. Dwa dolne skosy dalej uczą się Twoich ostatnich poleceń.",
+      "Wycinek pod kursorem lekko się wysuwa, a po chwili w środku koła pojawia się jedno zdanie opisu i skrót klawiszowy. Przy włączonym „ogranicz ruch” wycinek tylko się podświetla. Środkowy przycisk nie odznacza już tekstu, a polecenia koła (lista, podział strony, tabela, obraz, wstawianie w tabeli) działają w miejscu, nad którym otworzyłeś koło, a nie tam, gdzie stał kursor.",
+    ],
+    en: [
+      "The command wheel now depends on where you click. Find (top) and Save (bottom) always stay in place, while the four commands on the sides change: in plain text they are Bullets, Table, Read and Image; with selected text Comment, Link, Text highlight and Copy; on a heading Navigation, Table of contents, Page break and Cross-reference; in a table insert and delete rows and columns, merge cells and borders; on an image preview, replace, alt text and text wrapping. In reading mode and in PDFs only the commands that work there remain. The two lower diagonals still learn your recent commands.",
+      "The slice under the pointer pops out slightly, and after a moment the centre of the wheel shows a one-sentence description and the keyboard shortcut. With reduced motion on, the slice is only highlighted. The middle button no longer clears your text selection, and the wheel's commands (list, page break, table, image, table editing) act where you opened the wheel, not where the cursor happened to be.",
+    ],
+  },
+  {
     v: "v1.02.01",
     pl: [
       "Stuknięcie dwoma palcami na iPadzie otwiera koło poleceń pewniej: nie trzeba trafić w ułamek sekundy, a gest działa też, gdy do iPada podłączona jest klawiatura lub gładzik.",
