@@ -275,9 +275,11 @@ async function run() {
     check("Usuń w tabeli (danger): szybki ruch NW otwiera koło i niczego nie uruchamia (brak okienka, tabela cała)", (await state(page)) === "open" && l.picks.length === 0 && l.opens === 1 && !popAfter && (await page.evaluate(() => document.querySelectorAll(".docx-preview-host table").length)) === tablesBefore, { st: await state(page), l, popAfter });
     check("Usuń w tabeli: w otwartym kole ma flagę danger (stoi na lewym górnym skosie)", await page.evaluate(() => [...document.querySelectorAll(".qw-item")].map((b) => b.dataset.id)[7]) === "tblDelete", await page.evaluate(() => [...document.querySelectorAll(".qw-item")].map((b) => b.dataset.id)));
     await closeAll(page);
-    // każde polecenie niszczące w module Documents ma danger (lista z kodu, nie z pamięci)
+    // każde polecenie niszczące w module Documents ma danger (lista z kodu, nie z pamięci): opisane ręcznie i wykryte ze wstążki
     const flagged = await page.evaluate(() => dwbWheelCommands.ALL.filter((c) => c.danger).map((c) => c.id).sort());
-    check("flaga danger: Usuń w tabeli, Akceptuj wszystkie i Odrzuć wszystkie", flagged.join() === "acceptAll,rejectAll,tblDelete", flagged);
+    check("flaga danger: Usuń w tabeli, Akceptuj/Odrzuć wszystkie i Usuń komentarze", flagged.join() === "acceptAll,rejectAll,removeComments,tblDelete", flagged);
+    const found = await page.evaluate(() => dwbWheelCommands.discoverRibbon().filter((c) => c.danger).map((c) => c.id).sort());
+    check("flaga danger wśród wykrytych ze wstążki: Wklej i Wytnij (nadpisują albo usuwają treść)", found.join() === "rb-act-cut,rb-act-paste", found);
     await sleep(600);
 
     // Q: przytrzymaj Q, szybko ruszyć myszą, puść (Czytanie: Q jest wolne)

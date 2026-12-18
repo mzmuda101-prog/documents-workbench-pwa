@@ -7,6 +7,21 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.04",
+    pl: [
+      "Koło poleceń możesz ułożyć po swojemu: pod kołem jest mała zębatka, a w jej oknie widzisz podgląd koła i wybierasz, co stoi w wycinkach. Zmienisz Znajdź u góry i Zapisz na dole oraz cztery boczne polecenia osobno dla każdego z 11 miejsc (akapit, zaznaczony tekst, nagłówek, tabela, obraz, Czytanie, PDF i inne).",
+      "Polecenia przestawiasz przeciągnięciem wycinka na inny albo bez myszy: wybierz wycinek i polecenie z listy z wyszukiwarką. Jedno polecenie nie stoi w kole dwa razy, a „Przywróć domyślne” działa dla jednego miejsca i dla całości. Zmiana działa od razu, także w szybkim ruchu, i zostaje po zamknięciu aplikacji.",
+      "Wycinek pod kursorem jest teraz wyraźnie widoczny: cały wysuwa się na zewnątrz koła w kolorze akcentu, a przy środku krótki łuk pokazuje kierunek. Przy przesuwaniu poprzedni wycinek chowa się płynnie, a nowy wysuwa się w tym samym czasie. Przy włączonym „Ogranicz ruch” zmienia się tylko kolor.",
+      "Lista poleceń w edytorze koła obejmuje teraz wszystkie polecenia wstążki (np. Wklej, Linia pozioma, Przypis dolny, Marginesy); każdy nowy przycisk wstążki pojawi się tam sam. Takie polecenia działają z koła, ale szybki ruch ich nie uruchamia, a w liście mają znacznik „Bez szybkiego ruchu”. Polecenia, które nadpisują albo usuwają treść (Wklej, Wytnij, Usuń w tabeli, Akceptuj i Odrzuć wszystkie, Usuń komentarze), są oznaczone „Usuwa dane” i nie trafiają do „ostatnio użytych” po kliknięciu na wstążce.",
+    ],
+    en: [
+      "You can arrange the command wheel your own way: there is a small gear under the wheel, and its window shows a preview of the wheel where you choose what goes into each slice. You can change Find at the top and Save at the bottom, and the four side commands separately for each of 11 places (paragraph, selected text, heading, table, image, Reading, PDF and others).",
+      "Move commands by dragging a slice onto another, or without a mouse: pick a slice and a command from the searchable list. A command never appears twice in the wheel, and “Restore defaults” works for one place or for everything. Changes work at once, also for the quick flick, and stay after you close the app.",
+      "The slice under the cursor is now much easier to see: the whole slice slides out past the wheel in the accent colour, and a short arc near the centre shows the direction. When you move on, the previous slice fades back while the new one slides out at the same time. With “Reduce motion” on, only the colour changes.",
+      "The command list in the wheel editor now covers every ribbon command (for example Paste, Horizontal line, Footnote, Margins); any new ribbon button appears there on its own. Such commands work from the wheel, but the quick flick does not run them, and the list marks them “No quick flick”. Commands that overwrite or delete content (Paste, Cut, Delete in table, Accept and Reject all, Remove comments) are marked “Deletes data” and do not become “recently used” when you click them on the ribbon.",
+    ],
+  },
+  {
     v: "v1.02.03",
     pl: [
       "Nowa opcja w Widok: „Szybki ruch w kole poleceń” (domyślnie wyłączona, na telefonie jej nie ma). Gdy ją włączysz, wciśnij środkowy przycisk myszy (albo przytrzymaj Q) i od razu przesuń kursor w jedną stronę: w górę uruchomi Znajdź, w dół Zapisz, na boki polecenia zależne od miejsca, w które kliknięto. Koło się wtedy nie rysuje, tylko przy kursorze na chwilę pojawia się nazwa uruchomionego polecenia. Gdy się zawahasz, koło pojawia się jak zwykle. Ostatnio używane i niszczące polecenia (np. Usuń w tabeli) zawsze wymagają koła. Uwaga: Q przytrzymane z szybkim ruchem myszy (poza polem tekstu) uruchomi polecenie zamiast wpisać literę q.",
