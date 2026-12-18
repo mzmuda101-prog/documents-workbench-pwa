@@ -563,6 +563,7 @@ details.panel[open] > summary { border-bottom: 1px solid var(--border-subtle); }
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .field.checkbox { flex-direction: row; align-items: center; gap: 8px; color: var(--muted-strong); font-weight: 500; }
+#qwExpertField[hidden] { display: none; } /* ustawienie koła poleceń: na telefonie koła nie ma */
 /* opcja na końcu panelu narzędzia — oddzielona od jednorazowej akcji nad nią */
 .field.checkbox.panel-option { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
 /* Autokorekta (autocorrect.js): wyłącznik główny + opcje pod nim, wcięte */
