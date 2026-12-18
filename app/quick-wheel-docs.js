@@ -94,7 +94,7 @@ const dwbWheelCommands = (() => {
   /**
    * id · label (PL/EN) · icon · run · disabled · hint (skrót) · track (selektor kontrolki, której kliknięcie
    * poza kołem liczy się jako „użyte”).
-   * @typedef {{ id: string, label: () => string, icon: string, iconFn?: () => string, run: () => unknown, disabled?: () => boolean, hintId?: string, track?: string }} WheelCmd
+   * @typedef {{ id: string, label: () => string, icon: string, iconFn?: () => string, run: () => unknown, disabled?: () => boolean, hintId?: string, track?: string, desc?: () => string }} WheelCmd
    * @param {string} id @param {string} pl @param {string} e @param {keyof typeof ICON} icon @param {() => unknown} run @param {Partial<WheelCmd>} [extra]
    * @returns {WheelCmd}
    */
@@ -166,7 +166,7 @@ const dwbWheelCommands = (() => {
     cmd("tblInsert", "Wstaw w tabeli", "Insert in table", "tblInsert", inCell(ribbon("tblp:insert")), { disabled: noEdit, track: act("tblp:insert") }),
     cmd("tblDelete", "Usuń w tabeli", "Delete in table", "tblDelete", inCell(ribbon("tblp:delete")), { disabled: noEdit, track: act("tblp:delete") }),
     cmd("tblMerge", "Scal komórki", "Merge cells", "tblMerge", inCell(ribbon("tblp:merge")), { disabled: noEdit, track: act("tblp:merge") }),
-    cmd("tblBorders", "Obramowanie", "Borders", "tblBorders", inCell(ribbon("tblp:borders")), { disabled: noEdit, track: act("tblp:borders") }),
+    cmd("tblBorders", "Ramki tabeli", "Table borders", "tblBorders", inCell(ribbon("tblp:borders")), { disabled: noEdit, track: act("tblp:borders") }),
     // obraz (Podgląd działa też w Czytaniu — viewer nie wymaga Edycji)
     cmd("imgView", "Podgląd", "Preview", "zoom", () => { const i = targetImg(); if (i && typeof imageViewer !== "undefined") imageViewer.open(i); }, { disabled: noDoc }),
     cmd("imgReplace", "Zastąp obraz", "Replace image", "imageReplace", imageCard(".ic-replace"), { disabled: noEdit }),
@@ -187,8 +187,54 @@ const dwbWheelCommands = (() => {
     cmd("rejectAll", "Odrzuć zmiany", "Reject changes", "reject", ribbon("rejectAll"), { disabled: noDocx, track: act("rejectAll") }),
     cmd("walk", "Przejrzyj zmiany", "Review changes", "walk", ribbon("walk"), { disabled: noDocx, track: act("walk") }),
     cmd("compare", "Porównaj", "Compare", "compare", ribbon("panel:panel-compare"), { disabled: noDocx, track: act("panel:panel-compare") }),
-    cmd("mailMerge", "Korespondencja", "Mail merge", "mail", ribbon("click:#mmPickBtn"), { disabled: noDocx, track: act("click:#mmPickBtn") }),
+    cmd("mailMerge", "Listy seryjne", "Mail merge", "mail", ribbon("click:#mmPickBtn"), { disabled: noDocx, track: act("click:#mmPickBtn") }),
   ];
+
+  // Opis w środku koła po 400 ms nad wycinkiem: JEDNO zdanie, PL / EN.
+  /** @type {Record<string, [string, string]>} */
+  const DESC = {
+    find: ["Szuka tekstu w całym dokumencie.", "Searches the whole document for text."],
+    save: ["Zapisuje dokument do pliku.", "Saves the document to a file."],
+    mode: ["Przełącza dokument między Czytaniem a Edycją.", "Switches the document between reading and editing."],
+    nav: ["Otwiera panel z nagłówkami, z którego przeskoczysz w dowolne miejsce.", "Opens the headings panel so you can jump anywhere."],
+    print: ["Pokazuje podgląd wydruku i pozwala zapisać PDF.", "Shows the print preview and lets you save a PDF."],
+    suggest: ["Włącza śledzenie zmian: Twoje poprawki zostają widoczne jako propozycje.", "Turns on track changes: your edits stay visible as suggestions."],
+    stats: ["Pokazuje liczbę słów, znaków i stron.", "Shows word, character and page counts."],
+    export: ["Zapisuje dokument w innym formacie.", "Saves the document in another format."],
+    bullets: ["Zamienia akapit w listę punktowaną.", "Turns the paragraph into a bulleted list."],
+    table: ["Wstawia tabelę w miejscu kursora.", "Inserts a table at the cursor."],
+    image: ["Wstawia obraz z pliku w miejscu kursora.", "Inserts an image from a file at the cursor."],
+    comment: ["Dodaje komentarz do zaznaczonego tekstu.", "Adds a comment to the selected text."],
+    link: ["Zamienia zaznaczony tekst w link.", "Turns the selected text into a link."],
+    highlight: ["Wyróżnia zaznaczony tekst kolorem.", "Marks the selected text with a color."],
+    copy: ["Kopiuje zaznaczony tekst do schowka.", "Copies the selected text to the clipboard."],
+    toc: ["Wstawia spis treści zbudowany z nagłówków.", "Inserts a table of contents built from the headings."],
+    pageBreak: ["Zaczyna nową stronę w tym miejscu.", "Starts a new page here."],
+    xref: ["Wstawia odsyłacz do nagłówka lub zakładki.", "Inserts a reference to a heading or bookmark."],
+    tblInsert: ["Dodaje wiersz lub kolumnę w tej tabeli.", "Adds a row or column to this table."],
+    tblDelete: ["Usuwa wiersz, kolumnę lub całą tabelę.", "Deletes a row, a column or the whole table."],
+    tblMerge: ["Scala zaznaczone komórki w jedną.", "Merges the selected cells into one."],
+    tblBorders: ["Zmienia obramowanie i wygląd tabeli.", "Changes the table borders and look."],
+    imgView: ["Powiększa obraz w podglądzie.", "Enlarges the image in a viewer."],
+    imgReplace: ["Podmienia obraz na inny plik.", "Replaces the image with another file."],
+    imgAlt: ["Dodaje opis obrazu dla czytników ekranu.", "Adds an image description for screen readers."],
+    imgWrap: ["Ustawia, jak tekst opływa obraz.", "Sets how the text wraps around the image."],
+    open: ["Otwiera dokument z dysku.", "Opens a document from your device."],
+    newDoc: ["Tworzy pusty dokument.", "Creates a blank document."],
+    guide: ["Otwiera przewodnik po aplikacji.", "Opens the guide to the app."],
+    shortcuts: ["Pokazuje listę skrótów klawiszowych.", "Shows the list of keyboard shortcuts."],
+    undo: ["Cofa ostatnią zmianę.", "Reverts the last change."],
+    redo: ["Przywraca cofniętą zmianę.", "Brings back the change you undid."],
+    replace: ["Zamienia znalezione fragmenty tekstu na inne.", "Replaces found pieces of text with others."],
+    numbering: ["Zamienia akapit w listę numerowaną.", "Turns the paragraph into a numbered list."],
+    pageSetup: ["Ustawia rozmiar strony, marginesy i orientację.", "Sets the page size, margins and orientation."],
+    acceptAll: ["Przyjmuje wszystkie zmiany w dokumencie.", "Accepts all changes in the document."],
+    rejectAll: ["Odrzuca wszystkie zmiany w dokumencie.", "Rejects all changes in the document."],
+    walk: ["Przechodzi po zmianach jedna po drugiej.", "Steps through the changes one by one."],
+    compare: ["Porównuje dokument z innym plikiem.", "Compares the document with another file."],
+    mailMerge: ["Wstawia dane z listy do wielu kopii dokumentu.", "Fills many copies of the document with data from a list."],
+  };
+  for (const c of ALL) { const d = DESC[c.id]; if (d) c.desc = () => (en() ? d[1] : d[0]); }
   const BY_ID = new Map(ALL.map((c) => [c.id, c]));
 
   // ── konteksty: 4 polecenia na miejsce, w kolejności prawy górny skos, prawo, lewo, lewy górny skos ──
@@ -262,38 +308,37 @@ const dwbWheelCommands = (() => {
     isHeading: (/** @type {Element} */ p) => /^H[1-6]$/.test(p.tagName) || (typeof styleHeadingLevel === "function" && styleHeadingLevel(p) > 0),
   });
 
-  /** @param {{ element?: Element | null, event?: Event } | undefined} ctx */
+  /** @param {{ target?: Element | null } | undefined} ctx  kontekst otwarcia z modułu koła: target = element pod kursorem */
   const contextFor = (ctx) => {
-    let el = ctx?.element || null;
-    const ev = /** @type {MouseEvent | undefined} */ (ctx?.event);
-    if (!el && ev && typeof ev.clientX === "number") el = document.elementFromPoint(ev.clientX, ev.clientY);
-    target = el;
-    return contextOf(el, liveState());
+    target = ctx?.target || null;
+    return contextOf(target, liveState());
   };
 
-  /** Układ koła: góra, prawy górny skos, prawo, dół, lewo, lewy górny skos (dolne skosy dokłada moduł jako „ostatnie”). */
-  const layout = (/** @type {string} */ key) => {
-    const [ne, e, w, nw] = CONTEXTS[key] || CONTEXTS.default;
-    return [ANCHORS[0], ne, e, ANCHORS[1], w, nw];
+  /** Polecenie dla modułu: ikona i podpowiedź skrótu liczone przy każdym otwarciu (język, tryb, miejsce). */
+  const forWheel = (/** @type {string} */ id) => {
+    const c = /** @type {WheelCmd} */ (BY_ID.get(id));
+    return { ...c, icon: c.iconFn ? c.iconFn() : c.icon, hint: c.hintId ? sc(c.hintId) : undefined };
   };
-  // pozycje dla modułu koła: ikona i podpowiedź skrótu liczone przy każdym otwarciu (język, tryb, miejsce)
-  const items = (/** @type {{ element?: Element | null, event?: Event } | undefined} */ ctx) =>
-    layout(contextFor(ctx)).map((id) => {
-      const c = /** @type {WheelCmd} */ (BY_ID.get(id));
-      return { ...c, icon: c.iconFn ? c.iconFn() : c.icon, hint: c.hintId ? sc(c.hintId) : undefined };
-    });
+  const anchors = () => ANCHORS.map(forWheel);
+  /** 4 polecenia miejsca w kolejności prawy górny skos, prawo, lewo, lewy górny skos. */
+  const layout = (/** @type {string} */ key) => CONTEXTS[key] || CONTEXTS.default;
+  const items = (/** @type {{ target?: Element | null } | undefined} */ ctx) => {
+    const key = contextFor(ctx);
+    if (ctx) /** @type {any} */ (ctx).docs = key; // onPick i testy widzą, jaki zestaw wybrano
+    return layout(key).map(forWheel);
+  };
 
   // Pula „ostatnich”: kolejność = podpowiedź przy pustej historii (Zamień i Sugerowanie — działają także w Czytaniu,
   // w którym apka startuje); reszta po kolei. Polecenia stojące akurat na kole moduł wyklucza sam.
   const HINT_FIRST = ["replace", "suggest"];
   const POOL = [...HINT_FIRST.map((id) => /** @type {WheelCmd} */ (BY_ID.get(id))), ...ALL.filter((c) => !HINT_FIRST.includes(c.id))];
 
-  return { ALL, POOL, CONTEXTS, ANCHORS, SEL, contextOf, layout, items, setCenter: (/** @type {{x:number,y:number}} */ p) => { at = p; } };
+  return { ALL, POOL, CONTEXTS, ANCHORS, SEL, contextOf, layout, items, anchors, forWheel, setCenter: (/** @type {{x:number,y:number}} */ p) => { at = p; } };
 })();
 
 const dwbQuickWheel = (() => {
   if (typeof SwbQuickWheel === "undefined") return null;
-  const { POOL, items, setCenter } = dwbWheelCommands;
+  const { POOL, items, anchors, forWheel, setCenter } = dwbWheelCommands;
   // Telefon (dotyk jako główne wejście i krótszy bok ekranu < 700 px) = koła nie ma. Tablet = krótszy bok ≥ 700 px —
   // niezależnie od myszy, gładzika czy klawiatury (iPad z Magic Keyboard zgłasza (any-pointer: fine), a dwa dotknięcia
   // i tak są typu touch; wcześniejszy warunek „bez myszy” wyłączał gest na takim iPadzie).
@@ -303,8 +348,9 @@ const dwbQuickWheel = (() => {
   const isTablet = () => shortSide() >= 700;
 
   const wheel = SwbQuickWheel.createQuickWheel({
+    anchors,
     items,
-    pool: () => POOL,
+    pool: () => POOL.map((c) => forWheel(c.id)),
     storageKey: "dwb-quick-wheel-v1",
     label: () => (typeof currentLang !== "undefined" && currentLang === "en" ? "Quick commands" : "Szybkie polecenia"),
     twoFingerTap: isTablet,

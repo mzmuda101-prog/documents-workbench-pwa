@@ -6,6 +6,9 @@
 // w Edycji z kursorem w tekście Q pisze. Esc, klik poza, klawiatura, fokus, klamra do okna, wyszarzone polecenia
 // bez pliku, karty dokumentów (środkowy przycisk nadal zamyka kartę), okno dialogowe blokuje koło,
 // polecenia: Nawigacja, Szukaj, Czytanie ⇄ Edycja, Drukuj / PDF, Tabela przy kole, ogranicz ruch.
+// Koło 2.0: kotwice (Szukaj u góry, Zapisz na dole) stoją zawsze, 4 polecenia boczne zależą od miejsca kliknięcia
+// (zwykły tekst, zaznaczenie, nagłówek, tabela, obraz, Czytanie…), środkowy przycisk nie kasuje zaznaczenia,
+// polecenia tabeli i obrazu działają na elemencie pod kołem, wysuwanie wycinka i podpowiedź po 400 ms.
 // ENGINE=webkit — Safari. MOBILE=1 — telefon 390 px: koła nie ma (środkowy przycisk, Q) — patrz też quick-wheel-touch.
 const pw = require("playwright");
 const path = require("path");
@@ -86,13 +89,14 @@ async function run() {
     await midClick(page, 600, 400);
     const a = await info(page);
     check("bez pliku: koło otwarte (szybki klik zostawia je)", a.state === "open", a);
-    check("bez pliku: Szukaj, Zapisz, Drukuj, Nawigacja, Cofnij wyszarzone", ["find", "save", "print", "nav", "undo"].every((x) => a.off.includes(x)), a.off);
+    check("bez pliku: kotwice Szukaj i Zapisz wyszarzone, cztery polecenia miejsca (Otwórz, Nowy, Przewodnik, Skróty) aktywne", a.off.includes("find") && a.off.includes("save") && !["open", "newDoc", "guide", "shortcuts"].some((x) => a.off.includes(x)) && a.ids[1] === "open" && a.ids[2] === "newDoc" && a.ids[6] === "guide" && a.ids[7] === "shortcuts", a);
     await context.close();
   }
 
   // ── z plikiem (Czytanie) ────────────────────────────────────────────────────
   const { context, page, errors } = await boot(browser);
-  await page.evaluate(() => { window.__dp = null; window.addEventListener("mousedown", (e) => { if (e.button === 1) window.__dp = e.defaultPrevented; }); });
+  await page.evaluate(() => { window.__dp = null; window.addEventListener("mousedown", (e) => { if (e.button === 1) window.__dp = e.defaultPrevented; }); document.addEventListener("quickwheel:open", (e) => { window.__qctx = e.detail?.context?.docs || ""; }); });
+  const qctx = () => page.evaluate(() => window.__qctx);
   await page.mouse.move(640, 420);
   await mid(page, "down"); await sleep(100);
   check("środkowy przycisk: mousedown ma preventDefault (bez autoprzewijania)", await page.evaluate(() => window.__dp));
@@ -100,38 +104,38 @@ async function run() {
   let a = await info(page);
   check("szybki klik: koło zostaje otwarte", a.state === "open" && a.bodyOpen, a);
   check("role: menu i menuitem", a.role === "menu" && a.roles, a);
-  check("8 wycinków: 6 stałych + 2 ostatnie w dolnych skosach (podpowiedzi: Zamień, Sugerowanie)", a.ids.join() === "find,mode,nav,replace,print,suggest,save,undo", a.ids);
-  check("w Czytaniu wyszarzone tylko Cofnij", a.off.join() === "undo", a.off);
+  check("Czytanie: góra Szukaj, dół Zapisz (kotwice), 4 polecenia miejsca, 2 ostatnie w dolnych skosach (podpowiedzi: Zamień, Sugerowanie)", /^reading|readSel|readImage$/.test(await qctx()) && a.ids[0] === "find" && a.ids[4] === "save" && a.ids[3] === "replace" && a.ids[5] === "suggest" && new Set(a.ids).size === 8, { ids: a.ids, ctx: await qctx() });
+  check("Czytanie (akapit): Nawigacja, Drukuj, Edycja, Statystyki", (await qctx()) !== "reading" || a.ids.join() === "find,nav,print,replace,save,suggest,mode,stats", a.ids);
+  check("w Czytaniu żaden z ośmiu wycinków nie jest wyszarzony", a.off.length === 0, a.off);
   check("koło wycentrowane na kursorze", Math.abs(a.rect.cx - 640) < 2 && Math.abs(a.rect.cy - 420) < 2, a.rect);
   const label = await page.evaluate(() => [...document.querySelectorAll(".qw-item")].map((b) => b.getAttribute("aria-label")));
-  check("podpisy w aria-label ze skrótem (Szukaj, Zapisz)", /Szukaj \(.*F\)/.test(label[0]) && /Zapisz \(.*S\)/.test(label[6]), label);
+  check("podpisy w aria-label ze skrótem (Szukaj, Zapisz)", /Szukaj \(.*F\)/.test(label[0]) && /Zapisz \(.*S\)/.test(label[4]), label);
 
-  await page.mouse.move(640 + 90, 420 - 5, { steps: 4 }); await sleep(120);
+  await page.mouse.move(640 + 62, 420 - 62, { steps: 4 }); await sleep(120);
   a = await info(page);
-  check("najazd na E: podświetla Nawigację, nazwa w środku", a.active === "nav" && a.center === "Nawigacja", a);
+  check("najazd na NE: podświetla Nawigację, nazwa w środku", a.active === "nav" && a.center === "Nawigacja", a);
   await page.mouse.move(640, 420 + 8, { steps: 3 }); await sleep(100);
   check("martwa strefa: nic nie jest podświetlone", (await info(page)).active === "", await info(page));
-  await page.mouse.click(640 + 90, 420 - 5); await settle();
+  await page.mouse.click(640 + 62, 420 - 62); await settle();
   a = await info(page);
   check("klik wycinka: Nawigacja otwiera panel, koło się zamyka", a.state === "closed" && (await railOn(page, "nav")), { s: a.state });
   check("wybór trafia do historii modułu (dwb-quick-wheel-v1)", (await hist(page)).includes("nav"), await hist(page));
   await closeRail(page);
-
-  // przeciągnięcie: Szukaj (góra)
+  // przeciągnięcie: Szukaj (góra) — kotwica
   await page.mouse.move(640, 420);
   await mid(page, "down"); await sleep(80);
   await page.mouse.move(640, 420 - 120, { steps: 6 }); await sleep(100);
-  check("przeciągnięcie: podświetla Szukaj", (await info(page)).active === "find", await info(page));
+  check("przeciągnięcie: podświetla Szukaj (góra)", (await info(page)).active === "find", await info(page));
   await mid(page, "up"); await settle();
   check("puszczenie wybiera od razu: panel szukania", (await railOn(page, "find")) && (await info(page)).state === "closed", await info(page));
   await closeRail(page);
-  // daleko poza obręczą (marking menu): lewo = Zapisz... pokazujemy Nawigację (E) z 400 px
+  // daleko poza obręczą (marking menu): NE z 560 px = Nawigacja
   await page.mouse.move(700, 420); // poza linkami spisu treści (nad linkiem środkowy przycisk należy do przeglądarki)
   await mid(page, "down"); await sleep(80);
-  await page.mouse.move(700 + 560, 420 - 10, { steps: 8 }); await sleep(100);
+  await page.mouse.move(700 + 400, 420 - 400, { steps: 8 }); await sleep(100);
   const far = await info(page);
   await mid(page, "up"); await settle();
-  check("przeciągnięcie daleko poza obręcz wybiera po kącie (E = Nawigacja)", far.active === "nav" && (await railOn(page, "nav")), far);
+  check("przeciągnięcie daleko poza obręcz wybiera po kącie (NE = Nawigacja)", far.active === "nav" && (await railOn(page, "nav")), far);
   await closeRail(page);
   // wyjście z martwej strefy i powrót = nic
   const before = (await hist(page)).join();
@@ -167,43 +171,217 @@ async function run() {
   await page.keyboard.press("Escape"); await settle();
   check("Esc: fokus wraca tam, skąd go zabrano", (await page.evaluate(() => document.activeElement?.id)) === focusBefore, focusBefore);
   await midClick(page, 640, 420);
-  await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight");
   const kb = (await info(page)).active;
   await page.keyboard.press("Enter"); await settle();
-  check("strzałki + Enter wybierają (trzy strzałki = Nawigacja)", kb === "nav" && (await railOn(page, "nav")) && (await info(page)).state === "closed", { kb });
+  check("strzałki + Enter wybierają (dwie strzałki = Nawigacja)", kb === "nav" && (await railOn(page, "nav")) && (await info(page)).state === "closed", { kb });
   await closeRail(page);
 
-  // polecenia: Czytanie ⇄ Edycja z koła (N-E)
+  // polecenia: Czytanie ⇄ Edycja z koła (lewo — stałe miejsce trybu)
   await midClick(page, 640, 420);
-  await page.mouse.click(640 + 62, 420 - 62); await settle();
-  check("Edycja z koła: dokument przechodzi do Edycji", !(await isReading(page)), "");
+  await page.mouse.click(640 - 100, 420); await settle();
+  check("Edycja z koła (lewo): dokument przechodzi do Edycji", !(await isReading(page)), "");
+  await page.mouse.move(640, 420); // w Edycji środek strony może być poza tekstem: i tak tryb stoi po lewej
   await midClick(page, 640, 420);
   a = await info(page);
-  check("w Edycji wycinek zmienia się na „Czytanie”", a.center === "" && (await page.evaluate(() => document.querySelector('.qw-item[data-id="mode"] .qw-lbl').textContent)) === "Czytanie");
+  check("w Edycji wycinek po lewej zmienia się na „Czytanie”", a.ids[6] === "mode" && (await page.evaluate(() => document.querySelector('.qw-item[data-id="mode"] .qw-lbl').textContent)) === "Czytanie", a.ids);
   await page.keyboard.press("Escape"); await settle();
 
-  // Drukuj / PDF (S)
+  // Drukuj / PDF (prawo) — w Czytaniu
+  await setMode(page, "read");
   await midClick(page, 640, 420);
-  await page.mouse.click(640, 420 + 100); await sleep(900);
-  check("Drukuj / PDF z koła otwiera podgląd wydruku", await page.evaluate(() => !!document.querySelector(".pp-overlay")), "");
+  await page.mouse.click(640 + 100, 420); await sleep(900);
+  check("Drukuj / PDF z koła (prawo) otwiera podgląd wydruku", await page.evaluate(() => !!document.querySelector(".pp-overlay")), "");
   await page.keyboard.press("Escape"); await sleep(500);
   await page.evaluate(() => document.querySelector(".pp-overlay .pp-close, .pp-overlay [data-pp-close]")?.click());
   await sleep(300);
 
+  // ══ Miejsca w Edycji: zwykły tekst, nagłówek, tabela, obraz, zaznaczenie ═════════════════════════════
+  await setMode(page, "edit");
+  // punkt środka elementu (po przewinięciu do niego): wskazuje go funkcja w przeglądarce
+  const pointOf = async (fnSrc) => {
+    const r = await page.evaluate((src) => {
+      const el = new Function("return (" + src + ")")()();
+      if (!el) return null;
+      el.scrollIntoView({ block: "center" });
+      const b = el.getBoundingClientRect();
+      return { x: b.left + Math.min(b.width / 2, 120), y: b.top + b.height / 2, w: b.width };
+    }, fnSrc);
+    await sleep(250);
+    return r;
+  };
+  const FIND = {
+    text: `() => collectPreviewParagraphElements(document.querySelector(".docx-preview-host")).filter((x) => x.isContentEditable && x.textContent.length > 60 && !x.closest("table") && !styleHeadingLevel(x))[2]`,
+    heading: `() => collectPreviewParagraphElements(document.querySelector(".docx-preview-host")).filter((x) => x.isContentEditable && !x.closest("table") && styleHeadingLevel(x) > 0 && x.textContent.trim().length > 3)[1]`,
+    cell: `() => [...document.querySelectorAll(".docx-preview-host td, .docx-preview-host th")].filter((c) => c.textContent.trim().length > 0 && c.querySelector(".docx-editable-p"))[1]`,
+    image: `() => [...document.querySelectorAll(".docx-preview-host img")].find((i) => i.naturalWidth > 40 && i.closest(".docx-edit-root"))`,
+  };
+  const ids = async () => (await info(page)).ids;
+  const open = async (p) => { await midClick(page, p.x, p.y); return info(page); };
+  const sliceCtx = (a) => [a.ids[1], a.ids[2], a.ids[6], a.ids[7]].join();
+
+  let pt = await pointOf(FIND.text);
+  a = await open(pt);
+  check("Edycja, zwykły tekst: Punkty, Tabela, Czytanie, Obraz", (await qctx()) === "text" && sliceCtx(a) === "bullets,table,mode,image", { ctx: await qctx(), ids: a.ids });
+  check("Edycja, zwykły tekst: kotwice na górze (Szukaj) i na dole (Zapisz), Zapisz aktywny", a.ids[0] === "find" && a.ids[4] === "save" && !a.off.includes("find") && !a.off.includes("save"), a);
+  check("ostatnie nie dublują poleceń miejsca (osiem różnych wycinków)", new Set(a.ids).size === 8, a.ids);
+  await page.keyboard.press("Escape"); await settle();
+
+  pt = await pointOf(FIND.heading);
+  if (pt) {
+    a = await open(pt);
+    check("Edycja, nagłówek: Nawigacja, Spis treści, Podział strony, Odsyłacz", (await qctx()) === "heading" && sliceCtx(a) === "nav,toc,pageBreak,xref", { ctx: await qctx(), ids: a.ids });
+    check("nagłówek: kotwice te same co w tekście", a.ids[0] === "find" && a.ids[4] === "save", a.ids);
+    await page.keyboard.press("Escape"); await settle();
+  } else check("przewodnik ma nagłówek w Edycji (warunek testu)", false, "brak");
+
+  // pamięć ręki: Czytanie stoi po lewej w tekście i w miejscu domyślnym (poza tekstem)
+  await midClick(page, 3, 400);
+  a = await info(page);
+  check("Edycja, poza dokumentem (lewy skraj): miejsce domyślne — Nawigacja, Drukuj, Czytanie, Sugerowanie", (await qctx()) === "default" && sliceCtx(a) === "nav,print,mode,suggest", { ctx: await qctx(), ids: a.ids });
+  await page.keyboard.press("Escape"); await settle();
+
+  // zaznaczenie: środkowy przycisk go nie kasuje, polecenia działają na zaznaczonym tekście
+  pt = await pointOf(FIND.text);
+  await page.evaluate(() => {
+    const p = collectPreviewParagraphElements(document.querySelector(".docx-preview-host")).filter((x) => x.isContentEditable && x.textContent.length > 60 && !x.closest("table") && !styleHeadingLevel(x))[2];
+    p.focus();
+    const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+    const n = w.nextNode(); const r = document.createRange(); r.setStart(n, 0); r.setEnd(n, Math.min(25, n.length));
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    window.__selText = s.toString();
+  });
+  const selNow = () => page.evaluate(() => getSelection().toString());
+  const selText = await page.evaluate(() => window.__selText);
+  a = await open(pt);
+  check("Edycja, zaznaczony tekst: Komentarz, Link, Podświetl, Kopiuj", (await qctx()) === "selection" && sliceCtx(a) === "comment,link,highlight,copy", { ctx: await qctx(), ids: a.ids, selText });
+  check("środkowy przycisk NIE kasuje zaznaczenia (po otwarciu koła)", selText.length > 5 && (await selNow()) === selText, { sel: await selNow(), selText });
+  // Kopiuj (lewy górny skos) — zaznaczenie zostaje i nie ma komunikatu „brak zaznaczenia”
+  await page.evaluate(() => document.querySelectorAll(".toast").forEach((t) => t.remove()));
+  await page.mouse.click(pt.x - 62, pt.y - 62); await settle();
+  check("wybór z koła nie kasuje zaznaczenia i Kopiuj nie zgłasza „brak zaznaczenia”", (await selNow()) === selText && !(await page.evaluate(() => [...document.querySelectorAll(".toast")].some((t) => /zaznacz/i.test(t.textContent)))), { sel: await selNow() });
+  // Komentarz (prawy górny skos): okienko komentarza dla zaznaczonego tekstu
+  await open(pt);
+  await page.mouse.click(pt.x + 62, pt.y - 62); await sleep(500);
+  const cf = await page.evaluate(() => { const f = document.querySelector(".compose-pop textarea, .compose-pop input[type=text]"); return { pop: !!document.querySelector(".compose-pop"), field: !!f, quote: document.querySelector(".compose-pop")?.textContent || "" }; });
+  check("Komentarz z koła: otwiera okienko komentarza do zaznaczonego tekstu", cf.pop && cf.field, cf);
+  await page.keyboard.press("Escape"); await sleep(300);
+  // zaznaczenie w innym miejscu niż klik: koło „zwykły tekst”
+  pt = await pointOf(FIND.heading);
+  if (pt) { a = await open(pt); check("zaznaczenie w innym akapicie, klik w nagłówek: koło nagłówka, nie zaznaczenia", (await qctx()) === "heading", await qctx()); await page.keyboard.press("Escape"); await settle(); }
+
+  // tabela: kursor gdzie indziej, polecenia działają na komórce pod kołem
+  await page.evaluate(() => { const p = collectPreviewParagraphElements(document.querySelector(".docx-preview-host")).filter((x) => x.isContentEditable && !x.closest("table") && x.textContent.length > 60)[1]; p.focus(); placeCaret(p, 2); });
+  pt = await pointOf(FIND.cell);
+  if (pt) {
+    const cellIdx = await page.evaluate((src) => { const c = new Function("return (" + src + ")")()(); return [...document.querySelectorAll(".docx-preview-host td, .docx-preview-host th")].indexOf(c); }, FIND.cell);
+    a = await open(pt);
+    check("Edycja, tabela: Wstaw w tabeli, Usuń w tabeli, Scal komórki, Ramki tabeli", (await qctx()) === "table" && sliceCtx(a) === "tblInsert,tblDelete,tblMerge,tblBorders", { ctx: await qctx(), ids: a.ids });
+    check("tabela: żadne z czterech poleceń nie jest wyszarzone", !["tblInsert", "tblDelete", "tblMerge", "tblBorders"].some((x) => a.off.includes(x)), a.off);
+    const inTableBefore = await page.evaluate(() => !!getSelection().anchorNode?.parentElement?.closest("table"));
+    await page.mouse.click(pt.x + 100, pt.y); await sleep(600); // Usuń w tabeli (prawo)
+    const tb = await page.evaluate((ci) => {
+      const cell = document.querySelectorAll(".docx-preview-host td, .docx-preview-host th")[ci];
+      const an = getSelection().anchorNode;
+      return { inCell: !!an && cell.closest("table").contains(an), pop: !!document.querySelector(".compose-pop"), tbl: !document.getElementById("tableToolsBtn").hidden };
+    }, cellIdx);
+    check("polecenie tabeli działa na tabeli pod kołem (kursor przeniesiony z akapitu poza tabelą), okienko otwarte", !inTableBefore && tb.inCell && tb.pop && tb.tbl, { inTableBefore, tb });
+    await page.keyboard.press("Escape"); await sleep(300);
+  } else check("przewodnik ma tabelę w Edycji (warunek testu)", false, "brak");
+
+  // obraz: polecenia działają na obrazie pod kołem
+  pt = await pointOf(FIND.image);
+  if (pt) {
+    a = await open(pt);
+    check("Edycja, obraz: Podgląd, Zastąp obraz, Opis ALT, Zawijanie (bez Usuń)", (await qctx()) === "image" && sliceCtx(a) === "imgView,imgReplace,imgAlt,imgWrap", { ctx: await qctx(), ids: a.ids });
+    await page.mouse.click(pt.x - 100, pt.y); await sleep(700); // Opis ALT (lewo)
+    const im = await page.evaluate(() => ({ card: !!document.querySelector(".image-card"), sel: !!document.querySelector(".docx-preview-host img.img-selected"), form: !!document.querySelector(".compose-pop, dialog[open]") }));
+    check("Opis ALT z koła: obraz pod kołem zaznaczony, karta obrazu i okienko opisu", im.card && im.sel && im.form, im);
+    await page.keyboard.press("Escape"); await sleep(300);
+    pt = await pointOf(FIND.image);
+    await open(pt);
+    await page.mouse.click(pt.x + 62, pt.y - 62); await sleep(900); // Podgląd (NE)
+    check("Podgląd z koła otwiera przeglądarkę obrazu", await page.evaluate(() => !!document.querySelector(".iv-overlay, .image-viewer, [data-image-viewer]") || (typeof imageViewer !== "undefined" && !!imageViewer.isOpen?.())), "");
+    await page.keyboard.press("Escape"); await sleep(400);
+  } else check("przewodnik ma obraz w Edycji (warunek testu)", false, "brak");
+
+  // Czytanie: obraz i zaznaczenie
+  await setMode(page, "read");
+  pt = await pointOf(FIND.image.replace(" && i.closest(\".docx-edit-root\")", ""));
+  if (pt) { a = await open(pt); check("Czytanie, obraz: Podgląd, Drukuj, Edycja, Statystyki", (await qctx()) === "readImage" && sliceCtx(a) === "imgView,print,mode,stats", { ctx: await qctx(), ids: a.ids }); await page.keyboard.press("Escape"); await settle(); }
+  pt = await pointOf(FIND.text.replace("x.isContentEditable && ", ""));
+  await page.evaluate(() => { const p = [...document.querySelectorAll(".docx-preview-host p")].find((x) => x.textContent.length > 60 && !x.closest("table")); const r = document.createRange(); r.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(r); });
+  const p2 = await page.evaluate(() => { const p = [...document.querySelectorAll(".docx-preview-host p")].find((x) => x.textContent.length > 60 && !x.closest("table")); p.scrollIntoView({ block: "center" }); const b = p.getBoundingClientRect(); return { x: b.left + 40, y: b.top + b.height / 2 }; });
+  a = await open(p2);
+  check("Czytanie, zaznaczony tekst: Kopiuj, Drukuj, Edycja, Statystyki", (await qctx()) === "readSel" && sliceCtx(a) === "copy,print,mode,stats", { ctx: await qctx(), ids: a.ids });
+  await page.keyboard.press("Escape"); await settle();
+  await page.evaluate(() => getSelection().removeAllRanges());
+
+  // „ostatnie” uczą się z poleceń miejsca i nie dublują ich w innym miejscu
+  await setMode(page, "edit");
+  await page.evaluate(() => { localStorage.removeItem("dwb-quick-wheel-v1"); });
+  pt = await pointOf(FIND.text);
+  await open(pt);
+  await page.mouse.click(pt.x + 100, pt.y); await sleep(500); // Tabela (prawo)
+  await page.keyboard.press("Escape"); await sleep(300);
+  check("polecenie miejsca wybrane z koła trafia do historii", (await hist(page))[0] === "table", await hist(page));
+  pt = await pointOf(FIND.heading);
+  a = await open(pt);
+  check("Tabela (ostatnio użyta) stoi w dolnym skosie nagłówka, bez dubli", a.ids[3] === "table" && new Set(a.ids).size === 8, a.ids);
+  await page.keyboard.press("Escape"); await settle();
+  pt = await pointOf(FIND.text);
+  a = await open(pt);
+  check("w zwykłym tekście Tabela stoi po prawej, więc w ostatnich jest już kolejne polecenie", a.ids[2] === "table" && !a.ids.slice(3, 4).includes("table") && !a.ids.slice(5, 6).includes("table") && new Set(a.ids).size === 8, a.ids);
+  await page.keyboard.press("Escape"); await settle();
+
+  // wysuwanie wycinka i podpowiedź po 400 ms
+  await midClick(page, 700, 450);
+  const centerOf = () => page.evaluate(() => { const r = document.querySelector(".qw-disc").getBoundingClientRect(); return { cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2 }; });
+  const hoverDir = async (dx, dy) => { const c = await centerOf(); await page.mouse.move(c.cx + dx * 100, c.cy + dy * 100, { steps: 3 }); };
+  const popState = () => page.evaluate(() => {
+    const act = document.querySelector(".qw-item[data-active]");
+    const tr = (e) => { const v = getComputedStyle(e.querySelector(".qw-in")).translate; const m = v.match(/-?[\d.]+/g); return v === "none" ? [0, 0] : [parseFloat(m[0]), parseFloat(m[1] ?? "0")]; };
+    return { id: act?.dataset.id || "", move: act ? tr(act) : null, ico: act ? getComputedStyle(act.querySelector(".qw-ico")).scale : "" };
+  });
+  await hoverDir(1, 0); await sleep(400);
+  let pp = await popState();
+  check("wysuwanie: wycinek pod kursorem (E) wysunięty ok. 4 px w prawo, ikona urosła", pp.id !== "" && Math.abs(pp.move[0] - 4) < 0.4 && Math.abs(pp.move[1]) < 0.4 && parseFloat(pp.ico) > 1.1, pp);
+  const tip = () => page.evaluate(() => ({ on: document.querySelector(".qw-center").hasAttribute("data-tip"), label: document.querySelector(".qw-center-txt").textContent, desc: document.querySelector(".qw-tip-desc").textContent, kbd: document.querySelector(".qw-tip-kbd").textContent }));
+  await hoverDir(0, -1); await sleep(150);
+  let tp = await tip();
+  check("podpowiedź: po 150 ms jeszcze jej nie ma, w środku nazwa (Szukaj)", !tp.on && tp.label === "Szukaj", tp);
+  await sleep(350);
+  tp = await tip();
+  check("podpowiedź: po 400 ms jedno zdanie opisu (PL) i skrót Szukaj", tp.on && tp.desc === "Szuka tekstu w całym dokumencie." && tp.kbd.length > 0, tp);
+  await hoverDir(0, 1); await sleep(100);
+  check("podpowiedź: zmiana wycinka chowa ją od razu (Zapisz)", !(await tip()).on && (await tip()).label === "Zapisz", await tip());
+  await sleep(400);
+  check("podpowiedź dla Zapisz: opis i skrót", (await tip()).on && (await tip()).desc === "Zapisuje dokument do pliku.", await tip());
+  await page.keyboard.press("Escape"); await settle();
+  // wszystkie opisy w angielskim interfejsie
+  await page.evaluate(() => setLanguage("en")); await sleep(200);
+  await midClick(page, 700, 450);
+  await hoverDir(0, -1); await sleep(550);
+  tp = await tip();
+  check("podpowiedź po angielsku (Find)", tp.on && tp.label === "Find" && tp.desc === "Searches the whole document for text.", tp);
+  await page.keyboard.press("Escape"); await settle();
+  await page.evaluate(() => setLanguage("pl")); await sleep(200);
+
   // Tabela z „ostatnich” otwiera okienko przy kole (kotwica w miejscu koła), w Edycji
-  await setMode(page, "edit"); // podgląd wydruku po zamknięciu wraca do Czytania
+  await setMode(page, "edit");
   await page.evaluate(() => { const ps = collectPreviewParagraphElements(document.querySelector(".docx-preview-host")).filter((x) => x.isContentEditable && x.textContent.length > 40); ps[2].scrollIntoView({ block: "center" }); ps[2].focus(); placeCaret(ps[2], 3); });
   await sleep(300);
   await page.evaluate(() => dwbQuickWheel.noteUsed("table"));
-  await midClick(page, 700, 400);
+  await midClick(page, 3, 400); // miejsce domyślne: Tabela nie stoi na kole, więc jest „ostatnia”
   a = await info(page);
   check("po użyciu „Tabela” wchodzi na ostatnie (bez dubli stałych)", a.ids.includes("table") && new Set(a.ids).size === 8, a.ids);
   check("w Edycji Tabela jest aktywna", !a.off.includes("table"), a.off);
   const ti = a.ids.indexOf("table");
   const ang = (ti * 45 * Math.PI) / 180;
-  await page.mouse.click(700 + 100 * Math.sin(ang), 400 - 100 * Math.cos(ang)); await sleep(500);
+  const wc = await centerOf();
+  await page.mouse.click(wc.cx + 100 * Math.sin(ang), wc.cy - 100 * Math.cos(ang)); await sleep(500);
   const pop = await page.evaluate(() => { const e = document.querySelector(".compose-pop"); const r = e?.getBoundingClientRect(); return r ? { l: r.left, t: r.top, r: r.right, b: r.bottom } : null; });
-  check("Tabela z koła: okienko wyboru otwiera się przy punkcie koła", pop && Math.abs(pop.l - 700) < 260 && Math.abs(pop.t - 400) < 260, pop);
+  check("Tabela z koła: okienko wyboru otwiera się przy punkcie koła", pop && Math.abs(pop.l - wc.cx) < 300 && Math.abs(pop.t - wc.cy) < 300, { pop, wc });
   await page.keyboard.press("Escape"); await sleep(300);
 
   // karty dokumentów: środkowy przycisk zamyka kartę, koło się nie otwiera
@@ -275,6 +453,40 @@ async function run() {
   await page.keyboard.down("q"); await sleep(450);
   check("Edycja, kursor poza tekstem: przytrzymane Q otwiera koło", (await info(page)).state === "open", await info(page));
   await page.keyboard.up("q"); await settle();
+  // długie podpisy (PL i EN): żadne słowo nie jest łamane w środku w żadnym z ośmiu miejsc koła i żaden podpis nie ma więcej niż 2 linii
+  {
+    const bad = await page.evaluate(async () => {
+      const out = [], W = dwbWheelCommands, lang0 = currentLang;
+      for (const lang of ["pl", "en"]) {
+        setLanguage(lang); await new Promise((r) => setTimeout(r, 100));
+        for (let slot = 0; slot < 8; slot++) {
+          for (const c of W.ALL) {
+            const dummy = (n) => ({ id: "d" + n, label: "x" });
+            const anchors = [dummy(0), dummy(1)], side = [dummy(2), dummy(3), dummy(4), dummy(5)], pool = [dummy(6), dummy(7)];
+            const it = W.forWheel(c.id);
+            if (slot === 0) anchors[0] = it; else if (slot === 4) anchors[1] = it;
+            else if ([1, 2, 6, 7].includes(slot)) side[[1, 2, 6, 7].indexOf(slot)] = it; else pool[slot === 3 ? 0 : 1] = it;
+            const w = SwbQuickWheel.createQuickWheel({ anchors, items: () => side, pool: () => pool, storageKey: "bu-test", holdKey: null, middleButton: false });
+            w.open(640, 400); await new Promise((r) => setTimeout(r, 20));
+            const lbl = [...document.querySelectorAll(".qw")].pop()?.querySelector(`.qw-item[data-id="${c.id}"] .qw-lbl`);
+            if (lbl) {
+              const cs = getComputedStyle(lbl), probe = document.createElement("span");
+              probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${cs.font};letter-spacing:${cs.letterSpacing}`; document.body.append(probe);
+              let worst = 0;
+              for (const word of lbl.textContent.split(/[\s-]+/)) { probe.textContent = word; worst = Math.max(worst, probe.getBoundingClientRect().width); }
+              probe.remove();
+              if (worst > lbl.clientWidth + 0.5 || lbl.scrollHeight > lbl.clientHeight + 1) out.push(`${lang} miejsce ${slot} ${c.id} „${lbl.textContent}” słowo ${worst.toFixed(1)} szer. ${lbl.clientWidth} wys. ${lbl.scrollHeight}/${lbl.clientHeight}`);
+            }
+            w.close(); w.destroy(); document.querySelectorAll(".qw").forEach((q) => q.remove());
+          }
+        }
+      }
+      setLanguage(lang0); await new Promise((r) => setTimeout(r, 100));
+      return out;
+    });
+    check("długie podpisy PL/EN: żaden z poleceń w żadnym z 8 miejsc nie łamie słowa ani nie ma > 2 linii", bad.length === 0, bad.slice(0, 6));
+  }
+
   check("bez błędów strony", errors.length === 0, errors);
   await context.close();
 

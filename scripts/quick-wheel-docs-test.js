@@ -59,10 +59,7 @@ for (const [key, list] of Object.entries(W.CONTEXTS)) {
     assert.ok(!W.ANCHORS.includes(id), `${key}: ${id} dubluje kotwicę`);
     used.add(id);
   }
-  const L = W.layout(key);
-  assert.strictEqual(L.length, 6);
-  same([L[0], L[3]], W.ANCHORS, `${key}: kotwice na górze i na dole (po wstawieniu ostatnich: wycinki 0 i 4)`);
-  same([L[1], L[2], L[4], L[5]], list, `${key}: NE, E, W, NW`);
+  same(W.layout(key), list, `${key}: NE, E, W, NW`);
 }
 for (const k of ["none", "pdf", "default", "text", "selection", "heading", "table", "image", "reading", "readSel", "readImage"]) assert.ok(W.CONTEXTS[k], `jest kontekst ${k}`);
 same(W.layout("nie-ma"), W.layout("default"), "nieznany kontekst = domyślny");
@@ -88,31 +85,41 @@ same([...pool].sort(), [...ids].sort(), "pula = wszystkie polecenia");
 same(pool.slice(0, 2), ["replace", "suggest"]);
 
 // ── items(ctx): kolejność, miejsce z elementu, dostępność w swoim miejscu ──
-const itemIds = (e) => W.items(e ? { element: e } : undefined).map((i) => i.id);
+const itemIds = (e) => W.items(e ? { target: e } : undefined).map((i) => i.id);
 const setDoc = ({ doc = true, type = "docx", reading = false } = {}) => { ctx.originalFileBytes = doc ? new Uint8Array(1) : null; ctx.currentFileType = type; ctx.readOnlyMode = reading; };
 const enabled = (items) => items.filter((i) => i.disabled?.()).map((i) => i.id);
 
 setDoc();
-same(itemIds(undefined), ["find", "nav", "print", "save", "mode", "suggest"], "bez kontekstu = domyślny");
-ctx.document.elementFromPoint = () => el("para", "block");
-same(W.items({ event: { clientX: 5, clientY: 5 } }).map((i) => i.id), ["find", "bullets", "table", "save", "mode", "image"], "element z punktu zdarzenia, gdy nie podano elementu");
-ctx.document.elementFromPoint = () => null;
-same(itemIds(el("para", "block", "cell")), ["find", "tblInsert", "tblDelete", "save", "tblMerge", "tblBorders"]);
-same(itemIds(el("image", "para", "block")), ["find", "imgView", "imgReplace", "save", "imgAlt", "imgWrap"]);
+same(itemIds(undefined), ["nav", "print", "mode", "suggest"], "bez kontekstu = domyślny");
+same(itemIds(el("para", "block")), ["bullets", "table", "mode", "image"]);
+same(itemIds(el("para", "block", "cell")), ["tblInsert", "tblDelete", "tblMerge", "tblBorders"]);
+same(itemIds(el("image", "para", "block")), ["imgView", "imgReplace", "imgAlt", "imgWrap"]);
+same(W.anchors().map((i) => i.id), ["find", "save"], "kotwice: Szukaj u góry, Zapisz na dole");
+{ const c = { target: el("para", "block") }; W.items(c); assert.strictEqual(c.docs, "text", "ctx dostaje nazwę wybranego zestawu"); }
 
 // polecenia danego miejsca są w nim dostępne (nic nie wyszarzone bez powodu); kotwice też
 const cases = [
-  ["none", { doc: false }, el(), ["find", "save"]], // bez dokumentu kotwice są wyszarzone, cztery polecenia miejsca nie
+  ["none", { doc: false }, el(), []], // bez dokumentu cztery polecenia miejsca działają (kotwice są wyszarzone, osobny test niżej)
   ["pdf", { type: "pdf" }, el("para", "block"), []],
   ["default", {}, el(), []], ["text", {}, el("para", "block"), []], ["table", {}, el("para", "block", "cell"), []],
   ["image", {}, el("image"), []], ["reading", { reading: true }, el("para", "block"), []], ["readImage", { reading: true }, el("image"), []],
 ];
 for (const [key, st, e, off] of cases) {
   setDoc(st);
-  const items = W.items({ element: e });
+  const items = W.items({ target: e });
   same(items.map((i) => i.id), W.layout(key), `${key}: ${items.map((i) => i.id)}`);
   same(enabled(items), off, `${key}: wyszarzone tylko to, co ma być`);
 }
+setDoc({ doc: false });
+same(enabled(W.anchors()), ["find", "save"], "bez dokumentu kotwice wyszarzone");
+setDoc();
+same(enabled(W.anchors()), [], "z dokumentem kotwice aktywne");
+// opisy w środku koła: jedno zdanie PL i EN dla każdego polecenia
+for (const lang of ["pl", "en"]) {
+  ctx.currentLang = lang;
+  for (const c of W.ALL) { const d = c.desc?.(); assert.ok(d && /[.]$/.test(d) && !/[.].+[.]/.test(d), `${lang} ${c.id}: opis „${d}” (jedno zdanie)`); }
+}
+ctx.currentLang = "pl";
 // PDF: Szukaj, Zapisz, Nawigacja, Drukuj, Eksport i Statystyki działają bez Edycji; edycja jest wyszarzona
 setDoc({ type: "pdf" });
 same(enabled(W.ALL.filter((c) => ["mode", "suggest", "bullets", "table", "tblInsert", "imgReplace"].includes(c.id))), ["mode", "suggest", "bullets", "table", "tblInsert", "imgReplace"]);
@@ -123,8 +130,8 @@ same(enabled(W.ALL.filter((c) => ["bullets", "table", "comment", "tblInsert", "i
 
 // ikona trybu zależy od stanu
 setDoc({ reading: true });
-assert.ok(W.items({ element: el() }).find((i) => i.id === "mode").icon.includes("M12 20h9"), "w Czytaniu ołówek");
+assert.ok(W.items({ target: el() }).find((i) => i.id === "mode").icon.includes("M12 20h9"), "w Czytaniu ołówek");
 setDoc();
-assert.ok(W.items({ element: el() }).find((i) => i.id === "mode").icon.includes("s3.5-7"), "w Edycji oko");
+assert.ok(W.items({ target: el() }).find((i) => i.id === "mode").icon.includes("s3.5-7"), "w Edycji oko");
 
 console.log(`quick-wheel-docs-test: OK (${Object.keys(W.CONTEXTS).length} miejsc, ${ids.length} poleceń)`);
