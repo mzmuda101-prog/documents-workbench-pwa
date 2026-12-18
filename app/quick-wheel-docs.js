@@ -6,10 +6,13 @@
 // Otwarcie: środkowy przycisk myszy albo przytrzymane Q (touchpad Maca / iPad z klawiaturą; krótkie stuknięcie Q
 // pisze jak zawsze; w Edycji z kursorem w tekście Q pisze literę); na tablecie dotykowym bez myszy także stuknięcie
 // dwoma palcami. Na TELEFONIE koła nie ma (decyzja Mateusza). Środkowy przycisk na kartach dokumentów nadal je zamyka.
-// Wycinki (8, co 45° od góry zgodnie z ruchem wskazówek): 6 stałych + 2 „ostatnio użyte” (dolne skosy; dopóki historia
-// jest pusta, koło podpowiada pierwsze z puli: Zamień, Sugerowanie). Historię trzyma moduł koła (localStorage),
-// tu tylko zgłaszamy użycia spoza koła (kliknięcia we wstążce). Polecenia otwierające okienko przy przycisku
-// (tabela, link, komentarz…) dostają niewidoczną kotwicę w miejscu koła.
+// Wycinki (8, co 45° od góry zgodnie z ruchem wskazówek): góra i dół = 2 stałe kotwice (Szukaj, Zapisz; zawsze te
+// same), dolne skosy = 2 „ostatnio użyte” (dopóki historia jest pusta, koło podpowiada pierwsze z puli: Zamień,
+// Sugerowanie), a prawy górny skos, prawo, lewo i lewy górny skos = 4 polecenia ZALEŻNE OD MIEJSCA, w którym kliknięto
+// (CONTEXTS niżej: tekst, zaznaczenie, nagłówek, tabela, obraz, Czytanie…). Miejsce rozpoznaje contextOf() z elementu
+// pod kursorem i stanu dokumentu. Historię trzyma moduł koła (localStorage), tu tylko zgłaszamy użycia spoza koła
+// (kliknięcia we wstążce). Polecenia otwierające okienko przy przycisku (tabela, link, komentarz…) dostają niewidoczną
+// kotwicę w miejscu koła.
 
 const dwbWheelCommands = (() => {
   const ribbon = (/** @type {string} */ act) => () => {
@@ -72,12 +75,25 @@ const dwbWheelCommands = (() => {
     stats: '<path d="M18 20V10M12 20V4M6 20v-6"/>',
     fit: '<path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3"/>',
     mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
+    highlight: '<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>',
+    copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2"/>',
+    xref: '<path d="M5 12h14M13 6l6 6-6 6"/><path d="M3 5v14"/>',
+    tblInsert: '<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M3 10h14M10 3v14M20 17v6M17 20h6"/>',
+    tblDelete: '<rect x="3" y="3" width="14" height="14" rx="2"/><path d="M3 10h14M10 3v14M17 20h6"/>',
+    tblMerge: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h4m10 0h4M9 9l-3 3 3 3M15 9l3 3-3 3"/>',
+    tblBorders: '<path d="M3 3h18v18H3z"/><path d="M12 3v18M3 12h18" stroke-dasharray="2 2"/>',
+    zoom: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/>',
+    imageReplace: '<rect x="3" y="5" width="13" height="11" rx="1.5"/><path d="m3 14 4-4 3 3"/><path d="M14 20h5a2 2 0 0 0 2-2v-5"/>',
+    alt: '<path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M12 4v16M9 20h6"/>',
+    wrap: '<rect x="3" y="3" width="8" height="8" rx="1"/><path d="M14 4h7M14 8h7M3 15h18M3 19h18"/>',
+    guide: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',
+    keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
     compare: '<path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3"/><path d="M12 2v20"/>',
   };
 
   /**
    * id · label (PL/EN) · icon · run · disabled · hint (skrót) · track (selektor kontrolki, której kliknięcie
-   * poza kołem liczy się jako „użyte”). Kolejność w FIXED = kolejność wycinków (góra, NE, E, [ostatnie], S, [ostatnie], W, NW).
+   * poza kołem liczy się jako „użyte”).
    * @typedef {{ id: string, label: () => string, icon: string, iconFn?: () => string, run: () => unknown, disabled?: () => boolean, hintId?: string, track?: string }} WheelCmd
    * @param {string} id @param {string} pl @param {string} e @param {keyof typeof ICON} icon @param {() => unknown} run @param {Partial<WheelCmd>} [extra]
    * @returns {WheelCmd}
@@ -85,51 +101,194 @@ const dwbWheelCommands = (() => {
   const cmd = (id, pl, e, icon, run, extra = {}) => ({ id, label: lbl(pl, e), icon: ICON[icon], run, ...extra });
   const act = (/** @type {string} */ a) => `[data-rb-act="${a}"]`;
 
+  // ── miejsce kliknięcia ────────────────────────────────────────────────────
+  // Element pod kursorem w chwili otwarcia koła; polecenia obrazu i tabeli działają na NIM, nie na kursorze tekstu.
+  /** @type {Element | null} */
+  let target = null;
+  const cu = () => (typeof composeUi !== "undefined" ? composeUi : null);
+  const targetImg = () => /** @type {HTMLImageElement | null} */ (target?.closest?.(SEL.image) || null);
+  // kliknięcie przycisku karty obrazu (ta sama funkcja co karta po kliknięciu w obraz; karta pojawia się najpierw)
+  const imageCard = (/** @type {string} */ btn) => () => {
+    const img = targetImg();
+    if (!img) return;
+    cu()?.showImageCard(img);
+    /** @type {HTMLElement | null} */ (document.querySelector(`.image-card ${btn}`))?.click();
+  };
+  // polecenia tabeli działają na komórce z kursorem — gdy kursor jest gdzie indziej, wchodzi do komórki pod kołem
+  const inCell = (/** @type {() => unknown} */ run) => () => {
+    const cell = target?.closest?.(SEL.cell);
+    const sel = window.getSelection();
+    const table = cell?.closest("table");
+    if (cell && table && !(sel?.anchorNode && table.contains(sel.anchorNode))) {
+      const p = /** @type {HTMLElement | null} */ (cell.querySelector("[contenteditable]:not([contenteditable='false'])") || cell.querySelector("p"));
+      if (p) {
+        p.focus({ preventScroll: true });
+        const r = document.createRange();
+        r.selectNodeContents(p);
+        r.collapse(false);
+        sel?.removeAllRanges();
+        sel?.addRange(r);
+      }
+    }
+    return run();
+  };
+
   /** @type {WheelCmd[]} */
-  const FIXED = [
+  const ALL = [
+    // kotwice (góra, dół)
     cmd("find", "Szukaj", "Find", "find", ribbon("find"), { disabled: noDoc, hintId: "find" }),
+    cmd("save", "Zapisz", "Save", "save", () => saveDocument(), { disabled: noDoc, hintId: "save" }),
+    // dokument
     {
       // ikona i napis zależą od stanu: w Czytaniu ołówek → „Edycja”, w Edycji oko → „Czytanie”
       id: "mode", label: () => (reading() ? (en() ? "Edit" : "Edycja") : (en() ? "Read" : "Czytanie")), icon: ICON.edit, iconFn: () => (reading() ? ICON.edit : ICON.read),
       run: () => ribbon(reading() ? "edit" : "read")(), disabled: noDocx, hintId: "mode",
     },
     cmd("nav", "Nawigacja", "Navigation", "nav", ribbon("panel:panel-structure"), { disabled: noDoc }),
-    cmd("print", "Drukuj / PDF", "Print / PDF", "print", clickId("printPreviewMenuItem"), { disabled: noDoc, hintId: "print" }),
-    cmd("save", "Zapisz", "Save", "save", () => saveDocument(), { disabled: noDoc, hintId: "save" }),
-    cmd("undo", "Cofnij", "Undo", "undo", () => dwbUndo.undo(), { disabled: () => typeof dwbUndo === "undefined" || !dwbUndo.canUndo(), hintId: "undo" }),
-  ];
-
-  // Pula „ostatnich”: kolejność = podpowiedź przy pustej historii (Zamień i Sugerowanie — działają także w Czytaniu, w którym apka startuje; Tabela i Komentarz dopiero w Edycji).
-  /** @type {WheelCmd[]} */
-  const POOL = [
-    ...FIXED,
-    cmd("replace", "Zamień", "Replace", "replace", ribbon("replace"), { disabled: noDoc, track: act("replace") }),
-    cmd("suggest", "Sugerowanie", "Suggesting", "suggest", ribbon("suggest"), { disabled: noDocx, track: act("suggest") }),
-    cmd("table", "Tabela", "Table", "table", ribbon("table"), { disabled: noEdit, track: act("table") }),
-    cmd("comment", "Komentarz", "Comment", "comment", ribbon("comment"), { disabled: noEdit, track: act("comment") }),
-    cmd("image", "Obraz", "Image", "image", ribbon("image"), { disabled: noEdit, track: act("image") }),
-    cmd("link", "Link", "Link", "link", ribbon("link"), { disabled: noEdit, track: act("link") }),
-    cmd("redo", "Ponów", "Redo", "redo", () => dwbUndo.redo(), { disabled: () => typeof dwbUndo === "undefined" || !dwbUndo.canRedo(), track: "#redoBtn" }),
+    cmd("print", "Drukuj / PDF", "Print / PDF", "print", clickId("printPreviewMenuItem"), { disabled: noDoc, hintId: "print", track: "#printPreviewMenuItem" }),
+    cmd("suggest", "Sugerowanie", "Suggesting", "suggest", ribbon("suggest"), { disabled: noDocx, hintId: "track", track: act("suggest") }),
+    cmd("stats", "Statystyki", "Statistics", "stats", ribbon("panel:panel-stats"), { disabled: noDoc, track: act("panel:panel-stats") }),
+    cmd("export", "Eksportuj", "Export", "exportDoc", ribbon("panel:panel-export"), { disabled: noDoc }),
+    // tekst
     cmd("bullets", "Punkty", "Bullets", "bullets", ribbon("bullets"), { disabled: noEdit, track: act("bullets") }),
-    cmd("numbering", "Numeracja", "Numbering", "numbering", ribbon("numbering"), { disabled: noEdit, track: act("numbering") }),
-    cmd("pageBreak", "Podział strony", "Page break", "pageBreak", ribbon("pageBreak"), { disabled: noEdit, track: act("pageBreak") }),
+    cmd("table", "Tabela", "Table", "table", ribbon("table"), { disabled: noEdit, track: act("table") }),
+    cmd("image", "Obraz", "Image", "image", ribbon("image"), { disabled: noEdit, track: act("image") }),
+    // zaznaczenie
+    cmd("comment", "Komentarz", "Comment", "comment", ribbon("comment"), { disabled: noEdit, hintId: "comment", track: act("comment") }),
+    cmd("link", "Link", "Link", "link", ribbon("link"), { disabled: noEdit, hintId: "link", track: act("link") }),
+    cmd("highlight", "Podświetl", "Highlight", "highlight", ribbon("highlight"), { disabled: noEdit, track: act("highlight") }),
+    cmd("copy", "Kopiuj", "Copy", "copy", ribbon("copy"), { disabled: noDoc, track: act("copy") }),
+    // nagłówek
     cmd("toc", "Spis treści", "Table of contents", "toc", ribbon("toc"), { disabled: noEdit, track: act("toc") }),
+    cmd("pageBreak", "Podział strony", "Page break", "pageBreak", ribbon("pageBreak"), { disabled: noEdit, hintId: "pageBreak", track: act("pageBreak") }),
+    cmd("xref", "Odsyłacz", "Cross-reference", "xref", ribbon("xref"), { disabled: noEdit, track: act("xref") }),
+    // tabela
+    cmd("tblInsert", "Wstaw w tabeli", "Insert in table", "tblInsert", inCell(ribbon("tblp:insert")), { disabled: noEdit, track: act("tblp:insert") }),
+    cmd("tblDelete", "Usuń w tabeli", "Delete in table", "tblDelete", inCell(ribbon("tblp:delete")), { disabled: noEdit, track: act("tblp:delete") }),
+    cmd("tblMerge", "Scal komórki", "Merge cells", "tblMerge", inCell(ribbon("tblp:merge")), { disabled: noEdit, track: act("tblp:merge") }),
+    cmd("tblBorders", "Obramowanie", "Borders", "tblBorders", inCell(ribbon("tblp:borders")), { disabled: noEdit, track: act("tblp:borders") }),
+    // obraz (Podgląd działa też w Czytaniu — viewer nie wymaga Edycji)
+    cmd("imgView", "Podgląd", "Preview", "zoom", () => { const i = targetImg(); if (i && typeof imageViewer !== "undefined") imageViewer.open(i); }, { disabled: noDoc }),
+    cmd("imgReplace", "Zastąp obraz", "Replace image", "imageReplace", imageCard(".ic-replace"), { disabled: noEdit }),
+    cmd("imgAlt", "Opis ALT", "Alt text", "alt", imageCard(".ic-alt"), { disabled: noEdit }),
+    cmd("imgWrap", "Zawijanie", "Text wrapping", "wrap", imageCard(".ic-wrap"), { disabled: noEdit }),
+    // bez dokumentu
+    cmd("open", "Otwórz plik", "Open file", "open", () => openFilePicker(), { hintId: "open" }),
+    cmd("newDoc", "Nowy dokument", "New document", "newDoc", clickId("newDocMenuItem"), { track: "#newDocMenuItem" }),
+    cmd("guide", "Przewodnik", "Guide", "guide", clickId("guideMenuItem")),
+    cmd("shortcuts", "Skróty", "Shortcuts", "keyboard", clickId("shortcutsMenuItem")),
+    // tylko jako „ostatnio użyte” (bez stałego miejsca w żadnym miejscu koła)
+    cmd("undo", "Cofnij", "Undo", "undo", () => dwbUndo.undo(), { disabled: () => typeof dwbUndo === "undefined" || !dwbUndo.canUndo(), hintId: "undo" }),
+    cmd("redo", "Ponów", "Redo", "redo", () => dwbUndo.redo(), { disabled: () => typeof dwbUndo === "undefined" || !dwbUndo.canRedo(), track: "#redoBtn" }),
+    cmd("replace", "Zamień", "Replace", "replace", ribbon("replace"), { disabled: noDoc, track: act("replace") }),
+    cmd("numbering", "Numeracja", "Numbering", "numbering", ribbon("numbering"), { disabled: noEdit, track: act("numbering") }),
     cmd("pageSetup", "Układ strony", "Page setup", "pageSetup", ribbon("pageSetup"), { disabled: noEdit, track: act("pageSetup") }),
     cmd("acceptAll", "Akceptuj zmiany", "Accept changes", "accept", ribbon("acceptAll"), { disabled: noDocx, track: act("acceptAll") }),
     cmd("rejectAll", "Odrzuć zmiany", "Reject changes", "reject", ribbon("rejectAll"), { disabled: noDocx, track: act("rejectAll") }),
     cmd("walk", "Przejrzyj zmiany", "Review changes", "walk", ribbon("walk"), { disabled: noDocx, track: act("walk") }),
-    cmd("stats", "Statystyki", "Statistics", "stats", ribbon("panel:panel-stats"), { disabled: noDoc, track: act("panel:panel-stats") }),
     cmd("compare", "Porównaj", "Compare", "compare", ribbon("panel:panel-compare"), { disabled: noDocx, track: act("panel:panel-compare") }),
     cmd("mailMerge", "Korespondencja", "Mail merge", "mail", ribbon("click:#mmPickBtn"), { disabled: noDocx, track: act("click:#mmPickBtn") }),
-    cmd("export", "Eksportuj", "Export", "exportDoc", ribbon("panel:panel-export"), { disabled: noDoc }),
-    cmd("open", "Otwórz plik", "Open file", "open", () => openFilePicker(), { hintId: "open" }),
-    cmd("newDoc", "Nowy dokument", "New document", "newDoc", clickId("newDocMenuItem"), { track: "#newDocMenuItem" }),
   ];
+  const BY_ID = new Map(ALL.map((c) => [c.id, c]));
 
-  // pozycje dla modułu koła: ikona i podpowiedź skrótu liczone przy każdym otwarciu (język, tryb)
-  const items = () => FIXED.map((c) => ({ ...c, icon: c.iconFn ? c.iconFn() : c.icon, hint: c.hintId ? sc(c.hintId) : undefined }));
+  // ── konteksty: 4 polecenia na miejsce, w kolejności prawy górny skos, prawo, lewo, lewy górny skos ──
+  // Zasada: PRAWO = główne polecenie miejsca; LEWO = tryb dokumentu (Czytanie/Edycja) wszędzie, gdzie ma sens,
+  // żeby ręka zapamiętała jedno miejsce. Kotwice (Szukaj, Zapisz) i polecenia z kotwic nie powtarzają się w listach.
+  const ANCHORS = ["find", "save"];
+  /** @type {Record<string, string[]>} */
+  const CONTEXTS = {
+    none: ["open", "newDoc", "guide", "shortcuts"], // brak dokumentu: nie ma w czym szukać ani czego zapisać
+    pdf: ["nav", "print", "export", "stats"], // PDF jest tylko do oglądania: bez poleceń edycji
+    default: ["nav", "print", "mode", "suggest"], // Edycja, kliknięcie poza tekstem (pole między stronami, margines)
+    text: ["bullets", "table", "mode", "image"], // Edycja, zwykły akapit bez zaznaczenia: wstawianie
+    selection: ["comment", "link", "highlight", "copy"], // Edycja, zaznaczony tekst
+    heading: ["nav", "toc", "pageBreak", "xref"], // Edycja, nagłówek: struktura dokumentu
+    table: ["tblInsert", "tblDelete", "tblMerge", "tblBorders"], // Edycja, komórka tabeli
+    image: ["imgView", "imgReplace", "imgAlt", "imgWrap"], // Edycja, obraz
+    reading: ["nav", "print", "mode", "stats"], // Czytanie
+    readSel: ["copy", "print", "mode", "stats"], // Czytanie, zaznaczony tekst
+    readImage: ["imgView", "print", "mode", "stats"], // Czytanie, obraz
+  };
 
-  return { FIXED, POOL, items, setCenter: (/** @type {{x:number,y:number}} */ p) => { at = p; } };
+  // selektory miejsc w dokumencie (podgląd stron: .docx-preview-host)
+  const SEL = {
+    image: ".docx-preview-host img",
+    cell: ".docx-preview-host td, .docx-preview-host th",
+    block: ".docx-preview-host p, .docx-preview-host td, .docx-preview-host th",
+    para: ".docx-preview-host p, .docx-preview-host h1, .docx-preview-host h2, .docx-preview-host h3, .docx-preview-host h4, .docx-preview-host h5, .docx-preview-host h6",
+  };
+
+  /**
+   * Miejsce kliknięcia → klucz z CONTEXTS. Czysta funkcja: stan dokumentu i zaznaczenia dostaje w `s`
+   * (testy w scripts/quick-wheel-docs-test.js), element tylko pyta o `closest`.
+   * Pierwszeństwo: brak dokumentu, PDF, [Czytanie: obraz, zaznaczenie] albo [Edycja: obraz, zaznaczenie
+   * (obejmujące kilka komórek = tabela), komórka, nagłówek, akapit], reszta = domyślne.
+   * @param {{ closest?: (sel: string) => any } | null | undefined} el
+   * @param {{ hasDoc: boolean, docx: boolean, reading: boolean, selectionIn: (block: any) => boolean, multiCell: (cell: any) => boolean, isHeading: (p: any) => boolean }} s
+   */
+  const contextOf = (el, s) => {
+    if (!s.hasDoc) return "none";
+    if (!s.docx) return "pdf";
+    const img = el?.closest?.(SEL.image);
+    const block = el?.closest?.(SEL.block);
+    const picked = !!block && s.selectionIn(block);
+    if (s.reading) return img ? "readImage" : picked ? "readSel" : "reading";
+    if (img) return "image";
+    const cell = el?.closest?.(SEL.cell);
+    if (picked) return cell && s.multiCell(cell) ? "table" : "selection";
+    if (cell) return "table";
+    const p = el?.closest?.(SEL.para);
+    return p ? (s.isHeading(p) ? "heading" : "text") : "default";
+  };
+
+  // stan dokumentu i zaznaczenia z prawdziwej strony
+  const liveState = () => ({
+    hasDoc: hasDoc(),
+    docx: isDocx(),
+    reading: reading(),
+    selectionIn: (/** @type {Node} */ block) => {
+      const sel = window.getSelection();
+      return !!sel && sel.rangeCount > 0 && !sel.isCollapsed && sel.getRangeAt(0).intersectsNode(block);
+    },
+    // zaznaczenie obejmuje co najmniej dwie komórki tej samej tabeli (scalanie, obramowanie): koło tabeli
+    multiCell: (/** @type {Element} */ cell) => {
+      const sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return false;
+      const r = sel.getRangeAt(0);
+      let n = 0;
+      for (const c of cell.closest("table")?.querySelectorAll("td, th") || []) if (r.intersectsNode(c) && ++n > 1) return true;
+      return false;
+    },
+    isHeading: (/** @type {Element} */ p) => /^H[1-6]$/.test(p.tagName) || (typeof styleHeadingLevel === "function" && styleHeadingLevel(p) > 0),
+  });
+
+  /** @param {{ element?: Element | null, event?: Event } | undefined} ctx */
+  const contextFor = (ctx) => {
+    let el = ctx?.element || null;
+    const ev = /** @type {MouseEvent | undefined} */ (ctx?.event);
+    if (!el && ev && typeof ev.clientX === "number") el = document.elementFromPoint(ev.clientX, ev.clientY);
+    target = el;
+    return contextOf(el, liveState());
+  };
+
+  /** Układ koła: góra, prawy górny skos, prawo, dół, lewo, lewy górny skos (dolne skosy dokłada moduł jako „ostatnie”). */
+  const layout = (/** @type {string} */ key) => {
+    const [ne, e, w, nw] = CONTEXTS[key] || CONTEXTS.default;
+    return [ANCHORS[0], ne, e, ANCHORS[1], w, nw];
+  };
+  // pozycje dla modułu koła: ikona i podpowiedź skrótu liczone przy każdym otwarciu (język, tryb, miejsce)
+  const items = (/** @type {{ element?: Element | null, event?: Event } | undefined} */ ctx) =>
+    layout(contextFor(ctx)).map((id) => {
+      const c = /** @type {WheelCmd} */ (BY_ID.get(id));
+      return { ...c, icon: c.iconFn ? c.iconFn() : c.icon, hint: c.hintId ? sc(c.hintId) : undefined };
+    });
+
+  // Pula „ostatnich”: kolejność = podpowiedź przy pustej historii (Zamień i Sugerowanie — działają także w Czytaniu,
+  // w którym apka startuje); reszta po kolei. Polecenia stojące akurat na kole moduł wyklucza sam.
+  const HINT_FIRST = ["replace", "suggest"];
+  const POOL = [...HINT_FIRST.map((id) => /** @type {WheelCmd} */ (BY_ID.get(id))), ...ALL.filter((c) => !HINT_FIRST.includes(c.id))];
+
+  return { ALL, POOL, CONTEXTS, ANCHORS, SEL, contextOf, layout, items, setCenter: (/** @type {{x:number,y:number}} */ p) => { at = p; } };
 })();
 
 const dwbQuickWheel = (() => {
