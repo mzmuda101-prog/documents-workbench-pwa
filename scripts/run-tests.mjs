@@ -22,6 +22,7 @@
 //          npm test -- --dry         (podgląd: co by poleciało i dlaczego, nic nie uruchamia)
 //          npm test -- --why         (jak zwykle + powód każdego uruchomionego kroku)
 // Użycie:  npm test                  (wszystko, 2 naraz, niski priorytet)
+//          npm test -- forms !engine=webkit   (pasujące, bez tych z „!”)
 //          npm run test:fast         (5 naraz — szybciej, ale komputer mocniej pracuje)
 //          npm test -- freeze hero   (tylko kroki, których komenda zawiera któreś słowo)
 //          JOBS=1 npm test           (po kolei, jak dawniej)
@@ -60,8 +61,12 @@ let steps = chain.split("&&").map((raw) => raw.trim()).filter(Boolean).map((raw)
 const argv = process.argv.slice(2);
 const RUN_ALL = argv.includes("--all") || process.env.TEST_ALL === "1";
 const WHY = argv.includes("--why");
-const filters = argv.filter((a) => !a.startsWith("--")).map((s) => s.toLowerCase());
+const words = argv.filter((a) => !a.startsWith("--")).map((s) => s.toLowerCase());
+// słowo z „!” na początku wyklucza pasujące kroki (np. `!engine=webkit node scripts/forms`)
+const filters = words.filter((w) => !w.startsWith("!"));
+const excluded = words.filter((w) => w.startsWith("!")).map((w) => w.slice(1));
 if (filters.length) steps = steps.filter((s) => filters.some((f) => s.raw.toLowerCase().includes(f)));
+if (excluded.length) steps = steps.filter((s) => !excluded.some((f) => s.raw.toLowerCase().includes(f)));
 if (!steps.length) { console.error("Żaden krok nie pasuje do filtra."); process.exit(2); }
 
 // Pomijanie kroków, których zmiana nie dotyczy (scripts/test-impact.mjs). Filtr w poleceniu
