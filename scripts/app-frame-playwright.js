@@ -244,6 +244,8 @@ async function tablet(browser) {
     // AUDYT-MOBILE #12: panel „Znajdź i zamień” na tablecie (820–900 px) dokuje obok dokumentu, nie zasłaniając trafień
     await page.click('[data-rail="find"]');
     await page.waitForTimeout(450);
+    // animacja przesunięcia dokumentu (280 ms) na wolnym WebKicie/Linuksie bywa dłuższa niż pauza: czekamy na koniec, nie zmieniamy warunku
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running") && document.getElementById("toolsPanel").getBoundingClientRect().right <= document.querySelector(".main").getBoundingClientRect().left + 2, null, { timeout: 5000 }).catch(() => {});
     const findDock = await page.evaluate(() => {
       const side = document.getElementById("toolsPanel").getBoundingClientRect();
       const main = document.querySelector(".main").getBoundingClientRect();

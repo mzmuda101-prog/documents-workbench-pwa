@@ -15,7 +15,9 @@ const { buildDocx } = require("../tools/word-oracle/build-docx");
 const ENGINE = process.env.ENGINE === "webkit" ? "webkit" : "chromium";
 const results = [];
 const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail });
-const idle = (page) => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && !inlineLocksPending, null, { timeout: 20000 }).then(() => page.waitForTimeout(350));
+// Numeracja i licznik „Zapisz” liczą się w requestAnimationFrame: ramka zarejestrowana teraz biegnie PO nich, więc czekamy na stan, nie na zegar.
+const frames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const idle = (page) => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && !inlineLocksPending, null, { timeout: 20000 }).then(() => page.waitForTimeout(350)).then(() => frames(page));
 const labels = (page) => page.evaluate(() => collectPreviewParagraphElements(document.querySelector(".docx-preview-host")).map((p) => `${dwbListNum.labelOf(p) ?? "-"} ${p.textContent.replace(/﻿/g, "")}`));
 
 async function open(page, name, spec) {
