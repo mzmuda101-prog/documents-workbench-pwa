@@ -7,6 +7,15 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.03",
+    pl: [
+      "Nowa opcja w Widok: „Szybki ruch w kole poleceń” (domyślnie wyłączona, na telefonie jej nie ma). Gdy ją włączysz, wciśnij środkowy przycisk myszy (albo przytrzymaj Q) i od razu przesuń kursor w jedną stronę: w górę uruchomi Znajdź, w dół Zapisz, na boki polecenia zależne od miejsca, w które kliknięto. Koło się wtedy nie rysuje, tylko przy kursorze na chwilę pojawia się nazwa uruchomionego polecenia. Gdy się zawahasz, koło pojawia się jak zwykle. Ostatnio używane i niszczące polecenia (np. Usuń w tabeli) zawsze wymagają koła.",
+    ],
+    en: [
+      "New option in View: “Quick flick in the command wheel” (off by default, not shown on a phone). When on, press the middle mouse button (or hold Q) and immediately move the cursor in one direction: up runs Find, down runs Save, sideways the commands that depend on where you clicked. The wheel is not drawn then; the name of the command that ran briefly appears next to the cursor. If you hesitate, the wheel appears as usual. Recently used and destructive commands (e.g. Delete in table) always need the wheel.",
+    ],
+  },
+  {
     v: "v1.02.02",
     pl: [
       "Koło poleceń zależy teraz od tego, w co klikniesz. Szukaj (u góry) i Zapisz (na dole) zawsze stoją na swoim miejscu, a cztery polecenia po bokach zmieniają się: w zwykłym tekście to Punktory, Tabela, Czytanie i Obraz; przy zaznaczonym tekście Komentarz, Link, Wyróżnienie i Kopiuj; w nagłówku Nawigacja, Spis treści, Podział strony i Odsyłacz; w tabeli wstawianie i usuwanie wierszy i kolumn, scalanie i obramowanie; na obrazie podgląd, zamiana, opis ALT i zawijanie tekstu. W Czytaniu i w PDF zostają tylko polecenia, które tam działają. Dwa dolne skosy dalej uczą się Twoich ostatnich poleceń.",

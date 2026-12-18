@@ -93,8 +93,8 @@ const dwbWheelCommands = (() => {
 
   /**
    * id · label (PL/EN) · icon · run · disabled · hint (skrót) · track (selektor kontrolki, której kliknięcie
-   * poza kołem liczy się jako „użyte”).
-   * @typedef {{ id: string, label: () => string, icon: string, iconFn?: () => string, run: () => unknown, disabled?: () => boolean, hintId?: string, track?: string, desc?: () => string }} WheelCmd
+   * poza kołem liczy się jako „użyte”) · danger (niszczące: szybki ruch ich nie uruchamia, otwiera koło).
+   * @typedef {{ id: string, label: () => string, icon: string, iconFn?: () => string, run: () => unknown, disabled?: () => boolean, hintId?: string, track?: string, desc?: () => string, danger?: boolean }} WheelCmd
    * @param {string} id @param {string} pl @param {string} e @param {keyof typeof ICON} icon @param {() => unknown} run @param {Partial<WheelCmd>} [extra]
    * @returns {WheelCmd}
    */
@@ -189,7 +189,7 @@ const dwbWheelCommands = (() => {
     cmd("xref", "Odsyłacz", "Cross-reference", "xref", atTarget(ribbon("xref")), { disabled: noEdit, track: act("xref") }),
     // tabela
     cmd("tblInsert", "Wstaw w tabeli", "Insert in table", "tblInsert", inCell(ribbon("tblp:insert")), { disabled: noEdit, track: act("tblp:insert") }),
-    cmd("tblDelete", "Usuń w tabeli", "Delete in table", "tblDelete", inCell(ribbon("tblp:delete")), { disabled: noEdit, track: act("tblp:delete") }),
+    cmd("tblDelete", "Usuń w tabeli", "Delete in table", "tblDelete", inCell(ribbon("tblp:delete")), { danger: true, disabled: noEdit, track: act("tblp:delete") }),
     cmd("tblMerge", "Scal komórki", "Merge cells", "tblMerge", inCell(ribbon("tblp:merge")), { disabled: noEdit, track: act("tblp:merge") }),
     cmd("tblBorders", "Ramki tabeli", "Table borders", "tblBorders", inCell(ribbon("tblp:borders")), { disabled: noEdit, track: act("tblp:borders") }),
     // obraz (Podgląd działa też w Czytaniu — viewer nie wymaga Edycji)
@@ -208,8 +208,8 @@ const dwbWheelCommands = (() => {
     cmd("replace", "Zamień", "Replace", "replace", ribbon("replace"), { disabled: noDoc, track: act("replace") }),
     cmd("numbering", "Numeracja", "Numbering", "numbering", atTarget(ribbon("numbering")), { disabled: noEdit, track: act("numbering") }),
     cmd("pageSetup", "Marginesy i układ", "Margins and layout", "pageSetup", ribbon("pageSetup"), { disabled: noEdit, track: act("pageSetup") }),
-    cmd("acceptAll", "Akceptuj wszystkie", "Accept all", "accept", ribbon("acceptAll"), { disabled: noDocx, track: act("acceptAll") }),
-    cmd("rejectAll", "Odrzuć wszystkie", "Reject all", "reject", ribbon("rejectAll"), { disabled: noDocx, track: act("rejectAll") }),
+    cmd("acceptAll", "Akceptuj wszystkie", "Accept all", "accept", ribbon("acceptAll"), { danger: true, disabled: noDocx, track: act("acceptAll") }),
+    cmd("rejectAll", "Odrzuć wszystkie", "Reject all", "reject", ribbon("rejectAll"), { danger: true, disabled: noDocx, track: act("rejectAll") }),
     cmd("walk", "Przejrzyj po kolei", "Review one by one", "walk", ribbon("walk"), { disabled: noDocx, track: act("walk") }),
     cmd("compare", "Porównaj wersje", "Compare versions", "compare", ribbon("panel:panel-compare"), { disabled: noDocx, track: act("panel:panel-compare") }),
     cmd("mailMerge", "Seria z CSV/XLSX", "Merge from CSV/XLSX", "mail", ribbon("click:#mmPickBtn"), { disabled: noDocx, track: act("click:#mmPickBtn") }),
@@ -336,6 +336,7 @@ const dwbWheelCommands = (() => {
   /** @param {{ target?: Element | null, x?: number, y?: number } | undefined} ctx  kontekst otwarcia z modułu koła: target = element pod kursorem, x/y = punkt otwarcia */
   const contextFor = (ctx) => {
     target = ctx?.target || null;
+    if (typeof ctx?.x === "number") at = { x: ctx.x, y: ctx.y ?? at.y }; // szybki ruch (tryb ekspercki) nie woła onOpen: kotwicę okienek ustawiamy tu
     caretAt = typeof ctx?.x === "number" ? rangeFromPoint(ctx.x, ctx.y) : null;
     return contextOf(target, liveState());
   };
@@ -373,7 +374,26 @@ const dwbQuickWheel = (() => {
   const isPhone = () => coarseMq.matches && shortSide() < 700;
   const isTablet = () => shortSide() >= 700;
 
+  // Tryb ekspercki (Widok → pole „Szybki ruch w kole poleceń”, domyślnie wyłączony): szybki ruch uruchamia polecenie bez
+  // rysowania koła. Na telefonie koła nie ma, więc pole też jest ukryte.
+  const EXPERT_KEY = "dwb-quick-wheel-expert-v1";
+  const expertBox = /** @type {HTMLInputElement | null} */ (document.getElementById("qwExpert"));
+  let expert = false;
+  try { expert = localStorage.getItem(EXPERT_KEY) === "1"; } catch (_) { /* tryb prywatny */ }
+  if (expertBox) {
+    expertBox.checked = expert;
+    expertBox.addEventListener("change", () => {
+      expert = expertBox.checked;
+      try { localStorage.setItem(EXPERT_KEY, expert ? "1" : "0"); } catch (_) { /* pełny zapis */ }
+    });
+    const field = expertBox.closest("label");
+    const sync = () => { if (field) field.hidden = isPhone(); };
+    sync();
+    addEventListener("resize", sync);
+  }
+
   const wheel = SwbQuickWheel.createQuickWheel({
+    expert: () => expert && !isPhone(),
     anchors,
     items,
     pool: () => POOL.map((c) => forWheel(c.id)),
