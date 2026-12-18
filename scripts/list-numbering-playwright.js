@@ -73,10 +73,13 @@ async function run() {
   l = await labels(page);
   check("Shift+Tab: punkt poziom wyżej, dalsze numery przeliczone (B., C.)", l.slice(0, 5).join("|") === "A. Alfa|A.i pierwszy|A.ii drugi|B. trzeci|C. Beta", JSON.stringify(l));
   // Backspace na początku „trzeci” → numer znika, Beta wraca do B.
+  // Shift+Tab odrysowuje listę i ustawia kursor chwilę później: Backspace bez kursora w „trzeci” szedł donikąd
+  const caret = () => page.evaluate(() => { const p = docCaretParagraph(getSelection()?.anchorNode); return { in: p ? p.textContent.replace(/﻿/g, "") : null, off: getSelection()?.anchorOffset, focus: document.activeElement?.className?.slice?.(0, 40) }; });
+  const caretBefore = await caret();
   await page.keyboard.press("Backspace");
   await idle(page);
   l = await labels(page);
-  check("Backspace zdejmuje numer: dalsze punkty wracają (Beta = B.)", l[3] === "- trzeci" && l[4] === "B. Beta", JSON.stringify(l));
+  check("Backspace zdejmuje numer: dalsze punkty wracają (Beta = B.)", l[3] === "- trzeci" && l[4] === "B. Beta", JSON.stringify({ l, caretBefore, caretAfter: await caret() }));
 
   // ── 2) litery po „z”, słownie, porządkowo ──────────────────────────────────
   await open(page, "letters.docx", {
