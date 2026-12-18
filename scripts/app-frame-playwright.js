@@ -208,11 +208,11 @@ async function desktop(browser) {
     await until(page, () => document.documentElement.classList.contains("sidebar-open"));
     const overlayLeft = await mainLeft();
     await page.click("#railPinBtn");
-    await page.waitForTimeout(450);
+    await until(page, (min) => document.querySelector(".main").getBoundingClientRect().left > min && !document.querySelector(".main").getAnimations().length, overlayLeft + 200); // czekamy do końca przesunięcia (280 ms; na wolnym WebKicie/Linuksie dłuższe niż stała pauza), nie do progu: pomiar w trakcie ruchu dałby przypadkową liczbę
     const pin = await page.evaluate(() => ({ docked: document.documentElement.classList.contains("sidebar-docked"), saved: localStorage.getItem("dwb-rail-pin-v1") }));
     const pinnedLeft = await mainLeft();
     await page.click("#sidebarCloseBtn");
-    await page.waitForTimeout(450);
+    await until(page, (max) => document.querySelector(".main").getBoundingClientRect().left < max && !document.querySelector(".main").getAnimations().length, pinnedLeft - 200);
     const closedLeft = await mainLeft();
     check("szyna: panel na marginesie (dokument stoi), pinezka przypina obok (dokument się przesuwa), « chowa",
       pin.docked && pin.saved === "1" && pinnedLeft > overlayLeft + 200 && closedLeft < pinnedLeft - 200 && !(await page.evaluate(() => isSidebarOpen())),

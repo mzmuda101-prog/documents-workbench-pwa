@@ -100,6 +100,8 @@ async function run() {
   await page.waitForSelector('[data-rule="tableHeader"] [data-fix="header"]', { timeout: 15000 });
   await page.evaluate(() => document.querySelector('[data-rule="tableHeader"] [data-fix="header"]').click());
   await idle(page);
+  // ponowny skan startuje dopiero po poprawce, więc sam brak „…” w statusie nie znaczy, że lista jest nowa: czekamy na skutek (asercja niżej rozstrzyga)
+  await page.waitForFunction(() => !document.querySelector('[data-rule="tableHeader"] .grammar-hit-item'), null, { timeout: 15000 }).catch(() => {});
   await page.waitForFunction(() => !/…$/.test(document.getElementById("a11yStatus").textContent), null, { timeout: 15000 });
   found = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#a11yResults .a11y-group")].map((d) => [d.dataset.rule, d.querySelectorAll(".grammar-hit-item").length])));
   check("„Ustaw nagłówek”: tabela znika z listy", !found.tableHeader, JSON.stringify(found));
@@ -107,6 +109,7 @@ async function run() {
   await page.waitForSelector('[data-rule="emptyParas"] [data-fix="empty"]', { timeout: 15000 }); // lista odświeża się po poprzedniej poprawce
   await page.evaluate(() => document.querySelector('[data-rule="emptyParas"] [data-fix="empty"]').click());
   await idle(page);
+  await page.waitForFunction(() => !document.querySelector('[data-rule="emptyParas"] .grammar-hit-item'), null, { timeout: 15000 }).catch(() => {});
   await page.waitForFunction(() => !/…$/.test(document.getElementById("a11yStatus").textContent), null, { timeout: 15000 });
   const after = await page.evaluate(() => collectPreviewParagraphElements(document.querySelector(".docx-preview-host")).length);
   found = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("#a11yResults .a11y-group")].map((d) => [d.dataset.rule, d.querySelectorAll(".grammar-hit-item").length])));

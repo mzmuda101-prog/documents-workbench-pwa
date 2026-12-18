@@ -49,6 +49,17 @@ const fileState = (page, fromSave = false) => page.evaluate(async (fromSave) => 
 }, fromSave);
 
 // Klik w pole w podglądzie (środek pierwszego prostokąta jego tekstu).
+// Zmiana pola trafia do pliku chwilę po idle (formScan.bytes bywa stary z przed edycji): czekamy na stan, który sprawdza asercja; po czasie ona i tak zgłosi błąd.
+async function settled(page, pred) {
+  let s;
+  for (let i = 0; i < 40; i++) {
+    s = await fileState(page);
+    try { if (pred(s)) break; } catch (_) {}
+    await page.waitForTimeout(250);
+  }
+  return s;
+}
+
 async function clickField(page, key) {
   const box = await page.evaluate((k) => {
     const r = formUi.ranges.get(k);
@@ -177,13 +188,14 @@ async function run() {
   await page.fill(".ff-pop .ff-pop-input", "Jan Kowalski");
   await page.keyboard.press("Enter");
   await idle(page);
-  s = await fileState(page);
+  s = await settled(page, (x) => x.sdt["11"].text === "Jan Kowalski");
   check("tekst: wpis zastępuje podpowiadacz (bez showingPlcHdr i szarego stylu)", s.sdt["11"].text === "Jan Kowalski" && !s.sdt["11"].ph && !s.sdt["11"].phStyle, JSON.stringify(s.sdt["11"]));
   check("akapit „Imię i nazwisko: Jan Kowalski”", s.paras[2] === "Imię i nazwisko: Jan Kowalski", s.paras[2]);
 
   // ── klawiatura: Tab do pola, Enter otwiera ─────────────────────────────────
   await page.focus('.ff-field[data-ff="s7"]');
   await page.keyboard.press("Enter");
+  await page.waitForSelector(".ff-pop .ff-pop-opt", { timeout: 5000 }).catch(() => {}); // lista otwiera się po zdarzeniu, nie natychmiast
   const kbPop = await page.$$eval(".ff-pop .ff-pop-opt", (els) => els.map((e) => e.textContent).join("|"));
   check("Enter na polu z klawiatury otwiera listę", kbPop === "Normalny|Pilny", kbPop);
   await page.keyboard.press("Escape");
