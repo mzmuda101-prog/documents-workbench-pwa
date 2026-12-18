@@ -175,6 +175,47 @@ async function run() {
     check("ruch poniżej progu (20 px): koło zostaje otwarte, nic nie uruchomione", (await state(page)) === "open" && (await log(page)).picks.length === 0, { st: await state(page), l: await log(page) });
     await closeAll(page);
 
+    // krótki ruch (6-36 px) tuż przy lewej krawędzi okna (środek koła jest wtedy przesunięty): koło otwarte, nic nie uruchomione
+    for (const [dx, dy] of [[-20, 0], [-20, -20], [25, 0], [0, 25]]) {
+      await reset(page);
+      await flick(page, 12, 420, dx, dy);
+      await sleep(200);
+      l = await log(page);
+      check(`krótki ruch (${dx}, ${dy}) przy lewej krawędzi okna: koło otwarte, nic nie uruchomione`, l.picks.length === 0 && (await state(page)) === "open", { l, st: await state(page) });
+      await closeAll(page);
+    }
+
+    // niewidoczne koło: strzałki i Enter niczego nie wybierają; drugi (lewy) klik przerywa gest
+    await reset(page);
+    await page.mouse.move(700, 450);
+    await mid(page, "down");
+    await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight"); await page.keyboard.press("Enter");
+    await sleep(100);
+    l = await log(page);
+    check("niewidoczne koło: strzałki i Enter niczego nie wybierają i nie pokazują koła", l.picks.length === 0 && l.opens === 0, l);
+    await mid(page, "up"); await sleep(300); await closeAll(page);
+    await reset(page);
+    await page.mouse.move(700, 450);
+    await mid(page, "down");
+    await page.mouse.click(700, 450);
+    await page.mouse.move(700, 340, { steps: 3 });
+    await mid(page, "up"); await sleep(300);
+    l = await log(page);
+    check("lewy klik w trakcie niewidocznego gestu przerywa go (potem ruch i puszczenie nic nie uruchamiają)", l.picks.length === 0 && !(await railOn(page, "find")), l);
+    await closeAll(page);
+
+    // zawahanie liczy się od OSTATNIEGO ruchu: wolny, ciągły ruch po szybkim wypadzie nie pokazuje koła
+    await reset(page);
+    await page.mouse.move(700, 500);
+    await mid(page, "down");
+    await page.mouse.move(700, 400, { steps: 3 });
+    for (let i = 1; i <= 8; i++) { await page.mouse.move(700, 400 - i * 8, { steps: 1 }); await sleep(100); }
+    const slow = await state(page);
+    await mid(page, "up"); await sleep(400);
+    l = await log(page);
+    check("ciągły wolny ruch po szybkim wypadzie (ponad 800 ms): koło się nie pokazuje, puszczenie uruchamia polecenie", slow !== "open" && l.opens === 0 && l.picks[0]?.id === "find" && l.picks[0].expert, { slow, l });
+    await closeRail(page); await closeAll(page);
+
     // wypad i powrót do środka: koło + anulowanie po puszczeniu
     await reset(page);
     await page.mouse.move(700, 450);
