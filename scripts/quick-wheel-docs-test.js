@@ -1,5 +1,6 @@
 // quick-wheel-docs-test.js — koło poleceń w Documents (app/quick-wheel-docs.js) w Node, bez przeglądarki:
-// rozpoznawanie miejsca kliknięcia i listy 4 poleceń na miejsce (kotwice, brak dubli, polecenia dostępne w swoim miejscu).
+// rozpoznawanie miejsca kliknięcia, 11 miejsc edytora z domyślnymi 4 poleceniami (kotwice, brak dubli, polecenia dostępne w swoim miejscu),
+// polecenia wspólne i ograniczone do miejsc, flagi danger i reguła „niszczące nie trafiają do ostatnich”.
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
@@ -11,7 +12,7 @@ const src = fs.readFileSync(path.join(__dirname, "..", "app", "quick-wheel-docs.
 const sel = { rangeCount: 0, isCollapsed: true, getRangeAt: () => ({ intersectsNode: () => false }) };
 const ctx = {
   innerWidth: 1280, innerHeight: 800,
-  document: { elementFromPoint: () => null, getElementById: () => null, addEventListener() {}, createElement: () => ({ style: {}, setAttribute() {} }), body: { append() {} } },
+  document: { elementFromPoint: () => null, getElementById: () => null, querySelectorAll: () => [], addEventListener() {}, createElement: () => ({ style: {}, setAttribute() {} }), body: { append() {} } },
   getSelection: () => sel,
   originalFileBytes: new Uint8Array(1), currentFileType: "docx", readOnlyMode: false, currentLang: "pl",
   dwbUndo: { canUndo: () => true, canRedo: () => true },
@@ -19,6 +20,10 @@ const ctx = {
 ctx.window = ctx;
 vm.runInNewContext(`${src}\n;this.W = dwbWheelCommands;`, ctx);
 const W = ctx.W;
+// skróty testowe: 4 polecenia miejsca w kolejności NE, E, W, NW (jak w kole) i kotwice
+W.layout = (k) => W.CONTEXTS[k] || W.CONTEXTS.default;
+W.items = (c) => W.layout(W.contextFor(c || {})).map(W.forWheel);
+W.anchors = () => W.ANCHORS.map(W.forWheel);
 
 // ── element udający DOM: odpowiada tylko na closest(selektor) ──
 const el = (...kinds) => ({ closest: (s) => (kinds.find((k) => W.SEL[k] === s) ? { tagName: "P", kind: s } : null) });
@@ -91,11 +96,51 @@ assert.ok(!["tblDelete"].some((id) => [W.CONTEXTS.table[1], W.CONTEXTS.table[2]]
 // prawdziwe nagłówki <h1>–<h6> są miejscem tekstu, nie „poza tekstem”
 assert.ok(/h1/.test(W.SEL.block) && /h6/.test(W.SEL.block) && /h1/.test(W.SEL.para));
 
-// ── pula „ostatnich”: wszystko, bez dubli; podpowiedź przy pustej historii: Zamień, Sugerowanie ──
-const pool = W.POOL.map((c) => c.id);
-assert.strictEqual(new Set(pool).size, pool.length);
-same([...pool].sort(), [...ids].sort(), "pula = wszystkie polecenia");
-same(pool.slice(0, 2), ["replace", "suggest"]);
+// ── polecenia dla koła: wszystkie ręczne w każdym miejscu, te same id; places tylko tam, gdzie polecenie ma sens ──
+const cmdIds = W.commandsFor().map((c) => c.id);
+assert.strictEqual(new Set(cmdIds).size, cmdIds.length);
+same([...cmdIds].sort(), [...ids].sort(), "commands() = wszystkie polecenia ręczne");
+same(cmdIds.slice(0, 2), ["replace", "suggest"], "pula „ostatnich” przy pustej historii zaczyna się od Zamień i Sugerowania");
+const restricted = Object.fromEntries(W.commandsFor().filter((c) => c.places).map((c) => [c.id, c.places]));
+same(restricted, { tblInsert: ["table"], tblDelete: ["table"], tblMerge: ["table"], tblBorders: ["table"], imgView: ["image", "readImage"], imgReplace: ["image"], imgAlt: ["image"], imgWrap: ["image"] }, "ograniczone do miejsc: tylko tabela i obraz");
+// kotwice i wszystko, co ma stać w kotwicy, nie ma places (działa wszędzie); domyślne boki każdego miejsca mieszczą się w jego places
+for (const a of W.ANCHORS) assert.ok(!restricted[a], `kotwica ${a} działa wszędzie`);
+for (const p of W.PLACES) for (const id of p.items) assert.ok(!restricted[id] || restricted[id].includes(p.id), `${p.id}: ${id} stoi w miejscu, w którym ma sens`);
+// 11 miejsc edytora: id = klucze CONTEXTS, ostatnie (zapasowe) = poza tekstem, etykiety PL/EN niepuste
+same(W.PLACES.map((p) => p.id), ["text", "selection", "heading", "table", "image", "reading", "readSel", "readImage", "pdf", "none", "default"], "kolejność miejsc w edytorze; zapasowe ostatnie");
+same(W.PLACES.map((p) => p.id).sort(), Object.keys(W.CONTEXTS).sort(), "miejsca = konteksty");
+for (const lang of ["pl", "en"]) { ctx.currentLang = lang; for (const p of W.PLACES) assert.ok(p.label().length > 2, `${lang} ${p.id}: nazwa miejsca`); }
+ctx.currentLang = "pl";
+// flagi danger: niszczące (kasują albo nadpisują treść) w kodzie; kliknięcie na wstążce nie dodaje ich do „ostatnich”
+same(W.ALL.filter((c) => c.danger).map((c) => c.id).sort(), ["acceptAll", "rejectAll", "removeComments", "tblDelete"], "danger w poleceniach opisanych ręcznie");
+for (const a of ["paste", "cut", "acceptAll", "rejectAll", "removeComments", "tblp:delete"]) assert.ok(W.isDangerAct(a, ""), `${a}: danger`);
+for (const l of ["Usuń w tabeli", "Wyczyść formatowanie", "Odrzuć wszystkie", "Delete row", "Clear formatting", "Remove comments"]) assert.ok(W.isDangerAct("x", l), `„${l}” z nazwy`);
+for (const [a, l] of [["bullets", "Punktory"], ["table", "Tabela"], ["tblp:merge", "Scal i podziel"], ["pageBreak", "Podział strony"], ["highlight", "Wyróżnienie tekstu"]]) assert.ok(!W.isDangerAct(a, l), `${a}: bez danger`);
+// każdy przycisk opisany w ALL (pole act) jest pomijany przez discoverRibbon: bez dubli z wykrywaniem
+for (const c of W.ALL.filter((x) => x.act)) assert.ok(W.rbActs.has(c.act), `${c.id}: act ${c.act}`);
+same([...W.rbActs].filter((a) => ["edit", "read", "file"].includes(a)), [], "tryby i Plik nie są poleceniami wykrywanymi");
+
+// ── discoverRibbon na udawanej wstążce: etykieta, ikona, skrót z podpowiedzi, danger, wyłączenie, bez klonów i opisanych ręcznie ──
+{
+  const btn = (act, label, extra = {}) => ({ dataset: { rbAct: act, hintPl: extra.hint || "", hintEn: "" }, getAttribute: (n) => (n === "aria-label" ? label : null), querySelector: (s) => (s === "svg" ? { getAttribute: () => "0 0 24 24", innerHTML: "<path/>" } : null), matches: () => !!extra.skip, isConnected: true, disabled: !!extra.disabled, textContent: label });
+  const rows = [btn("paste", "Wklej", { hint: "Wklej (Ctrl/⌘+V)" }), btn("outdent", "Zmniejsz wcięcie"), btn("bullets", "Punktory"), btn("edit", "Edytuj"), btn("file", "Plik"), btn("outdent", "Zmniejsz wcięcie"), btn("panel:panel-x", "Panel X"), btn("tbl:rowAbove", "Wiersz powyżej"), btn("zz", "Więcej ustawień", { skip: true }), btn("rmx", "Usuń coś")];
+  ctx.document.querySelectorAll = () => rows;
+  const found = W.discoverRibbon();
+  same(found.map((c) => c.id), ["rb-act-paste", "rb-act-outdent", "rb-act-panel:panel-x", "rb-act-tbl:rowAbove", "rb-act-rmx"], "wykryte: bez opisanych ręcznie (bullets), trybów, Pliku, duplikatów i „Więcej ustawień”");
+  const paste = found[0];
+  assert.strictEqual(paste.label, "Wklej"); assert.strictEqual(paste.hint, "Ctrl/⌘+V"); assert.strictEqual(paste.desc, "", "opis równy podpisowi jest pomijany"); assert.strictEqual(paste.danger, true);
+  assert.strictEqual(found[1].danger, undefined, "zwykłe polecenie bez danger"); assert.strictEqual(found[4].danger, true, "„Usuń…” w podpisie");
+  assert.ok(found.every((c) => c.icon && typeof c.run === "function" && typeof c.disabled === "function"));
+  // wyłączone w Czytaniu: edycja tak, panel nie; PDF i brak dokumentu
+  ctx.readOnlyMode = true; assert.strictEqual(found[1].disabled(), true, "w Czytaniu edycja wyszarzona"); assert.strictEqual(found[2].disabled(), false, "panel działa w Czytaniu");
+  ctx.readOnlyMode = false; assert.strictEqual(found[1].disabled(), false);
+  ctx.originalFileBytes = null; assert.strictEqual(found[2].disabled(), true, "bez dokumentu wszystko wyszarzone"); ctx.originalFileBytes = new Uint8Array(1);
+  rows[1].disabled = true; assert.strictEqual(found[1].disabled(), true, "wyłączony przycisk wstążki = wyszarzone"); rows[1].disabled = false;
+  ctx.document.querySelectorAll = () => { throw new Error("brak wstążki"); };
+  assert.throws(() => W.discoverRibbon(), /brak wstążki/); // moduł koła łapie wyjątek z discover (patrz README); tu tylko potwierdzamy, że nic go nie połyka po cichu
+  ctx.document.querySelectorAll = () => [];
+  same(W.discoverRibbon(), [], "pusta wstążka = brak poleceń");
+}
 
 // ── items(ctx): kolejność, miejsce z elementu, dostępność w swoim miejscu ──
 const itemIds = (e) => W.items(e ? { target: e } : undefined).map((i) => i.id);

@@ -376,12 +376,33 @@ async function run() {
   const hoverDir = async (dx, dy) => { const c = await centerOf(); await page.mouse.move(c.cx + dx * 100, c.cy + dy * 100, { steps: 3 }); };
   const popState = () => page.evaluate(() => {
     const act = document.querySelector(".qw-item[data-active]");
+    const other = [...document.querySelectorAll(".qw-item:not([data-active])")][0];
     const tr = (e) => { const v = getComputedStyle(e.querySelector(".qw-in")).translate; const m = v.match(/-?[\d.]+/g); return v === "none" ? [0, 0] : [parseFloat(m[0]), parseFloat(m[1] ?? "0")]; };
-    return { id: act?.dataset.id || "", move: act ? tr(act) : null, ico: act ? getComputedStyle(act.querySelector(".qw-ico")).scale : "" };
+    const disc = document.querySelector(".qw-disc").getBoundingClientRect();
+    const on = [...document.querySelectorAll(".qw-hlwrap")].map((w) => ({ rot: w.style.transform, shift: w.firstElementChild.style.transform, op: w.firstElementChild.style.opacity, box: w.querySelector(".qw-hl").getBoundingClientRect() })).find((w) => w.op === "1");
+    return {
+      id: act?.dataset.id || "", move: act ? tr(act) : null, otherMove: other ? tr(other) : null, ico: act ? getComputedStyle(act.querySelector(".qw-ico")).scale : "",
+      R: disc.width / 2, rot: on?.rot || "", shift: on?.shift || "", out: on ? on.box.right - disc.right : 0,
+      arc: getComputedStyle(document.querySelector(".qw-arc")).opacity, arcRot: document.querySelector(".qw-arc").style.transform,
+    };
   });
   await hoverDir(1, 0); await sleep(400);
   let pp = await popState();
-  check("wysuwanie: wycinek pod kursorem (E) wysunięty ok. 4 px w prawo, ikona urosła", pp.id !== "" && Math.abs(pp.move[0] - 4) < 0.4 && Math.abs(pp.move[1]) < 0.4 && parseFloat(pp.ico) > 1.1, pp);
+  const POPPX = Math.min(24, Math.max(10, Math.round(pp.R * 0.09))); // 9% promienia z granicami 10..24 px (R 150 → 14 px)
+  const popVar = await page.evaluate(() => document.querySelector(".qw-disc").style.getPropertyValue("--qw-pop"));
+  check("wysuwanie: zmienna --qw-pop ustawiona raz przy otwarciu z promienia (9%, granice 10..24 px)", popVar === `${POPPX}px` && POPPX === 14, { popVar, POPPX });
+  check("wysuwanie: wycinek pod kursorem (E) wysunięty o 9% promienia (14 px) w prawo, ikona lekko urosła", pp.id !== "" && Math.abs(pp.move[0] - POPPX) < 0.6 && Math.abs(pp.move[1]) < 0.4 && parseFloat(pp.ico) > 1.05, pp);
+  check("wysuwanie: pozostałe wycinki stoją w miejscu", pp.otherMove[0] === 0 && pp.otherMove[1] === 0, pp);
+  check("wysuwanie: cały KSZTAŁT wycinka wysunięty poza obrys koła o ok. 11 px (14 px − 3% promienia na brzegu)", /rotate\(90deg\)/.test(pp.rot) && /translateY\(-14px\)/.test(pp.shift) && pp.out > 8 && pp.out < 15, { rot: pp.rot, shift: pp.shift, out: pp.out });
+  check("łuk przy środku: widoczny i skierowany w stronę kursora (E = ok. 90°)", pp.arc === "1" && Math.abs(parseFloat((pp.arcRot.match(/-?[\d.]+/) || [0])[0]) - 90) < 12, pp.arcRot);
+  await hoverDir(1, -1); await sleep(300);
+  pp = await popState();
+  check("wysuwanie: na skosie (NE) ruch idzie po skosie, ok. 14 px od środka", Math.abs(Math.hypot(...pp.move) - POPPX) < 0.8 && pp.move[0] > 7 && pp.move[1] < -7, pp);
+  await hoverDir(0.05, 0.05); await sleep(250);
+  pp = await popState();
+  check("w martwej strefie (środek) nie ma wskaźnika ani łuku", pp.id === "" && pp.arc === "0", pp);
+  const cssProps = await page.evaluate(() => { const bad = []; const okP = new Set(["transform", "opacity", "translate", "scale", "color"]); document.querySelectorAll(".qw, .qw *").forEach((e) => { const cs = getComputedStyle(e); const dur = cs.transitionDuration.split(",").map((x) => x.trim()); cs.transitionProperty.split(",").map((x) => x.trim()).forEach((p, i) => { if ((dur[i] ?? dur[0]) !== "0s" && !okP.has(p)) bad.push((e.className?.baseVal ?? e.className) + ":" + p); }); }); return bad; });
+  check("ruch: koło animuje tylko transform / opacity / translate / scale", cssProps.length === 0, cssProps);
   const tip = () => page.evaluate(() => ({ on: document.querySelector(".qw-center").hasAttribute("data-tip"), label: document.querySelector(".qw-center-txt").textContent, desc: document.querySelector(".qw-tip-desc").textContent, kbd: document.querySelector(".qw-tip-kbd").textContent }));
   await hoverDir(0, -1); await sleep(150);
   let tp = await tip();

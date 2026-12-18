@@ -39,6 +39,20 @@ Zachowanie wzorowane na Wordzie sprawdzaj w prawdziwym Wordzie, bo zgadywanie da
 - Jedna funkcja ma jedno miejsce (karta, menu, panel); powtórka tylko z dobrym powodem, np. menu kontekstowe.
 - Bez emoji w UI, kodzie i commitach.
 
+## Koło poleceń
+
+Koło (środkowy przycisk, Q, dwa palce na tablecie) i jego edytor (zębatka pod kołem) to wspólny moduł `app/quick-wheel.js`
+(+ `styles/quick-wheel.css`), który ma być IDENTYCZNY w documents-workbench-pwa i sheet-workbench-pwa: zmianę robi się w jednym
+repo i przenosi 1:1, a dane aplikacji podaje tylko cienki plik (`app/quick-wheel-docs.js`). API opisuje README na górze modułu.
+
+Rejestr koła to `quick-wheel-docs.js`. Polecenia wstążki wykrywa `discoverRibbon()` z przycisków `#ribbon [data-rb-act]`, więc po
+dodaniu przycisku do wstążki zwykle nie trzeba nic robić: sam pojawia się w edytorze (nie w „ostatnich”: te odpalają się bez potwierdzenia). Wykryte polecenie jest
+domyślnie „auto”: da się je wybrać w kole, ale szybki ruch (tryb ekspercki) go nie uruchamia. Wpis w rejestrze (`ALL`, pole `act` =
+akcja przycisku) dodajesz tylko po to, by nadać opis, skrót, miejsca (`places`) albo uznać polecenie za bezpieczne (bez `auto`), oraz
+dla poleceń spoza wstążki. Polecenie, które nadpisuje albo usuwa treść, dostaje `danger: true` (w kodzie albo na liście `DANGER_ACTS`
+/ słowach „usuń, wyczyść, odrzuć…”): szybki ruch go nie uruchamia, a kliknięcie go na wstążce nie dodaje go do „ostatnich”;
+w edytorze ma znacznik „Usuwa dane” (opisane w `ALL`) albo „Zmienia dane” (wykryte).
+
 ## Sprawdzanie kodu
 
 - `npm run check` (TypeScript) sprawdza pliki z `// @ts-check` na górze; nowe pliki zaczynaj od tej linii, żeby błędy typów wychodziły przed wdrożeniem.
