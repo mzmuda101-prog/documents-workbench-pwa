@@ -234,6 +234,9 @@ async function run() {
   check("kombi z panelu: własny tekst „Gdańsk”", s.sdt["13"].text === "Gdańsk" && !s.sdt["13"].ph && s.sdt["13"].last === "Gdańsk", JSON.stringify(s.sdt["13"]));
 
   await page.fill("#ff-s9", "Beta SA");
+  // przebudowa listy (nowa wersja pliku po poprzedniej zmianie) nie kasuje tego, co właśnie wpisano
+  const typedKept = await page.evaluate(() => { renderFormsPanel(); const i = document.getElementById("ff-s9"); return { v: i.value, focus: document.activeElement === i }; });
+  check("panel: przebudowa listy w trakcie wpisywania zostawia wpisany tekst i fokus", typedKept.v === "Beta SA" && typedKept.focus, JSON.stringify(typedKept));
   await page.press("#ff-s9", "Enter");
   await idle(page);
   s = await settled(page, (x) => x.sdt["19"].text === "Beta SA" && x.sdt["20"].text === "Beta SA");
