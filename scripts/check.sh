@@ -66,6 +66,12 @@ for _ in $(seq 1 50); do curl -s -o /dev/null "$APP_URL" && break; sleep 0.1; do
 
 step "testy przeglądarkowe (Chromium + WebKit)" env JOBS="${JOBS:-4}" node scripts/run-tests.mjs "${TESTS[@]/#/node scripts/}" "${SKIP[@]}"
 
+# Każdy plik z scripts/ci/ to krok bramki (opis w scripts/ci/README.md). Nowy test dodaje się, wrzucając
+# plik do scripts/ci/, bez zmian tutaj.
+for f in scripts/ci/*.js scripts/ci/*.mjs; do
+  [ -e "$f" ] && step "ci: $(basename "$f")" node "$f"
+done
+
 echo
 if [ ${#FAILED[@]} -eq 0 ]; then
   echo "check.sh: wszystko przeszło (${SECONDS} s)"

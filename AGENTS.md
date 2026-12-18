@@ -8,6 +8,7 @@ Czysty JavaScript, HTML i CSS, bez frameworka; esbuild tylko skleja pliki w `dis
 - Zmiany idą przez PR, bo `main` jest produkcją na Vercel: push na `main` od razu wdraża apkę, a w repo nie ma innej siatki bezpieczeństwa niż CI. Agent nie scala i nie pushuje na `main`; scala Szeregowy, gdy `check` jest zielony.
 - Gotowe znaczy: `scripts/check.sh` przechodzi, a `verify` (skill) pokazuje dowód z działającej apki. Samo „testy przeszły” nie wystarcza, bo nie mówi, że nowa rzecz działa.
 - Pliki `.claude/hooks/`, `.claude/settings.json`, `scripts/check.sh` i `.github/workflows/` są zablokowane dla agenta, żeby nie dało się osłabić sprawdzeń. Gdy trzeba je zmienić, zgłoś to Mateuszowi.
+- Nowy test do bramki dodaje się jako plik w `scripts/ci/` (opis w `scripts/ci/README.md`); `scripts/check.sh` sam go uruchomi.
 - Wydanie (wersja, wpis „Co nowego”, commit, PR) opisuje skill `release`.
 - W tym folderze może równolegle pracować inna sesja lub agent, więc zacznij od `git status` i `git log -3` i nie nadpisuj cudzych niezacommitowanych zmian.
 

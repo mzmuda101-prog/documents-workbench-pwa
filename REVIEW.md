@@ -39,6 +39,7 @@ lepiej trzy pewne niż dziesięć domysłów. Nie zgłaszaj tego, czego nie umie
 - Styl, nazwy, formatowanie, kolejność importów: drobiazgi, razem najwyżej 5 uwag.
 - Ruszanie `.claude/hooks/`, `.claude/settings.json`, `scripts/check.sh`, `.github/workflows/`
   w PR, który nie jest o sprawdzaniach, to powód do zgłoszenia: ktoś mógł osłabić bramkę.
+- Usunięcie pliku ze `scripts/ci/` albo wyłączenie w nim testu osłabia bramkę: zgłoś to jako poważne, chyba że PR wprost mówi, że Mateusz się zgodził.
 
 ## Przy okazji
 
