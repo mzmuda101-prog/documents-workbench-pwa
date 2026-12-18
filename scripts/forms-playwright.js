@@ -224,19 +224,19 @@ async function run() {
   await page.fill("#ff-s4", "2026-10-01");
   await page.dispatchEvent("#ff-s4", "change");
   await idle(page);
-  s = await fileState(page);
+  s = await settled(page, (x) => x.sdt["14"].text === "1 października 2026");
   check("data z panelu: „1 października 2026”, fullDate", s.sdt["14"].text === "1 października 2026" && /^2026-10-01T/.test(s.sdt["14"].fullDate), JSON.stringify(s.sdt["14"]));
 
   await page.fill("#ff-s3", "Gdańsk");
   await page.press("#ff-s3", "Enter");
   await idle(page);
-  s = await fileState(page);
+  s = await settled(page, (x) => x.sdt["13"].text === "Gdańsk");
   check("kombi z panelu: własny tekst „Gdańsk”", s.sdt["13"].text === "Gdańsk" && !s.sdt["13"].ph && s.sdt["13"].last === "Gdańsk", JSON.stringify(s.sdt["13"]));
 
   await page.fill("#ff-s9", "Beta SA");
   await page.press("#ff-s9", "Enter");
   await idle(page);
-  s = await fileState(page);
+  s = await settled(page, (x) => x.sdt["19"].text === "Beta SA" && x.sdt["20"].text === "Beta SA");
   check("powiązane: obie kopie „Beta SA” + źródło customXml", s.sdt["19"].text === "Beta SA" && s.sdt["20"].text === "Beta SA" && s.klient === "Beta SA" && s.sdt["19"].binding, JSON.stringify({ a: s.sdt["19"].text, b: s.sdt["20"].text, k: s.klient }));
 
   // stare pola
@@ -247,7 +247,7 @@ async function run() {
   await idle(page);
   await page.selectOption("#ff-f2", "L");
   await idle(page);
-  s = await fileState(page);
+  s = await settled(page, (x) => x.legacy[0].result === "123 456 789 000" && x.legacy[1].checked === "1" && x.legacy[2].result === "L");
   check("FORMTEXT: wynik przycięty do 15 znaków", s.legacy[0].result === "123 456 789 000", s.legacy[0].result);
   check("FORMCHECKBOX: checked=1", s.legacy[1].checked === "1", JSON.stringify(s.legacy[1]));
   check("FORMDROPDOWN: result=2 i tekst „L”", s.legacy[2].ddResult === "2" && s.legacy[2].result === "L", JSON.stringify(s.legacy[2]));
@@ -257,7 +257,7 @@ async function run() {
   // ── Narzędzia edycji: WIELKIE LITERY na całym dokumencie omija akapity z polami ──
   await page.evaluate(() => applyDocumentEdit({ op: "case", mode: "upper", scope: "all" }));
   await idle(page);
-  s = await fileState(page);
+  s = await settled(page, (x) => x.paras[16] === "KONIEC FORMULARZA.");
   check("WIELKIE LITERY: zwykłe akapity tak, pola nietknięte", s.paras[16] === "KONIEC FORMULARZA." && s.sdt["12"].text === "Marketing" && s.paras[2] === "Imię i nazwisko: Jan Kowalski", `${s.paras[16]} | ${s.paras[2]}`);
 
   // ── zapis i ponowne otwarcie ───────────────────────────────────────────────
