@@ -10,8 +10,7 @@ Pracuj w `/Users/mateuszuser/Programistyka/documents-workbench-pwa`.
 
 ## 1. Przygotowanie
 
-- Serwer testów: `curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:7823/`; gdy nie 200,
-  uruchom w tle `python3 scripts/test-server.py 7823`.
+- Serwer testów: jak w skillu `verify` (część „Start apki”).
 - Obciążenie: `memory_pressure | tail -1`. Przy wolnej pamięci < 25% zmniejsz liczbę testerów
   (najmniej 2) i powiedz o tym. Sterownik i tak nie wpuści więcej niż 6 przeglądarek naraz.
 - Sprzątanie po poprzednim razie: `node scripts/tester/drive.mjs stop-all`.
@@ -91,4 +90,4 @@ poprawki pada (istniejący `scripts/*-playwright.js`, `scripts/chaos-cases`, alb
 → `npm test -- <obszar>`. Skill dobierz do rodzaju, tylko gdy coś wnosi: telefon i dotyk
 `mobile-native`, `gestures`; wykończenie `emil-design-eng`, `web-design-guidelines`; skrajne dane
 `break-ui`; dostępność `accessibility-engineering`; wolne działanie `performance-optimization`;
-ruch `review-animations`. W tabeli Stan → `naprawione vX.YY.ZZ`. Wydanie jak w AGENTS.md.
+ruch `review-animations`. W tabeli Stan → `naprawione vX.YY.ZZ`. Wydanie: skill `release`.

@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/.claude/hooks/**)",
+      "Write(/.claude/hooks/**)",
+      "Edit(/.claude/settings.json)",
+      "Write(/.claude/settings.json)",
+      "Edit(/scripts/check.sh)",
+      "Write(/scripts/check.sh)",
+      "Edit(/.github/workflows/**)",
+      "Write(/.github/workflows/**)"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/on-stop.sh",
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}

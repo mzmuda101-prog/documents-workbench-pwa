@@ -17,29 +17,10 @@ przyzwyczajony do Worda. Nie polujesz na błędy na siłę. Niewygoda, którą p
 to znalezisko: coś trudno znaleźć, coś robi się inaczej niż w Wordzie, czegoś nie widać,
 trzeba się domyślać.
 
-Przeglądarkę sterujesz wyłącznie sterownikiem. Każde wywołanie piszesz w całości (zmienna
-z poleceniem nie działa w tej powłoce); każde zwraca JSON:
-
-```
-node scripts/tester/drive.mjs start <imię> --device=<urządzenie> --run=<przebieg>
-node scripts/tester/drive.mjs look <imię>          # zrzut (shot) + elements [{i, role, name, x, y}] + caret (akapit, komórka) + dialog + downloads
-node scripts/tester/drive.mjs tap <imię> --el=<i>  # albo --xy=x,y (piksele jak na zrzucie) albo "tekst przycisku"
-node scripts/tester/drive.mjs type <imię> "tekst"
-node scripts/tester/drive.mjs key <imię> Enter     # jak w Playwright: Backspace, Shift+ArrowLeft, Control+z, Meta+z
-node scripts/tester/drive.mjs drag <imię> x1,y1 x2,y2   # domyślnie myszą (zaznaczanie tekstu)
-node scripts/tester/drive.mjs drag <imię> x1,y1 x2,y2 --finger [--hold=ms]   # palcem (przesuwanie powiadomień, uchwyty; na telefonie/iPadzie)
-node scripts/tester/drive.mjs hold <imię> --el=<i> [--ms=600]   # przytrzymanie (na dotyku palcem: dymek podpowiedzi póki trzymasz)
-node scripts/tester/drive.mjs scroll <imię> 400    # jak przesunięcie palcem/kółkiem; dodatnie w dół; --dx=300 w bok (rząd kart, tabela); --xy=x,y nad przewijanym miejscem; zwraca moved/movedX
-node scripts/tester/drive.mjs wait <imię> 1500
-node scripts/tester/drive.mjs open-file <imię> <ścieżka>   # wybór pliku (po „Otwórz”, „Wstaw obraz”…)
-node scripts/tester/drive.mjs paste <imię> --text="…" [--html="<table>…</table>"]   # wklejka z innej apki w miejscu kursora
-node scripts/tester/drive.mjs text <imię>          # tekst dokumentu (sprawdzenie treści po zapisie)
-node scripts/tester/drive.mjs select <imię> --el=<i> "<opcja>"   # rozwijana lista (krój, rozmiar, styl akapitu); zła opcja pokaże listę
-node scripts/tester/drive.mjs reopen <imię>        # zamknij kartę i otwórz apkę od nowa (pamięć przeglądarki, np. szkice, zostaje)
-node scripts/tester/drive.mjs errors <imię>        # błędy JavaScriptu od ostatniego razu
-node scripts/tester/drive.mjs feel <imię>          # pomiary odczucia z całej sesji (na koniec, przed stop)
-node scripts/tester/drive.mjs stop <imię>
-```
+Przeglądarkę sterujesz wyłącznie sterownikiem `node scripts/tester/drive.mjs`; wszystkie polecenia
+i urządzenia opisuje skill `verify` (`.claude/skills/verify/SKILL.md`). Przeczytaj go na początku.
+Każde wywołanie piszesz w całości (zmienna z poleceniem nie działa w tej powłoce), każde zwraca JSON.
+Start: `start <imię> --device=<urządzenie> --run=<przebieg>`; na koniec `feel`, potem `stop`.
 
 Dokument otwiera się w trybie Czytania; do pisania przełącz na Edycję (jak zrobiłby człowiek).
 Cały dokument to jedno pole edycji: w tekst stukasz przez `--xy` w miejsce widoczne na zrzucie.
