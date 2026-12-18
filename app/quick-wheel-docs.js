@@ -13,9 +13,9 @@
 // To ustawienia DOMYŚLNE: zębatka pod kołem otwiera edytor (moduł quick-wheel.js), w którym każde z 11 miejsc (PLACES) ma własne
 // 4 polecenia z boków, a obie kotwice da się zmienić; zapis w localStorage (dwb-quick-wheel-layout-v1).
 // Źródła poleceń: ALL niżej to NADPISANIA (opis, skrót, miejsca `places`, `danger`, wiarygodna ikona) i polecenia spoza wstążki;
-// resztę wykrywa discoverRibbon() z przycisków wstążki `[data-rb-act]` (wykryte = „auto”: koło je uruchamia, szybki ruch nie).
+// resztę wykrywa discoverRibbon() z przycisków wstążki `[data-rb-act]` (wykryte = „auto”: koło je uruchamia, szybki ruch nie, a do „ostatnich” nie trafiają).
 // Przy dodaniu przycisku do wstążki zwykle nic tu nie zmieniasz. Patrz AGENTS.md. Historię „ostatnich” trzyma moduł koła
-// (localStorage), tu tylko zgłaszamy użycia spoza koła (kliknięcia we wstążce; niszczące pomijamy). Polecenia otwierające
+// (localStorage), tu tylko zgłaszamy użycia spoza koła (kliknięcia we wstążce; tylko polecenia z ALL, niszczące pomijamy). Polecenia otwierające
 // okienko przy przycisku (tabela, link, komentarz…) dostają niewidoczną kotwicę w miejscu koła.
 
 const dwbWheelCommands = (() => {
@@ -421,14 +421,14 @@ const dwbWheelCommands = (() => {
   };
 
   return {
-    ALL, COMMANDS, CONTEXTS, ANCHORS, PLACES, SEL, contextOf, contextFor, forWheel, commandsFor, discoverRibbon, isDangerAct, rbActs, rbLabel,
+    ALL, COMMANDS, CONTEXTS, ANCHORS, PLACES, SEL, contextOf, contextFor, forWheel, commandsFor, discoverRibbon, isDangerAct, rbActs,
     setCenter: (/** @type {{x:number,y:number}} */ p) => { at = p; },
   };
 })();
 
 const dwbQuickWheel = (() => {
   if (typeof SwbQuickWheel === "undefined") return null;
-  const { ALL, ANCHORS, PLACES, commandsFor, discoverRibbon, contextFor, isDangerAct, rbLabel: rbLabelOf, setCenter } = dwbWheelCommands;
+  const { ALL, ANCHORS, PLACES, commandsFor, discoverRibbon, contextFor, setCenter } = dwbWheelCommands;
   // Telefon (dotyk jako główne wejście i krótszy bok ekranu < 700 px) = koła nie ma. Tablet = krótszy bok ≥ 700 px —
   // niezależnie od myszy, gładzika czy klawiatury (iPad z Magic Keyboard zgłasza (any-pointer: fine), a dwa dotknięcia
   // i tak są typu touch; wcześniejszy warunek „bez myszy” wyłączał gest na takim iPadzie).
@@ -483,23 +483,15 @@ const dwbQuickWheel = (() => {
     onPick: (/** @type {any} */ item) => { item.run(); },
   });
 
-  // Polecenie użyte poza kołem (wstążka Uproszczona i Klasyczna, Cofnij/Ponów) też trafia do „ostatnich”. Wyjątek: polecenie, które
-  // nadpisuje albo usuwa treść (danger: Wklej, Wytnij, Usuń w tabeli, Akceptuj/Odrzuć wszystkie…) — takie nigdy nie ląduje w „ostatnich”,
-  // bo jedno puszczenie gestu na dolnym skosie uruchomiłoby je bez potwierdzenia.
+  // Polecenie użyte poza kołem (wstążka Uproszczona i Klasyczna, Cofnij/Ponów) też trafia do „ostatnich” — tylko to opisane w ALL
+  // (moduł nie wpuszcza do „ostatnich” poleceń wykrytych automatycznie) i nie niszczące: Usuń w tabeli, Akceptuj/Odrzuć wszystkie
+  // i Usuń komentarze (danger) odpalałyby się z dolnego skosu bez potwierdzenia.
   document.addEventListener("click", (e) => {
     const target = e.target instanceof Element ? e.target : null;
     if (!target || target.closest(".qw")) return;
     const rb = /** @type {HTMLElement | null} */ (target.closest("#ribbon [data-rb-act]"));
-    if (rb) {
-      const a = rb.dataset.rbAct || "";
-      const own = ALL.find((c) => c.act === a);
-      if (own ? own.danger : isDangerAct(a, rbLabelOf(rb))) return;
-      if (a !== "edit" && a !== "read" && a !== "file") wheel.noteUsed(own ? own.id : `rb-act-${a}`);
-      return;
-    }
-    for (const c of ALL) {
-      if (c.track && target.closest(c.track)) { if (!c.danger) wheel.noteUsed(c.id); break; }
-    }
+    const own = rb ? ALL.find((c) => c.act === rb.dataset.rbAct) : ALL.find((c) => c.track && target.closest(c.track));
+    if (own && !own.danger) wheel.noteUsed(own.id);
   }, true);
 
   return wheel;

@@ -432,9 +432,9 @@ async function run() {
     await page.click(slot(2));
     const dng = await page.evaluate(() => {
       const tag = (id) => document.querySelector(`.qwe-opt[data-id="${id}"] .is-danger`)?.textContent || "";
-      return { accept: tag("acceptAll"), reject: tag("rejectAll"), remove: tag("removeComments"), paste: tag("rb-act-paste"), cut: tag("rb-act-cut"), plain: tag("rb-act-hrule"), current: document.querySelector('.qwe-opt[data-id="acceptAll"]')?.hasAttribute("data-current"), mark: document.querySelector('.qwe .qw-item[data-i="2"]')?.hasAttribute("data-danger") };
+      return { accept: tag("acceptAll"), reject: tag("rejectAll"), remove: tag("removeComments"), tbl: tag("tblDelete"), paste: tag("rb-act-paste"), cut: tag("rb-act-cut"), plain: tag("rb-act-hrule"), current: document.querySelector('.qwe-opt[data-id="acceptAll"]')?.hasAttribute("data-current"), mark: document.querySelector('.qwe .qw-item[data-i="2"]')?.hasAttribute("data-danger") };
     });
-    check("polecenia niszczące (Akceptuj/Odrzuć wszystkie, Usuń komentarze, Wklej, Wytnij) są oznaczone „Usuwa dane”, zwykłe (Linia pozioma) nie", ["accept", "reject", "remove", "paste", "cut"].every((k) => /Usuwa dane/.test(dng[k])) && dng.plain === "" && dng.current && dng.mark, dng);
+    check("niszczące opisane w kodzie (Akceptuj/Odrzuć wszystkie, Usuń komentarze) mają „Usuwa dane”; Wklej i Wytnij (wykryte, nadpisują treść) „Zmienia dane”; zwykłe (Linia pozioma) bez znacznika", ["accept", "reject", "remove"].every((k) => /Usuwa dane/.test(dng[k])) && ["paste", "cut"].every((k) => /Zmienia dane/.test(dng[k])) && dng.plain === "" && dng.current && dng.mark, dng);
     await page.click(".qwe-done"); await sleep(250);
     if (!TOUCH) {
       await picks(page);
@@ -512,20 +512,26 @@ async function run() {
     await context.close();
   }
 
-  // ── użycie przycisku wstążki: niszczące i nadpisujące treść NIE trafiają do „ostatnich”, zwykłe tak ──
+  // ── użycie przycisku wstążki: zwykłe polecenie z kodu trafia do „ostatnich”; niszczące i wykryte automatycznie nie ──
   if (!MOBILE) {
     const { context, page, errors } = await open(browser, {});
     await page.evaluate(() => {
-      for (const a of ["paste", "cut"]) document.querySelector(`#ribbon [data-rb-act="${a}"]`).click();
-      document.querySelector('#ribbon [data-rb-act="sectionStrip"]').click();
-      document.querySelector('#ribbon [data-rb-act="sectionStrip"]').click();
+      // prawdziwe przyciski: Wklej, Wytnij, Pasek sekcji (wykryte), Kopiuj (opisany w kodzie, bezpieczny)
+      for (const a of ["paste", "cut", "sectionStrip", "copy"]) document.querySelector(`#ribbon [data-rb-act="${a}"]`).click();
+      // sztuczne przyciski o akcjach niszczących z kodu (stopPropagation: wstążka nie wykona prawdziwego polecenia)
+      const panel = document.getElementById("rbPanel-home");
+      for (const a of ["tblp:delete", "acceptAll", "rejectAll", "removeComments", "bullets"]) {
+        const b = document.createElement("button"); b.type = "button"; b.dataset.rbAct = a; b.addEventListener("click", (e) => e.stopPropagation()); panel.appendChild(b); b.click(); b.remove();
+      }
     });
     await sleep(200);
     const h = await hist(page);
-    check("kliknięcie na wstążce: Pasek sekcji trafia do „ostatnich”, a Wklej i Wytnij (nadpisują treść) nie", h.includes("rb-act-sectionStrip") && !h.includes("rb-act-paste") && !h.includes("rb-act-cut"), h);
+    check("kliknięcie na wstążce: Kopiuj i Punktory (z kodu, bezpieczne) trafiają do „ostatnich”", h.includes("copy") && h.includes("bullets"), h);
+    check("kliknięcie na wstążce: Wklej, Wytnij, Usuń w tabeli, Akceptuj/Odrzuć wszystkie i Usuń komentarze NIE trafiają do „ostatnich”", !["rb-act-paste", "rb-act-cut", "tblDelete", "acceptAll", "rejectAll", "removeComments"].some((id) => h.includes(id)), h);
+    check("kliknięcie wykrytego przycisku wstążki (Pasek sekcji) też nie trafia do „ostatnich” (moduł ich nie wpuszcza)", !h.includes("rb-act-sectionStrip"), h);
     await openWheel(page);
     const w = await wheelBy(page);
-    check("w kole „ostatnie” pokazują Pasek sekcji, nie Wklej ani Wytnij", [w[3], w[5]].includes("rb-act-sectionStrip") && !Object.values(w).some((id) => id === "rb-act-paste" || id === "rb-act-cut"), w);
+    check("w kole „ostatnie” pokazują Kopiuj i Punktory, nigdy Wklej, Wytnij, Pasek sekcji ani niszczących", [w[3], w[5]].sort().join() === "bullets,copy" && !Object.values(w).some((id) => /^rb-act-|^(acceptAll|rejectAll|removeComments|tblDelete)$/.test(id)), w);
     await closeWheel(page);
     const dangerFlags = await page.evaluate(() => ["paste", "cut", "acceptAll", "rejectAll", "removeComments", "tblp:delete"].map((a) => [a, dwbWheelCommands.isDangerAct(a, "x")]));
     check("reguła danger obejmuje Wklej, Wytnij, Akceptuj/Odrzuć wszystkie, Usuń komentarze, Usuń w tabeli", dangerFlags.every(([, d]) => d), dangerFlags);
