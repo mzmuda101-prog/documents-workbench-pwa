@@ -109,10 +109,14 @@ function renderFormsPanel() {
   const focusKey = /** @type {HTMLElement | null} */ (document.activeElement?.closest?.(".ff-row"))?.dataset.key;
   const scrollParent = ffListEl.closest(".sidebar-scroll") || ffListEl.closest(".sidebar");
   const keepScroll = scrollParent?.scrollTop;
-  ffListEl.replaceChildren();
+  // pole tekstowe z fokusem zostaje w DOM (nie odpinamy go): przebudowa listy po zapisie poprzedniej zmiany nie może skasować tego, co ktoś właśnie wpisuje, a odpięcie i ponowne wstawienie gubi też „zmieniono” (WebKit nie wyśle change przy wyjściu z pola)
+  const act = /** @type {HTMLInputElement | null} */ (document.activeElement);
+  const keep = focusKey && act && (act.tagName === "TEXTAREA" || (act.tagName === "INPUT" && !["checkbox", "radio"].includes(act.type))) ? act.closest(".ff-row") : null;
+  [...ffListEl.children].forEach((c) => { if (c !== keep) c.remove(); });
   formUi.panelBytes = formScan?.bytes || null;
   if (ffShadeEl) /** @type {HTMLInputElement} */ (ffShadeEl).checked = formShadeOn();
   if (!originalFileBytes) {
+    keep?.remove();
     if (ffSummaryEl) ffSummaryEl.textContent = t("noFileToSave");
     ffProtectionEl?.classList.add("hidden");
     return;
@@ -122,8 +126,14 @@ function renderFormsPanel() {
     ffSummaryEl.textContent = main.length ? t("formsSummary", { count: main.length, empty: docFormCounts.empty }) : t("formsNone");
   }
   ffProtectionEl?.classList.toggle("hidden", formScan?.protection !== "forms");
-  main.forEach((f) => ffListEl.append(ffRow(f)));
-  if (focusKey) /** @type {HTMLElement | null} */ (ffListEl.querySelector(`.ff-row[data-key="${focusKey}"] input, .ff-row[data-key="${focusKey}"] select, .ff-row[data-key="${focusKey}"] textarea`))?.focus({ preventScroll: true });
+  let beforeKeep = !!keep;
+  main.forEach((f) => {
+    const row = ffRow(f);
+    if (keep && f.key === focusKey) { keep.className = row.className; beforeKeep = false; return; }
+    if (beforeKeep) ffListEl.insertBefore(row, keep); else ffListEl.append(row);
+  });
+  if (keep && beforeKeep) keep.remove(); // pole zniknęło z dokumentu
+  if (focusKey && !keep) /** @type {HTMLElement | null} */ (ffListEl.querySelector(`.ff-row[data-key="${focusKey}"] input, .ff-row[data-key="${focusKey}"] select, .ff-row[data-key="${focusKey}"] textarea`))?.focus({ preventScroll: true });
   if (scrollParent && keepScroll != null) scrollParent.scrollTop = keepScroll;
 }
 

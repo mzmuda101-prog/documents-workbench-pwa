@@ -208,11 +208,11 @@ async function desktop(browser) {
     await until(page, () => document.documentElement.classList.contains("sidebar-open"));
     const overlayLeft = await mainLeft();
     await page.click("#railPinBtn");
-    await page.waitForTimeout(450);
+    await until(page, (min) => document.querySelector(".main").getBoundingClientRect().left > min && !document.querySelector(".main").getAnimations().length, overlayLeft + 200); // czekamy do końca przesunięcia (280 ms; na wolnym WebKicie/Linuksie dłuższe niż stała pauza), nie do progu: pomiar w trakcie ruchu dałby przypadkową liczbę
     const pin = await page.evaluate(() => ({ docked: document.documentElement.classList.contains("sidebar-docked"), saved: localStorage.getItem("dwb-rail-pin-v1") }));
     const pinnedLeft = await mainLeft();
     await page.click("#sidebarCloseBtn");
-    await page.waitForTimeout(450);
+    await until(page, (max) => document.querySelector(".main").getBoundingClientRect().left < max && !document.querySelector(".main").getAnimations().length, pinnedLeft - 200);
     const closedLeft = await mainLeft();
     check("szyna: panel na marginesie (dokument stoi), pinezka przypina obok (dokument się przesuwa), « chowa",
       pin.docked && pin.saved === "1" && pinnedLeft > overlayLeft + 200 && closedLeft < pinnedLeft - 200 && !(await page.evaluate(() => isSidebarOpen())),
@@ -244,6 +244,8 @@ async function tablet(browser) {
     // AUDYT-MOBILE #12: panel „Znajdź i zamień” na tablecie (820–900 px) dokuje obok dokumentu, nie zasłaniając trafień
     await page.click('[data-rail="find"]');
     await page.waitForTimeout(450);
+    // animacja przesunięcia dokumentu (280 ms) na wolnym WebKicie/Linuksie bywa dłuższa niż pauza: czekamy na koniec, nie zmieniamy warunku
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running") && document.getElementById("toolsPanel").getBoundingClientRect().right <= document.querySelector(".main").getBoundingClientRect().left + 2, null, { timeout: 5000 }).catch(() => {});
     const findDock = await page.evaluate(() => {
       const side = document.getElementById("toolsPanel").getBoundingClientRect();
       const main = document.querySelector(".main").getBoundingClientRect();

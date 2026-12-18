@@ -15,7 +15,10 @@ const { buildDocx } = require("../tools/word-oracle/build-docx");
 const ENGINE = process.env.ENGINE === "webkit" ? "webkit" : "chromium";
 const results = [];
 const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail });
-const idle = (page) => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && !inlineLocksPending, null, { timeout: 20000 }).then(() => page.waitForTimeout(350));
+// Numeracja i licznik „Zapisz” liczą się w requestAnimationFrame: ramka zarejestrowana teraz biegnie PO nich, więc czekamy na stan, nie na zegar.
+const frames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+// inlineStructuralPending: zmiany struktury (Tab, Enter, Backspace) trafiają do pliku asynchronicznie; klawisz wciśnięty przed ich końcem trafiał w niedokończony stan (CI, Linux)
+const idle = (page) => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && !inlineLocksPending && !inlineStructuralPending, null, { timeout: 20000 }).then(() => page.waitForTimeout(350)).then(() => frames(page));
 const labels = (page) => page.evaluate(() => collectPreviewParagraphElements(document.querySelector(".docx-preview-host")).map((p) => `${dwbListNum.labelOf(p) ?? "-"} ${p.textContent.replace(/﻿/g, "")}`));
 
 async function open(page, name, spec) {
@@ -70,10 +73,13 @@ async function run() {
   l = await labels(page);
   check("Shift+Tab: punkt poziom wyżej, dalsze numery przeliczone (B., C.)", l.slice(0, 5).join("|") === "A. Alfa|A.i pierwszy|A.ii drugi|B. trzeci|C. Beta", JSON.stringify(l));
   // Backspace na początku „trzeci” → numer znika, Beta wraca do B.
+  // Shift+Tab odrysowuje listę i ustawia kursor chwilę później: Backspace bez kursora w „trzeci” szedł donikąd
+  const caret = () => page.evaluate(() => { const p = docCaretParagraph(getSelection()?.anchorNode); return { in: p ? p.textContent.replace(/﻿/g, "") : null, off: getSelection()?.anchorOffset, focus: document.activeElement?.className?.slice?.(0, 40) }; });
+  const caretBefore = await caret();
   await page.keyboard.press("Backspace");
   await idle(page);
   l = await labels(page);
-  check("Backspace zdejmuje numer: dalsze punkty wracają (Beta = B.)", l[3] === "- trzeci" && l[4] === "B. Beta", JSON.stringify(l));
+  check("Backspace zdejmuje numer: dalsze punkty wracają (Beta = B.)", l[3] === "- trzeci" && l[4] === "B. Beta", JSON.stringify({ l, caretBefore, caretAfter: await caret() }));
 
   // ── 2) litery po „z”, słownie, porządkowo ──────────────────────────────────
   await open(page, "letters.docx", {

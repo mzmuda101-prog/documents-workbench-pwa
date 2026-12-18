@@ -240,6 +240,8 @@ async function main() {
   console.log("Najwolniejsze: " + slow.map((r) => `${r.step.label} ${sec(r.ms)}`).join(" · "));
 
   if (flaky.length) console.log(`\n⚠️  Niestabilne w tłoku (${flaky.length}): ${flaky.map((r) => r.step.label).join(", ")}`);
+  // W CI powtórka nie ukrywa niestabilności: test, który potrzebuje drugiej szansy, ma wynik czerwony (STRICT=0 wyłącza).
+  if (flaky.length && process.env.CI && process.env.STRICT !== "0") { console.log("❌ CI: niestabilny test = porażka (powtórka tylko do diagnozy)"); broken.push(...flaky.map((r) => ({ ...r, code: 1 }))); }
   if (broken.length) {
     console.log(`\n❌ NIE PRZESZŁO (${broken.length}):`);
     for (const r of broken) {

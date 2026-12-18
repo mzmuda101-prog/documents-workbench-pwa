@@ -22,7 +22,8 @@ const results = [];
 const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail });
 
 const paraText = (page, needle) => page.evaluate((n) => [...document.querySelectorAll(".docx-preview-host p")].map((p) => p.textContent).find((t) => t.includes(n)) || null, needle);
-const saveState = (page) => page.evaluate(() => ({ dirty: document.getElementById("heroSaveBtn").classList.contains("is-dirty"), count: document.getElementById("heroSaveCount").hidden ? "" : document.getElementById("heroSaveCount").textContent }));
+// Licznik „Zapisz” odświeża się w requestAnimationFrame (app-frame.js syncSave); ramka zarejestrowana teraz biegnie po nim.
+const saveState = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))).then(() => ({ dirty: document.getElementById("heroSaveBtn").classList.contains("is-dirty"), count: document.getElementById("heroSaveCount").hidden ? "" : document.getElementById("heroSaveCount").textContent })));
 const viewEqualsFile = (page) => page.evaluate(async () => {
   const bytes = await buildDocumentForSave();
   const dom = [...document.querySelectorAll(".docx-preview-host p")].map((x) => x.textContent);

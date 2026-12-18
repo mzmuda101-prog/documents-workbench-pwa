@@ -83,13 +83,17 @@ async function run() {
   await page.evaluate(() => applyDocumentEdit({ op: "affix", prefix: "» ", suffix: "", scope: "all" })); await idle();
   a = await audit(page);
   check("prefiks we wszystkich akapitach: formatowanie i komentarz zostają", a.b === before.b && a.comments === 1 && !a.orphans, JSON.stringify({ b: a.b, c: a.comments, o: a.orphans }));
-  await page.keyboard.press(`${MOD}+KeyZ`); await idle();
-  await page.keyboard.press(`${MOD}+KeyZ`); await idle();
+  // Cofnij trwa chwilę, a nakładka „Cofam…” pokazuje się dopiero po 150 ms: idle() nie widzi szybkiego cofania, więc czekamy na koniec kroku (drugi Ctrl+Z w trakcie pierwszego jest pomijany, a Delete w trakcie przerysowania ginie)
+  const undoDone = () => page.waitForFunction(() => !dwbUndo.isBusy(), null, { timeout: 20000 });
+  await page.keyboard.press(`${MOD}+KeyZ`); await undoDone(); await idle();
+  await page.keyboard.press(`${MOD}+KeyZ`); await undoDone(); await idle();
 
   await page.evaluate(() => focusParagraphAtOffset(0, 0));
   await page.keyboard.press(`${MOD}+KeyA`);
   await page.keyboard.press("Delete");
   await idle();
+  // usunięcie trafia do pliku chwilę po idle: czekamy na efekt (asercja niżej i tak sprawdza wszystko)
+  for (let i = 0; i < 20 && (await audit(page)).comments !== 0; i++) await page.waitForTimeout(250);
   a = await audit(page);
   check("zaznacz wszystko + Delete: komentarz i przypis znikają razem z tekstem (bez sierot w comments.xml)", a.comments === 0 && a.fn === 0 && !a.orphans, JSON.stringify(a));
   await page.keyboard.press(`${MOD}+KeyZ`); await idle();
