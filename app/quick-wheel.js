@@ -48,6 +48,8 @@
 //   wysuwa) animują się jednocześnie przez WAAPI, HL_MS = 150 ms, ease-out, tylko transform i opacity (bez układu w pętli ruchu).
 //   Przy środku krótki łuk w kolorze akcentu obraca się za kursorem (przy klawiaturze stoi na środku wycinka), a środek pokazuje
 //   nazwę polecenia; po 400 ms bez zmiany wycinka nazwa zamienia się na `desc` + `hint`. Wycinek wyłączony się nie wysuwa.
+//   Opis dłuższy niż 4 wiersze przewija się w środku koła: kółko myszy / touchpad (płynnie), dotyk (przeciągnięcie palcem w środku), a przy
+//   krawędzi, za którą jest więcej tekstu, zanika (maska). Kursor, który wejdzie z wycinka do środka, zostawia opis na ekranie. „Ogranicz ruch”: bez płynności.
 //   Margines przy krawędzi okna uwzględnia wysunięcie (zmienna `--qw-pop` na tarczy, liczona raz przy otwarciu). „Ogranicz ruch”: bez wysuwania i animacji,
 //   tylko kolor. Edytor (zębatka) używa tych samych klas i wspólnego `makeWedges`.
 //
@@ -655,9 +657,39 @@
 
     // ── podświetlenie, wysuwanie i podpowiedź ──
     // Środek koła: nazwa wycinka od razu, a po TIP_MS bez zmiany wycinka — jedno zdanie opisu i skrót.
+    // Długi opis przewija się w środku koła (kółko / touchpad: płynnie; dotyk: przeciągnięcie palcem). Czcionka stoi,
+    // a na krawędzi, za którą jest jeszcze tekst, opis zanika (data-fade="b" / "t" / "tb" + maska w CSS).
+    const sc = { y: 0, to: 0, max: 0, raf: 0, dragY: /** @type {number|null} */ (null), id: -1 };
+    const inCenter = (x, y) => Math.hypot(x - s.cx, y - s.cy) <= DEAD * s.R;
+    function scrollSet(v) {
+      sc.y = Math.max(0, Math.min(sc.max, v));
+      el.tipDesc.scrollTop = sc.y;
+      const f = sc.max > 0 ? (sc.y > 0.5 ? "t" : "") + (sc.y < sc.max - 0.5 ? "b" : "") : "";
+      if (f) el.tipDesc.dataset.fade = f; else delete el.tipDesc.dataset.fade;
+    }
+    function scrollReset(max) {
+      cancelAnimationFrame(sc.raf); sc.raf = 0; sc.to = 0; sc.dragY = null; sc.max = max;
+      if (el) scrollSet(0);
+    }
+    function scrollStep() {
+      sc.raf = 0;
+      const dlt = sc.to - sc.y;
+      if (Math.abs(dlt) < 0.5) { scrollSet(sc.to); return; }
+      scrollSet(sc.y + dlt * 0.3);
+      sc.raf = requestAnimationFrame(scrollStep);
+    }
+    /** Przewija opis o dy px; smooth = płynnie (kółko), inaczej od razu (palec, „ogranicz ruch”). Zwraca, czy jest co przewijać. */
+    function scrollTip(dy, smooth) {
+      if (sc.max <= 0) return false;
+      sc.to = Math.max(0, Math.min(sc.max, sc.to + dy));
+      if (smooth && !reduceMq.matches) { if (!sc.raf) sc.raf = requestAnimationFrame(scrollStep); }
+      else { cancelAnimationFrame(sc.raf); sc.raf = 0; scrollSet(sc.to); }
+      return true;
+    }
     function hideTip() {
       clearTimeout(s.tipTimer);
       el?.centerBox.removeAttribute("data-tip");
+      scrollReset(0);
     }
     function armTip(it) {
       hideTip();
@@ -670,6 +702,8 @@
         el.tipKbd.textContent = it.hint || "";
         el.tipKbd.hidden = !it.hint;
         el.centerBox.setAttribute("data-tip", "");
+        const over = el.tipDesc.scrollHeight - el.tipDesc.clientHeight;
+        scrollReset(over > 1 ? over : 0); // opis nowego polecenia zawsze od góry
       }, TIP_MS);
     }
     // wysunięcie wycinka pod kursorem: s.pop liczone raz przy otwarciu z rzeczywistego promienia (przy „ogranicz ruch” 0: tylko kolor)
@@ -728,7 +762,9 @@
     function tick() {
       s.raf = 0;
       if (!s.open || s.stealth) return;
-      setActive(sectorAt(s.px, s.py));
+      const i = sectorAt(s.px, s.py);
+      if (i < 0 && sc.max > 0 && s.active >= 0 && inCenter(s.px, s.py) && !onFoot(s.px, s.py)) return; // przewijany opis zostaje, gdy kursor wejdzie do środka
+      setActive(i);
       updateArc();
     }
 
@@ -970,6 +1006,11 @@
       tapMove(e);
       if (!s.open) { keyFlick(e); return; }
       s.px = e.clientX; s.py = e.clientY;
+      // dotyk: przeciąganie palcem w środku przewija opis (1:1, bez płynności)
+      if (e.pointerType !== "mouse" && sc.max > 0 && s.downs.has(e.pointerId) && inCenter(s.px, s.py)) {
+        if (sc.dragY != null && sc.id === e.pointerId) scrollTip(sc.dragY - e.clientY, false);
+        sc.dragY = e.clientY; sc.id = e.pointerId;
+      } else sc.dragY = null;
       noteMove();
       if (s.stealth) { stealthMove(e); if (s.stealth) return; }
       s.kbd = false; // ruch myszy znów przejmuje wybór po strzałkach
@@ -1500,7 +1541,11 @@
 
     // ── podpięcie ──
     const closeIfOpen = () => { if (s.open) close(); };
-    const noScroll = (e) => { if (s.open) e.preventDefault(); };
+    const noScroll = (e) => {
+      if (!s.open) return;
+      e.preventDefault(); // strona pod kołem nie przewija się nigdy
+      if (sc.max > 0 && !s.stealth && inCenter(e.clientX, e.clientY)) scrollTip(e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1), true);
+    };
     /** @type {[string, any, any][]} */
     const L = [
       ["pointermove", onMove, { capture: true, passive: true }],
