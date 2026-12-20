@@ -1,251 +1,124 @@
 # Documents Workbench PWA
 
-Lokalny, offline-first warsztat do przeglądania, edycji i zapisywania plików `.docx` w przeglądarce — bez wysyłania plików na serwer.
+Lokalny, offline-first warsztat do przeglądania, tworzenia, edycji i zapisywania dokumentów Worda (`.docx`) oraz importu PDF w przeglądarce — bez wysyłania plików na serwer.
 
-Siostrzana aplikacja [Sheet Workbench PWA](../sheet-workbench-pwa/README.md).
+**Wersja na żywo:** [documents-workbench-pwa.vercel.app](https://documents-workbench-pwa.vercel.app)  
+**Siostrzana aplikacja:** [Sheet Workbench PWA](https://github.com/mzmuda101-prog/sheet-workbench-pwa) ([wersja na żywo](https://sheet-workbench-pwa.vercel.app))
 
-## Funkcje (v0.2)
+![Widok desktopowy Documents Workbench z pełną wstążką edycyjną i otwartym przewodnikiem](docs/images/screenshot-desktop.png)
 
-- Otwarcie `.docx` (drag & drop, picker, File System Access API)
-- Podgląd dokumentu (`docx-preview`, leniwe ładowanie bibliotek)
-- **Edycja inline (WYSIWYG)** — kliknij akapit w trybie edycji, zapis przez ZIP-patch
-- Inspektor struktury: słowa, akapity, tabele, nawigacja po nagłówkach
-- Wyszukiwanie z podświetleniem
-- **„Znajdź sens” (opcjonalne)**: lokalne wyszukiwanie semantyczne akapitów przez EmbeddingGemma 2.
-  Domyślny model tekstowy q4 uruchamia się dopiero po kliknięciu na urządzeniu z WebGPU; można świadomie wybrać
-  dokładniejszy q8. Indeks ma 256 wymiarów,
-  jest budowany partiami i żyje tylko w pamięci bieżącego dokumentu. Tekst dokumentu nie opuszcza urządzenia
-  (pobierane są wyłącznie wagi modelu z Hugging Face). Wagi q4 zapisują się osobno na urządzeniu i przetrwają
-  zwykłe aktualizacje PWA; pobranie powtarza się tylko po świadomej zmianie wariantu modelu albo wyczyszczeniu danych strony.
-- Narzędzia edycji: znajdź i zamień, wielkość liter, trim/spacje, prefiks/sufiks
-- Zapis: w miejscu (FSA) lub „Zapisz jako” / pobranie
-- PWA: service worker, tryb offline po pierwszym załadowaniu
-- PL / EN, jasny / ciemny motyw
-- **Rama ekranu jak w Sheet Workbench**: nazwa pliku i „Zapisz” z liczbą zmian w nagłówku
-  (Ctrl/⌘+S), menu ⋯ (język, motyw, odświeżenie, inne aplikacje), panel obok dokumentu
-  od 1024 px z „Znajdź ustawienie…”, pasek nad dokumentem (szukanie ↑↓, Czytanie/Edycja,
-  B/I/U, zoom), skróty sekcji z nagłówków Worda (też polskich stylów; da się schować),
-  zwijany nagłówek na telefonie, upuszczanie pliku w dowolnym miejscu okna
-- **Cofnij / Ponów** (Ctrl/⌘+Z, Ctrl/⌘+Shift+Z, Ctrl+Y, przyciski ↶ ↷): operacje z panelu,
-  formatowanie i pisanie w podglądzie; licznik przy „Zapisz” = kroki od ostatniego zapisu
-- **Klawiatura i podpowiedzi**: Ctrl/⌘+F szukaj, Enter / Shift+Enter / F3 po trafieniach,
-  Ctrl/⌘+Alt+E Czytanie ⇄ Edycja, Ctrl/⌘+Alt+1/2/3 panel / pasek / dokument (F6), Esc krok wstecz,
-  „Przejdź do dokumentu” (Tab); podpowiedzi po najechaniu (cursor-hint z Sheet)
-- **Tryb skupienia i pełny ekran** (Ctrl/⌘+Alt+F, przycisk na pasku, menu ⋯): sam dokument
-  z paskiem — 85–87% ekranu zamiast 43–69%
-- **Dotyk / iPhone** (sprawdzone na symulatorze iOS): pisanie z klawiaturą ekranową bez
-  uciekania paska, brak przybliżania strony przy polach, „Zapisz” w Safari = zapis kopii,
-  lżejsze efekty na dotyku, **przybliżanie dwoma palcami** (w Widoku mobilnym tekst skaluje się
-  i dalej zawija, w desktopowym strony przybliżają się jak zdjęcie; „Dopasuj” wraca do 100% /
-  szerokości strony; zakres: tekst 50–300%, strony 25–300%; zsunięcie palców poniżej 50% w
-  Widoku mobilnym przechodzi na strony); `?sample=nazwa` otwiera `docs/samples/nazwa.docx`
-- **Granice stron** (Widok desktopowy, opcja w panelu Widok, domyślnie wł.): przerywana linia
-  i „str. N” tam, gdzie Word zaczyna nową stronę — wysokość strony i marginesy z pliku, zasady
-  Worda („razem z następnym”, wiersze razem, wdowy/sieroty) i odstępy wierszy jak w Wordzie;
-  sprawdzone z prawdziwym Wordem (`npm run test:pages`). Przybliżone przy czcionkach, których
-  przeglądarka nie ma i dla których nie ma zamiennika (niżej)
-- **Wyrównanie jak w Wordzie** — w komórce tabeli (menu Tabela → „Wyrównanie w komórce”: siatka
-  3×3 poziomo + pionowo, zakres komórka / wiersz / kolumna / tabela; `w:jc` + `w:vAlign`) i strony
-  w pionie (Wstaw → „Wyrównanie strony w pionie”: góra / środek / wyjustuj / dół, sekcja z kursorem;
-  podgląd w Widoku desktopowym). `npm run test:align`
-- **Wklejanie z zachowaniem stylów** (`app/paste-rich.js`): z Notatek Apple, stron WWW, Google
-  Docs, Worda (HTML) i z Markdownu (Obsidian, Bear…): akapity, nagłówki, listy punktowane i
-  numerowane z poziomami, listy kontrolne jako pola wyboru Worda, cytaty, kod, tabele, linia;
-  pogrubienie, kursywa, podkreślenie, przekreślenie, wyróżnienie, linki (tylko http/https/mailto/tel).
-  Kroje, rozmiary i kolory ze źródła NIE — tekst przyjmuje styl dokumentu. Jedno zdanie wkleja się
-  w miejscu kursora; więcej — jedną operacją (jeden krok Cofnij). Zwykły tekst jak dawniej.
-  `npm run test:paste`
-- **Pola w snippetach**: `{{termin:data}}` (kalendarz), `{{status:lista=A|B}}`, `{{uwagi:długi}}`,
-  `{{ilość:liczba}}`, `{{zgoda:zaznacz}}` / `taknie` — okienko przy wstawianiu, do dokumentu idzie
-  wartość; przedrostek `formularz-` wstawia prawdziwe pole formularza Worda. „＋ Pole” w panelu
-  buduje zapis. `npm run test:snfields`
-- **Przypisy dolne i końcowe** (`app/doc-notes.js`): numer jak w Wordzie (ciągły przez cały
-  dokument, format z ustawień pliku — 1, i, a, *), dymek z treścią przypisu po najechaniu na
-  odnośnik (na dotyku przytrzymanie), klik (Czytanie) / dwuklik (Edycja) → skok do przypisu i
-  „↩ Wróć”, klik w numer przypisu wraca do tekstu. Akapity z odnośnikiem są edytowalne (odnośnik
-  to nienaruszalna „wyspa”), tekst przypisu poprawia się na dole strony (Enter = nowy akapit
-  przypisu, numeru nie da się skasować) — zapis do `footnotes.xml` / `endnotes.xml`, razem z
-  Cofnij, szkicem i kartami. Przypis z tabelą/polem — tylko do odczytu. `npm run test:notes`
-- **Czcionki jak w Wordzie bez Office** (iPhone, Android, Mac bez Office): brakujące Calibri,
-  Cambria, Arial, Times New Roman, Courier New i Georgia zastępują darmowe kroje o IDENTYCZNYCH
-  szerokościach liter (Carlito, Caladea, Arimo, Tinos, Cousine, Gelasio) — wiersze i strony
-  łamią się tak jak w Wordzie, nazwy krojów w pliku zostają bez zmian. Oryginał na urządzeniu
-  ma pierwszeństwo. Łacina z polskimi znakami jest zapisana do pracy offline (~460 KB, raz —
-  nie przy każdej aktualizacji), greka/cyrylica pobierają się przy pierwszym użyciu.
-  Pliki: `assets/fonts/doc` (generuje `scripts/gen-doc-fonts.py`), `npm run test:fonts`
-- **Komputer jak Word**: Ctrl + kółko (co 10%) i szczypanie na gładziku przybliżają sam
-  dokument w miejscu kursora; −/+, suwak i „Dopasuj” zostają w tym samym miejscu dokumentu
-- **Widok mobilny / Widok desktopowy** (panel Widok albo stuknięcie w procent na pasku): Auto =
-  mobilny na dotyku w pionie i w wąskim oknie (≤768 px), desktopowy poza tym; ręczny wybór
-  pamiętany osobno dla dotyku w pionie, w poziomie i komputera. Zmiana widoku i obrót wracają
-  do tego samego akapitu, niezapisane zmiany zostają (`npm run test:view`)
+## Najważniejsze funkcje (v1.02.04)
 
-- **Eksport**: TXT, Markdown, HTML (z Twoimi edycjami: nagłówki, listy, tabele) oraz
-  „Drukuj / zapisz jako PDF” z układem stron jak w podglądzie
-- **Statystyki**: słowa, znaki (ze spacjami i bez), zdania, akapity, tabele, czas czytania,
-  słów na zdanie, najczęstsze słowa, najdłuższe zdania ze skokiem do miejsca, statystyki zaznaczenia
-- **Kopie JSON**: eksport / import snippetów (przeniesienie na inne urządzenie) i wartości pól
-  `{{…}}` (ten sam szablon wypełniany wiele razy); **„Usuń dane osobowe”** w Metadanych
-  (autor, ostatnio zmieniający, opis, temat — przed wysłaniem pliku dalej)
+### Edycja dokumentów `.docx` i tworzenie od zera
+- **Pełna wstążka edycyjna** w wariancie uproszczonym lub klasycznym (karty *Narzędzia główne*, *Wstaw*, *Układ*, *Recenzja*, *Korespondencja*, *Widok*, *Asystent* oraz kontekstowa *Tabela*), przełączanie trybów *Czytanie / Sugerowanie / Edycja* i wielokartowa praca na kilku plikach naraz.
+- **Tworzenie dokumentów od pustej kartki** oraz **edycja inline (WYSIWYG)** istniejących plików `.docx` — zapis przez ZIP-patch zachowuje oryginalną strukturę OOXML; obsługa File System Access API (zapis w miejscu) i „Zapisz jako”.
+- **Wierność jak w Wordzie**: podział stron z marginesami i regułami łamania wierszy, przypisy dolne i końcowe, tabele (wyrównanie 3×3, sortowanie, zmiana szerokości kolumn), pola formularza, zakładki i odsyłacze, obrazy z opływaniem, wklejanie z zachowaniem stylów (Word, Notatki Apple, Google Docs, HTML, Markdown), Cofnij/Ponów.
+- **Czcionki zastępcze offline**: darmowe kroje o identycznych szerokościach liter dla brakujących Calibri, Cambria, Arial, Times New Roman, Courier New i Georgia (Carlito, Caladea, Arimo, Tinos, Cousine, Gelasio) — dokumenty łamią się jak w Wordzie także na telefonie i systemach bez Office.
 
-- **Asystent AI na urządzeniu** (menu ⋯ → „Asystent AI…”, `app/local-ai.js`): model językowy działa w
-  przeglądarce — wbudowany w Chrome albo pobrany raz przez WebGPU (Qwen3.5 2B ok. 1,6 GB / 0.8B ok. 470 MB).
-  Nic nie pobiera się bez zgody, tekst dokumentu nie wychodzi z urządzenia. Model tylko proponuje — wynik
-  jest sprawdzany i zawsze podpisany „AI · sprawdź”. Pomiar modeli na telefonie: `docs/llm-bench/`
-- **Ortografia offline** (Korekta → „Ortografia”, `app/spell-check.js`): Hunspell w WebAssembly + słownik
-  sjp.pl (2026-09-01, PL) i EN; błędny wyraz raz z liczbą wystąpień, podpowiedzi z zachowaniem wielkiej
-  litery, „Pomiń”, „Do słownika” (słownik użytkownika na urządzeniu). Skróty, adresy, iPhone — pomijane.
-  `npm run test:spell`
-- **✦ Przepisz** (pasek Edycji, `app/doc-rewrite.js`): „Popraw błędy” zawsze słownikiem (bez modelu, pewne poprawki:
-  polskie znaki, jedna litera); prościej / formalnie / krócej / uprzejmiej
-  albo własne polecenie; podgląd różnicy, ostrzeżenie o zgubionej liczbie; „Wstaw jako poprawkę” = w:ins/w:del
-  autora „Asystent AI” do przejrzenia w Recenzji (jeden krok Cofnij). `npm run test:rewrite`
-- **Zapytaj dokument** (osobny panel, `app/doc-ask.js`): od razu — bez żadnego modelu — najlepiej pasujące
-  ZDANIE z dokumentu (typ pytania: ile dni / kwota / kiedy / kto) z odnośnikiem do miejsca; Asystent AI, jeśli
-  włączony, dopisuje odpowiedź własnymi słowami (krótki kontekst: ~1 s na 0.8B). „Znajdź sens” to OSOBNY, mały
-  model wyszukiwania (210 MB) — gdy działa, poprawia dobór fragmentów. `npm run test:ask`
-- **Strojenie poleceń pod małe modele** (`docs/llm-bench/prompts.html`, narzędzie dewelopera): te same zadania co
-  w aplikacjach, polecenia v1/v2, ocena automatyczna. 2026-10-17: Qwen3.5 0.8B (470 MB) z v2 = 10/17, tyle co 2B
-  (1,6 GB); LFM2.5 1.2B 5/17, Gemma 3 1B 8/17 → domyślnie na telefonie 0.8B
-- **Opis zmian** (Porównaj wersje, `app/compare-describe.js`): liczby, kwoty, daty i terminy na początku
-  („§ 3: „14 dni” → „30 dni””), inne zmiany słów, nowe/usunięte akapity — do skopiowania; „Opisz zdaniami (AI)”
-  odrzucany, gdy poda liczbę spoza listy zmian. Przy okazji: parowanie kilku poprawionych akapitów z rzędu
-  i różnica słów (wspólne słowa nie wychodzą już jako „dodane”). `npm run test:describe`
-- **Recenzja**: śledzone zmiany (wstawienia, usunięcia, przeniesienia, formatowanie, akapity,
-  wiersze — też w nagłówkach, stopkach i przypisach), komentarze z odpowiedziami i zakomentowanym
-  tekstem, przypisy; skok do miejsca, filtr autora, ✓ / ✗ przy każdej zmianie, „Akceptuj / Odrzuć
-  wszystkie” (lub tylko wybranego autora), „Usuń wszystkie komentarze”; komunikat i licznik po
-  otwarciu pliku. Akapity z przypisem, obrazem, polem, linkiem lub śledzoną zmianą są w trybie
-  Edycja tylko do odczytu (edycja tutaj by je zgubiła) — z wyjaśnieniem po najechaniu
-- **Komentarze jak w Wordzie** (`app/compose-ui.js`, op `commentEdit`): edycja treści komentarza i
-  każdej odpowiedzi (ołówek w karcie; komentarz z linkiem/polem/wzmianką — tylko w Wordzie, żeby
-  nic nie zginęło), pogrubienie / kursywa / podkreślenie przyciskami B I U z paska i Ctrl/⌘+B/I/U,
-  wklejanie z formatowaniem (Word, Notatki, WWW, Markdown → B/I/U/przekreślenie/wyróżnienie; bez
-  krojów, rozmiarów, kolorów źródła, obrazów i linków); długi komentarz: wygaszenie + „Więcej ↓”;
-  karta i edytor rosną razem z przybliżeniem dokumentu (min. zwykły rozmiar). `npm run test:comments`
-- **Nic nie skacze ani nie ginie** (2026-10-04): po dodaniu komentarza / odpowiedzi / zmianie
-  tabeli, koloru, Cofnij… tekst zostaje w tym samym miejscu ekranu (kotwica = akapit, nie piksele —
-  odstępy stron dochodzą po przerysowaniu), też przy Czytanie ⇄ Edycja; zakładki (cele linków,
-  odsyłaczy, spisu treści) zostają wokół swojego tekstu przy pisaniu; „Wielkie litery / Przytnij /
-  Prefiks” nie gubią formatowania ani komentarzy; skasowany tekst z komentarzem usuwa i komentarz
-  (bez sierot w comments.xml). `npm run test:integrity`
-- **Pola formularza bez przerysowania**: klik w ☐, wybór z listy, data — zmienia się tylko pole
-  (też pola powiązane), czas nie rośnie z długością dokumentu; pole z tekstem zastępczym — dalej
-  pełne przerysowanie (styl). `npm run test:forms`
-- **Obrazy**: suwak rozmiaru stabilny (karta nie jedzie za obrazem pod kursorem, jeden zapis po
-  puszczeniu, strzałki = jeden zapis po przerwie); link do obrazu (Ctrl/⌘+K → Miejsce w dokumencie →
-  Obrazy) jak w Wordzie — zakładka przy obrazie, najechanie (dotyk: przytrzymanie) pokazuje podgląd
-  obrazu bez przewijania, klik skacze z „↩ Wróć”. `npm run test:image`
-- **„Układ” na pasku Edycji**: marginesy, orientacja, rozmiar papieru, wyrównanie strony w pionie
-  (dawniej w „＋ Wstaw”, które teraz tylko wstawia)
+### Import PDF, równania matematyczne, OCR i skaner zdjęć
+- **PDF → `.docx` lokalnie w przeglądarce** (`pdf.js` w Web Workerze): rekonstrukcja układu stron, tabel, nagłówków i grafiki bez wysyłania pliku do chmury.
+- **Wzory matematyczne (LaTeX ↔ OMML)**: konwersja zapisu liniowego (LaTeX) na natywne, edytowalne równania Worda (`m:oMath` / `m:oMathPara`) i z powrotem, z podglądem MathML na żywo — również podczas importu z PDF.
+- **Lokalny OCR (`tesseract.js`) i skaner zdjęć**: rozpoznawanie tekstu (PL/EN) ze skanów i zdjęć kartki (JPG/PNG/WEBP/HEIC) z automatycznym wykrywaniem narożników, prostowaniem perspektywy i wybielaniem tła.
 
-- **Znajdź i zamień v2**: wielkość liter, całe słowa, wyrażenia regularne z `$1` w zamianie,
-  „tylko nagłówki sekcji”, „Zamień wszystkie” także w nagłówkach/stopkach/przypisach, podświetlenie
-  samego trafienia, lista trafień z kontekstem, historia fraz; znajduje i zamienia też słowa
-  rozcięte między fragmenty tekstu (formatowanie w środku słowa)
-- **Pinch-zoom z procentem na żywo** (jak Word) i przyciąganiem do 100%
-- **Wklejanie** jako czysty tekst w formacie miejsca kursora (wiersze = łamania wiersza)
+### Szybkie koło poleceń 2.0
+- **Kontekstowe menu radialne** (`app/quick-wheel.js`): 8 wycinków — 2 stałe kotwice (Szukaj, Zapisz), 4 polecenia zależne od miejsca kliknięcia (tekst, zaznaczenie, tabela, obraz, nagłówek) oraz 2 ostatnio użyte.
+- **Wiele sposobów wywołania**: środkowy przycisk myszy (klik lub gest przeciągnięcia w trybie eksperckim), przytrzymanie klawisza `Q` (wygodne na touchpadzie Maca i klawiaturze iPada) oraz stuknięcie dwoma palcami na tablecie.
+- **Wbudowany edytor koła** (ikona zębatki pod tarczą) z automatycznym wykrywaniem poleceń ze wstążki. Moduł jest współdzielony 1:1 z Sheet Workbench.
 
-- **Przewodnik po aplikacji** (przycisk „Przykład” / „Wypróbuj”): dokument-samouczek, w którym każda
-  sekcja pokazuje jedną funkcję z gotowym materiałem do wypróbowania (`node scripts/gen-guide-docx.mjs`)
-- **Sprawdzone z prawdziwym Wordem** (`tools/word-oracle`, Word 16.114 przez AppleScript — narzędzie
-  lokalne, nie trafia do aplikacji): numery list liczone regułami Worda (`app/list-numbering.js`:
-  „A.i” w listach wielopoziomowych, litery po „z” = aa, bb, słownie/porządkowo, numeracja prawnicza,
-  lvlRestart, pominięte poziomy), statystyka wyrazów jak w oknie „Statystyka wyrazów” (myślniki dzielą
-  słowa, numery list się liczą, ukryty tekst nie), „Zmień wielkość liter” (skrótowce USA/3D zostają),
-  gumka czyści formatowanie każdego akapitu dotkniętego zaznaczeniem, spacje na brzegu `w:t` bez
-  `xml:space="preserve"` pomijane jak w Wordzie. `npm run word:oracle:lists` / `word:oracle:stats` /
-  `word:oracle:case` (wymaga Worda), testy bez Worda: `test:listnum`, `test:wordstats`, `test:case`
-- **Poruszanie się jak w Wordzie** w trybie Edycja: strzałki między akapitami, Delete na końcu akapitu
-  dołącza następny, Ctrl+Home/End (⌘↑/⌘↓), klik obok tekstu stawia kursor; znacznik bieżącego akapitu
-  stoi przed tekstem (nie zasłania pierwszych znaków)
+![Szybkie koło poleceń 2.0 otwarte nad dokumentem w trybie edycji](docs/images/screenshot-wheel.png)
+
+### Recenzja, porównywanie wersji, szablony i korekta
+- **Śledzone zmiany i komentarze**: przeglądanie, akceptowanie i odrzucanie zmian (`w:ins` / `w:del`), wątki komentarzy z odpowiedziami i formatowaniem, filtrowanie po autorze.
+- **Porównywanie wersji i opis zmian**: wykrywanie różnic w liczbach, kwotach, datach i akapitach z gotowym podsumowaniem do skopiowania.
+- **Szablony i narzędzia redakcyjne**: Znajdź i zamień v2 (w tym regex), korespondencja seryjna, snippety z polami (`{{termin:data}}`, listy wyboru, pola formularza Worda), korekta ortografii offline (Hunspell w WASM + słowniki sjp.pl / EN), statystyki wyrazów zgodne z Wordem, eksport (TXT, Markdown, HTML, druk/PDF) oraz usuwanie danych osobowych z metadanych.
+
+### Przyspieszenie przez Rust / WebAssembly
+- Moduł **`rust/dwb-core`** (~4,4 tys. linii Rusta bez zewnętrznych zależności, kompilowany do `lib/dwb-wasm/dwb-core.wasm` i uruchamiany w Web Workerze z cichym fallbackiem na JS):
+  - `xml` — szybki skaner XML dla dużych plików `.docx`,
+  - `diff` — liniowy diff Myersa dla porównywania wersji,
+  - `zip` — obsługa archiwów ZIP bez zbędnego kopiowania pamięci,
+  - `ocr` i `photo` — wykrywanie orientacji, rotacja, prostowanie perspektywy i wybielanie tła.
+
+### Opcjonalne wyszukiwanie semantyczne i lokalne AI (prywatność w 100%)
+- **„Znajdź sens”**: opcjonalne lokalne wyszukiwanie semantyczne akapitów oparte na modelu **EmbeddingGemma 2** (domyślnie `q4`, opcjonalnie dokładniejszy `q8`, indeks 256-wymiarowy budowany wyłącznie w pamięci bieżącego dokumentu). Uruchamia się dopiero po kliknięciu na urządzeniu z WebGPU. **Tekst dokumentu nigdy nie opuszcza urządzenia** — z Hugging Face pobierane są wyłącznie wagi modelu, zapisywane w osobnym cache'u przeglądarki niezależnym od aktualizacji PWA.
+- **Asystent AI, „Przepisz” i „Zapytaj dokument”**: opcjonalny lokalny model językowy (wbudowany w Chrome lub Qwen3.5 0.8B / 2B na WebGPU). Nic nie pobiera się bez zgody użytkownika; wyszukiwanie odpowiedzi w „Zapytaj dokument” oraz słownikowa poprawa błędów działają również całkowicie bez modelu AI.
+
+### PWA, praca offline i widok mobilny
+- Service Worker z obsługą trybu offline po pierwszym załadowaniu, interfejs PL / EN, jasny i ciemny motyw, tryb skupienia.
+- Dopracowany widok na telefonie (`390×844` bez przewijania strony w bok) i iPadzie: przybliżanie dwoma palcami (pinch-zoom), przełączanie między widokiem mobilnym i desktopowym z zapamiętywaniem ustawień per orientacja.
+
+<p align="center">
+  <img src="docs/images/screenshot-mobile.png" alt="Widok mobilny Documents Workbench na ekranie 390×844" width="320" />
+</p>
+
+## Znane ograniczenia
+
+- **Złożone dokumenty PDF**: wielokolumnowe układy magazynowe, niestandardowe czcionki osadzone lub mocno zagnieżdżone tabele po konwersji PDF → `.docx` mogą wymagać ręcznej korekty.
+- **Zaawansowane obiekty Worda**: część specyficznych elementów (np. wybrane pola złożone, SmartArt czy komentarze z wbudowanymi polami/wzmiankami) jest świadomie oznaczana jako tylko do odczytu lub przepisywana bez zmian, aby uniknąć uszkodzenia pliku przy zapisie.
+- **Funkcje WebGPU**: „Znajdź sens” (EmbeddingGemma 2) i lokalny Asystent AI wymagają przeglądarki ze wsparciem WebGPU oraz jednorazowego pobrania wag modelu.
+- **Łamanie stron przy nietypowych fontach**: podgląd granic stron odpowiada Wordowi dla popularnych krojów Office i ich wbudowanych zamienników; dla rzadkich czcionek niedostępnych w systemie podział może być przybliżony.
+
+## Architektura
+
+- **Frontend**: czysty JavaScript (~69,5 tys. linii w `app/`), HTML i CSS bez frameworków; `esbuild` buduje paczkę produkcyjną w `dist/`.
+- **Rdzeń obliczeniowy**: Rust → WebAssembly (`rust/dwb-core`, ~4,4 tys. linii: `diff`, `ocr`, `photo`, `xml`, `zip`).
+- **Biblioteki ładowane leniwie**: `docx-preview`, `jszip`, `pdfjs-dist`, `tesseract.js`, `@huggingface/transformers`.
 
 ## Start lokalnie
 
 ```bash
 npm install
-node scripts/gen-sample-docx.mjs
-node scripts/gen-review-docx.mjs   # próbka recenzji (?sample=review-sample)
-npm run serve
+npm run dev          # serwer deweloperski: http://127.0.0.1:3000/
+# lub:
+npm run serve        # serwer na porcie 7823: http://127.0.0.1:7823/
 ```
 
-Otwórz `http://127.0.0.1:7823/`.
-
-## Build produkcyjny
+Build produkcyjny (katalog `dist/`):
 
 ```bash
 npm run build
-# serwuj katalog dist/
 ```
 
-## Testy
+Kompilacja modułu Rust/WASM (wymaga narzędzi `rustc` + `wasm32-unknown-unknown`):
 
 ```bash
-npm test              # wszystkie testy, 2 naraz (serwer testów startuje sam, port 7823)
-npm run test:fast     # 5 naraz — szybciej, komputer mocniej pracuje
-npm test -- pwa find  # tylko kroki, których komenda zawiera któreś słowo
-npm run test:serial   # po kolei, jak dawniej
-npm run test:pwa      # service worker: offline, zawieszona sieć, aktualizacja
-npm run test:frame    # rama ekranu (Chromium + WebKit)
-npm run test:touch    # lekcje z iPhone'a (dotyk)
-npm run test:enter    # szybkie pisanie wokół Enter/Backspace: zapis = podgląd
-npm run test:undo     # Cofnij / Ponów (Chromium + WebKit)
-npm run test:pinch    # przybliżanie dwoma palcami (Chromium + WebKit)
-npm run test:comments # komentarze: edycja, B/I/U, wklejanie, „Więcej”, zoom, bez skoku przewijania
-npm run test:integrity # zakładki/komentarze/formatowanie po zwykłych operacjach (Chromium + WebKit)
-npm run test:image    # suwak rozmiaru obrazu, link do obrazu z podglądem (Chromium + WebKit)
-npm run test:review   # recenzja: skan, Akceptuj/Odrzuć, komentarze, blokady akapitów, mapowanie akapitów
-npm run test:guide    # przewodnik: każda wskazówka „Spróbuj” działa jak opisano
-npm run test:caret    # poruszanie się kursorem między akapitami (Chromium + WebKit)
-npm run test:flows    # funkcje klikane jak użytkownik (Chromium + WebKit)
-npm run test:export   # eksport, statystyki, import/eksport JSON, usuwanie danych osobowych
-npm run test:keys     # klawiatura, tryb skupienia, podpowiedzi
-npm run test:paste    # wklejanie z Notatek / Markdown / HTML (Chromium + WebKit)
-npm run test:snfields # pola w snippetach: kalendarz, lista, pola formularza Worda (Chromium + WebKit)
-npm run test:notes    # przypisy: numery, dymek, skok, edycja treści i przypisów, zapis (Chromium + WebKit)
-npm run test:fonts    # zamienniki krojów Office: szerokości jak w Wordzie, offline (Chromium + WebKit)
-npm run bench         # pomiar wydajności na dużych dokumentach (~100 i ~300 stron, CPU ×4)
-npm run test:stress   # pełny przebieg na dużym .docx (wymaga npm run serve)
+npm run wasm:build
 ```
 
-Runner nie zatrzymuje się na pierwszym błędzie; to, co padło, powtarza raz pojedynczo
-(przejście za drugim razem = „niestabilny”, wypisany osobno).
+## Testy i jakość
 
-## Wydanie nowej wersji
+Repozytorium zawiera **~173 skrypty testowe Playwright** (Chromium + WebKit) oraz narzędzia walidacji zgodności z Microsoft Wordem:
 
 ```bash
-npm run release              # +1 do wersji vX.YY.ZZ w sw.js, core.js i ?v= w index.html (v1.00.03 → v1.00.04)
-npm run release -- skok      # większy etap: do okrągłej …0 / …5 (v1.00.03 → v1.00.05)
-npm run release -- minor     # duża nowa funkcja: v1.01.00 (też: major, albo konkretna np. v1.02.00)
+scripts/check.sh          # szybka bramka przed PR (lint Biome, tsc, build, wybrane testy Chromium/WebKit i scripts/ci/)
+npm test                  # selektywne uruchomienie testów dla bieżących zmian (np. npm test -- wheel pdf)
+npm run test:all          # pełny zestaw testów + stress-test (przed większym wydaniem)
+npm run lint              # Biome lint
+npm run check             # kontrola typów TypeScript (// @ts-check)
+npm run ooxml:validate    # walidacja struktury OOXML zapisanych plików .docx
+npm run word:compare      # porównanie renderowania z prawdziwym Microsoft Wordem (macOS)
+npm run pdf:score         # pomiar jakości importu PDF na puli testowej
+npm run ocr:score         # pomiar jakości OCR
 ```
 
-Bez tego telefon z zainstalowaną PWA nie dostanie zmian — pliki z `?v=` są brane
-wprost z cache, a nowy `sw.js` pojawia się tylko przy nowej wersji. Po wydaniu apka
-pokazuje przycisk „Aktualizuj”.
+## Przepływ pracy, CI i wdrożenie
 
-## Deploy (GitHub + Vercel)
+- Gałąź `main` jest bezpośrednio połączona z wdrożeniem produkcyjnym na **Vercel** (`vercel.json`: `npm run build` → `dist/`).
+- Zmiany wprowadzane są przez gałęzie robocze i **Pull Request do `main`**. Każdy PR uruchamia GitHub Actions (`.github/workflows/check.yml`), który wykonuje pełną bramkę `scripts/check.sh` na Node 26 z przeglądarkami Chromium i WebKit.
+- Nowe wydania PWA podbijają wersję cache'u i zasobów przez:
 
 ```bash
-# 1. Repozytorium GitHub (jednorazowo)
-gh repo create documents-workbench-pwa --public --source=. --remote=origin --push
-
-# 2. Vercel (build → dist/)
-npx vercel --prod
-# Build Command: npm run build
-# Output Directory: dist
+npm run release           # +1 w sw.js, core.js i ?v= w index.html (np. v1.02.04 → v1.02.05)
 ```
 
-Konfiguracja jest już w `vercel.json`.
-
-## Author
+## Autor
 
 Mateusz Zmuda
 
-## License
+## Licencja
 
-Source code: MIT — see [LICENSE](./LICENSE).
+Kod źródłowy: MIT — zobacz [LICENSE](./LICENSE).
 
-Czcionki zastępcze w `assets/fonts/doc` mają własne licencje (SIL OFL 1.1 / Apache 2.0) —
-teksty i źródła w tym katalogu (`README.txt`).
+Czcionki zastępcze w `assets/fonts/doc` mają własne licencje (SIL OFL 1.1 / Apache 2.0) — szczegóły w `assets/fonts/doc/README.txt`.
 
-Branding, logo i zrzuty ekranu pozostają własnością autora (jak w Sheet Workbench).
+Branding, logo i zrzuty ekranu pozostają własnością autora.
