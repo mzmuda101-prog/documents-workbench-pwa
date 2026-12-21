@@ -86,6 +86,8 @@ async function main() {
   console.log(`  ✅  styles/app.css`);
   await minifyFile(path.join(ROOT, "styles", "quick-wheel.css"), path.join(DIST, "styles", "quick-wheel.css"));
   console.log(`  ✅  styles/quick-wheel.css`);
+  await minifyFile(path.join(ROOT, "styles", "command-palette.css"), path.join(DIST, "styles", "command-palette.css"));
+  console.log(`  ✅  styles/command-palette.css`);
   // strażnik: każdy plik, który sw.js zapamiętuje offline, musi być w dist/ (inaczej działa lokalnie, a po wdrożeniu nie)
   const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
   const missing = [...swSrc.matchAll(/[`"']\.\/([^`"'?]+\.[a-z0-9]+)(?:\?[^`"']*)?[`"']/gi)]

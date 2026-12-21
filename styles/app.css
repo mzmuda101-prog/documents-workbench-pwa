@@ -5361,3 +5361,61 @@ html.is-mobile body.is-pdf-view .doc-canvas { background: transparent !important
 
 /* Szybkie koło poleceń (app/quick-wheel.js): wskaźnik na wypełnionym kolorze akcentu, żeby biały napis miał kontrast także w ciemnym motywie (4,5:1+) */
 body .qw { --qw-accent: var(--accent-fill); }
+/* Podgląd edytora koła: szerszy wycinek i lżejszy krój podpisu, żeby długie polskie słowa (np. „Sugerowanie”) nie łamały się w środku wyrazu */
+body .qwe .qw-item { width: 30%; min-width: 76px; }
+body .qwe .qw-lbl { font-size: 10.5px; letter-spacing: -0.01em; }
+
+/* Paleta poleceń (app/command-palette.js + app/documents-palette.js) — dopasowanie tokenów Documents Workbench i dyskretny przycisk na wstążce */
+body .cp-backdrop {
+  --cp-surface-2: var(--bg);
+  --cp-accent: var(--accent-fill);
+  --cp-z: 9999;
+}
+.cp-trigger {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 140ms var(--ease-out), border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+.cp-trigger kbd {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  line-height: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .cp-trigger:hover {
+    border-color: var(--accent-border);
+    background: var(--accent-light);
+    color: var(--accent);
+  }
+  .cp-trigger:hover kbd { color: var(--accent); }
+}
+.cp-trigger:active { transform: scale(0.97); }
+.cp-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 1000px) {
+  .cp-trigger { padding: 0 8px; }
+  .cp-trigger kbd { display: none; }
+}
+@media (pointer: coarse) {
+  .cp-trigger { min-height: 44px; min-width: 44px; padding: 0 10px; }
+}
+@media (min-width: 769px) {
+  .cp-menu-item { display: none; }
+}

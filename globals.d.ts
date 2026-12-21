@@ -6,6 +6,7 @@ interface Navigator {
   deviceMemory?: number;
   connection?: { saveData?: boolean; effectiveType?: string };
   standalone?: boolean;
+  userAgentData?: { platform?: string };
 }
 interface Document {
   webkitFullscreenEnabled?: boolean;

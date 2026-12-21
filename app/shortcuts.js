@@ -46,7 +46,7 @@ const DWB_SHORTCUTS = [
   { group: "format", id: "painterCopy", keys: ["Mod+Shift+C"], pl: "Malarz formatów: kopiuj format", en: "Format painter: copy format" },
   { group: "format", id: "painterPaste", keys: ["Mod+Shift+V"], pl: "Malarz formatów: wklej format", en: "Format painter: paste format" },
 
-  { group: "insert", id: "link", keys: ["Mod+K"], pl: "Link", en: "Link" },
+  { group: "insert", id: "link", keys: ["Mod+K"], pl: "Link (kursor w tekście)", en: "Link (cursor in text)" },
   { group: "insert", id: "comment", keys: ["Mod+Alt+M"], pl: "Komentarz", en: "Comment" },
   { group: "insert", id: "footnote", keys: ["Mod+Alt+F"], pl: "Przypis dolny (kursor w tekście)", en: "Footnote (cursor in text)" },
   { group: "insert", id: "endnote", keys: ["Mod+Alt+D"], pl: "Przypis końcowy", en: "Endnote" },
@@ -58,6 +58,7 @@ const DWB_SHORTCUTS = [
   { group: "view", id: "nextHeading", keys: ["Mod+Tab"], pl: "Następny nagłówek (w tekście)", en: "Next heading (in text)" },
   { group: "view", id: "back", keys: ["Alt+←"], pl: "Wróć po kliknięciu linku", en: "Back after following a link" },
   { group: "view", id: "goToPage", keys: ["Mod+Alt+G"], pl: "Przejdź do strony…", en: "Go to page…" },
+  { group: "view", id: "commandPalette", keys: ["Mod+K", "Mod+Shift+P"], pl: "Paleta poleceń (Ctrl/⌘+K poza tekstem, Ctrl/⌘+Shift+P zawsze)", en: "Command palette (Ctrl/⌘+K outside text, Ctrl/⌘+Shift+P always)" },
   { group: "view", id: "quickWheel", keys: ["Q"], pl: "Szybkie koło poleceń: przytrzymaj Q (poza tekstem) albo środkowy przycisk myszy", en: "Quick command wheel: hold Q (outside text) or the middle mouse button" },
   { group: "view", id: "shortcuts", keys: ["Mod+/"], pl: "Ta lista skrótów", en: "This shortcut list" },
   { group: "view", id: "bugReport", keys: ["Mod+Alt+Shift+B"], pl: "Zgłoś błąd (zapisz dziennik)", en: "Report a bug (save log)" },
