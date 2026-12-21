@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.05",
+    pl: [
+      "Nowa Paleta poleceń („Szukaj narzędzia”): naciśnij Ctrl/⌘+K (poza tekstem) albo Ctrl/⌘+Shift+P (zawsze, także podczas pisania), albo kliknij przycisk z ikoną na wstążce (na telefonie pozycja „Szukaj narzędzia…” w menu ⋯). Paleta otwiera się natychmiast bez animacji i pozwala błyskawicznie znaleźć każde polecenie po nazwie lub potocznych synonimach bez polskich znaków (np. „skan”, „porownaj”, „recenzja”, „ciemny”, „kolko”).",
+      "Z palety przeskoczysz też od razu do wybranego nagłówka otwartego dokumentu, a na górze przy pustym polu czekają ostatnio używane polecenia. W trybie Edycji z kursorem w tekście Ctrl/⌘+K nadal wstawia link jak w Wordzie.",
+      "Poprawka podglądu edytora koła poleceń: podpis „Sugerowanie” mieści się teraz w jednej linii i nie łamie się w połowie słowa.",
+    ],
+    en: [
+      "New Command Palette (“Search tools”): press Ctrl/⌘+K (outside text) or Ctrl/⌘+Shift+P (anywhere, including while typing), or use the toolbar trigger (on phones, “Search tools…” in the ⋯ menu). The palette opens instantaneously with zero animation and finds any command by name or everyday synonyms (e.g. “scan”, “diff”, “track changes”, “dark”, “wheel”).",
+      "You can also jump directly to any heading in the open document, and recently used commands appear at the top when the input is empty. While typing inside a paragraph in Editing mode, Ctrl/⌘+K keeps inserting a link just like Word.",
+      "Wheel editor preview fix: the “Sugerowanie” label now fits cleanly without breaking mid-word.",
+    ],
+  },
+  {
     v: "v1.02.04",
     pl: [
       "Koło poleceń możesz ułożyć po swojemu: pod kołem jest mała zębatka, a w jej oknie widzisz podgląd koła i wybierasz, co stoi w wycinkach. Zmienisz Znajdź u góry i Zapisz na dole oraz cztery boczne polecenia osobno dla każdego z 11 miejsc (akapit, zaznaczony tekst, nagłówek, tabela, obraz, Czytanie, PDF i inne).",

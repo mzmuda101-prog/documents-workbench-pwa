@@ -19,9 +19,10 @@
     <link rel="apple-touch-icon" href="assets/images/apple-touch-icon.png?v=20261114-logo" />
     <link rel="preload" as="font" type="font/woff2" href="assets/fonts/space-grotesk-latin.woff2" crossorigin />
     <link rel="preload" as="font" type="font/woff2" href="assets/fonts/space-grotesk-latin-ext.woff2" crossorigin />
-    <link rel="stylesheet" href="styles/app.css?v=v1.02.04" />
-    <link rel="stylesheet" href="styles/quick-wheel.css?v=v1.02.04" />
-    <script src="app/theme-boot.js?v=v1.02.04"></script>
+    <link rel="stylesheet" href="styles/app.css?v=v1.02.05" />
+    <link rel="stylesheet" href="styles/quick-wheel.css?v=v1.02.05" />
+    <link rel="stylesheet" href="styles/command-palette.css?v=v1.02.05" />
+    <script src="app/theme-boot.js?v=v1.02.05"></script>
   </head>
   <body>
     <!-- Pierwszy przystanek Tab: skok prosto do dokumentu (panel to kilkadziesiąt kontrolek). -->
@@ -65,6 +66,10 @@
                Elementy zachowują swoje id, więc ich dotychczasowa obsługa działa bez zmian.
                app-frame.js przenosi menu do <body> (nagłówek ma backdrop-filter). -->
           <div class="app-menu" id="appMenu" hidden>
+            <button class="app-menu-item cp-menu-item" id="cmdPaletteMenuItem" type="button">
+              <span class="app-menu-item-text" id="cmdPaletteMenuText" data-i18n="cpMenuLabel">Szukaj narzędzia…</span><span class="app-menu-kbd" id="cmdPaletteMenuKbd" data-shortcut="commandPalette">Ctrl/⌘+K</span>
+            </button>
+            <div class="app-menu-sep cp-menu-item" role="separator"></div>
             <div class="app-menu-row">
               <span data-i18n="menuLang">Język</span>
               <div class="lang-switch" role="group" data-i18n-aria="menuLang" aria-label="Język" id="langSwitch">
@@ -170,6 +175,7 @@
           <div class="rb-strip" data-strip="tabs"><button type="button" class="rb-nudge rb-nudge-l" tabindex="-1" data-i18n-aria="rbScrollLeft" aria-label="Przewiń w lewo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><div class="rb-sc" role="tablist" data-i18n-aria="rbTabsAria" aria-label="Karty wstążki"><button type="button" class="rb-tab" role="tab" id="rbTab-home" data-rtab="home" aria-controls="rbPanel-home" aria-selected="true" tabindex="0"><span data-i18n="rbTabHome">Narzędzia główne</span></button><button type="button" class="rb-tab" role="tab" id="rbTab-insert" data-rtab="insert" aria-controls="rbPanel-insert" aria-selected="false" tabindex="-1"><span data-i18n="rbTabInsert">Wstaw</span></button><button type="button" class="rb-tab" role="tab" id="rbTab-layout" data-rtab="layout" aria-controls="rbPanel-layout" aria-selected="false" tabindex="-1"><span data-i18n="rbTabLayout">Układ</span></button><button type="button" class="rb-tab" role="tab" id="rbTab-review" data-rtab="review" aria-controls="rbPanel-review" aria-selected="false" tabindex="-1"><span data-i18n="rbTabReview">Recenzja</span></button><button type="button" class="rb-tab" role="tab" id="rbTab-mail" data-rtab="mail" aria-controls="rbPanel-mail" aria-selected="false" tabindex="-1"><span data-i18n="rbTabMail">Korespondencja</span></button><button type="button" class="rb-tab" role="tab" id="rbTab-view" data-rtab="view" aria-controls="rbPanel-view" aria-selected="false" tabindex="-1"><span data-i18n="rbTabView">Widok</span></button><button type="button" class="rb-tab" role="tab" id="rbTab-ai" data-rtab="ai" aria-controls="rbPanel-ai" aria-selected="false" tabindex="-1"><span data-i18n="rbTabAi">Asystent</span></button><button type="button" class="rb-tab rb-ctx" role="tab" id="rbTab-table" data-rtab="table" aria-controls="rbPanel-table" aria-selected="false" tabindex="-1" hidden><span data-i18n="rbTabTable">Tabela</span></button></div><button type="button" class="rb-nudge rb-nudge-r" tabindex="-1" data-i18n-aria="rbScrollRight" aria-label="Przewiń w prawo"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg><span class="rb-cnt"></span></button></div>
           <div class="rb-act">
             <span class="rb-slot" data-rb=".doc-search"></span><span class="rb-slot" data-rb=".doc-search-nav"></span>
+            <button type="button" class="cp-trigger" id="cmdPaletteBtn" data-i18n-aria="cpTriggerAria" aria-label="Paleta poleceń" data-hint data-hint-pl="Szukaj narzędzia lub nagłówka (Ctrl/⌘+K lub Ctrl/⌘+Shift+P)" data-hint-en="Search tools or headings (Ctrl/⌘+K or Ctrl/⌘+Shift+P)" data-hint-delay="0.7"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg><kbd data-shortcut="commandPalette">⌘K</kbd></button>
             <button type="button" class="rb-fm-exit" id="rbFocusExit" aria-pressed="true" data-i18n-aria="focusModeExitAria" aria-label="Wyjdź z trybu skupienia" data-hint data-hint-pl="Wyjdź z trybu skupienia (Esc)" data-hint-en="Exit focus mode (Esc)" data-hint-delay="0.7" data-hint-touch="on"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg><span data-i18n="rbFocus">Skupienie</span></button>
             <button type="button" class="rb-mode" id="rbModeBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="rbModeMenu"><span class="rb-mode-ico" aria-hidden="true"></span><span class="rb-mode-txt"></span><svg class="rb-dd" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
             <span class="rb-slot" data-rb="#appUpdateBtn"></span><span class="rb-slot" data-rb="#panelToggle"></span><button type="button" class="rb-edit" data-rb-act="edit" data-hint data-hint-pl="Edytuj dokument (Ctrl/⌘+Alt+E)" data-hint-en="Edit the document (Ctrl/⌘+Alt+E)" data-hint-delay="0.7"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span data-i18n="rbEdit">Edytuj</span></button><span class="rb-slot" data-rb="#heroSaveBtn"></span><span class="rb-slot" data-rb="#appMenuBtn"></span>
@@ -1357,79 +1363,81 @@
         <p class="newdoc-foot" data-i18n="newDocFoot">Plik powstaje na tym urządzeniu. „Zapisz” zapyta, gdzie go zapisać.</p>
       </form>
     </dialog>
-    <script defer src="app/core.js?v=v1.02.04"></script>
-    <script defer src="app/wasm-core.js?v=v1.02.04"></script>
-    <script defer src="app/language.js?v=v1.02.04"></script>
-    <script defer src="app/docx-metadata.js?v=v1.02.04"></script>
-    <script defer src="app/docx-compare.js?v=v1.02.04"></script>
-    <script defer src="app/docx-redline.js?v=v1.02.04"></script>
-    <script defer src="app/track-changes.js?v=v1.02.04"></script>
-    <script defer src="app/docx-revisions.js?v=v1.02.04"></script>
-    <script defer src="app/review-margin.js?v=v1.02.04"></script>
-    <script defer src="app/docx-forms.js?v=v1.02.04"></script>
-    <script defer src="app/doc-links.js?v=v1.02.04"></script>
-    <script defer src="app/docx-patch.js?v=v1.02.04"></script>
-    <script defer src="app/docx-compose.js?v=v1.02.04"></script>
-    <script defer src="app/docx-math.js?v=v1.02.04"></script>
-    <script defer src="app/snap-guides.js?v=v1.02.04"></script>
-    <script defer src="app/textboxes.js?v=v1.02.04"></script>
-    <script defer src="app/tab-leaders.js?v=v1.02.04"></script>
-    <script defer src="app/template-tokens.js?v=v1.02.04"></script>
-    <script defer src="app/docx-run-styles.js?v=v1.02.04"></script>
-    <script defer src="app/docx-inline-edit.js?v=v1.02.04"></script>
-    <script defer src="app/doc-notes.js?v=v1.02.04"></script>
-    <script defer src="app/paste-rich.js?v=v1.02.04"></script>
-    <script defer src="app/document.js?v=v1.02.04"></script>
-    <script defer src="app/docx-render-fixes.js?v=v1.02.04"></script>
-    <script defer src="app/list-numbering.js?v=v1.02.04"></script>
-    <script defer src="app/docx-viewer.js?v=v1.02.04"></script>
-    <script defer src="app/analysis.js?v=v1.02.04"></script>
-    <script defer src="app/structure-panel.js?v=v1.02.04"></script>
-    <script defer src="app/semantic-search.js?v=v1.02.04"></script>
-    <script defer src="app/local-ai.js?v=v1.02.04"></script>
-    <script defer src="app/doc-ask.js?v=v1.02.04"></script>
-    <script defer src="app/doc-rewrite.js?v=v1.02.04"></script>
-    <script defer src="app/grammar-style.js?v=v1.02.04"></script>
-    <script defer src="app/placeholders.js?v=v1.02.04"></script>
-    <script defer src="app/snippets.js?v=v1.02.04"></script>
-    <script defer src="app/snippet-suggest.js?v=v1.02.04"></script>
-    <script defer src="app/doc-caret-nav.js?v=v1.02.04"></script>
-    <script defer src="app/doc-selection.js?v=v1.02.04"></script>
-    <script defer src="app/print-preview.js?v=v1.02.04"></script>
-    <script defer src="app/bug-report.js?v=v1.02.04"></script>
-    <script defer src="app/edit-tools.js?v=v1.02.04"></script>
-    <script defer src="app/mobile-doc-zoom.js?v=v1.02.04"></script>
-    <script defer src="app/ui-controls.js?v=v1.02.04"></script>
-    <script defer src="app/offline-status.js?v=v1.02.04"></script>
-    <script defer src="app/lazy-features.js?v=v1.02.04"></script>
-    <script defer src="app/app-frame.js?v=v1.02.04"></script>
-    <script defer src="app/touch.js?v=v1.02.04"></script>
-    <script defer src="app/pinch-zoom.js?v=v1.02.04"></script>
-    <script defer src="app/page-breaks.js?v=v1.02.04"></script>
-    <script defer src="app/format-marks.js?v=v1.02.04"></script>
-    <script defer src="app/undo.js?v=v1.02.04"></script>
-    <script defer src="app/compose-ui.js?v=v1.02.04"></script>
-    <script defer src="app/autocorrect.js?v=v1.02.04"></script>
-    <script defer src="app/self-check.js?v=v1.02.04"></script>
-    <script defer src="app/image-viewer.js?v=v1.02.04"></script>
-    <script defer src="app/drafts.js?v=v1.02.04"></script>
-    <script defer src="app/open-docs.js?v=v1.02.04"></script>
-    <script defer src="app/view-mode.js?v=v1.02.04"></script>
-    <script defer src="app/keyboard.js?v=v1.02.04"></script>
-    <script defer src="app/shortcuts.js?v=v1.02.04"></script>
-    <script defer src="app/whats-new.js?v=v1.02.04"></script>
-    <script defer src="app/ribbon-classic.js?v=v1.02.04"></script>
-    <script defer src="app/ribbon.js?v=v1.02.04"></script>
-    <script defer src="app/backstage.js?v=v1.02.04"></script>
-    <script defer src="app/rail.js?v=v1.02.04"></script>
-    <script defer src="app/mini-bar.js?v=v1.02.04"></script>
-    <script defer src="app/phone-bar.js?v=v1.02.04"></script>
-    <script defer src="app/doc-context-menu.js?v=v1.02.04"></script>
-    <script defer src="app/doc-comfort.js?v=v1.02.04"></script>
-    <script defer src="app/launch-files.js?v=v1.02.04"></script>
-    <script defer src="app/pdf-viewer.js?v=v1.02.04"></script>
-    <script defer src="app/quick-wheel.js?v=v1.02.04"></script>
-    <script defer src="app/quick-wheel-docs.js?v=v1.02.04"></script>
-    <script defer src="app/bootstrap.js?v=v1.02.04"></script>
+    <script defer src="app/core.js?v=v1.02.05"></script>
+    <script defer src="app/wasm-core.js?v=v1.02.05"></script>
+    <script defer src="app/language.js?v=v1.02.05"></script>
+    <script defer src="app/docx-metadata.js?v=v1.02.05"></script>
+    <script defer src="app/docx-compare.js?v=v1.02.05"></script>
+    <script defer src="app/docx-redline.js?v=v1.02.05"></script>
+    <script defer src="app/track-changes.js?v=v1.02.05"></script>
+    <script defer src="app/docx-revisions.js?v=v1.02.05"></script>
+    <script defer src="app/review-margin.js?v=v1.02.05"></script>
+    <script defer src="app/docx-forms.js?v=v1.02.05"></script>
+    <script defer src="app/doc-links.js?v=v1.02.05"></script>
+    <script defer src="app/docx-patch.js?v=v1.02.05"></script>
+    <script defer src="app/docx-compose.js?v=v1.02.05"></script>
+    <script defer src="app/docx-math.js?v=v1.02.05"></script>
+    <script defer src="app/snap-guides.js?v=v1.02.05"></script>
+    <script defer src="app/textboxes.js?v=v1.02.05"></script>
+    <script defer src="app/tab-leaders.js?v=v1.02.05"></script>
+    <script defer src="app/template-tokens.js?v=v1.02.05"></script>
+    <script defer src="app/docx-run-styles.js?v=v1.02.05"></script>
+    <script defer src="app/docx-inline-edit.js?v=v1.02.05"></script>
+    <script defer src="app/doc-notes.js?v=v1.02.05"></script>
+    <script defer src="app/paste-rich.js?v=v1.02.05"></script>
+    <script defer src="app/document.js?v=v1.02.05"></script>
+    <script defer src="app/docx-render-fixes.js?v=v1.02.05"></script>
+    <script defer src="app/list-numbering.js?v=v1.02.05"></script>
+    <script defer src="app/docx-viewer.js?v=v1.02.05"></script>
+    <script defer src="app/analysis.js?v=v1.02.05"></script>
+    <script defer src="app/structure-panel.js?v=v1.02.05"></script>
+    <script defer src="app/semantic-search.js?v=v1.02.05"></script>
+    <script defer src="app/local-ai.js?v=v1.02.05"></script>
+    <script defer src="app/doc-ask.js?v=v1.02.05"></script>
+    <script defer src="app/doc-rewrite.js?v=v1.02.05"></script>
+    <script defer src="app/grammar-style.js?v=v1.02.05"></script>
+    <script defer src="app/placeholders.js?v=v1.02.05"></script>
+    <script defer src="app/snippets.js?v=v1.02.05"></script>
+    <script defer src="app/snippet-suggest.js?v=v1.02.05"></script>
+    <script defer src="app/doc-caret-nav.js?v=v1.02.05"></script>
+    <script defer src="app/doc-selection.js?v=v1.02.05"></script>
+    <script defer src="app/print-preview.js?v=v1.02.05"></script>
+    <script defer src="app/bug-report.js?v=v1.02.05"></script>
+    <script defer src="app/edit-tools.js?v=v1.02.05"></script>
+    <script defer src="app/mobile-doc-zoom.js?v=v1.02.05"></script>
+    <script defer src="app/ui-controls.js?v=v1.02.05"></script>
+    <script defer src="app/offline-status.js?v=v1.02.05"></script>
+    <script defer src="app/lazy-features.js?v=v1.02.05"></script>
+    <script defer src="app/app-frame.js?v=v1.02.05"></script>
+    <script defer src="app/touch.js?v=v1.02.05"></script>
+    <script defer src="app/pinch-zoom.js?v=v1.02.05"></script>
+    <script defer src="app/page-breaks.js?v=v1.02.05"></script>
+    <script defer src="app/format-marks.js?v=v1.02.05"></script>
+    <script defer src="app/undo.js?v=v1.02.05"></script>
+    <script defer src="app/compose-ui.js?v=v1.02.05"></script>
+    <script defer src="app/autocorrect.js?v=v1.02.05"></script>
+    <script defer src="app/self-check.js?v=v1.02.05"></script>
+    <script defer src="app/image-viewer.js?v=v1.02.05"></script>
+    <script defer src="app/drafts.js?v=v1.02.05"></script>
+    <script defer src="app/open-docs.js?v=v1.02.05"></script>
+    <script defer src="app/view-mode.js?v=v1.02.05"></script>
+    <script defer src="app/keyboard.js?v=v1.02.05"></script>
+    <script defer src="app/shortcuts.js?v=v1.02.05"></script>
+    <script defer src="app/whats-new.js?v=v1.02.05"></script>
+    <script defer src="app/ribbon-classic.js?v=v1.02.05"></script>
+    <script defer src="app/ribbon.js?v=v1.02.05"></script>
+    <script defer src="app/backstage.js?v=v1.02.05"></script>
+    <script defer src="app/rail.js?v=v1.02.05"></script>
+    <script defer src="app/mini-bar.js?v=v1.02.05"></script>
+    <script defer src="app/phone-bar.js?v=v1.02.05"></script>
+    <script defer src="app/doc-context-menu.js?v=v1.02.05"></script>
+    <script defer src="app/doc-comfort.js?v=v1.02.05"></script>
+    <script defer src="app/launch-files.js?v=v1.02.05"></script>
+    <script defer src="app/pdf-viewer.js?v=v1.02.05"></script>
+    <script defer src="app/quick-wheel.js?v=v1.02.05"></script>
+    <script defer src="app/quick-wheel-docs.js?v=v1.02.05"></script>
+    <script defer src="app/command-palette.js?v=v1.02.05"></script>
+    <script defer src="app/documents-palette.js?v=v1.02.05"></script>
+    <script defer src="app/bootstrap.js?v=v1.02.05"></script>
   </body>
 </html>
