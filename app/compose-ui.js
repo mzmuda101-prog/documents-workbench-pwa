@@ -6354,11 +6354,12 @@ const composeUi = (() => {
     insertNote(e.code === "KeyF" ? "footnote" : "endnote");
   }, true);
 
-  // Ctrl/⌘+K = link (jak w Wordzie)
+  // Ctrl/⌘+K = link (jak w Wordzie), gdy kursor stoi w akapicie i paleta poleceń jest zamknięta
   document.addEventListener("keydown", (e) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== "KeyK") return;
+    if (document.querySelector(".cp-backdrop:not([hidden])")) return;
     if (readOnlyMode || !originalFileBytes) return;
-    if (!docCaretParagraph(e.target) && !lastDocCaret) return;
+    if (!docCaretParagraph(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
     openLinkForm(insertBtn);

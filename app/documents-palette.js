@@ -1008,9 +1008,7 @@ const dwbCommandPalette = (() => {
     if (!e || e.type !== "keydown") return false;
     if (e.defaultPrevented) return true;
     if (isReading() || !hasDoc()) return false;
-    const inPara = typeof docCaretParagraph === "function" && !!docCaretParagraph(e.target);
-    const hasSavedCaret = typeof lastDocCaret !== "undefined" && !!lastDocCaret;
-    return inPara || hasSavedCaret;
+    return typeof docCaretParagraph === "function" && !!docCaretParagraph(e.target);
   }
 
   const palette = SwbCommandPalette.createCommandPalette({

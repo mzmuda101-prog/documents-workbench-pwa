@@ -5414,7 +5414,7 @@ body .cp-backdrop {
   .cp-trigger kbd { display: none; }
 }
 @media (pointer: coarse) {
-  .cp-trigger { min-height: 36px; min-width: 36px; padding: 0 10px; }
+  .cp-trigger { min-height: 44px; min-width: 44px; padding: 0 10px; }
 }
 @media (min-width: 769px) {
   .cp-menu-item { display: none; }

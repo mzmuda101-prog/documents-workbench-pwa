@@ -273,6 +273,28 @@ async function run() {
     await page.keyboard.press(`${MOD}+Shift+KeyP`);
     const shiftPOpen = await page.evaluate(() => !document.getElementById("cmdPaletteBackdrop")?.hidden);
     check("Edycja (kursor w tekście): Ctrl/⌘+Shift+P otwiera Paletę poleceń", shiftPOpen);
+
+    // Regresja: przy otwartej palecie w Edycji Ctrl/⌘+K zamyka paletę i NIE otwiera formularza linku
+    await page.keyboard.press(`${MOD}+KeyK`);
+    await sleep(100);
+    const closeWithoutLink = await page.evaluate(() => ({
+      paletteClosed: !!document.getElementById("cmdPaletteBackdrop")?.hidden,
+      linkOpen: !!document.querySelector(".compose-pop-link, .lf-text, .lf-url"),
+    }));
+    check("Edycja (otwarta paleta): Ctrl/⌘+K zamyka paletę bez otwierania formularza linku",
+      closeWithoutLink.paletteClosed && !closeWithoutLink.linkOpen, closeWithoutLink);
+
+    // Regresja: po wyjściu fokusu z tekstu (Escape → docViewport) Ctrl/⌘+K otwiera Paletę, a nie Link
+    await page.keyboard.press("Escape");
+    await sleep(80);
+    await page.keyboard.press(`${MOD}+KeyK`);
+    await sleep(80);
+    const outsideTextK = await page.evaluate(() => ({
+      paletteOpen: !document.getElementById("cmdPaletteBackdrop")?.hidden,
+      linkOpen: !!document.querySelector(".compose-pop-link, .lf-text, .lf-url"),
+    }));
+    check("Edycja (poza tekstem po Esc): Ctrl/⌘+K otwiera Paletę poleceń, nie Link",
+      outsideTextK.paletteOpen && !outsideTextK.linkOpen, outsideTextK);
     await page.keyboard.press("Escape");
 
     // 9. Podgląd edytora koła poleceń: podpis „Sugerowanie” nie łamie się w połowie słowa
