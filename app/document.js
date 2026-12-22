@@ -726,7 +726,8 @@ async function applyDocumentEditNow(edit, xmlOpts) {
       originalFileBytes = (await buildPatchedDocx(originalFileBytes, pendingDocEdits)).bytes;
       pendingDocEdits = [];
     }
-    const { bytes, stats } = await dwbRedline(normalized.baseline, originalFileBytes, { author: normalized.author, trackOn: normalized.trackOn, keepRevisions: true });
+    const { bytes, stats, untracked } = await dwbRedline(normalized.baseline, originalFileBytes, { author: normalized.author, trackOn: normalized.trackOn, keepRevisions: true });
+    if (untracked) dwbTrack.warnUntracked(untracked);
     originalFileBytes = bytes;
     // propozycja zmiany w jednym akapicie (track-changes.js suggest): tylko ten akapit od nowa
     const onlyChanged = !stats.added && !stats.removed && Array.isArray(normalized.patch);
@@ -764,9 +765,15 @@ async function applyDocumentEditNow(edit, xmlOpts) {
       if (idx.length && idx.every((i) => i >= 0)) patch = idx;
     }
   }
+  const pendingBefore = [...pendingDocEdits];
   recordPendingEdit(normalized);
   const beforeEdit = originalFileBytes;
   const { bytes, changeCount } = await buildPatchedDocx(originalFileBytes, pendingDocEdits, xmlOpts);
+  // Sugerowanie: czego nie da się zapisać jako poprawki, tego nie robimy (track-changes.js mówi dlaczego)
+  if (changeCount > 0 && typeof dwbTrack !== "undefined" && await dwbTrack.refuse(beforeEdit, bytes)) {
+    pendingDocEdits = pendingBefore;
+    return { n: 0, reload: false, refused: true };
+  }
   pendingDocEdits = [];
   originalFileBytes = bytes;
   // Akceptuj/Odrzuć podczas śledzenia — to samo w pliku „przed” (bez nowych poprawek)

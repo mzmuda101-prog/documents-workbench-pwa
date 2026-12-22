@@ -182,7 +182,7 @@ async function scanDocxRevisionsNow(bytes) {
       docParaIndex = paraIndex;
     }
     const where = (el) => {
-      const p = revClosest(el, "p");
+      const p = revClosest(el, "p") || (/^(tr|tc|tbl)Pr/.test(el.parentNode?.localName || "") ? revKids(el.parentNode.parentNode, "p")[0] : null);
       return { part, partName: name, paraIndex: p && paraIndex.has(p) ? paraIndex.get(p) : null, context: p ? revParaText(p) : "" };
     };
     const add = (kind, el, text) => {
@@ -199,8 +199,9 @@ async function scanDocxRevisionsNow(bytes) {
     };
     ["ins", "del", "moveFrom", "moveTo"].forEach((tag) => {
       revKids(doc.documentElement, tag).forEach((el) => {
+        if (revRowOwner(el)) return; // komórki wstawionego / usuniętego wiersza idą razem z nim
         if (revIsParaMark(el)) add(tag === "ins" ? "paraIns" : "paraDel", el, "");
-        else if (revIsRowMark(el)) add(tag === "ins" ? "rowIns" : "rowDel", el, revText(el.parentNode.parentNode));
+        else if (revIsRowMark(el)) add(tag === "ins" ? "rowIns" : "rowDel", el, Array.from(revKids(el.parentNode.parentNode, "tc")).map((c) => revText(c).trim()).filter(Boolean).join(" · "));
         else add(tag, el, revText(el));
       });
     });
@@ -300,6 +301,11 @@ async function countDocxRevisions(bytes) {
   let changes = 0;
   for (const name of Object.keys(zip.files).filter((n) => REV_PARTS_RE.test(n))) {
     const xml = await zip.file(name).async("string");
+    // cały wiersz to jedna zmiana, choć znaczniki ma w każdej komórce — wtedy liczy pełny skan
+    if (/<w:trPr>(?:(?!<\/w:trPr>).)*<w:(ins|del) /s.test(xml)) {
+      const all = await scanDocxRevisions(bytes);
+      return { changes: all.changes.length, comments: all.comments.reduce((n, c) => n + 1 + c.replies.length, 0) };
+    }
     changes += (xml.match(/<w:(ins|del|moveFrom|moveTo|rPrChange|pPrChange|sectPrChange|tblPrChange|tcPrChange|trPrChange|tblGridChange)\b/g) || []).length;
   }
   const cXml = await zip.file("word/comments.xml")?.async("string");
@@ -348,21 +354,53 @@ function revRestoreProps(change) {
   });
   // kolejność ze schematu: w pPr stare właściwości idą PRZED rPr/sectPr; w rPr znaczniki
   // ins/del są pierwsze, więc właściwości za nimi
-  const anchor = holder.localName === "rPr" ? change : kept[0] || change;
+  // (w sectPr odwrotnie: odwołania nagłówków i stopek są pierwsze)
+  const anchor = holder.localName === "rPr" || holder.localName === "sectPr" ? change : kept[0] || change;
   if (old) revChildren(old).forEach((c) => holder.insertBefore(c, anchor));
   holder.removeChild(change);
 }
 
+// Zmiana w środku wiersza, który ta sama osoba w całości wstawiła / usunęła — to jedna decyzja
+// razem z wierszem (plik ma osobne znaczniki w każdej komórce).
+function revRowOwner(el) {
+  for (let tr = revClosest(el, "tr"); tr; tr = revClosest(tr.parentNode, "tr")) {
+    const trPr = revChildren(tr).find((c) => c.localName === "trPr");
+    const mark = trPr && revChildren(trPr).find((c) => c.localName === el.localName && c !== el && revAttr(c, "author") === revAttr(el, "author"));
+    if (mark) return mark;
+  }
+  return null;
+}
+
+// Link, pole, kontrolka albo tabela bez niczego w środku po przyjęciu / odrzuceniu — znika
+const REV_SHELLS = new Set(["hyperlink", "fldSimple", "smartTag", "sdt", "sdtContent", "tbl"]);
+function revDropEmptyShells(from) {
+  for (let el = from; el?.parentNode && REV_SHELLS.has(el.localName);) {
+    const up = el.parentNode;
+    const kids = revChildren(el).filter((c) => !/Pr$|^(tblGrid|bookmarkStart|bookmarkEnd)$/.test(c.localName));
+    if (kids.length) return;
+    up.removeChild(el);
+    el = up;
+  }
+}
+
 // mode: "accept" | "reject"; ids: Set<string> albo null (= wszystkie). Zwraca liczbę zmian.
 function applyRevisionsToDoc(doc, mode, ids) {
-  const pick = (el) => !ids || ids.has(revAttr(el, "id"));
+  const pick = (el) => {
+    if (!ids || ids.has(revAttr(el, "id"))) return true;
+    const row = /^(ins|del)$/.test(el.localName) ? revRowOwner(el) : null;
+    return !!row && ids.has(revAttr(row, "id"));
+  };
+  // wybór przed zmianami: znacznik wiersza znika jako pierwszy, a wskazuje swoje komórki
+  const touchedShells = new Set();
+  const picked = new Set(["ins", "del", "moveFrom", "moveTo"].flatMap((tag) => revKids(doc.documentElement, tag)).filter(pick));
+  picked.forEach((el) => { for (let s = revClosest(el, "sdt"); s; s = revClosest(s.parentNode, "sdt")) touchedShells.add(s); });
   let count = 0;
   const merges = [];
   const rowsToRemove = [];
 
   ["ins", "del", "moveFrom", "moveTo"].forEach((tag) => {
     revKids(doc.documentElement, tag).forEach((el) => {
-      if (!el.parentNode || !pick(el)) return;
+      if (!el.parentNode || !picked.has(el)) return;
       count++;
       const keepContent = mode === "accept" ? (tag === "ins" || tag === "moveTo") : (tag === "del" || tag === "moveFrom");
       if (revIsParaMark(el)) {
@@ -377,10 +415,29 @@ function applyRevisionsToDoc(doc, mode, ids) {
         if (!keepContent) rowsToRemove.push(tr);
         return;
       }
-      if (!keepContent) { el.parentNode.removeChild(el); return; }
+      if (!keepContent) { const box = el.parentNode; box.removeChild(el); revDropEmptyShells(box); return; }
       revKids(el, "delText").forEach((d) => revRename(d, "t"));
       revKids(el, "delInstrText").forEach((d) => revRename(d, "instrText"));
       revUnwrap(el);
+    });
+  });
+  // Wstawiona / usunięta kontrolka: znaczniki zakresu obejmują samą ramkę (w:sdt), treść ma własne
+  ["Ins", "Del"].forEach((kind) => {
+    const marks = revKids(doc.documentElement, `customXml${kind}RangeStart`);
+    marks.forEach((start) => {
+      let sdt = start.nextSibling;
+      while (sdt && sdt.nodeType !== 1) sdt = sdt.nextSibling;
+      const shell = sdt && (sdt.localName === "sdt" || sdt.localName === "customXml") ? sdt : null;
+      if (ids && shell && (!touchedShells.has(shell) || revKids(shell, kind.toLowerCase()).length)) return; // decyzja o treści jeszcze przed nami
+      if (ids && !shell) return;
+      const box = shell && (revChildren(shell).find((c) => c.localName === "sdtContent") || shell);
+      const own = [start, ...(box ? revChildren(box).filter((c) => c.localName === `customXml${kind}RangeStart` && c === revChildren(box).pop()) : [])];
+      const nums = new Set(own.map((m) => revAttr(m, "id")));
+      revKids(doc.documentElement, `customXml${kind}RangeEnd`).filter((m) => nums.has(revAttr(m, "id"))).forEach((m) => m.parentNode.removeChild(m));
+      own.forEach((m) => m.parentNode?.removeChild(m));
+      if (!shell?.parentNode || (mode === "accept") === (kind === "Ins")) return;
+      revChildren(box).forEach((c) => shell.parentNode.insertBefore(c, shell));
+      shell.parentNode.removeChild(shell);
     });
   });
   // zakresy przeniesień — same znaczniki
@@ -395,18 +452,19 @@ function applyRevisionsToDoc(doc, mode, ids) {
       else revRestoreProps(el);
     });
   });
-  rowsToRemove.forEach((tr) => tr.parentNode?.removeChild(tr));
+  rowsToRemove.forEach((tr) => { const box = tr.parentNode; if (box) { box.removeChild(tr); revDropEmptyShells(box); } });
   // od końca, żeby łączenie kilku akapitów pod rząd szło jak w Wordzie
   // Ostatni akapit w miejscu (treść, komórka) nie ma z czym się złączyć: gdy po przyjęciu jest
-  // pusty i nie kończy sekcji — znika (inaczej zostawał pusty akapit po usuniętym, np. z
-  // porównania wersji). Jedyny akapit komórki / dokumentu zostaje (Word go wymaga).
+  // pusty — znika razem z końcem sekcji, który niósł (inaczej zostawał pusty akapit po usuniętym,
+  // np. z porównania wersji). Jedyny akapit komórki / dokumentu i akapit za tabelą na końcu
+  // komórki zostają (Word ich wymaga).
   merges.reverse().forEach((p) => {
     if (!p.parentNode || revMergeWithNext(p)) return;
-    const pPr = revChildren(p).find((c) => c.localName === "pPr");
+    const box = p.parentNode;
+    const all = revChildren(box), at = all.indexOf(p);
     const empty = !revChildren(p).some((c) => c.localName !== "pPr");
-    const sect = pPr && revChildren(pPr).some((c) => c.localName === "sectPr");
-    const siblings = revChildren(p.parentNode).filter((c) => c.localName === "p");
-    if (empty && !sect && siblings.length > 1) p.parentNode.removeChild(p);
+    const needed = box.localName !== "sdtContent" && (all.filter((c) => c.localName === "p").length < 2 || (box.localName === "tc" && at === all.length - 1 && all[at - 1]?.localName === "tbl"));
+    if (empty && !needed) { box.removeChild(p); revDropEmptyShells(box); }
   });
   return count;
 }
