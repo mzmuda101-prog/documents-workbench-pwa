@@ -1137,7 +1137,7 @@ function getCaretOffset(el) {
 // Pamiętamy ostatnie położenie kursora/zaznaczenia w edytowalnym akapicie i przywracamy je.
 let lastDocCaret = null; // { p, range }
 let restoringDocCaret = false;
-document.addEventListener("selectionchange", () => {
+function rememberDocCaret() {
   if (restoringDocCaret) return;
   const sel = window.getSelection?.();
   if (!sel?.rangeCount) return;
@@ -1145,7 +1145,11 @@ document.addEventListener("selectionchange", () => {
   const pick = (n) => (n?.nodeType === 1 ? n : n?.parentElement)?.closest?.(".docx-editable-p, .docx-locked-p") || null;
   const p = pick(range.startContainer) || pick(range.endContainer);
   if (p && docCanvasEl?.contains(p)) lastDocCaret = { p, range: range.cloneRange() };
-});
+}
+document.addEventListener("selectionchange", rememberDocCaret);
+// „selectionchange” przychodzi z opóźnieniem: paleta albo Szukaj otwarte tuż po pisaniu zapamiętywały kursor
+// sprzed ostatnich liter. Fokus wychodzi z tekstu = ostatnia chwila na prawdziwe miejsce.
+docCanvasEl?.addEventListener("focusout", rememberDocCaret);
 
 // Zablokowany akapit pod bieżącym albo ostatnim zaznaczeniem — nie wracamy po cichu do
 // poprzedniego edytowalnego akapitu (testerzy AI 2026-11-27, AUDYT-MOBILE #9).

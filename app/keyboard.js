@@ -207,9 +207,7 @@
         return;
       }
       // Znajdź → Enter → Esc: zachowaj trafienie zanim dismissDocumentSelection wyczyści podświetlenia
-      const activeFindMatch = (a === searchQueryEl && typeof frMatches !== "undefined" && typeof frActiveIndex !== "undefined" && frActiveIndex >= 0)
-        ? frMatches[frActiveIndex]
-        : null;
+      const activeFindMatch = a === searchQueryEl && typeof frJumpedMatch === "function" ? frJumpedMatch() : null;
       const dismissed = dismissDocumentSelection();
       if (a === searchQueryEl) {
         e.preventDefault();

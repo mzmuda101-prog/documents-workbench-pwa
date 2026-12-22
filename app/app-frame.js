@@ -252,13 +252,17 @@ const appFrame = (() => {
       if (buildEl && typeof APP_BUILD_VERSION !== "undefined") buildEl.textContent = t("versionLabel", { v: APP_BUILD_VERSION });
       if (opts.focusFirst) { const first = menuItems()[0]; if (first) first.focus(); }
     } else if (opts.returnFocus) {
-      if (typeof returnFocusToEditor === "function") returnFocusToEditor(menuBtn);
+      if (menuFromText) returnFocusToEditor(menuBtn);
       else menuBtn.focus();
     }
   }
+  // kursor stał w tekście, gdy sięgnięto po menu: tylko wtedy Esc oddaje fokus dokumentowi (nie np. z pola Szukaj)
+  let menuFromText = false;
   if (menuBtn && menuEl) {
+    menuBtn.addEventListener("pointerdown", () => { menuFromText = !!docCaretParagraph(document.activeElement); });
     menuBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (e.detail === 0) menuFromText = false; // otwarte klawiaturą: fokus był na przycisku
       setMenuOpen(menuEl.hidden, { focusFirst: e.detail === 0 }); // klawiatura → fokus w menu
     });
     document.addEventListener("pointerdown", (e) => {
@@ -270,7 +274,8 @@ const appFrame = (() => {
       if (e.key !== "Escape" || menuEl.hidden) return;
       e.preventDefault();
       e.stopPropagation();
-      setMenuOpen(false, { returnFocus: menuEl.contains(document.activeElement) || document.activeElement === menuBtn });
+      setMenuOpen(false, { returnFocus: menuEl.contains(document.activeElement) || document.activeElement === menuBtn
+        || (menuFromText && document.activeElement === document.body) }); // Safari nie daje fokusu klikniętemu przyciskowi
     }, true);
     menuEl.addEventListener("keydown", (e) => {
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;

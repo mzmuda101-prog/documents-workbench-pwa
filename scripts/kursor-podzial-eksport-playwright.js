@@ -7,6 +7,7 @@
 const fs = require("fs");
 const { createTestPage, bootApp, assertNoErrors } = require("./docx-test-helpers");
 
+const ENGINE = process.env.ENGINE === "webkit" ? "webkit" : "chromium";
 const isMac = process.platform === "darwin";
 const MOD = isMac ? "Meta" : "Control";
 const results = [];
@@ -62,7 +63,12 @@ async function selectWordInPara(page, idx, word) {
   await page.waitForTimeout(150);
 }
 
+// Koniec zmiany w pliku i przerysowania (w trakcie na stronie są dwie kopie dokumentu: stara i rysowana w tle)
+const idle = (page) => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden")
+  && !inlineLocksPending && !inlineStructuralPending && !typingHeld() && !dwbUndo.isBusy(), null, { timeout: 20000 });
+
 async function waitPages(page, expected, timeout = 4000) {
+  await idle(page);
   try {
     await page.waitForFunction(
       (n) => document.querySelectorAll(".docx-preview-host section.docx").length === n,
@@ -97,7 +103,7 @@ async function downloadExport(page, btnId) {
 }
 
 async function run() {
-  const { browser, page, errors } = await createTestPage();
+  const { browser, page, errors } = await createTestPage(undefined, { engine: ENGINE });
   await bootApp(page);
 
   // ── 1. KURSOR I ZAZNACZENIE (błędy 3 i 9) ──────────────────────────────────
@@ -280,6 +286,43 @@ async function run() {
   ps = await getParas(page);
   check("R3: Znajdź -> Enter -> Esc stawia kursor na trafieniu (nie cofa do 1. akapitu)", ps[2]?.includes("FIND_OK_Trzeci") && !ps[0]?.includes("FIND_OK_"), JSON.stringify(ps));
 
+  // 1m. Kursor postawiony po przejściu do trafienia gdzie indziej: ponowne Szukaj + Esc wraca do kursora, nie do starego trafienia
+  await page.keyboard.press(`${MOD}+f`);
+  await page.keyboard.type("Trzeci");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => frActiveIndex >= 0);
+  await placeCaretAtEndOfPara(page, 0);
+  await page.keyboard.press(`${MOD}+f`);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+  await page.keyboard.type("[TU]");
+  await page.waitForTimeout(250);
+  ps = await getParas(page);
+  check("R3b: trafienie, klik w inny akapit, Szukaj + Esc: kursor zostaje w tym akapicie", ps[0]?.endsWith("[TU]"), JSON.stringify(ps));
+
+  // 1n. Paleta zaraz po pisaniu (przeglądarka nie zdążyła zgłosić ruchu kursora): kursor za ostatnią literą
+  await placeCaretAtEndOfPara(page, 0);
+  await page.keyboard.type("SZYBKO");
+  await page.keyboard.press(`${MOD}+Shift+P`);
+  await page.waitForSelector("#cmdPaletteInput", { state: "visible", timeout: 4000 });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+  await page.keyboard.type("#");
+  await page.waitForTimeout(250);
+  ps = await getParas(page);
+  check("3g: paleta tuż po pisaniu + Esc: kursor za ostatnią literą", ps[0]?.endsWith("SZYBKO#"), JSON.stringify(ps));
+
+  // 1o. Menu ⋯ otwarte z pola Szukaj: po Esc litery nie trafiają do dokumentu
+  await page.click("#searchQuery");
+  await page.click("#appMenuBtn");
+  await page.waitForSelector("#appMenu", { state: "visible", timeout: 4000 });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+  await page.keyboard.type("[MENU]");
+  await page.waitForTimeout(250);
+  ps = await getParas(page);
+  check("9e: menu ⋯ z pola Szukaj + Esc: dokument nietknięty", !ps.join("").includes("[MENU]"), JSON.stringify(ps));
+
   // ── 2. PODZIAŁ STRONY NA PUSTEJ LINII + OKNO AKAPIT + STYL / WYCZYŚĆ (błędy 6 i 7) ──
   await newBlankDoc(page);
   await page.keyboard.type("Szanowni Panstwo,");
@@ -332,6 +375,7 @@ async function run() {
   for (let i = 0; i < 4; i++) {
     await page.keyboard.press(`${MOD}+z`);
     await page.waitForTimeout(600);
+    await idle(page);
     const c = await page.evaluate(() => document.querySelectorAll(".docx-preview-host section.docx").length);
     if (c === 1) break;
   }
@@ -447,21 +491,26 @@ async function run() {
       { kind: "para", text: "Linia 1\n# nie naglowek\n- nie lista", runs: [{ text: "Linia 1" }, { br: true }, { text: "# nie naglowek" }, { br: true }, { text: "- nie lista" }] },
       { kind: "heading", level: 2, text: "Tytul\nPodtytul", runs: [{ text: "Tytul" }, { br: true }, { text: "Podtytul" }] },
     ]);
-    // Symuluj tabelę z przypisem w komórce przez exportCellText
+    // komórka z dwoma akapitami i przypisem
     const td = document.createElement("td");
-    td.innerHTML = '<p>100<sup data-dwb-note="footnote:9">1</sup></p>';
+    td.innerHTML = '<p>Cena|netto</p><p>100<sup data-dwb-note="footnote:9">1</sup></p>';
     document.body.appendChild(td);
-    const cellTxt = exportCellText(td);
+    const cell = exportCell(td);
     td.remove();
-    return { md1, cellTxt };
+    const table = [{ kind: "table", rows: [[cell]] }];
+    const notes = exportToHtmlBody([{ kind: "footnotes", items: [{ num: "1", text: "a", runs: [{ text: "a" }] }, { num: "i", text: "b", runs: [{ text: "b" }] }] }]);
+    return { md1, cellTxt: cell.text, cellMd: exportToMarkdown(table).split("\n")[0], cellHtml: exportToHtmlBody(table), notes };
   });
   check(
-    "R5: MD flanking (<strong>Uwaga:</strong>tekst), ucieczka #/-, nagłówek z <br>, przypis w komórce 100[1]",
+    "R5: MD flanking (<strong>Uwaga:</strong>tekst), ucieczka #/-, nagłówek z <br>, komórka: dwa akapity osobno i odnośnik przypisu, przypis końcowy z numerem i",
     edgeRes.md1.includes("<strong>Uwaga:</strong>tekst")
       && edgeRes.md1.includes("\\# nie naglowek")
       && edgeRes.md1.includes("\\- nie lista")
       && edgeRes.md1.includes("## Tytul<br>Podtytul")
-      && edgeRes.cellTxt === "100[1]",
+      && edgeRes.cellTxt === "Cena|netto 100[1]"
+      && edgeRes.cellMd === "| Cena\\|netto<br>100[^1] |"
+      && edgeRes.cellHtml.includes("<th>Cena|netto<br>100<sup>1</sup></th>")
+      && edgeRes.notes.includes('<li value="1">a</li>') && edgeRes.notes.includes(">i. b</li>"),
     JSON.stringify(edgeRes)
   );
 
@@ -482,6 +531,13 @@ async function run() {
     await ensureLazyFeature(PANEL_LAZY_FEATURE["panel-export"]);
     return exportToTxt(buildExportModel());
   });
+  // tabela w komórce: jej tekst raz (w komórce), nie jeszcze raz jako osobne wiersze i osobna tabela
+  const nested = await page.evaluate(() => {
+    const cell = document.querySelectorAll(".docx-preview-host table td")[1];
+    cell.insertAdjacentHTML("beforeend", "<table><tbody><tr><td><p>W_SRODKU</p></td></tr></tbody></table>");
+    return exportToTxt(buildExportModel()).split("W_SRODKU").length - 1;
+  });
+  check("R5-tbl2: tabela w komórce trafia do eksportu raz", nested === 1, String(nested));
   const tblCount = (tblTxt.match(/UNIKALNA_KOMORKA_TABELI/g) || []).length;
   check("R5-tbl: eksport nie dubluje treści tabeli", tblCount === 1, JSON.stringify({ tblCount, tblTxt }));
 
@@ -489,7 +545,7 @@ async function run() {
   await browser.close();
 
   // ── 4. TELEFON 390x844: zamknięcie palety bez fokusu w tekście (regresja #4) ──
-  const mob = await createTestPage({ width: 390, height: 844, hasTouch: true, isMobile: true });
+  const mob = await createTestPage({ width: 390, height: 844 }, { engine: ENGINE, context: { hasTouch: true, isMobile: true } });
   await bootApp(mob.page);
   await newBlankDoc(mob.page);
   await mob.page.keyboard.type("Tekst na telefonie");
@@ -523,7 +579,7 @@ async function run() {
   await mob.browser.close();
 
   const failed = results.filter((r) => !r.ok);
-  console.log(`\nWynik (${process.env.ENGINE || "chromium"}): ${results.length - failed.length}/${results.length} OK`);
+  console.log(`\nWynik (${browser.browserType().name()}): ${results.length - failed.length}/${results.length} OK`);
   if (failed.length) process.exit(1);
 }
 

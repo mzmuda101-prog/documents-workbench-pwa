@@ -17,8 +17,22 @@ function exportListLevel(p) {
   return m ? Number(m[1]) : -1;
 }
 
-function exportCellText(cell) {
-  return extractExportRuns(cell).text.replace(/\s*\n+\s*/g, " ").replace(/\s+/g, " ").trim();
+const exportRunsText = (runs) => runs.map((r) => (r.br ? "\n" : r.noteRef ? `[${r.noteRef}]` : r.text)).join("").trim();
+
+// Kilka akapitów jednego pojemnika (komórka tabeli, przypis) jako jeden ciąg z łamaniem linii między nimi
+function exportJoinedRuns(root, opts) {
+  const runs = [];
+  const paras = [...root.querySelectorAll("p")];
+  (paras.length ? paras : [root]).forEach((el) => {
+    const part = extractExportRuns(el, opts);
+    if (part.text) runs.push(...(runs.length ? [{ br: true }] : []), ...part.runs);
+  });
+  return runs;
+}
+
+function exportCell(cell) {
+  const runs = exportJoinedRuns(cell);
+  return { runs, text: exportRunsText(runs).replace(/\s+/g, " ") };
 }
 
 function exportIsBold(el, baseBold) {
@@ -105,8 +119,7 @@ function extractExportRuns(rootEl, opts = {}) {
     if (next && !next.br && !next.noteRef) next.text = next.text.replace(/^[ \t]+/, "");
   }
   const runs = merged.filter((r) => r.br || r.noteRef || r.text);
-  const text = runs.map((r) => (r.br ? "\n" : r.noteRef ? `[${r.noteRef}]` : r.text)).join("").trim();
-  return { runs, text };
+  return { runs, text: exportRunsText(runs) };
 }
 
 function collectExportFootnotes() {
@@ -119,14 +132,7 @@ function collectExportFootnotes() {
     if (key && seen.has(key)) return;
     const refSup = key ? host.querySelector(`sup[data-dwb-note="${CSS.escape(key)}"]`) : null;
     const num = (li.getAttribute("data-dwb-note-num") || refSup?.textContent || String(items.length + 1)).replace(/\uFEFF/g, "").trim();
-    const paras = [...li.querySelectorAll("p")];
-    const parts = (paras.length ? paras : [li]).map((el) => extractExportRuns(el, { skipNoteMark: true })).filter((x) => x.text);
-    if (!parts.length) return;
-    const runs = [];
-    parts.forEach((part, idx) => {
-      if (idx > 0) runs.push({ br: true });
-      runs.push(...part.runs);
-    });
+    const runs = exportJoinedRuns(li, { skipNoteMark: true });
     // Usuń powtórzony numer przypisu na samym początku treści, jeśli jest
     if (runs[0] && !runs[0].br && !runs[0].noteRef && num) {
       const re = new RegExp(`^${num.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[.\\s]+`);
@@ -136,7 +142,7 @@ function collectExportFootnotes() {
         if (!runs[0].text) runs.shift();
       }
     }
-    const text = runs.map((r) => (r.br ? "\n" : r.noteRef ? `[${r.noteRef}]` : r.text)).join("").trim();
+    const text = exportRunsText(runs);
     if (!text) return;
     if (key) seen.add(key);
     items.push({ num, text, runs });
@@ -150,7 +156,8 @@ function buildExportModel() {
   const model = [];
   outline.forEach((item) => {
     if (item.type === "table") {
-      const rows = [...item.el.querySelectorAll("tr")].map((tr) => [...tr.children].map(exportCellText));
+      if (item.el.parentElement?.closest("table")) return; // tabela w komórce: jej tekst jest już w tej komórce
+      const rows = [...item.el.querySelectorAll("tr")].filter((tr) => tr.closest("table") === item.el).map((tr) => [...tr.children].map(exportCell));
       if (rows.length) model.push({ kind: "table", rows });
       return;
     }
@@ -170,7 +177,7 @@ function buildExportModel() {
 
 function exportToTxt(model) {
   const line = (b) => {
-    if (b.kind === "table") return b.rows.map((r) => r.join("\t")).join("\n");
+    if (b.kind === "table") return b.rows.map((r) => r.map((c) => c.text).join("\t")).join("\n");
     if (b.kind === "li") return `${"  ".repeat(b.level)}${b.label || "•"} ${b.text}`; // jak „Zwykły tekst” z Worda: prawdziwe numery
     if (b.kind === "footnotes") return `---\n${b.items.map((n) => `[${n.num}] ${n.text}`).join("\n")}`;
     return b.text;
@@ -192,7 +199,7 @@ function mdEscapeBlockStarts(s) {
 }
 
 function mdRuns(runs, fallbackText, opts = {}) {
-  const brStr = opts.inHeading ? "<br>" : "  \n";
+  const brStr = opts.oneLine ? "<br>" : "  \n";
   if (!Array.isArray(runs) || !runs.length) return mdEscape(fallbackText || "").replace(/\n/g, brStr);
   const isWord = (ch) => !!ch && /[\p{L}\p{N}]/u.test(ch);
   const isPunct = (ch) => !!ch && /[\p{P}\p{S}]/u.test(ch);
@@ -212,9 +219,8 @@ function mdRuns(runs, fallbackText, opts = {}) {
       const nextCh = post ? post[0] : (nextRun && !nextRun.br && !nextRun.noteRef && nextRun.text ? nextRun.text[0] : "");
       const badFlank = (isWord(prevCh) && isPunct(core[0])) || (isPunct(core[core.length - 1]) && isWord(nextCh));
       if (badFlank) {
-        if (r.bold && r.italic) out = `<strong><em>${escHtml(core)}</em></strong>`;
-        else if (r.bold) out = `<strong>${escHtml(core)}</strong>`;
-        else out = `<em>${escHtml(core)}</em>`;
+        if (r.italic) out = `<em>${out}</em>`; // treść znacznika to dalej Markdown, więc zostaje mdEscape
+        if (r.bold) out = `<strong>${out}</strong>`;
       } else if (r.bold && r.italic) out = `***${out}***`;
       else if (r.bold) out = `**${out}**`;
       else out = `*${out}*`;
@@ -226,7 +232,7 @@ function mdRuns(runs, fallbackText, opts = {}) {
 function exportToMarkdown(model) {
   const out = [];
   model.forEach((b, i) => {
-    if (b.kind === "heading") out.push(`${"#".repeat(Math.min(6, b.level))} ${mdRuns(b.runs, b.text, { inHeading: true })}`);
+    if (b.kind === "heading") out.push(`${"#".repeat(Math.min(6, b.level))} ${mdRuns(b.runs, b.text, { oneLine: true })}`);
     else if (b.kind === "li") {
       // „1.” / „1)” — lista numerowana Markdownu; inne numery (a), II.) zostają przy tekście
       const numbered = b.label && /^\d+[.)]$/.test(b.label);
@@ -236,7 +242,7 @@ function exportToMarkdown(model) {
       else out.push(item);
     } else if (b.kind === "table") {
       const width = Math.max(...b.rows.map((r) => r.length));
-      const line = (r) => `| ${Array.from({ length: width }, (_, c) => mdEscape(r[c] || "")).join(" | ")} |`;
+      const line = (r) => `| ${Array.from({ length: width }, (_, c) => (r[c] ? mdRuns(r[c].runs, r[c].text, { oneLine: true }) : "")).join(" | ")} |`;
       out.push([line(b.rows[0]), `|${" --- |".repeat(width)}`, ...b.rows.slice(1).map(line)].join("\n"));
     } else if (b.kind === "footnotes") {
       out.push(b.items.map((n) => `[^${n.num}]: ${mdRuns(n.runs, n.text)}`).join("\n"));
@@ -269,9 +275,11 @@ function exportToHtmlBody(model) {
         ? `<li style="margin-left:${b.level * 1.2}em;list-style:none">${escHtml(b.label)} ${htmlRuns(b.runs, b.text)}</li>`
         : `<li style="margin-left:${b.level * 1.2}em">${htmlRuns(b.runs, b.text)}</li>`);
     } else if (b.kind === "table") {
-      out.push("<table>", ...b.rows.map((r, i) => `<tr>${r.map((c) => `<${i ? "td" : "th"}>${escHtml(c)}</${i ? "td" : "th"}>`).join("")}</tr>`), "</table>");
+      out.push("<table>", ...b.rows.map((r, i) => `<tr>${r.map((c) => `<${i ? "td" : "th"}>${htmlRuns(c.runs, c.text)}</${i ? "td" : "th"}>`).join("")}</tr>`), "</table>");
     } else if (b.kind === "footnotes") {
-      out.push("<hr>", '<ol class="footnotes">', ...b.items.map((n) => `<li value="${escHtml(n.num)}">${htmlRuns(n.runs, n.text)}</li>`), "</ol>");
+      out.push("<hr>", '<ol class="footnotes">', ...b.items.map((n) => (/^\d+$/.test(n.num)
+        ? `<li value="${n.num}">${htmlRuns(n.runs, n.text)}</li>`
+        : `<li style="list-style:none">${escHtml(n.num)}. ${htmlRuns(n.runs, n.text)}</li>`)) /* końcowe: i, ii… */, "</ol>");
     } else out.push(`<p>${htmlRuns(b.runs, b.text)}</p>`);
   });
   if (inList) out.push("</ul>");
