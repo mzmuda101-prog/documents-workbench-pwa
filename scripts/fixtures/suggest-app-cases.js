@@ -8,7 +8,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 exports.run = async (browser, { check, installSnapshot, DOCX, OUT }) => {
   const doc = await buildSuggestDoc();
-  const errors = [], navs = [];
+  const errors = [];
   let context = null, serial = 0;
 
   async function boot({ name = "Ola", phone = false, dialog = "accept" } = {}) {
@@ -20,7 +20,6 @@ exports.run = async (browser, { check, installSnapshot, DOCX, OUT }) => {
     const page = await context.newPage();
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("dialog", (d) => d.accept());
-    page.on("framenavigated", (f) => navs.push(f.url()));
     await page.addInitScript(([name, dialog]) => {
       sessionStorage.setItem("introPlayed", "true");
       if (name) localStorage.setItem("dwb.authorName", name);
@@ -34,7 +33,17 @@ exports.run = async (browser, { check, installSnapshot, DOCX, OUT }) => {
   const idle = (page) => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && !!document.querySelector(".docx-preview-host p") && !inlineLocksPending, null, { timeout: 20000 });
   async function open(page, buffer = doc, { suggest = true } = {}) {
     // do końca wczytania: stan śledzenia nowego pliku ustala się na samym końcu
-    await page.evaluate(async ([b64, type, name]) => { setDirtyState(false); await ingestFile(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name, { type }), { silent: true }); }, [buffer.toString("base64"), DOCX, `umowa-${++serial}.docx`]); // ta sama nazwa = powrót na otwartą kartę
+    // Start i osobne czekanie na wynik: przy „await” w evaluate Chromium co kilkadziesiąt otwarć gubi odpowiedź
+    // („Promise was collected”, Playwright pokazuje to jako nawigację), choć dokument jest już otwarty.
+    await page.evaluate(([b64, type, name]) => {
+      setDirtyState(false);
+      window.__opened = null;
+      ingestFile(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name, { type }), { silent: true })
+        .then((ok) => { window.__opened = ok ? "ok" : "nie otwarto"; }, (e) => { window.__opened = String(e); });
+    }, [buffer.toString("base64"), DOCX, `umowa-${++serial}.docx`]); // ta sama nazwa = powrót na otwartą kartę
+    await page.waitForFunction(() => window.__opened, null, { timeout: 20000 });
+    const opened = await page.evaluate(() => window.__opened);
+    if (opened !== "ok") throw new Error(`otwarcie pliku: ${opened}`);
     await idle(page);
     await page.evaluate(() => appFrame.setReadOnly(false));
     if (suggest) { await page.evaluate(() => dwbTrack.start({ silent: true })); await page.waitForFunction(() => dwbTrack.isOn()); }
@@ -93,7 +102,7 @@ exports.run = async (browser, { check, installSnapshot, DOCX, OUT }) => {
     return r;
   };
   const only = (name) => !process.env.CASE || name.includes(process.env.CASE);
-  const scenario = async (name, fn) => { if (!only(name)) return; try { await fn(); } catch (e) { check(`${name}: przebieg bez wyjątku`, false, String(e.message).split("\n").slice(0, 2).join(" ") + ` | nawigacje: ${navs.slice(-3).join(", ")}`); } };
+  const scenario = async (name, fn) => { if (!only(name)) return; try { await fn(); } catch (e) { check(`${name}: przebieg bez wyjątku`, false, String(e.message).split("\n").slice(0, 2).join(" ")); } };
 
   // ── odświeżenie w trakcie Sugerowania ──────────────────────────────────────
   await scenario("odświeżenie", async () => {
@@ -146,7 +155,7 @@ exports.run = async (browser, { check, installSnapshot, DOCX, OUT }) => {
     "zmienione wyrównanie": (page) => op(page, "Czynsz", { op: "paraFormat", align: "center" }),
     "założona lista": (page) => op(page, "Kaucja", { op: "list", kind: "bullet" }),
   };
-  if (Object.keys(ACTIONS).some(only) || only("Pokaż poprawki") || only("wyłączenie")) {
+  if (Object.keys(ACTIONS).some(only) || ["zapis i ponowne otwarcie", "blokada"].some(only)) {
     const page = await boot();
     for (const [name, act] of Object.entries(ACTIONS)) await scenario(name, async () => {
       await open(page);
