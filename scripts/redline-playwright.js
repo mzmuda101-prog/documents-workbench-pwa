@@ -40,7 +40,10 @@ async function run() {
       const zip = await JSZip.loadAsync(bytes0);
       const doc = new DOMParser().parseFromString(await zip.file("word/document.xml").async("string"), "application/xml");
       const paras = collectParagraphElements(doc.documentElement, "all");
-      const simple = (p) => !rlComplex(p) && Array.from(p.getElementsByTagNameNS(W, "t")).map((t) => t.textContent).join("").split(/\s+/).filter(Boolean).length >= 3;
+      // akapit bez pól, kontrolek i wcześniejszych poprawek — do niego test dopisuje tekst
+      const complex = (p) => ["fldChar", "fldSimple", "instrText", "sdt", "smartTag", "customXml", "oMath", "oMathPara", "txbxContent", "ins", "del", "moveFrom", "moveTo", "rPrChange"].some((tag) => p.getElementsByTagNameNS(W, tag).length)
+        || Array.from(p.getElementsByTagNameNS(W, "r")).some((r) => r.parentNode !== p && !(r.parentNode.localName === "hyperlink" && r.parentNode.parentNode === p));
+      const simple = (p) => !complex(p) && Array.from(p.getElementsByTagNameNS(W, "t")).map((t) => t.textContent).join("").split(/\s+/).filter(Boolean).length >= 3;
       const body = paras.filter((p) => p.parentNode.localName === "body" && simple(p));
       const cell = paras.find((p) => p.parentNode.localName === "tc" && simple(p));
       const did = [];

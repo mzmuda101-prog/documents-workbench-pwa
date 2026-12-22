@@ -184,10 +184,11 @@ async function createRedlineDocument() {
     const newer = newerIsCurrent ? compareLast.source : compareLast.refBytes;
     let author = "";
     try { author = localStorage.getItem("dwb.authorName") || ""; } catch (_) {}
-    const { bytes, stats } = await dwbRedline(older, newer, { author: author || t("compareRedlineAuthor") });
+    const { bytes, stats, untracked } = await dwbRedline(older, newer, { author: author || t("compareRedlineAuthor") });
     const base = (newerIsCurrent ? currentFileName : compareLast.refName || "dokument").replace(/\.docx$/i, "");
     const name = `${base} (${t("compareRedlineSuffix")}).docx`;
     const ok = await openDocumentFiles([{ file: new File([bytes], name, { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), fresh: true }]);
+    if (ok && untracked) dwbTrack.warnUntracked(untracked); // coś nie wróci po „Odrzuć” — człowiek ma to wiedzieć
     compareSetStatus(ok ? t("compareRedlineDone", { n: stats.changed + stats.added + stats.removed }) : t("compareFailed"));
   } catch (err) {
     log(`Porównanie: ${err.message || err}`, "error");

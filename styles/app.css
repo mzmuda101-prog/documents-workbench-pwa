@@ -4077,7 +4077,9 @@ body.dwb-painting .docx-preview-host * {
 .mk-card.is-compact { z-index: 3; }
 .mk-card.mk-change.is-compact, .mk-card.mk-live.is-compact { background: var(--mk-card-bg); box-shadow: 0 8px 24px rgba(16, 32, 64, .2); border-radius: 0 10px 10px 0; padding: 6px 8px 6px 12px; }
 .mk-card.is-compact .mk-row-act { opacity: 1 !important; }
-@media print { .mk-cmark, .mk-bar-hit { display: none !important; } }
+/* wiersz zaproponowany do usunięcia: na ekranie zaznaczony, w wydruku go nie ma (jak po przyjęciu) */
+.docx-preview-host tr.dwb-row-del > td { background: rgba(209, 52, 56, .14) !important; }
+@media print { .mk-cmark, .mk-bar-hit, tr.dwb-row-del { display: none !important; } }
 .mk-ask { display: flex; align-items: center; gap: 8px; margin: -6px -8px 4px -12px; padding: 6px 8px 6px 12px; border-bottom: 1px solid var(--border-subtle); font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .mk-ask > span:first-child { flex: 1 1 auto; min-width: 0; }
 .mk-ask-act { flex: none; display: inline-flex; gap: 2px; }

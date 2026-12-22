@@ -99,6 +99,7 @@ const dwbUndo = (() => {
     return {
       bytesP: tail.then(() => originalFileBytes),
       inline: typeof collectInlineParagraphEdits === "function" ? collectInlineParagraphEdits() : [],
+      track: typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null, // Sugerowanie: plik „przed” z tej samej chwili
       caret: currentCaret(),
       scrollTop: docViewportEl?.scrollTop || 0,
       anchor: typeof captureDocScrollAnchor === "function" ? captureDocScrollAnchor() : null, // akapit u góry (scrollTop zależy od odstępów stron)
@@ -234,6 +235,9 @@ const dwbUndo = (() => {
         // nakładka „Cofam…” tylko gdy trwa dłużej (szybka ścieżka nie powinna mrugać)
         const slowTimer = setTimeout(() => setLoading(true, t(direction === "undo" ? "undoWorking" : "redoWorking")), 150);
         try { await restore(entry.state); } finally { clearTimeout(slowTimer); }
+        // Wyłączenie Sugerowania to krok „redline”: Cofnij włącza je z powrotem, Ponów wyłącza. Krok sprzed
+        // włączenia nie wyłącza go — cofnięta wtedy zmiana jest po prostu kolejną propozycją.
+        if (typeof dwbTrack !== "undefined" && (entry.state.track || entry.label === UNDO_OP_LABEL.redline)) dwbTrack.resume(entry.state.track).catch(() => {});
         const dirty = changesSinceSave() > 0;
         // przez window.setDirtyState: inne moduły (szkic w drafts.js) też muszą wiedzieć, że
         // cofnięcie wróciło do stanu z pliku; własna obsługa tu pomija zapis (applying=true)

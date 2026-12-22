@@ -24,6 +24,16 @@ const fileState = (page) => page.evaluate(async () => {
   };
 });
 
+// Koniec operacji z panelu: plakietka (odświeża się po przerysowaniu dokumentu) i lista mają docelowy stan.
+// Czekamy na ten stan, nie na czas — na obciążonym komputerze przerysowanie trwa ponad sekundę.
+// Gdy stan nie nadejdzie, zwraca opis tego, co widać (sprawdzenie pada).
+const settled = async (page, badge, rows) => {
+  const see = () => page.evaluate(() => `plakietka ${document.querySelector("#panel-review > summary .panel-count")?.textContent || "brak"}, lista ${document.querySelectorAll("#rvChanges .rv-row").length}`);
+  await page.waitForFunction(([b, n]) => (document.querySelector("#panel-review > summary .panel-count")?.textContent || "") === b
+    && document.querySelectorAll("#rvChanges .rv-row").length === n, [badge, rows], { timeout: 20000 }).catch(() => {});
+  return see();
+};
+
 async function openReview(page) {
   await page.evaluate(async () => {
     setSidebarOpen(true);
@@ -46,6 +56,22 @@ async function run() {
   const toasts = await page.$$eval(".toast", (els) => els.map((e) => e.textContent));
   check("komunikat po otwarciu: 12 zmian i 3 komentarze", toasts.some((s) => /12/.test(s) && /\(3\)/.test(s) && /Recenzja|Zmiany i komentarze/.test(s)), toasts.join(" | "));
   check("plakietka przy panelu Recenzja = 15", (await page.textContent("#panel-review > summary .panel-count").catch(() => "")) === "15");
+
+  // starsze liczenie, które skończy się później niż nowsze, nie może nadpisać wyniku
+  const late = await page.evaluate(async () => {
+    const real = countDocxRevisions;
+    let free = () => {}, first = true;
+    const gate = new Promise((r) => { free = () => r({ changes: 99, comments: 0 }); });
+    window.countDocxRevisions = (bytes) => { if (first) { first = false; return gate; } return real(bytes); };
+    const older = refreshReviewCounts();
+    await refreshReviewCounts();
+    free();
+    await older;
+    window.countDocxRevisions = real;
+    appFrame.syncPanelCounts();
+    return document.querySelector("#panel-review > summary .panel-count")?.textContent;
+  });
+  check("spóźnione starsze liczenie nie zmienia plakietki", late === "15", late);
 
   // ── lista ──────────────────────────────────────────────────────────────────
   await openReview(page);
@@ -120,33 +146,33 @@ async function run() {
 
   // ── pojedyncza zmiana: ✗ na „30” (wstawienie) → zostaje „14”? nie: ✗ odrzuca tylko wstawienie
   await page.click("#rvChanges .rv-ins .rv-reject");
-  await page.waitForTimeout(500);
+  let seen = await settled(page, "14", 11);
   let s = await fileState(page);
   // 12 zmian = 11 w treści + 1 w nagłówku
   check("✗ na jednym wstawieniu: „30” znika, usunięcie „14” dalej czeka", s.body[1] === "Termin płatności wynosi  dni." && s.marks === 10, `${s.body[1]} / ${s.marks}`);
   check("wpisany tekst trafił do SWOJEGO akapitu, nagłówek nie wszedł w treść",
     /Kara umowna wynosi 5% wartości zlecenia\. DOPISANE$/.test(s.body[2]) && !s.body.some((b) => /Poufne/.test(b)) && s.body.length === 13, JSON.stringify(s.body.slice(0, 4)));
-  check("lista odświeżona po zmianie (11)", (await page.$$eval("#rvChanges .rv-row", (e) => e.length)) === 11);
+  check("lista odświeżona po zmianie (11)", seen === "plakietka 14, lista 11", seen);
 
   // Cofnij przywraca
   await page.evaluate((s) => { if (typeof dwbRibbon !== "undefined" && dwbRibbon?.isOn()) { if (document.body.classList.contains("rb-reading")) document.querySelector('.mode-btn[data-mode="edit"]').click(); dwbRibbon.reveal(s); } }, "#undoBtn").then(async () => page.click("#undoBtn"));
-  await page.waitForTimeout(700);
+  seen = await settled(page, "15", 12);
   s = await fileState(page);
   check("Cofnij przywraca zmianę (11 znaczników w treści)", s.marks === 11 && s.body[1] === "Termin płatności wynosi 30 dni.", `${s.body[1]} / ${s.marks}`);
-  check("po Cofnij lista w panelu znów ma 12", (await page.$$eval("#rvChanges .rv-row", (e) => e.length)) === 12);
+  check("po Cofnij lista w panelu znów ma 12", seen === "plakietka 15, lista 12", seen);
 
   // ── autor: Akceptuj tylko zmiany Jana ──────────────────────────────────────
   await page.selectOption("#rvAuthor", "Jan Kowalski");
   check("przycisk mówi, czyje zmiany", /Jan Kowalski/.test(await page.textContent("#rvAcceptAllBtn")));
   await page.evaluate(() => document.getElementById("rvAcceptAllBtn").click());
-  await page.waitForTimeout(600);
+  await settled(page, "9", 6);
   s = await fileState(page);
   check("akceptacja Jana: jego wstawki są w tekście, zmiany Anny czekają",
     s.body.includes("Zleceniodawca niezwłocznie zgłasza usterki.") && s.body.includes("Cały nowy akapit od Jana.") && /projekt/.test(s.hdr) && s.marks === 6, `${s.marks} ${s.hdr}`);
 
   // ── komentarze: usuń wszystkie ─────────────────────────────────────────────
   await page.evaluate(() => document.getElementById("rvRemoveCommentsBtn").click());
-  await page.waitForTimeout(600);
+  await settled(page, "6", 6);
   s = await fileState(page);
   check("usuń komentarze: brak komentarzy i odwołań w pliku", s.comments === 0 && s.refs === 0, JSON.stringify({ c: s.comments, r: s.refs }));
 
@@ -155,11 +181,11 @@ async function run() {
   // był połykany; ustawiamy wartość wprost (2026-10-02: test 36 s → kilka sekund)
   await page.evaluate(() => { const s = document.getElementById("rvAuthor"); if (s) { s.value = ""; s.dispatchEvent(new Event("change", { bubbles: true })); } });
   await page.evaluate(() => document.getElementById("rvRejectAllBtn").click());
-  await page.waitForTimeout(600);
+  seen = await settled(page, "", 0);
   s = await fileState(page);
   check("odrzuć resztę: „14 dni”, akapity osobno, przeniesienie wraca, brak znaczników",
     s.marks === 0 && s.body[1] === "Termin płatności wynosi 14 dni." && s.body.includes("Początek zdania") && s.body.includes("Przeniesiony fragment. Stały tekst."), JSON.stringify(s.body));
-  check("po wszystkim: plakietka zniknęła", !(await page.$("#panel-review > summary .panel-count")));
+  check("po wszystkim: plakietka zniknęła", !(await page.$("#panel-review > summary .panel-count")), seen);
   check("pusta lista mówi „Brak śledzonych zmian”", /Brak śledzonych zmian/.test(await page.textContent("#rvChanges")));
 
   // plik po zmianach dalej się otwiera (podgląd bez błędów)
