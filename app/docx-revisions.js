@@ -547,11 +547,12 @@ async function applyRevisionsInZip(zip, documentXml, edit) {
 
 // ── plakietka przy panelu + jednorazowy komunikat po otwarciu pliku ─────────
 let docReviewCounts = { changes: 0, comments: 0 };
-let reviewNoticePending = false;
+let reviewNoticePending = false; // ustawia document.js, gdy treść nowego pliku jest już w pamięci
 let reviewCountJob = 0;
 
 async function refreshReviewCounts() {
   const job = ++reviewCountJob;
+  const notice = reviewNoticePending; // liczenie poprzedniego pliku nie może zużyć komunikatu nowego
   let counts = { changes: 0, comments: 0 };
   if (originalFileBytes && window.JSZip) {
     try { counts = await countDocxRevisions(originalFileBytes); } catch (_) { /* plik nieczytelny = zero */ }
@@ -562,14 +563,11 @@ async function refreshReviewCounts() {
   if (typeof dwbMargin !== "undefined") dwbMargin.syncCounts?.(); // licznik nad dymkami
   // otwarty panel Recenzja nadąża za edycjami (Cofnij, zmiany z innych paneli)
   if (/** @type {HTMLDetailsElement | null} */ (document.getElementById("panel-review"))?.open && typeof runReviewScan === "function") runReviewScan().catch(() => {});
-  if (reviewNoticePending) {
+  if (notice && reviewNoticePending) {
     reviewNoticePending = false;
     const { changes, comments } = docReviewCounts;
     // wstążka: panel to „Zmiany i komentarze” na szynie (rail.js); bez wstążki — panel Recenzja
-    if (changes || comments) toast(t(typeof dwbRail !== "undefined" && dwbRail?.isOn() ? "reviewOnOpenRail" : "reviewOnOpen", { changes, comments }), "info");
+    if (changes || comments) toast(t(typeof dwbRail !== "undefined" && dwbRail?.isOn() ? "reviewOnOpenRail" : "reviewOnOpen", { changes, comments }), "info", { own: true });
   }
 }
 
-document.addEventListener("dwb:doc-loading", () => {
-  reviewNoticePending = true;
-});

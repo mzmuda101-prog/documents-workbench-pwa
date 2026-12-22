@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.02.09";
+const CACHE_VERSION = "v1.02.10";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -97,6 +97,7 @@ const SHELL_ASSETS = [
   `./app/phone-bar.js?v=${ASSET_V}`,
   `./app/doc-context-menu.js?v=${ASSET_V}`,
   `./app/doc-comfort.js?v=${ASSET_V}`,
+  `./app/doc-versions.js?v=${ASSET_V}`,
   `./app/cursor-hint.js?v=${ASSET_V}`,
   `./app/launch-files.js?v=${ASSET_V}`,
   `./app/pdf-viewer.js?v=${ASSET_V}`,

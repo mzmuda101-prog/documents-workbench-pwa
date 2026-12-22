@@ -97,6 +97,7 @@ const dwbOpenDocs = (() => {
     d.anchor = typeof captureDocScrollAnchor === "function" ? captureDocScrollAnchor() : null;
     d.bytes = await buildDocumentForSave();
     d.track = typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null; // śledzenie zmian tej karty
+    d.versions = dwbVersions.snapshot(); // do którego dokumentu dokładać „Poprzednie wersje”
     d.reading = readOnlyMode;
     d.name = currentFileName || d.name;
     d.handle = fileHandle || null;
@@ -128,7 +129,7 @@ const dwbOpenDocs = (() => {
           ...(d.handle ? { handle: d.handle } : {}),
         });
       } else if (d.bytes) {
-        ok = await window.ingestFile(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
+        ok = await window.ingestFile(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
         if (ok) {
           if (d.dirty) {
             if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);

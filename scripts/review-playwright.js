@@ -4,6 +4,8 @@
 // wstawienia/usunięcia/przeniesienia/formatowanie/znaki akapitu/tabela/nagłówek, komentarze
 // z odpowiedzią, przypisy. Sprawdza TREŚĆ PLIKU po operacji (nie tylko UI).
 
+const fs = require("fs");
+const JSZip = require("jszip");
 const { createTestPage, bootApp, loadDocxFile, assertNoErrors } = require("./docx-test-helpers");
 
 const results = [];
@@ -34,6 +36,36 @@ const settled = async (page, badge, rows) => {
   return see();
 };
 
+const NOTICE = "\\(12\\).*\\(3\\).*(Recenzja|Zmiany i komentarze)";
+// Zapisuje każdy dymek od otwarcia strony: krótki dymek nie może zniknąć między sprawdzeniami.
+const watchToasts = (page) => page.evaluate(() => {
+  window.__toasts = [];
+  new MutationObserver(() => {
+    window.__toasts = [...new Set([...window.__toasts, ...[...document.querySelectorAll(".toast .toast-msg")].map((e) => e.textContent)])];
+    window.__together = [...document.querySelectorAll(".toast:not(.out) .toast-msg")].map((e) => e.textContent);
+  }).observe(document.getElementById("toastContainer"), { childList: true, subtree: true, characterData: true });
+});
+// Czy dymki pasujące do wszystkich wzorów były widoczne JEDNOCZEŚNIE (żaden nie podmienił drugiego).
+const waitToasts = async (page, patterns) => {
+  const ok = await page.waitForFunction((ps) => ps.every((p) => (window.__together || []).some((s) => new RegExp(p).test(s))), patterns, { timeout: 20000 }).then(() => true, () => false);
+  return { ok, seen: await page.evaluate(() => window.__toasts.join(" | ")) };
+};
+
+// Otwarcie zmienionej kopii próbki; `before` = co zrobić w stronie tuż przed otwarciem.
+async function noticeAfterOpen(browser, { name, settings, before }, patterns) {
+  const zip = await JSZip.loadAsync(fs.readFileSync("docs/samples/review-sample.docx"));
+  if (settings) zip.file("word/settings.xml", settings);
+  const page = await browser.newPage();
+  await bootApp(page);
+  await loadDocxFile(page, "docs/samples/sample.docx");
+  await watchToasts(page);
+  if (before) await page.evaluate(before);
+  await page.locator("#fileInput").setInputFiles({ name, mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: await zip.generateAsync({ type: "nodebuffer" }) });
+  const res = await waitToasts(page, patterns);
+  await page.close();
+  return res;
+}
+
 async function openReview(page) {
   await page.evaluate(async () => {
     setSidebarOpen(true);
@@ -49,13 +81,35 @@ async function run() {
   const { browser, page, errors } = await createTestPage();
   await bootApp(page);
   await page.evaluate(() => { window.confirm = () => true; });
+  await watchToasts(page);
   await loadDocxFile(page, "docs/samples/review-sample.docx");
-  await page.waitForTimeout(400);
 
   // ── po otwarciu: komunikat i plakietka ─────────────────────────────────────
-  const toasts = await page.$$eval(".toast", (els) => els.map((e) => e.textContent));
-  check("komunikat po otwarciu: 12 zmian i 3 komentarze", toasts.some((s) => /12/.test(s) && /\(3\)/.test(s) && /Recenzja|Zmiany i komentarze/.test(s)), toasts.join(" | "));
+  // liczenie idzie w tle po narysowaniu — czekamy na komunikat, nie na czas
+  const notice = await waitToasts(page, [NOTICE]);
+  check("komunikat po otwarciu: 12 zmian i 3 komentarze", notice.ok, notice.seen);
   check("plakietka przy panelu Recenzja = 15", (await page.textContent("#panel-review > summary .panel-count").catch(() => "")) === "15");
+
+  // plik z włączonym śledzeniem ma dwa komunikaty; jeden nie może podmienić drugiego
+  const tracked = await noticeAfterOpen(browser, {
+    name: "sledzenie.docx",
+    settings: '<?xml version="1.0"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:trackRevisions/></w:settings>',
+  }, [NOTICE, "śledzenie zmian"]);
+  check("plik ze śledzeniem: widać oba komunikaty naraz", tracked.ok, tracked.seen);
+
+  // liczenie poprzedniego dokumentu kończy się w trakcie otwierania następnego
+  const early = await noticeAfterOpen(browser, {
+    name: "kopia.docx",
+    before: () => {
+      const real = countDocxRevisions;
+      let free = () => {}, first = true;
+      const gate = new Promise((r) => { free = () => r({ changes: 0, comments: 0 }); });
+      window.countDocxRevisions = (bytes) => { if (first) { first = false; return gate; } return real(bytes); };
+      document.addEventListener("dwb:doc-loading", () => free(), { once: true });
+      refreshReviewCounts();
+    },
+  }, [NOTICE]);
+  check("liczenie poprzedniego pliku nie gubi komunikatu nowego", early.ok, early.seen);
 
   // starsze liczenie, które skończy się później niż nowsze, nie może nadpisać wyniku
   const late = await page.evaluate(async () => {
