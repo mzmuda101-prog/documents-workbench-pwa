@@ -25,6 +25,7 @@
       const remembered = loadSnippetFieldValues();
       const dlg = document.createElement("dialog");
       dlg.className = "sn-dialog";
+      dlg.dataset.docBound = "1";
       const form = document.createElement("form");
       form.method = "dialog";
       const title = document.createElement("h3");

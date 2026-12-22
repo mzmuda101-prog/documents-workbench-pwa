@@ -94,6 +94,7 @@ const dwbOpenDocs = (() => {
     }
     d.pdfView = false;
     d.pdfRawBytes = null;
+    if (typeof dwbTextbox !== "undefined") await dwbTextbox.settle?.()?.catch?.(() => {}); // pisanie w polu tekstowym należy do tej karty
     d.anchor = typeof captureDocScrollAnchor === "function" ? captureDocScrollAnchor() : null;
     d.bytes = await buildDocumentForSave();
     d.track = typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null; // śledzenie zmian tej karty

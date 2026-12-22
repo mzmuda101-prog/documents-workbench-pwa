@@ -3238,6 +3238,7 @@ html.iv-side .app { margin-right: var(--iv-side-app, 50vw); }
 /* ── Etap 4: nagłówek i stopka ── */
 .compose-pop-hf .seg { margin-top: -4px; }
 .compose-pop-hf .seg[hidden] { display: none; }
+.hf-even, .hf-firstpage { display: flex; flex-direction: column; gap: 10px; }
 .seg-icons { width: max-content; }
 .seg-icons button { display: grid; place-items: center; padding: 5px 12px; }
 .seg-icons button.is-on svg { color: #fff; }

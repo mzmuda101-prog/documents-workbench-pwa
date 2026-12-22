@@ -221,7 +221,7 @@ async function saveDocument() {
     return;
   }
   if (overwriteConfirmedFor !== handle) {
-    const ok = await appConfirm(t("saveInPlaceWarn", { name: handle.name || currentFileName || "" }), { title: t("saveInPlaceTitle"), ok: t("saveInPlaceOk") });
+    const ok = await appConfirm(t("saveInPlaceWarn", { name: handle.name || currentFileName || "" }), { title: t("saveInPlaceTitle"), ok: t("saveInPlaceOk"), docBound: true });
     if (!ok) return;
     overwriteConfirmedFor = handle;
   }
