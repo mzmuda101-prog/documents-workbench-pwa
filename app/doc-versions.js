@@ -268,7 +268,7 @@ const dwbVersions = (() => {
     if (label) b.setAttribute("aria-label", label);
     b.addEventListener("click", async () => {
       b.disabled = true;
-      try { await fn(b); } catch (e) { log(String(e?.message || e), "error"); toast(t("verActionFailed"), "error"); }
+      try { await fn(b); } catch (e) { log(String(e?.message || e), "error"); toast(t("verActionFailed"), "error", { details: e?.message }); }
       b.disabled = false;
     });
     return b;

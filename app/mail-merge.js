@@ -107,7 +107,7 @@ async function mmLoadFile(file) {
     mailMergeData = data;
   } catch (e) {
     console.warn("mail merge read", e);
-    toast(t("mmReadFailed"), "error");
+    toast(t("mmReadFailed"), "error", { details: e?.message });
     return;
   }
   await mmRefresh();
@@ -210,7 +210,7 @@ async function mmRun() {
     toast(t("mmDone", { n: mailMergeData.rows.length }), "success");
   } catch (e) {
     console.warn("mail merge", e);
-    toast(t("mmFailed"), "error");
+    toast(t("mmFailed"), "error", { details: e?.message });
   } finally {
     if (mmRunBtn) mmRunBtn.disabled = false;
     await mmRefresh();

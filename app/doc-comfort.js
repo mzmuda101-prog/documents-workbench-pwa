@@ -400,7 +400,7 @@ const dwbComfort = (() => {
   const svgX = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
   async function openRecentFrom(btn, rec) {
     btn.disabled = true;
-    try { await openRecent(rec); } catch (e) { log(String(e?.message || e), "error"); toast(t("recentOpenFailed"), "error"); }
+    try { await openRecent(rec); } catch (e) { log(String(e?.message || e), "error"); toast(t("recentOpenFailed"), "error", { details: e?.message }); }
     btn.disabled = false;
   }
   let recentJob = 0;

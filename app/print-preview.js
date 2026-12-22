@@ -626,7 +626,7 @@ const dwbPrint = (() => {
       overlay?.querySelector(".pp-host")?.style.setProperty("--dwb-tab-stop", getComputedStyle(host).getPropertyValue("--dwb-tab-stop"));
     } catch (err) {
       log(`Podgląd wydruku: ${err.message || err}`, "error");
-      toast(t("ppFail"), "error");
+      toast(t("ppFail"), "error", { details: err?.message });
     } finally {
       src.remove();
       setLoading(false);

@@ -54,6 +54,12 @@ dla poleceń spoza wstążki. Polecenie, które nadpisuje albo usuwa treść, do
 / słowach „usuń, wyczyść, odrzuć…”): szybki ruch go nie uruchamia, a kliknięcie go na wstążce nie dodaje go do „ostatnich”;
 w edytorze ma znacznik „Usuwa dane” (opisane w `ALL`) albo „Zmienia dane” (wykryte).
 
+## Dymki
+
+Stos, gest palcem, rozwijanie i czas znikania dymków to wspólny moduł `app/toast-stack.js` (+ `styles/toast-stack.css`,
+test `scripts/toast-gesture-playwright.js`), IDENTYCZNY w obu aplikacjach, na tych samych zasadach co koło. Treść dymka buduje
+`toast()` w `core.js`; szczegóły błędu podaje się w `details`, a nie dopisuje do komunikatu.
+
 ## Sprawdzanie kodu
 
 - `npm run check` (TypeScript) sprawdza pliki z `// @ts-check` na górze; nowe pliki zaczynaj od tej linii, żeby błędy typów wychodziły przed wdrożeniem.

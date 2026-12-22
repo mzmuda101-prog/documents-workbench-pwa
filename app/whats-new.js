@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.12",
+    pl: [
+      "Dymki z informacjami słuchają palca: szybki ruch do krawędzi ekranu wyrzuca dymek, a pociągnięcie w przeciwną stronę pokazuje cały tekst i szczegóły. Kilka dymków rozkłada się wtedy w listę.",
+      "Dymek nie zniknie, póki go trzymasz albo masz rozwinięty. Wyrzucenie dymka z „Cofnij” niczego nie cofa.",
+      "Na komputerze długi komunikat rozwiniesz strzałką, a każdy dymek zamkniesz krzyżykiem. Z klawiatury: F6 przechodzi do dymka, Esc go zamyka.",
+    ],
+    en: [
+      "Notifications follow your finger: a quick flick to the screen edge throws one away, and a pull the other way shows the whole text and details. Several notifications open into a list.",
+      "A notification stays as long as you hold it or keep it open. Throwing away one with “Undo” does not undo anything.",
+      "On a computer, the arrow opens a long message and every notification has a close button. With the keyboard, F6 moves to the notification and Esc closes it.",
+    ],
+  },
+  {
     v: "v1.02.11",
     pl: [
       "Pola {{...}} wypełniasz prosto w tekście: kliknij albo stuknij pole, zaznaczy się całe, i pisz. Tekst zastępuje pole i zachowuje jego wygląd. Drugie kliknięcie stawia zwykły kursor, żeby poprawić samo pole, a Tab i Shift+Tab przechodzą między polami. Działa też w tabelach, przypisach, okienku nagłówka i stopki oraz w Sugerowaniu. Panel „Pola” zostaje do wypełniania wszystkiego naraz.",

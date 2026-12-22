@@ -61,6 +61,7 @@
     // telefon: szukanie i narzędzia są w wyspie u dołu (app-frame.js)
     { el: () => document.getElementById("docIsland"), focus: focusToolbar, skip: () => !!document.getElementById("docIsland")?.hidden },
     { el: () => docViewportEl, focus: focusDocument },
+    { el: () => toastBox, focus: focusToasts, skip: () => !toastBox.childElementCount }, // dymki, gdy jakiś jest
     { el: () => sidebar, focus: focusPanel, skip: () => !originalFileBytes && !isSidebarOpen() },
   ];
   function cycleRegion(dir) {
@@ -70,7 +71,7 @@
       i = (i + dir + REGIONS.length) % REGIONS.length;
       const r = REGIONS[i];
       const el = r.el();
-      if (r.skip?.() || !el || (el !== sidebar && !el.offsetParent)) continue;
+      if (r.skip?.() || !el || (el !== sidebar && el !== toastBox && !el.offsetParent)) continue;
       r.focus();
       return;
     }
