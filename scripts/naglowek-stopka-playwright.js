@@ -170,8 +170,9 @@ async function ipad() {
     const c = await spot("header", 1);
     const at = { x: Math.round(c.x), y: Math.round(c.y) };
     const top = await page.evaluate(() => docViewportEl.scrollTop);
-    await cdp.send("Input.synthesizeScrollGesture", { ...at, yDistance: -200, gestureSourceType: "touch" });
-    check("iPad: przewijanie zaczęte na nagłówku przewija, nie otwiera okienka", (await page.evaluate(() => docViewportEl.scrollTop)) > top + 100 && !(await box(page)), top);
+    await cdp.send("Input.synthesizeScrollGesture", { ...at, yDistance: 250, gestureSourceType: "touch" });
+    const moved = await page.waitForFunction((y) => docViewportEl.scrollTop < y - 100, top, { timeout: 4000 }).then(() => true, () => false);
+    check("iPad: przewijanie zaczęte na nagłówku przewija, nie otwiera okienka", moved && !(await box(page)), [top, await page.evaluate(() => docViewportEl.scrollTop)]);
     const d = await spot("header", 1);
     await cdp.send("Input.synthesizePinchGesture", { x: Math.round(d.x), y: Math.round(d.y), scaleFactor: 1.6, gestureSourceType: "touch" });
     const zoom = await page.waitForFunction(() => getDocZoom() > 1.1, null, { timeout: 4000 }).then(() => true, () => false);
