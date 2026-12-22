@@ -293,6 +293,7 @@ const dwbComfort = (() => {
   const RECENT_MAX_BYTES = 15 * 1024 * 1024;
   const RECENT_TOTAL_BYTES = 60 * 1024 * 1024; // ponad to starsze wersje wypadają pierwsze
   let recentDb = null;
+  let recentBlocked = false; // starsze okno apki trzyma bazę
   function rdb() {
     if (!recentDb) {
       recentDb = new Promise((resolve, reject) => {
@@ -307,11 +308,17 @@ const dwbComfort = (() => {
           req.result.onversionchange = () => { req.result.close(); recentDb = null; }; // nowsza apka w innym oknie
           recentDb = Promise.resolve(req.result); // także po odblokowaniu
           resolve(req.result);
+          if (!recentBlocked) return;
+          recentBlocked = false;
+          renderRecent();
+          const inFile = document.getElementById("bsRecent");
+          if (inFile?.offsetParent) renderRecent(inFile);
+          document.dispatchEvent(new CustomEvent("dwb:store-ready")); // „Poprzednie wersje”
         };
         req.onerror = () => { recentDb = null; reject(req.error); };
         // Stare okno apki trzyma bazę. Odmowa zostaje, dopóki to żądanie nie ruszy: następne open()
         // czekałoby za nim bez żadnego zdarzenia, a z nim zapis kopii i lista.
-        req.onblocked = () => reject(new Error("dwb-recent: otwarte w starszym oknie"));
+        req.onblocked = () => { recentBlocked = true; reject(new DOMException("dwb-recent: otwarte w starszym oknie", "BlockedError")); };
       });
       recentDb.catch(() => {});
     }
@@ -335,7 +342,7 @@ const dwbComfort = (() => {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const id = `${file.name}|${file.size}`;
-      const rec = { id, name: file.name, size: file.size, type: file.type || "", openedAt: Date.now(), bytes, handle: handle || null };
+      const rec = { id, name: file.name, size: file.size, type: file.type || "", lastModified: file.lastModified, openedAt: Date.now(), bytes, handle: handle || null };
       await rtx("readwrite", (s) => { try { s.put(rec); } catch (_) { s.put({ ...rec, handle: null }); } });
       const all = await recentAll();
       const extra = recentOverflow(all);
@@ -356,6 +363,7 @@ const dwbComfort = (() => {
       return false;
     });
   }
+  const hasRecent = (names) => recentAll().then((l) => l.some((r) => names.includes(r.name)));
   async function openRecent(rec) {
     let file = null;
     let handle = null;
@@ -364,7 +372,7 @@ const dwbComfort = (() => {
         if ((await rec.handle.requestPermission({ mode: "readwrite" })) === "granted") { file = await rec.handle.getFile(); handle = rec.handle; }
       } catch (_) { file = null; }
     }
-    if (!file) file = new File([rec.bytes], rec.name, { type: rec.type || (/\.pdf$/i.test(rec.name) ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document") });
+    if (!file) file = new File([rec.bytes], rec.name, { lastModified: rec.lastModified || rec.openedAt, type: rec.type || (/\.pdf$/i.test(rec.name) ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document") });
     const item = handle && /\.docx$/i.test(rec.name) ? { file, handle } : { file };
     if (typeof openDocumentFiles === "function") await openDocumentFiles([item]);
     else await ingestFile(item.file, item.handle ? { handle: item.handle } : {});
@@ -399,13 +407,21 @@ const dwbComfort = (() => {
     const list = await recentAll();
     if (!target && (job !== recentJob || originalFileBytes)) return;
     host.replaceChildren();
-    host.hidden = !list.length;
-    if (!list.length) return;
+    host.hidden = !list.length && !recentBlocked;
+    if (host.hidden) return;
     const groups = new Map();
     list.forEach((rec) => { if (!groups.has(rec.name)) groups.set(rec.name, []); groups.get(rec.name).push(rec); });
     const h = document.createElement("h3");
     h.className = "recent-title";
     h.textContent = t("recentTitle");
+    if (recentBlocked) {
+      const p = document.createElement("p");
+      p.className = "recent-blocked";
+      p.setAttribute("role", "status");
+      p.textContent = t("storeBlocked");
+      host.append(h, p);
+      return;
+    }
     const ul = document.createElement("ul");
     ul.className = "recent-list";
     groups.forEach((recs, fileName) => {
@@ -549,5 +565,5 @@ const dwbComfort = (() => {
   }
   document.addEventListener("DOMContentLoaded", init);
 
-  return { showReadHint, hideReadHint, goToPage, syncPage, renderRecent, rememberPlace, enterEditAt, db: rdb, whenText, svgX };
+  return { showReadHint, hideReadHint, goToPage, syncPage, renderRecent, rememberPlace, enterEditAt, db: rdb, hasRecent, whenText, svgX };
 })();

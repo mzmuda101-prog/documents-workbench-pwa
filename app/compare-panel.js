@@ -81,12 +81,12 @@ async function runDocumentComparison() {
   } finally { compareRunBtn.disabled = false; }
 }
 
-// „Porównaj” przy poprzedniej wersji (doc-versions.js): plik wskazany za użytkownika, otwarty dokument = nowszy
-async function compareWithFile(file) {
+// „Porównaj” przy poprzedniej wersji (doc-versions.js): plik wskazany za użytkownika; newer = która strona jest nowsza
+async function compareWithFile(file, newer) {
   const dt = new DataTransfer();
   dt.items.add(file);
   compareFileEl.files = dt.files;
-  /** @type {HTMLElement | null} */ (compareNewerEl?.querySelector('button[data-newer="current"]'))?.click();
+  /** @type {HTMLElement | null} */ (compareNewerEl?.querySelector(`button[data-newer="${newer}"]`))?.click();
   await runDocumentComparison();
 }
 

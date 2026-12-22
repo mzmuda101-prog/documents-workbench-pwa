@@ -319,6 +319,7 @@ async function saveDocumentAs() {
     if (handle) {
       let size = 0;
       let disk;
+      const before = await dwbVersions.beforeOverwrite(handle); // Chrome czyści istniejący plik już w oknie wyboru, wtedy null
       try {
         const ok = await withSavedFile(async (bytes) => {
           const writable = await handle.createWritable();
@@ -346,7 +347,7 @@ async function saveDocumentAs() {
         currentFileFresh = false; // jest już na dysku
         setFileUi(currentFileName, size);
         toast(t("saveDone"), "success");
-        dwbVersions.saved(disk, { name: currentFileName, handle });
+        dwbVersions.saved(disk, { name: currentFileName, handle, before, saveAs: true });
         document.dispatchEvent(new CustomEvent("dwb:saved")); // strażnik spójności (self-check.js)
         if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
         return;
@@ -375,7 +376,7 @@ async function saveDocumentAs() {
   currentFileFresh = false;
   // pobranie: przeglądarka (Safari/iPhone) jeszcze pyta „Pobrać?” — nie mówimy „zapisano”
   toast(t("saveDownloaded", { name }), "success");
-  dwbVersions.saved(disk, { name });
+  dwbVersions.saved(disk, { name, saveAs: true });
   document.dispatchEvent(new CustomEvent("dwb:saved"));
   if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
 }

@@ -65,7 +65,7 @@ const dwbDrafts = (() => {
       let result;
       Promise.resolve(fn(store, t.objectStore(DRAFT_BYTES))).then((r) => { result = r; });
       t.oncomplete = () => resolve(result);
-      t.onerror = () => reject(t.error);
+      t.onerror = (ev) => reject(t.error || /** @type {IDBRequest} */ (ev.target).error); // t.error jest puste do chwili wycofania
       t.onabort = () => reject(t.error);
     });
   }
@@ -114,12 +114,17 @@ const dwbDrafts = (() => {
     };
     const base = rec.track?.same ? null : track?.baseline || null; // plik „przed” taki sam jak bieżący — zapisany raz
     const writeBytes = storedBytes !== bytes; // plik (MB) tylko gdy się zmienił; lista zmian zawsze
+    const write = () => tx("readwrite", (s, b) => {
+      if (writeBytes) b.put(bytes, id);
+      if (!base) b.delete(baseKey(id));
+      else if (storedBase !== base) b.put(base, baseKey(id));
+      try { s.put(rec); } catch (_) { s.put({ ...rec, handle: null }); } // uchwytu nie da się zapisać (np. Safari) — bez niego
+    });
     try {
-      await tx("readwrite", (s, b) => {
-        if (writeBytes) b.put(bytes, id);
-        if (!base) b.delete(baseKey(id));
-        else if (storedBase !== base) b.put(base, baseKey(id));
-        try { s.put(rec); } catch (_) { s.put({ ...rec, handle: null }); } // uchwytu nie da się zapisać (np. Safari) — bez niego
+      await write().catch(async (e) => {
+        // brak miejsca: szkic ważniejszy niż stare kopie z „Poprzednich wersji”, jedna ponowna próba
+        if (e?.name !== "QuotaExceededError" || !(await dwbVersions.freeSpace(bytes.byteLength + (base?.byteLength || 0)))) throw e;
+        await write();
       });
       storedBytes = bytes;
       storedBase = base;
