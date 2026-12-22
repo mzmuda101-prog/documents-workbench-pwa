@@ -62,7 +62,7 @@ async function run() {
   check("domyślnie wyłączone, bez znacznika na pasku stanu", await page.evaluate(() => !document.getElementById("rvTrack").checked && document.getElementById("statusTrack").hidden));
   await page.evaluate(() => document.getElementById("rvTrack").click());
   await page.waitForFunction(() => dwbTrack.isOn(), null, { timeout: 8000 });
-  check("Śledź zmiany: włączone, imię z pytania, znacznik „Śledzenie zmian” na pasku stanu", await page.evaluate(() => dwbTrack._state.author === "Jan Test" && !document.getElementById("statusTrack").hidden && document.getElementById("rvTrack").checked));
+  check("Śledź zmiany: włączone, bez pytania o imię, znacznik „Śledzenie zmian” na pasku stanu", await page.evaluate(() => dwbTrack._state.author === "" && !document.getElementById("statusTrack").hidden && document.getElementById("rvTrack").checked));
 
   // ── edycja: zamiana słowa, dopisek, nowy akapit ─────────────────────────────
   await selectWord(page, "Dokument testowy dla", "testowy");
@@ -74,6 +74,9 @@ async function run() {
   await page.keyboard.type("Nowy akapit ze śledzeniem");
   await idle(page);
   await page.waitForTimeout(500);
+  await page.waitForFunction(() => dwbTrack._state.author, null, { timeout: 5000 }).catch(() => {});
+  check("imię z pytania po pierwszej zmianie", await page.evaluate(() => dwbTrack._state.author === "Jan Test"));
+  await page.waitForTimeout(600); // paski malują się od nowa z imieniem
   const marks = await page.evaluate(() => [...document.querySelectorAll(".docx-preview-host p.dwb-tracked")].map((p) => p.textContent.slice(0, 30)));
   check("paski przy zmienionych akapitach (3), reszta bez", marks.length === 3 && marks.some((x) => x.includes("próbny")) && marks.some((x) => x.includes("Nowy akapit")), JSON.stringify(marks));
   const bars = await page.evaluate(() => [...document.querySelectorAll(".dwb-track-bar")].map((b) => { const r = b.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; }));
