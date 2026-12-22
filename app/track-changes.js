@@ -10,10 +10,14 @@
 //     aplikacji (jeden krok Cofnij); takie akapity są do przejrzenia w Recenzji (Akceptuj/Odrzuć).
 // Akceptuj/Odrzuć w trakcie śledzenia dotyczy też pliku „przed” — nie tworzy nowych poprawek.
 // Plik zapisany z w:trackRevisions (Word ze śledzeniem) — po otwarciu śledzenie włącza się samo.
+// Plik „przed” i autor jadą razem ze szkicem (drafts.js), kartą (open-docs.js) i krokiem Cofnij
+// (undo.js) — bez nich zmiany przestawałyby być propozycjami. Czego Word nie umie zapisać jako
+// poprawki, tego w Sugerowaniu nie robimy (refuse) i mówimy dlaczego.
 
 const dwbTrack = (() => {
   const AUTHOR_KEY = "dwb.authorName";
-  const state = { on: false, baseline: null, author: "", baseKeys: null };
+  // author "" = jeszcze nie wiadomo, kto poprawia: pytanie dopiero przy pierwszej zmianie
+  const state = { on: false, baseline: null, author: "", baseKeys: null, baking: null, warned: null };
   const toggleEl = () => document.getElementById("rvTrack");
   const infoEl = () => document.getElementById("rvTrackInfo");
   const showBtn = () => document.getElementById("rvTrackShowBtn");
@@ -21,17 +25,31 @@ const dwbTrack = (() => {
 
   // Imię autora — raz, we własnym okienku (systemowy prompt() na iOS przykrywał klawiaturę, audyt D15);
   // to samo imię podpisuje komentarze (pole „Autor” w okienku komentarza — tam też je zmienisz).
-  async function authorName() {
-    let name = "";
-    try { name = localStorage.getItem(AUTHOR_KEY) || ""; } catch (_) {}
-    if (!name) {
-      name = ((await appPrompt(t("trackAuthorAsk"), "", { title: t("trackAuthorTitle"), placeholder: t("trackAuthorDefault") })) || "").trim();
+  // Bez imienia (Anuluj) poprawki podpisuje „Autor”; o ten sam dokument nie pytamy drugi raz.
+  let asking = null;
+  function ensureAuthor() {
+    if (!state.author) state.author = authorNameCached();
+    if (state.author) return Promise.resolve();
+    asking ||= (async () => {
+      const baseline = state.baseline;
+      const name = ((await appPrompt(t("trackAuthorAsk"), "", { title: t("trackAuthorTitle"), placeholder: t("trackAuthorDefault") })) || "").trim();
       if (name) try { localStorage.setItem(AUTHOR_KEY, name); } catch (_) {}
-    }
-    return name || t("trackAuthorDefault");
+      if (state.baseline === baseline) { state.author = name || t("trackAuthorDefault"); saveDraft(); scheduleMarks(); }
+    })().finally(() => { asking = null; });
+    return asking;
   }
+  // Pierwsza zmiana: pytanie, gdy pisanie na chwilę ustanie (okienko nie przerywa słowa)
+  let askTimer = null;
+  function askAuthorSoon() {
+    clearTimeout(askTimer);
+    if (!state.author && !asking) askTimer = setTimeout(() => { if (state.on) ensureAuthor(); }, 900);
+  }
+  const author = () => state.author || authorNameCached() || t("trackAuthorDefault");
 
+  // Stan śledzenia zmienił się bez zmiany w dokumencie — szkic ma to wiedzieć
+  const saveDraft = () => { if (hasUnsavedChanges && typeof dwbDrafts !== "undefined") dwbDrafts.save(); };
   function sync() {
+    saveDraft();
     const tg = toggleEl();
     if (tg) /** @type {HTMLInputElement} */ (tg).checked = state.on;
     const st = statusEl();
@@ -56,21 +74,26 @@ const dwbTrack = (() => {
       pendingDocEdits = [];
       originalFileBytes = bytes;
     }
-    state.author = await authorName();
+    state.author = authorNameCached();
     state.baseline = originalFileBytes;
+    state.warned = null;
     state.baseKeys = await baselineKeys(state.baseline);
     state.on = true;
     sync();
-    if (!silent) toast(t("trackOnToast", { name: state.author }), "info");
+    if (!silent) toast(state.author ? t("trackOnToast", { name: state.author }) : t("trackOnToastPlain"), "info");
     return true;
   }
 
   // Poprawki do dokumentu w aplikacji (jeden krok Cofnij). keepOn — śledzenie trwa dalej od tego stanu.
   async function bake({ keepOn = false, patch = null } = {}) {
     if (!state.on || !state.baseline) return 0;
+    await ensureChangedAuthor();
     const baseline = state.baseline;
+    state.baking = snapshot(); // Cofnij po wyłączeniu wraca do Sugerowania z tym samym plikiem „przed”
     state.on = false; // na czas wpisywania — zapis nie liczy różnicy drugi raz
-    const n = await applyDocumentEdit({ op: "redline", baseline, author: state.author, trackOn: keepOn, patch });
+    let n = 0;
+    try { n = await applyDocumentEdit({ op: "redline", baseline, author: author(), trackOn: keepOn, patch }); }
+    catch (e) { state.on = true; sync(); throw e; } finally { state.baking = null; }
     state.baseline = null;
     state.baseKeys = null;
     if (keepOn) await start({ silent: true });
@@ -121,7 +144,7 @@ const dwbTrack = (() => {
       onInlineParagraphInput();
       if (!wasOn) {
         await bake({ keepOn: false, patch: [index] }); // tylko ten akapit od nowa (document.js)
-        toast(t("suggestDone", { name: state.author || authorNameCached() }), "info");
+        toast(t("suggestDone", { name: author() }), "info");
       }
     });
     return true;
@@ -131,14 +154,35 @@ const dwbTrack = (() => {
   // Do zapisu na dysk: czysty stan z aplikacji → plik z poprawkami (gdy śledzenie włączone).
   async function bytesForDisk(clean) {
     if (!state.on || !state.baseline || !clean) return clean;
-    const { bytes } = await dwbRedline(state.baseline, clean, { author: state.author, trackOn: true, keepRevisions: true });
+    await ensureChangedAuthor(clean);
+    const { bytes, untracked } = await dwbRedline(state.baseline, clean, { author: author(), trackOn: true, keepRevisions: true });
+    if (untracked && state.warned !== state.baseline) { state.warned = state.baseline; warnUntracked(untracked); }
     return bytes;
+  }
+  // Imię jest potrzebne dopiero, gdy jest co podpisać
+  async function ensureChangedAuthor(clean = null) {
+    if (state.author) return;
+    const now = clean || (await buildDocumentForSave());
+    const [a, b] = await Promise.all([getDocumentXmlString(state.baseline), getDocumentXmlString(now)]);
+    if (a !== b) await ensureAuthor();
+  }
+  const UNTRACKED = { styles: "trackNoStyles", lists: "trackNoLists", headers: "trackNoHeaders", settings: "trackNoSettings", forms: "trackNoForms" };
+  function warnUntracked(why) { toast(t("trackUntracked", { what: t(UNTRACKED[why] || "trackNoContent") }), "warning"); }
+
+  // Operacja, której nie da się zapisać jako poprawki: true = nie wykonuj (człowiek już wie dlaczego)
+  async function refuse(before, after) {
+    if (!state.on) return false;
+    const why = await dwbUntrackable(before, after);
+    // chwilę później: przycisk, który nic nie zmienił, sam mówi „bez zmian” — powód ma być na wierzchu
+    if (why) setTimeout(() => toast(t("trackRefused", { what: t(UNTRACKED[why]) }), "warning"), 80);
+    return !!why;
   }
 
   // Akceptuj/Odrzuć w trakcie śledzenia — to samo na pliku „przed”
-  async function mirrorRevisions(edit) {
+  async function mirrorRevisions(edit, before) {
     if (!state.on || !state.baseline || edit?.op !== "revisions") return;
-    const { bytes } = await buildPatchedDocx(state.baseline, [edit]);
+    // nic jeszcze nie zmienione: po decyzji to dalej ten sam plik (inaczej wyglądał na zmieniony i pytał o imię)
+    const bytes = state.baseline === before ? originalFileBytes : (await buildPatchedDocx(state.baseline, [edit])).bytes;
     state.baseline = bytes;
     state.baseKeys = await baselineKeys(bytes);
   }
@@ -164,6 +208,19 @@ const dwbTrack = (() => {
   async function baselineKeys(bytes) {
     const doc = await getDocumentXmlDom(bytes).catch(() => null);
     return doc ? collectParagraphElements(doc.documentElement, "all").map(acceptedText) : [];
+  }
+  // Zmiany, których nie widać w samym tekście: wygląd akapitu i liter, obrazy i przypisy
+  const NO_REL = { rel: (x) => x, note: (_k, x) => x };
+  const lookCache = new WeakMap();
+  async function looks(bytes) {
+    if (!lookCache.has(bytes)) {
+      const doc = await getDocumentXmlDom(bytes).catch(() => null);
+      lookCache.set(bytes, doc ? collectParagraphElements(doc.documentElement, "all").map((p) => {
+        const count = (...tags) => tags.reduce((n, tag) => n + p.getElementsByTagNameNS(W_NS, tag).length, 0);
+        return { fmt: `${rlCanonProps(rlKid(p, "pPr"), NO_REL)}|${rlCanonInline(p, NO_REL, true)}`, images: count("drawing", "pict"), notes: count("footnoteReference", "endnoteReference") };
+      }) : []);
+    }
+    return lookCache.get(bytes);
   }
   function clearMarks() {
     state.live = [];
@@ -195,12 +252,19 @@ const dwbTrack = (() => {
     clearTimeout(markTimer);
     markTimer = setTimeout(paintMarks, 350);
   }
-  function paintMarks() {
+  async function paintMarks() {
+    if (!state.on || !state.baseKeys) return;
+    const [was, now] = await Promise.all([looks(state.baseline), looks(originalFileBytes)]);
     if (!state.on || !state.baseKeys) return;
     const host = docCanvasEl?.querySelector(".docx-preview-host");
     const paras = host ? collectPreviewParagraphElements(host) : [];
     if (!window.DwbWasm?.isReady?.() && (paras.length + 1) * (state.baseKeys.length + 1) > 6_000_000) return; // bardzo długi dokument — bez pasków (gdy brak WASM)
     const keys = paras.map((p) => previewRunsToPlainText(extractRunsFromPreviewParagraph(p)));
+    // nic jeszcze nie zmienione: tekst „przed” bierzemy z ekranu — akapit z twardym podziałem strony
+    // rysuje się w dwóch kawałkach i wyglądał na zmieniony od razu po włączeniu
+    const typed = new Set(collectInlineParagraphEdits().map((e) => e.index));
+    const touched = originalFileBytes !== state.baseline || typed.size > 0;
+    if (!touched && keys.length === state.baseKeys.length) state.baseKeys = keys;
     const rows = rlAlign(state.baseKeys, keys);
     clearMarks();
     let changed = 0, gapNext = false, removedText = [];
@@ -209,10 +273,18 @@ const dwbTrack = (() => {
       if (r.kind === "removed") { gapNext = true; changed++; removedText.push(state.baseKeys[r.o] ?? ""); return; }
       const p = r.n != null ? paras[r.n] : null;
       if (!p) return;
-      if (r.kind === "changed" || r.kind === "added") {
+      const a = r.o != null ? was[r.o] : null, b = now.length === paras.length ? now[r.n] : null;
+      // ten sam akapit w pliku, tylko narysowany w kawałkach (twardy podział strony) — to nie zmiana
+      if (r.kind === "changed" && a && b && a.fmt === b.fmt && !typed.has(r.n)) r.kind = "same";
+      const lost = [];
+      if (a && b && a.images > b.images) lost.push({ at: 0, text: t("trackLostImage") });
+      if (a && b && a.notes > b.notes) lost.push({ at: 0, text: t("trackLostNote") });
+      const look = r.kind === "same" && !lost.length && a && b && a.fmt !== b.fmt;
+      if (r.kind === "changed" || r.kind === "added" || lost.length || look) {
         p.classList.add("dwb-tracked");
         changed++;
-        live.push({ n: r.n, p, ...(r.kind === "added" ? { ins: keys[r.n] ? [{ start: 0, end: keys[r.n].length }] : [], dels: [], added: true } : liveDiff(state.baseKeys[r.o] ?? "", keys[r.n])) });
+        const d = r.kind === "added" ? { ins: keys[r.n] ? [{ start: 0, end: keys[r.n].length }] : [], dels: [], added: true } : r.kind === "same" ? { ins: [], dels: [] } : liveDiff(state.baseKeys[r.o] ?? "", keys[r.n]);
+        live.push({ n: r.n, p, ...d, dels: [...d.dels, ...lost], look });
       }
       if (gapNext) {
         p.classList.add("dwb-tracked-gap");
@@ -221,9 +293,15 @@ const dwbTrack = (() => {
         removedText = [];
       }
     });
+    if (gapNext && paras.length) { // usunięty koniec dokumentu — przy ostatnim akapicie
+      const n = paras.length - 1;
+      paras[n].classList.add("dwb-tracked-gap");
+      live.push({ n, p: paras[n], ins: [], dels: removedText.filter((x) => x.trim()).map((text) => ({ at: keys[n].length, text, para: true })) });
+    }
     state.live = live;
+    if (touched) askAuthorSoon();
     docCanvasEl?.querySelectorAll("p.dwb-tracked").forEach(placeBar);
-    if (infoEl()) infoEl().textContent = t("trackOnInfo", { name: state.author, n: changed });
+    if (infoEl()) infoEl().textContent = t("trackOnInfo", { name: author(), n: changed });
     if (typeof dwbMargin !== "undefined") dwbMargin.schedule();
   }
   // Różnica słów w akapicie (to samo cięcie co docx-redline.js) → wstawione zakresy w tekście
@@ -269,18 +347,8 @@ const dwbTrack = (() => {
 
   // Po otwarciu pliku: stan z karty (restore) albo — Word zapisał plik ze śledzeniem — włącz.
   async function onDocumentLoaded(restore) {
-    state.on = false; state.baseline = null; state.baseKeys = null;
-    if (restore?.baseline) {
-      window.DwbWasm?.preload?.();
-      // od razu (zapis tuż po przełączeniu karty też ma poprawki); klucze pasków — w tle
-      state.baseline = restore.baseline;
-      state.author = restore.author || t("trackAuthorDefault");
-      state.on = true;
-      sync();
-      const keys = await baselineKeys(state.baseline);
-      if (state.baseline === restore.baseline) { state.baseKeys = keys; scheduleMarks(); }
-      return;
-    }
+    state.on = false; state.baseline = null; state.baseKeys = null; state.author = "";
+    if (restore?.baseline) return resume(restore);
     sync();
     if (!originalFileBytes) return;
     try {
@@ -295,8 +363,25 @@ const dwbTrack = (() => {
       }
     } catch (_) {}
   }
-  // Odłożenie karty (open-docs.js): plik „przed” i autor jadą razem z kartą.
-  function snapshot() { return state.on && state.baseline ? { baseline: state.baseline, author: state.author } : null; }
+  // Stan śledzenia wraca (karta, szkic, Cofnij / Ponów). null = Sugerowanie wyłączone.
+  async function resume(track) {
+    if (!track?.baseline) {
+      state.on = false; state.baseline = null; state.baseKeys = null;
+      sync();
+      return;
+    }
+    if (state.on && state.baseline === track.baseline) { scheduleMarks(); return; }
+    window.DwbWasm?.preload?.();
+    // od razu (zapis tuż po przełączeniu karty też ma poprawki); klucze pasków — w tle
+    state.baseline = track.baseline;
+    state.author = track.author || "";
+    state.on = true;
+    sync();
+    const keys = await baselineKeys(track.baseline);
+    if (state.baseline === track.baseline) { state.baseKeys = keys; scheduleMarks(); }
+  }
+  // Plik „przed” i autor: do karty, szkicu i kroku Cofnij
+  function snapshot() { return state.on && state.baseline ? { baseline: state.baseline, author: state.author } : state.baking; }
 
   function init() {
     toggleEl()?.addEventListener("change", (e) => { if (/** @type {HTMLInputElement} */ (e.target).checked !== state.on) toggle(); });
@@ -320,7 +405,7 @@ const dwbTrack = (() => {
     sync();
   }
 
-  return { init, start, stop, toggle, suggest, bake, bytesForDisk, mirrorRevisions, onDocumentLoaded, snapshot, scheduleMarks, liveChanges: () => (state.on ? state.live || [] : []), author: () => state.author, isOn: () => state.on, _state: state, _liveDiff: liveDiff };
+  return { init, start, stop, toggle, suggest, bake, bytesForDisk, mirrorRevisions, onDocumentLoaded, snapshot, scheduleMarks, resume, refuse, warnUntracked, liveChanges: () => (state.on ? state.live || [] : []), author, isOn: () => state.on, _state: state, _liveDiff: liveDiff };
 })();
 
 document.addEventListener("DOMContentLoaded", () => dwbTrack.init());

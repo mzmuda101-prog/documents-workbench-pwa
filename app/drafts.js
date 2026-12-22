@@ -30,6 +30,7 @@ const dwbDrafts = (() => {
   let timer = 0;
   let saving = null;
   let storedBytes = null; // bajty, które już leżą w szkicu tej sesji
+  let storedBase = null; // jw. plik „przed” z trybu Sugerowanie (track-changes.js)
   let stamp = null; // { size, lastModified } oryginału na dysku, gdy szkic powstał
   let persistAsked = false;
   let suspended = 0; // >0 = trwa przywracanie (ingestFile nie kasuje szkicu)
@@ -72,18 +73,21 @@ const dwbDrafts = (() => {
   const getRec = (id) => tx("readonly", async (s, b) => {
     const rec = await reqP(s.get(id));
     if (rec) rec.bytes = await reqP(b.get(id));
+    if (rec?.track) rec.track.baseline = rec.track.same ? rec.bytes : await reqP(b.get(baseKey(id)));
     return rec;
   });
   const allRecs = () => tx("readonly", (s) => reqP(s.getAll()));
-  const delRec = (id) => tx("readwrite", (s, b) => { s.delete(id); b.delete(id); }).catch(() => {});
+  const baseKey = (id) => `${id}|przed`;
+  const delRec = (id) => tx("readwrite", (s, b) => { s.delete(id); b.delete(id); b.delete(baseKey(id)); }).catch(() => {});
 
   // ── zapis szkicu ───────────────────────────────────────────────────────────
   // Plik i lista zmian z TEJ SAMEJ chwili (withQuietFile): dawniej plik brany był przed czekaniem
   // na kolejkę Enter/Backspace, a zmiany po — szkic odtworzony po awarii wpisywał tekst w złe akapity.
   async function collect() {
-    if (typeof withQuietFile === "function") return withQuietFile(async () => ({ bytes: originalFileBytes, data: collectNow() }));
-    return { bytes: originalFileBytes, data: collectNow() };
+    if (typeof withQuietFile === "function") return withQuietFile(async () => snap());
+    return snap();
   }
+  const snap = () => ({ bytes: originalFileBytes, data: collectNow(), track: typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null });
   function collectNow() {
     return {
       inline: typeof collectInlineParagraphEdits === "function" ? collectInlineParagraphEdits() : [],
@@ -97,7 +101,7 @@ const dwbDrafts = (() => {
     timer = 0;
     if (!originalFileBytes || currentFileType !== "docx" || !hasUnsavedChanges) return;
     const id = sessionId;
-    const { bytes, data } = await collect();
+    const { bytes, data, track } = await collect();
     if (!bytes) return;
     if (!stamp && fileHandle) {
       try { const f = await fileHandle.getFile(); stamp = { size: f.size, lastModified: f.lastModified }; } catch (_) { /* brak zgody — bez odcisku */ }
@@ -105,14 +109,19 @@ const dwbDrafts = (() => {
     const rec = {
       id, fileName: currentFileName || "dokument.docx", savedAt: Date.now(), data, stamp,
       handle: fileHandle || null,
+      track: track ? { author: track.author, same: track.baseline === bytes } : null,
     };
+    const base = rec.track?.same ? null : track?.baseline || null; // plik „przed” taki sam jak bieżący — zapisany raz
     const writeBytes = storedBytes !== bytes; // plik (MB) tylko gdy się zmienił; lista zmian zawsze
     try {
       await tx("readwrite", (s, b) => {
         if (writeBytes) b.put(bytes, id);
+        if (!base) b.delete(baseKey(id));
+        else if (storedBase !== base) b.put(base, baseKey(id));
         try { s.put(rec); } catch (_) { s.put({ ...rec, handle: null }); } // uchwytu nie da się zapisać (np. Safari) — bez niego
       });
       storedBytes = bytes;
+      storedBase = base;
       if (!persistAsked) {
         persistAsked = true;
         // „trwałe” miejsce: Safari / Chrome nie czyszczą wtedy danych przy braku miejsca
@@ -140,7 +149,7 @@ const dwbDrafts = (() => {
     timer = 0;
     if (saving) await saving.catch(() => {});
     if (id !== sessionId) return;
-    storedBytes = null;
+    storedBytes = storedBase = null;
     stamp = null;
     await delRec(id);
   }
@@ -160,14 +169,14 @@ const dwbDrafts = (() => {
       out = { id: sessionId, stamp };
     } else await dropOwn();
     sessionId = newDraftId();
-    storedBytes = null;
+    storedBytes = storedBase = null;
     stamp = null;
     return out;
   }
   function unpark(p) {
     if (!p?.id) return;
     sessionId = p.id;
-    storedBytes = null;
+    storedBytes = storedBase = null;
     stamp = p.stamp || null;
   }
   const drop = (p) => (p?.id ? delRec(p.id) : Promise.resolve());
@@ -226,12 +235,14 @@ const dwbDrafts = (() => {
     if (edits.length) bytes = (await buildPatchedDocx(bytes, edits)).bytes;
     suspended++;
     try {
-      const ok = await ingestFile(new File([bytes], rec.fileName, { type: DOCX_MIME }), { silent: true, ...(handle ? { handle } : {}) });
+      const ok = await ingestFile(new File([bytes], rec.fileName, { type: DOCX_MIME }), { silent: true, track: rec.track?.baseline ? rec.track : null, ...(handle ? { handle } : {}) });
       if (!ok) return false;
+      // Sugerowanie trwa dalej — bez tego dokument wracał w Czytaniu, a przycisk „Edycja” kończył śledzenie
+      if (rec.track?.baseline && typeof appFrame !== "undefined") appFrame.setReadOnly(false);
     } finally { suspended--; }
     // ta sesja przejmuje szkic (dalsze zmiany nadpisują ten sam wpis)
     sessionId = rec.id;
-    storedBytes = null;
+    storedBytes = storedBase = null;
     stamp = handle ? rec.stamp : null;
     setDirtyState(true);
     toast(t(auto ? "draftRestoredAfterUpdate" : "draftRestored", { name: rec.fileName }), "success");

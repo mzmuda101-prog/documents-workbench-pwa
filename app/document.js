@@ -747,7 +747,8 @@ async function applyDocumentEditNow(edit, xmlOpts) {
       originalFileBytes = (await buildPatchedDocx(originalFileBytes, pendingDocEdits)).bytes;
       pendingDocEdits = [];
     }
-    const { bytes, stats } = await dwbRedline(normalized.baseline, originalFileBytes, { author: normalized.author, trackOn: normalized.trackOn, keepRevisions: true });
+    const { bytes, stats, untracked } = await dwbRedline(normalized.baseline, originalFileBytes, { author: normalized.author, trackOn: normalized.trackOn, keepRevisions: true });
+    if (untracked) dwbTrack.warnUntracked(untracked);
     originalFileBytes = bytes;
     // propozycja zmiany w jednym akapicie (track-changes.js suggest): tylko ten akapit od nowa
     const onlyChanged = !stats.added && !stats.removed && Array.isArray(normalized.patch);
@@ -785,13 +786,20 @@ async function applyDocumentEditNow(edit, xmlOpts) {
       if (idx.length && idx.every((i) => i >= 0)) patch = idx;
     }
   }
+  const pendingBefore = [...pendingDocEdits];
   recordPendingEdit(normalized);
   const beforeEdit = originalFileBytes;
   const { bytes, changeCount } = await buildPatchedDocx(originalFileBytes, pendingDocEdits, xmlOpts);
+  // Sugerowanie: czego nie da się zapisać jako poprawki, tego nie robimy (track-changes.js mówi dlaczego)
+  // (Akceptuj / Odrzuć to decyzja o zmianach, które już są w pliku — działa zawsze)
+  if (changeCount > 0 && normalized.op !== "revisions" && typeof dwbTrack !== "undefined" && await dwbTrack.refuse(beforeEdit, bytes)) {
+    pendingDocEdits = pendingBefore;
+    return { n: 0, reload: false, refused: true };
+  }
   pendingDocEdits = [];
   originalFileBytes = bytes;
   // Akceptuj/Odrzuć podczas śledzenia — to samo w pliku „przed” (bez nowych poprawek)
-  if (normalized.op === "revisions" && typeof dwbTrack !== "undefined") await dwbTrack.mirrorRevisions(normalized);
+  if (normalized.op === "revisions" && typeof dwbTrack !== "undefined") await dwbTrack.mirrorRevisions(normalized, pendingBefore.length ? null : beforeEdit);
   // quiet: operacja, którą ekran już pokazuje (np. przesunięta ramka pola tekstowego) — bez przerysowania
   if (normalized.quiet && changeCount > 0) return { n: changeCount, reload: false, quiet: true };
   if (docEditIsQuiet(normalized) && changeCount > 0

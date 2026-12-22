@@ -7,16 +7,33 @@
 
 const WHATS_NEW = [
   {
-    v: "v1.02.06",
+    v: "v1.02.08",
     pl: [
-      "Kursor i zaznaczenie zostają na miejscu: po zamknięciu Palety poleceń (Esc, klik obok, wykonanie polecenia), wyszukiwania (Ctrl/⌘+F), okna linku (Ctrl/⌘+K) oraz menu (Tabela, ⋯) dalsze pisanie trafia dokładnie tam, gdzie był kursor.",
+      "Kursor i zaznaczenie zostają na miejscu: po zamknięciu Palety poleceń (Esc, klik obok, wykonanie polecenia), wyszukiwania (Ctrl/⌘+F), okna linku (Ctrl/⌘+K) oraz menu (Tabela, ⋯) dalsze pisanie trafia dokładnie tam, gdzie był kursor — a po przejściu do trafienia w wyszukiwaniu (Enter, potem Esc) kursor staje na znalezionym miejscu.",
       "Podział strony (Ctrl/⌘+Enter) na pustej linii oraz opcja „Podział strony przed” w oknie Akapit od razu pokazują nową kartkę i poprawną liczbę stron. Nadanie stylu (np. Nagłówek 2) oraz „Wyczyść formatowanie” nie kasują już podziału strony.",
-      "Eksport do TXT, Markdown i HTML zachowuje łamanie linii (Shift+Enter) i dopisuje treść przypisów na końcu pliku; Markdown i HTML zachowują też pogrubienie i kursywę.",
+      "Eksport do TXT, Markdown i HTML zachowuje łamanie linii (Shift+Enter) i dopisuje treść wszystkich przypisów (dolnych i końcowych, także w dokumentach wielostronicowych) na końcu pliku; Markdown i HTML zachowują też pogrubienie i kursywę, a tabele nie dublują się już w eksporcie.",
     ],
     en: [
-      "Cursor and selection stay put: after closing the Command Palette (Esc, clicking outside, or running a command), Find (Ctrl/⌘+F), the Link dialog (Ctrl/⌘+K), or menus (Table, ⋯), typing continues right where the cursor was.",
+      "Cursor and selection stay put: after closing the Command Palette (Esc, clicking outside, or running a command), Find (Ctrl/⌘+F), the Link dialog (Ctrl/⌘+K), or menus (Table, ⋯), typing continues right where the cursor was — and after jumping to a search match (Enter, then Esc), the cursor lands on the match.",
       "Inserting a page break (Ctrl/⌘+Enter) on an empty line or enabling “Page break before” in the Paragraph dialog immediately shows the new page and updates the page counter. Applying a style (e.g. Heading 2) or “Clear formatting” no longer removes the page break.",
-      "Export to TXT, Markdown, and HTML preserves line breaks (Shift+Enter) and appends footnotes at the end of the file; Markdown and HTML also preserve bold and italic formatting.",
+      "Export to TXT, Markdown, and HTML preserves line breaks (Shift+Enter) and appends all footnotes and endnotes (including in multi-page documents) at the end of the file; Markdown and HTML also preserve bold and italic formatting, and tables are no longer duplicated in exports.",
+    ],
+  },
+  {
+    v: "v1.02.07",
+    pl: [
+      "Sugerowanie niczego już nie gubi. Usunięty wiersz, tabela, zdjęcie, przypis albo kontrolka zostają w pliku jako propozycja usunięcia: „Odrzuć” przywraca je w całości, a „Akceptuj” usuwa. Odrzucona nowa tabela albo wiersz znika bez śladu.",
+      "Sugerowanie śledzi też wygląd: styl akapitu, wyrównanie, listy, pogrubienie, marginesy strony i cieniowanie komórek. Każdą z tych zmian można odrzucić, także w Wordzie.",
+      "Po odświeżeniu strony i kliknięciu „Przywróć” Sugerowanie jest dalej włączone, z tym samym podpisem i tą samą wersją „przed”. „Cofnij” po wyłączeniu Sugerowania włącza je z powrotem.",
+      "Czego nie da się zapisać jako propozycji (np. zmiana definicji stylu albo dodanie nagłówka strony), tego aplikacja w Sugerowaniu nie robi i mówi dlaczego.",
+      "Pytanie „kto poprawia?” pojawia się dopiero przy pierwszej zmianie, a nie przy otwarciu pliku. Usunięty wiersz tabeli to jedna pozycja w Recenzji i jest zaznaczony na czerwono.",
+    ],
+    en: [
+      "Suggesting no longer loses anything. A deleted row, table, picture, footnote or content control stays in the file as a suggested deletion: Reject brings it back in full, Accept removes it. A rejected new table or row disappears completely.",
+      "Suggesting also tracks formatting: paragraph style, alignment, lists, bold, page margins and cell shading. Each of these changes can be rejected, in Word too.",
+      "After you refresh the page and click “Restore”, Suggesting is still on, with the same name and the same “before” version. Undo after turning Suggesting off turns it back on.",
+      "Things that can't be stored as a suggestion (such as changing a style definition or adding a page header) are not done in Suggesting, and the app tells you why.",
+      "The “who is editing?” question now appears with your first change, not when you open the file. A deleted table row is one item in Review and is highlighted in red.",
     ],
   },
   {

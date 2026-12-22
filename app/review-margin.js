@@ -262,10 +262,12 @@ const dwbMargin = (() => {
     const hl = Array.from({ length: COLORS }, () => []);
     const bars = new Set();
     const groups = new Map(); // akapit → { p, author, rows: [] }
+    h.querySelectorAll(".dwb-row-del").forEach((tr) => tr.classList.remove("dwb-row-del"));
     changes.forEach((c) => {
       const p = paras[c.paraIndex];
       if (!p) return;
       bars.add(p);
+      if (c.kind === "rowDel") p.closest("tr")?.classList.add("dwb-row-del"); // tekst usunięty się nie rysuje — bez tego pusty wiersz
       const k = colorOf(c.author);
       if (mode === "all" && (c.kind === "ins" || c.kind === "moveTo") && c.shown && c.shown.trim()) {
         const r = rangeIn(p, c.at, c.shown);
@@ -289,6 +291,7 @@ const dwbMargin = (() => {
         rows.push({ kind: "ins", text: s, at: x.start });
       });
       g.dels.forEach((d) => rows.push({ kind: d.para ? "paraDel" : "del", text: d.text, at: d.at }));
+      if (g.look) rows.push({ kind: "paraFormat", text: "", at: 0 });
       if (rows.length) liveGroups.push({ key: `l:${g.n}`, p: g.p, rows, live: true });
     });
     if (hlOk()) {
@@ -350,7 +353,7 @@ const dwbMargin = (() => {
     showing = items.length > 0;
     layer.classList.toggle("has-cards", showing);
     // licznik nad kolumną: tylko gdy dymki stoją obok kartki (Wszystkie znaczniki)
-    const nLive = live.reduce((n, g) => n + g.ins.length + g.dels.length, 0);
+    const nLive = live.reduce((n, g) => n + g.ins.length + g.dels.length + (g.look ? 1 : 0), 0);
     syncSum(cards && mode === "all" && showing, nLive, colX, colW);
     if (active && !items.some((it) => it.key === active)) active = null;
     if (!active) { const k = itemAtCaret(); if (k) active = k; }
