@@ -1908,6 +1908,8 @@ function composeSectionVAlign(doc, index) {
 // elementów względem akapitu z kursorem. Zwykły akapit wklejki dokleja się do tekstu przed
 // kursorem; nagłówek/punkt listy/cytat na początku pustego miejsca zamienia ten akapit; tekst za
 // kursorem dołącza do ostatniego akapitu wklejki (po tabeli — nowy akapit).
+// liczba komórek (= akapitów) wklejanej tabeli w pliku: scalenie w poziomie to jedna komórka na wiersz
+const composePasteTableCells = (b) => b.rows.length * Math.max(...b.rows.map((r) => r.length)) - (b.merges || []).reduce((n, m) => n + m.rs * (m.cs - 1), 0);
 const COMPOSE_PASTE_TEXT = ["p", "h", "li", "quote", "code"];
 function composePastePlan(blocks, beforeEmpty) {
   const items = []; // { block | null (sam tekst przed kursorem), merge: true = z tekstem przed kursorem }
@@ -1922,12 +1924,11 @@ function composePastePlan(blocks, beforeEmpty) {
   const last = items[items.length - 1];
   const tailItem = last.block && (last.block.type === "table" || last.block.type === "hr");
   if (tailItem) items.push({ block: null, tail: true });
-  const paras = (it) => (it.block?.type === "table" ? it.block.rows.reduce((n, r) => n + r.length, 0) : 1);
   let off = 0;
   let lastParaOffset = 0;
   let lastTextLen = 0;
   items.forEach((it) => {
-    if (it.block?.type === "table") { off += paras(it); return; }
+    if (it.block?.type === "table") { off += composePasteTableCells(it.block); return; }
     lastParaOffset = off;
     lastTextLen = it.block ? previewRunsToPlainText(it.block.runs || []).length + (it.block.type === "li" && it.block.checked !== undefined ? 2 : 0) : 0;
     off += 1;
@@ -2034,12 +2035,18 @@ async function applyPasteBlocksInZip(zip, xml, edit) {
       const grid = composeEl(doc, "tblGrid");
       for (let c = 0; c < cols; c++) grid.appendChild(composeEl(doc, "gridCol", { w: colW }));
       tbl.appendChild(grid);
+      const mergeAt = new Map(); // "wiersz,kolumna" pierwszej komórki scalenia w danym wierszu → scalenie
+      (b.merges || []).forEach((m) => { for (let y = 0; y < m.rs; y++) mergeAt.set(`${m.r + y},${m.c}`, m); });
       b.rows.forEach((row, ri) => {
         const tr = composeEl(doc, "tr");
-        for (let c = 0; c < cols; c++) {
+        for (let c = 0, span = 1; c < cols; c += span) {
+          const m = mergeAt.get(`${ri},${c}`);
+          span = m ? m.cs : 1;
           const tc = composeEl(doc, "tc");
           const tcPr = composeEl(doc, "tcPr");
-          tcPr.appendChild(composeEl(doc, "tcW", { w: colW, type: "dxa" }));
+          tcPr.appendChild(composeEl(doc, "tcW", { w: colW * span, type: "dxa" }));
+          if (span > 1) tcPr.appendChild(composeEl(doc, "gridSpan", { val: span }));
+          if (m && m.rs > 1) tcPr.appendChild(composeEl(doc, "vMerge", ri === m.r ? { val: "restart" } : {}));
           const fill = b.shd?.[ri]?.[c];
           if (fill && /^[0-9A-F]{6}$/i.test(fill)) tcPr.appendChild(composeEl(doc, "shd", { val: "clear", color: "auto", fill: fill.toUpperCase() }));
           tc.appendChild(tcPr);

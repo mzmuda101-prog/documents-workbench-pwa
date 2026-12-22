@@ -300,7 +300,7 @@ function fadeKeptTable(table) {
     table.classList.toggle("more-r", max > 1 && table.scrollLeft < max - 2);
   };
   table.addEventListener("scroll", sync, { passive: true });
-  if (typeof ResizeObserver === "function") new ResizeObserver(sync).observe(table);
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => requestAnimationFrame(sync)).observe(table);
   requestAnimationFrame(sync);
 }
 
@@ -528,11 +528,18 @@ function applyMobileReflowLayout(host) {
 // Tabela ściśnięta do ekranu (kolumny w procentach z pliku): wąska kolumna łamała słowa w środku
 // („BRYGADZI/STA”, „uczestnikó/w”), a szeroka obok miała zapas. Kolumna dostaje co najmniej
 // szerokość swojego najdłuższego słowa kosztem kolumn z zapasem (proporcje z pliku zostają,
-// gdzie się da). Gdy zapasu brak — bez zmian (słowo się złamie, jak dotąd). Testerzy AI 2026-11-27.
+// gdzie się da). Gdy zapasu brak, tabela wychodzi poza ekran i przewija się w bok we własnym pasku
+// (klasa dwb-table-wide); łamie się tylko słowo dłuższe niż WORD_MAX ekranu. Testerzy AI 2026-11-27.
+const WORD_MAX = 0.8;
 function fitColumnsToWords(table) {
+  if (table.classList.contains("dwb-table-wide")) {
+    // mierzymy od nowa w układzie dopasowanym do ekranu (obrót, inny zoom)
+    table.classList.remove("dwb-table-wide");
+    for (const tr of table.rows) for (const td of tr.cells) td.style.minWidth = "";
+  }
   const cols = [...table.querySelectorAll(":scope > colgroup > col")];
   const W = table.clientWidth;
-  if (cols.length < 2 || !W || table.rows.length > 60) return;
+  if (cols.length < 2 || !W) return;
   const pct = cols.map((c) => parseFloat(c.style.width) || 0);
   if (pct.some((x) => !x)) return;
   const scale = (table.offsetWidth && table.getBoundingClientRect().width / table.offsetWidth) || 1;
@@ -575,6 +582,21 @@ function fitColumnsToWords(table) {
   for (let i = 0; i < cols.length; i++) {
     if (locked[i] || !measured[i]) need[i] = w[i];
     else need[i] = Math.max(need[i], Math.min(w[i], 36));
+  }
+  const least = need.map((x, i) => (locked[i] || !measured[i] ? x : Math.min(x, W * WORD_MAX)));
+  if (least.reduce((a, b) => a + b, 0) > W + 1) {
+    const min = w.map((x, i) => Math.max(x, least[i]));
+    for (const tr of table.rows) {
+      let ci = 0;
+      for (const td of tr.cells) {
+        const span = td.colSpan || 1;
+        td.style.minWidth = `${Math.ceil(min.slice(ci, ci + span).reduce((a, b) => a + b, 0))}px`;
+        ci += span;
+      }
+    }
+    table.classList.add("dwb-table-wide");
+    fadeKeptTable(table);
+    return;
   }
   const deficit = w.reduce((a, x, i) => a + Math.max(0, need[i] - x), 0);
   if (deficit < 1) return;
@@ -864,12 +886,19 @@ function syncMobileDocZoomAfterRender() {
   if (typeof dwbPageBreaks !== "undefined") dwbPageBreaks.schedule(0); // nowy podgląd / inny widok
 }
 
+// Inny zoom = inna szerokość ekranu w pikselach dokumentu: słowa w tabelach mogą się już nie mieścić (albo znów mieścić).
+function refitTables() {
+  if (!shouldUseMobileReflow() || reflowPref(REFLOW_TABLES_KEY)) return;
+  docCanvasEl?.querySelectorAll(".docx-preview-host table").forEach(fitColumnsToWords);
+  if (rootEl.classList.contains("dwb-zoom-transform")) syncPageScaleBox();
+}
+
 function onZoomSliderInput() {
   docZoomManualSeq++;
   const z = clampZoom(parseFloat(zoomLevelEl?.value) || 1);
   if (shouldUseMobileReflow()) reflowScale = z; // [PL] +/− w Widoku mobilnym skalują tekst
   else { pageZoom = z; pageFitMode = "manual"; }
-  keepPlaceWhile(applyZoom);
+  keepPlaceWhile(() => { applyZoom(); refitTables(); });
   syncZoomFitButtonState();
 }
 
@@ -895,6 +924,7 @@ function commitDocZoom(zoom, opts = {}) {
   else { pageZoom = z; pageFitMode = "manual"; }
   if (zoomLevelEl) zoomLevelEl.value = String(z);
   applyZoom();
+  refitTables();
   syncZoomFitButtonState();
   return z;
 }

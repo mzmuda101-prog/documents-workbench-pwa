@@ -1850,9 +1850,11 @@
     // pierwsze słowo nowego wiersza nie zmieściłoby się na końcu poprzedniego
     const width = box.x1 - box.x0;
     const right = Math.max(maxRight(para), l.x1);
-    const prevFill = prev.x1 >= right - Math.max(size * 3.2, width * 0.06);
-    if (!prevFill) return false;
     const fw = firstWordWidth(l);
+    const prevFill = prev.x1 >= right - Math.max(size * 3.2, width * 0.06);
+    // wiersz krótszy, bo długie słowo z następnego się nie zmieściło (tekst niewyjustowany), to nie
+    // koniec akapitu — ale tylko w tekście ciągłym (midSentence), nie w wykazie, adresie czy listingu
+    if (!prevFill && !(prev.x1 >= right - fw - size * 0.3 && prev.x1 - prev.x0 > (right - prev.x0) * 0.6 && midSentence(para, l))) return false;
     if (fw > 0 && right - prev.x1 > fw + size * 0.3) return false;
     // dwa bardzo krótkie wiersze w szerokiej komórce/obszarze („Jan Kowalski” / „ul. Długa 55” zajmujące
     // < 55% szerokości komórki, gdzie pierwsze słowo kolejnego wiersza spokojnie mieści się na poprzednim)
@@ -1892,6 +1894,21 @@
       if (pt.length === 1 && l.tokens.filter((t) => t.type === "text").length === 1) return false;
     }
     return true;
+  }
+
+  // Czy wiersz l to dalszy ciąg zdania z akapitu? Z samej szerokości nie widać różnicy między zawiniętym
+  // zdaniem a osobnymi pozycjami, więc wymagamy cech zdania: początek wielką literą (albo punkt listy ze
+  // znacznikiem), co najmniej 5 słów w poprzednim wierszu bez znaku kończącego i zwykłe słowo dalej (nie
+  // adres WWW ani e-mail). W razie wątpliwości: osobne akapity.
+  function midSentence(para, l) {
+    const text = (x) => x.parts.flatMap((p) => p.glyphs || []).map((g) => g.u || "").join("").trim();
+    const words = (x) => x.tokens.filter((t) => t.type === "text").map((t) => t.text).join("").trim().split(/\s+/);
+    const prev = para.lines[para.lines.length - 1];
+    const next = words(l)[0];
+    if (!para.lines[0].list && !/^["„“(«]?\p{Lu}/u.test(text(para.lines[0]))) return false;
+    if (/[.!?:;…]["”’)\]]*$/u.test(text(prev)) || words(prev).length < 5) return false;
+    if (/@|:\/\/|^www\./i.test(next)) return false;
+    return /^\p{Ll}/u.test(next) || (para.lines.length >= 2 && /^\p{Lu}/u.test(next));
   }
 
   function firstWordWidth(l) {
