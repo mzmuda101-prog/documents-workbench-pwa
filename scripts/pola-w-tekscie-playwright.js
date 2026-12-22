@@ -468,10 +468,10 @@ async function touch(name, viewport) {
 }
 
 (async () => {
-  const only = process.env.ONLY; // ONLY=review: same poprawki po recenzji
-  if (!only) await desktop();
-  await review();
-  if (!only) {
+  const part = (x) => (process.env.ONLY || "desktop,review,touch").includes(x); // ONLY=review: jedna część
+  if (part("desktop")) await desktop();
+  if (part("review")) await review();
+  if (part("touch")) {
     await touch("telefon", { width: 390, height: 844 });
     await touch("ipad", { width: 820, height: 1180 });
   }
