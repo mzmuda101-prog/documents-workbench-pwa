@@ -73,7 +73,7 @@ const dwbDrafts = (() => {
   const getRec = (id) => tx("readonly", async (s, b) => {
     const rec = await reqP(s.get(id));
     if (rec) rec.bytes = await reqP(b.get(id));
-    if (rec?.track) rec.track.baseline = await reqP(b.get(baseKey(id)));
+    if (rec?.track) rec.track.baseline = rec.track.same ? rec.bytes : await reqP(b.get(baseKey(id)));
     return rec;
   });
   const allRecs = () => tx("readonly", (s) => reqP(s.getAll()));
@@ -109,9 +109,9 @@ const dwbDrafts = (() => {
     const rec = {
       id, fileName: currentFileName || "dokument.docx", savedAt: Date.now(), data, stamp,
       handle: fileHandle || null,
-      track: track ? { author: track.author } : null,
+      track: track ? { author: track.author, same: track.baseline === bytes } : null,
     };
-    const base = track?.baseline || null;
+    const base = rec.track?.same ? null : track?.baseline || null; // plik „przed” taki sam jak bieżący — zapisany raz
     const writeBytes = storedBytes !== bytes; // plik (MB) tylko gdy się zmienił; lista zmian zawsze
     try {
       await tx("readwrite", (s, b) => {

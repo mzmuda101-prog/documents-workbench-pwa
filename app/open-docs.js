@@ -97,6 +97,7 @@ const dwbOpenDocs = (() => {
     d.anchor = typeof captureDocScrollAnchor === "function" ? captureDocScrollAnchor() : null;
     d.bytes = await buildDocumentForSave();
     d.track = typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null; // śledzenie zmian tej karty
+    d.reading = readOnlyMode;
     d.name = currentFileName || d.name;
     d.handle = fileHandle || null;
     d.fresh = currentFileFresh;
@@ -133,6 +134,9 @@ const dwbOpenDocs = (() => {
             if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);
             setDirtyState(true);
           }
+          // Sugerowanie wraca jako Sugerowanie, choć druga karta była w Czytaniu (tryb jest wspólny dla okna);
+          // w Czytaniu kliknięcie „Edycja” kończyłoby śledzenie
+          if (d.track?.baseline && !d.reading && typeof appFrame !== "undefined") appFrame.setReadOnly(false);
           if (d.anchor && typeof restoreDocScrollAnchor === "function") restoreDocScrollAnchor(d.anchor);
         }
       } else if (d.file) {

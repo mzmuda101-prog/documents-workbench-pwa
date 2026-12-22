@@ -770,14 +770,15 @@ async function applyDocumentEditNow(edit, xmlOpts) {
   const beforeEdit = originalFileBytes;
   const { bytes, changeCount } = await buildPatchedDocx(originalFileBytes, pendingDocEdits, xmlOpts);
   // Sugerowanie: czego nie da się zapisać jako poprawki, tego nie robimy (track-changes.js mówi dlaczego)
-  if (changeCount > 0 && typeof dwbTrack !== "undefined" && await dwbTrack.refuse(beforeEdit, bytes)) {
+  // (Akceptuj / Odrzuć to decyzja o zmianach, które już są w pliku — działa zawsze)
+  if (changeCount > 0 && normalized.op !== "revisions" && typeof dwbTrack !== "undefined" && await dwbTrack.refuse(beforeEdit, bytes)) {
     pendingDocEdits = pendingBefore;
     return { n: 0, reload: false, refused: true };
   }
   pendingDocEdits = [];
   originalFileBytes = bytes;
   // Akceptuj/Odrzuć podczas śledzenia — to samo w pliku „przed” (bez nowych poprawek)
-  if (normalized.op === "revisions" && typeof dwbTrack !== "undefined") await dwbTrack.mirrorRevisions(normalized);
+  if (normalized.op === "revisions" && typeof dwbTrack !== "undefined") await dwbTrack.mirrorRevisions(normalized, pendingBefore.length ? null : beforeEdit);
   // quiet: operacja, którą ekran już pokazuje (np. przesunięta ramka pola tekstowego) — bez przerysowania
   if (normalized.quiet && changeCount > 0) return { n: changeCount, reload: false, quiet: true };
   if (docEditIsQuiet(normalized) && changeCount > 0

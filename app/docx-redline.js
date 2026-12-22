@@ -74,7 +74,7 @@ function rlCanon(n, side, fmt = true) {
   if (!fmt && w && RL_PROP_SKIP[name]) return "";
   const attrs = Array.from(n.attributes).map((a) => {
     if (a.namespaceURI === RL_XMLNS || /^(rsid\w*|paraId|textId|anchorId|editId|space)$/.test(a.localName)) return "";
-    if (a.namespaceURI === RL_REL_NS) return `r=${side.rel(a.value)}`;
+    if (a.namespaceURI === RL_REL_NS) return `r=${side.rel(a.value, n.ownerDocument)}`;
     if (w && a.localName === "id" && (name === "footnoteReference" || name === "endnoteReference")) return `id=${side.note(name.slice(0, -9), a.value)}`;
     if (w && a.localName === "val" && (RL_ON_OFF.has(name) ? /^(1|true|on)$/i.test(a.value) : name === "id" && n.parentNode.localName === "sdtPr")) return "";
     if (a.localName === "id" && (name === "docPr" || name === "cNvPr")) return "";
@@ -236,7 +236,9 @@ function rlDice(a, b) {
 
 // ── znaczniki poprawek ───────────────────────────────────────────────────────
 function rlRevision(state, kind) {
-  return rlEl(state.doc, kind, kind === "tblGridChange" ? { id: state.nextId++ } : { id: state.nextId++, author: state.author, date: state.date });
+  const el = rlEl(state.doc, kind, kind === "tblGridChange" ? { id: state.nextId++ } : { id: state.nextId++, author: state.author, date: state.date });
+  state.fresh.add(el);
+  return el;
 }
 const rlIsMine = (state, rev) => rlAttr(rev, "author") === state.author;
 
@@ -337,21 +339,26 @@ function rlTrackProps(state, newPr, oldPr, tag) {
 }
 // Para elementów z tymi samymi właściwościami w środku; ensure() tworzy brakujące w nowej wersji
 function rlPairProps(state, newBox, oldBox, tag, ensure) {
-  if (!state.fmt) return;
+  if (!state.fmt) return false;
   const now = rlKid(newBox, tag), was = rlKid(oldBox, tag);
-  if (rlCanonProps(now, state.now) === rlCanonProps(was, state.was)) return;
+  if (rlCanonProps(now, state.now) === rlCanonProps(was, state.was)) return false;
   rlTrackProps(state, now || ensure(), was, tag);
   state.touched = true;
+  return true;
 }
 
 // ── treść ze starej paczki ───────────────────────────────────────────────────
 // Kopia węzła z wersji „przed” w dokumencie „po”: relacje, przypisy, komentarze i zakładki
 // wskazują na istniejące rzeczy — te, których już nie ma, dokłada do nowej paczki.
+// Numery relacji (link, obraz) w skopiowanym poddrzewie: każda część pliku ma własną listę
+function rlAdoptRels(state, node, part) {
+  [node, ...Array.from(node.getElementsByTagName("*"))].forEach((n) => Array.from(n.attributes).filter((a) => a.namespaceURI === RL_REL_NS).forEach((a) => { a.value = state.adoptRel(a.value, part); }));
+}
 function rlAdopt(state, oldNode) {
   const node = state.doc.importNode(oldNode, true);
   const all = [node, ...Array.from(node.getElementsByTagName("*"))];
+  rlAdoptRels(state, node, state.was.partOfDoc.get(oldNode.ownerDocument).name);
   for (const n of all) {
-    Array.from(n.attributes).filter((a) => a.namespaceURI === RL_REL_NS).forEach((a) => { a.value = state.adoptRel(a.value); });
     if (!rlIs(n)) continue;
     const name = n.localName;
     // ten sam akapit stoi już w nowej wersji (wiersz o innym układzie komórek) — identyfikator musi być jeden
@@ -610,7 +617,7 @@ function rlShiftLastMark(state, box, rows, was, now) {
   const kind = rows[k]?.o == null ? "ins" : "del";
   const blockOf = (r) => (kind === "ins" ? now[r.n] : was[r.o]);
   while (k >= 0 && (kind === "ins" ? rows[k].o == null : rows[k].n == null)) k--;
-  if (k < 0 || k === rows.length - 1 || rows[k].o == null || blockOf(rows[rows.length - 1]).type !== "p") return;
+  if (k < 0 || k === rows.length - 1 || rows[k].o == null || rows[k].n == null || blockOf(rows[rows.length - 1]).type !== "p") return;
   const [o, n] = [was[rows[k].o], now[rows[k].n]];
   if (o.type !== "p" || n.type !== "p") return;
   const keep = n.nodes[0];
@@ -618,12 +625,27 @@ function rlShiftLastMark(state, box, rows, was, now) {
   if (!last || last === keep || rlSectOf(keep) || rlSectOf(last) || rlSectOf(o.nodes[0])) return;
   const mark = rlKid(rlKid(rlKid(last, "pPr"), "rPr"), kind);
   if (!mark) return;
-  rlDrop(mark);
-  rlMarkParagraph(state, keep, kind);
   // wygląd ostatniego akapitu: „po” zostaje, „przed” idzie do *Change (przy usunięciu „po” = akapit, który został)
   const from = rlKid(kind === "del" ? keep : last, "pPr"), before = rlKid(kind === "del" ? last : o.nodes[0], "pPr");
+  // Wcześniejsza propozycja wyglądu (np. Anny): akapit mieści tylko jedną. Ten sam wygląd i ta sama propozycja —
+  // jedzie dalej; inaczej znacznik zostaje na ostatnim akapicie (w Wordzie po Odrzuć będzie za nim pusty wiersz,
+  // ale cudza propozycja nie ginie).
+  const waiting = (pr) => [rlKid(pr, "pPrChange"), rlKid(rlKid(pr, "rPr"), "rPrChange")].map((c) => (c && !state.fresh.has(c) ? `${rlAttr(c, "author")}:${rlCanonProps(rlAllKids(c)[0], state.was)}` : "")).join("|");
+  const look = (pr, side) => `${rlCanonProps(pr, side)}|${rlCanonProps(rlKid(pr, "rPr"), side)}|${waiting(pr)}`;
+  const pending = waiting(from) !== "|" || waiting(before) !== "|";
+  if (pending && look(from, state.now) !== look(before, state.was)) return;
+  rlDrop(mark);
+  rlMarkParagraph(state, keep, kind);
+  if (pending && kind === "ins") return; // ma już i wygląd, i propozycję
   const side = kind === "del" ? state.now : state.was;
   const next = from ? from.cloneNode(true) : rlEl(state.doc, "pPr");
+  if (pending) { // usunięty koniec o tym samym wyglądzie i propozycji
+    const r = rlKid(next, "rPr");
+    ["ins", "del"].forEach((t) => { const c = rlKid(r, t); if (c) rlDrop(c); });
+    rlDrop(rlKid(last, "pPr"));
+    last.insertBefore(next, last.firstChild);
+    return;
+  }
   const old = before ? state.doc.importNode(before, true) : null;
   [next, old].forEach((pr) => { if (pr) { ["pPrChange", "sectPr"].forEach((t) => { const c = rlKid(pr, t); if (c) rlDrop(c); }); const r = rlKid(pr, "rPr"); if (r) ["ins", "del", "rPrChange"].forEach((t) => { const c = rlKid(r, t); if (c) rlDrop(c); }); } });
   if (rlKid(last, "pPr")) rlDrop(rlKid(last, "pPr"));
@@ -645,8 +667,14 @@ function rlDiffBlocks(state, oldBox, newBox) {
     return a.type === "tbl" && rlShapeOf(a.nodes[0]) === rlShapeOf(b.nodes[0]) ? Math.max(0.5, dice) : dice;
   };
   const loose = (o, n) => was[o].type === "p" && now[n].type === "p";
+  // całe bloki: stare, potem nowe; ostatnie akapity razem, bo końcowego znaku akapitu nie da się usunąć ani wstawić
+  const pairCoarse = (r, a) => {
+    const [o, n] = [r[r.length - 1], a[a.length - 1]];
+    const both = o === was.length - 1 && n === now.length - 1 && loose(o, n);
+    return [...(both ? r.slice(0, -1) : r).map((x) => ({ kind: "removed", o: x })), ...(both ? a.slice(0, -1) : a).map((x) => ({ kind: "added", n: x })), ...(both ? [{ kind: "changed", o, n }] : [])];
+  };
   const rows = state.coarse
-    ? rlAlign(was.map((b) => b.nodes.map((n) => rlCanon(n, state.was)).join("")), now.map((b) => b.nodes.map((n) => rlCanon(n, state.now)).join("")), (r, a) => [...r.map((o) => ({ kind: "removed", o })), ...a.map((n) => ({ kind: "added", n }))])
+    ? rlAlign(was.map((b) => b.nodes.map((n) => rlCanon(n, state.was)).join("")), now.map((b) => b.nodes.map((n) => rlCanon(n, state.now)).join("")), pairCoarse)
     : rlAlign(was.map((b) => key(b, state.was)), now.map((b) => key(b, state.now)), (r, a) => rlPairSimilar(r, a, sim, loose));
   const tail = rlIs(newBox, "body") ? rlKid(newBox, "sectPr") : null;
   // miejsce usuniętego = przed następnym blokiem nowej wersji
@@ -667,8 +695,14 @@ const rlCanonSdtPr = (sdt, side) => { const pr = rlKid(sdt, "sdtPr"); return pr 
 
 function rlPairTable(state, oldT, newT) {
   if (rlCanon(oldT, state.was) === rlCanon(newT, state.now)) return;
-  rlPairProps(state, newT, oldT, "tblPr", () => { const e = rlEl(state.doc, "tblPr"); newT.insertBefore(e, newT.firstChild); return e; });
-  rlPairProps(state, newT, oldT, "tblGrid", () => { const e = rlEl(state.doc, "tblGrid"); newT.insertBefore(e, rlKid(newT, "tblPr")?.nextSibling || null); return e; });
+  const tblPr = () => { const e = rlEl(state.doc, "tblPr"); newT.insertBefore(e, newT.firstChild); return e; };
+  const look = rlPairProps(state, newT, oldT, "tblPr", tblPr);
+  if (look) state.stats.changed++;
+  const counted = () => state.stats.changed + state.stats.added + state.stats.removed;
+  const before = counted();
+  const grid = rlPairProps(state, newT, oldT, "tblGrid", () => { const e = rlEl(state.doc, "tblGrid"); newT.insertBefore(e, rlKid(newT, "tblPr")?.nextSibling || null); return e; });
+  // w:tblGridChange nie ma autora — siatka idzie razem ze zmianą wyglądu tej tabeli (revGridOwner)
+  if (grid && !look) rlTrackProps(state, rlKid(newT, "tblPr") || tblPr(), rlKid(oldT, "tblPr"), "tblPr");
   const was = rlRows(oldT), now = rlRows(newT);
   const words = (tr) => rlWords(rlCells(tr).map((c) => rlKids(c).map(rlPlain).join(" ")).join(" "));
   // wiersze o innym układzie komórek nie tworzą pary: stary usunięty, nowy wstawiony
@@ -684,16 +718,18 @@ function rlPairTable(state, oldT, newT) {
     if (next) now[next.n].parentNode.insertBefore(c, now[next.n]); else (last?.parentNode || newT).appendChild(c);
     state.stats.removed++;
   });
+  if (grid && !look && counted() === before) state.stats.changed++; // sama siatka; z wierszami to jedna zmiana
 }
 function rlPairRow(state, oldR, newR) {
   if (rlCanon(oldR, state.was) === rlCanon(newR, state.now)) return;
-  rlPairProps(state, newR, oldR, "tblPrEx", () => { const e = rlEl(state.doc, "tblPrEx"); newR.insertBefore(e, newR.firstChild); return e; });
-  rlPairProps(state, newR, oldR, "trPr", () => { const e = rlEl(state.doc, "trPr"); newR.insertBefore(e, rlKid(newR, "tblPrEx")?.nextSibling || newR.firstChild); return e; });
+  let look = rlPairProps(state, newR, oldR, "tblPrEx", () => { const e = rlEl(state.doc, "tblPrEx"); newR.insertBefore(e, newR.firstChild); return e; });
+  look = rlPairProps(state, newR, oldR, "trPr", () => { const e = rlEl(state.doc, "trPr"); newR.insertBefore(e, rlKid(newR, "tblPrEx")?.nextSibling || newR.firstChild); return e; }) || look;
   const was = rlCells(oldR);
   rlCells(newR).forEach((tc, i) => {
-    rlPairProps(state, tc, was[i], "tcPr", () => { const e = rlEl(state.doc, "tcPr"); tc.insertBefore(e, tc.firstChild); return e; });
+    look = rlPairProps(state, tc, was[i], "tcPr", () => { const e = rlEl(state.doc, "tcPr"); tc.insertBefore(e, tc.firstChild); return e; }) || look;
     rlDiffBlocks(state, was[i], tc);
   });
+  if (look) state.stats.changed++; // wygląd wiersza i jego komórek = jedna zmiana
 }
 
 // ── strony porównania i dokładanie części ────────────────────────────────────
@@ -701,16 +737,26 @@ const RL_NOTE_KINDS = ["footnote", "endnote"];
 const RL_HF_RE = /^word\/(header|footer)\d*\.xml$/;
 async function rlSide(zip) {
   const read = async (name) => (zip.file(name) ? rlParse(await zip.file(name).async("string")) : null);
-  const side = { zip, doc: await read("word/document.xml"), rels: await read("word/_rels/document.xml.rels"), notes: {}, hf: new Map(), comments: await read("word/comments.xml"), bookmarks: new Map() };
+  const side = { zip, doc: await read("word/document.xml"), notes: {}, hf: new Map(), comments: await read("word/comments.xml"), bookmarks: new Map() };
   for (const k of RL_NOTE_KINDS) side.notes[k] = await read(`word/${k}s.xml`);
   for (const name of Object.keys(zip.files).filter((n) => RL_HF_RE.test(n))) side.hf.set(name, await read(name));
   rlDeep(side.doc.documentElement, "bookmarkStart").forEach((b) => side.bookmarks.set(rlAttr(b, "id"), rlAttr(b, "name")));
-  side.relEl = (id) => rlAllKids(side.rels?.documentElement).find((r) => r.getAttribute("Id") === id);
+  // część = dokument XML i jego własne relacje: ten sam numer w treści i w nagłówku to dwie różne rzeczy
+  side.parts = new Map();
+  side.partOfDoc = new Map();
+  for (const [name, doc] of [["word/document.xml", side.doc], ["word/comments.xml", side.comments], ...RL_NOTE_KINDS.map((k) => [`word/${k}s.xml`, side.notes[k]]), ...side.hf]) {
+    if (!doc) continue;
+    const relsName = name.replace(/([^/]+)$/, "_rels/$1.rels");
+    const part = { name, doc, relsName, rels: await read(relsName) };
+    side.parts.set(name, part);
+    side.partOfDoc.set(doc, part);
+  }
+  side.relEl = (id, part) => rlAllKids(part?.rels?.documentElement).find((r) => r.getAttribute("Id") === id);
   // część wskazywana relacją: ścieżka i suma kontrolna (ten sam obraz pod inną nazwą = ten sam)
   side.partOf = (rel) => `word/${(rel.getAttribute("Target") || "").replace(/^\/?word\//, "")}`;
   side.crc = (path) => zip.files[path]?._data?.crc32 ?? null;
-  side.rel = (id) => {
-    const r = side.relEl(id);
+  side.rel = (id, doc) => {
+    const r = side.relEl(id, side.partOfDoc.get(doc));
     if (!r) return `?${id}`;
     const type = (r.getAttribute("Type") || "").split("/").pop();
     if (r.getAttribute("TargetMode") === "External") return `${type}:${r.getAttribute("Target")}`;
@@ -743,6 +789,7 @@ function rlMakeState(was, now, opts, coarse) {
     paraIds: new Set(rlDeep(now.doc.documentElement, "p").map((p) => p.getAttributeNS(W14_NS, "paraId")).filter(Boolean)),
     copies: new Map(), // część starej paczki → nazwa w nowej
     dirty: new Set(["word/document.xml"]),
+    fresh: new WeakSet(), // poprawki dopisane w tym przebiegu (reszta była w pliku wcześniej)
   };
   const memo = (fn) => { const m = new Map(); return (...k) => { const key = k.join("|"); if (!m.has(key)) m.set(key, fn(...k)); return m.get(key); }; };
   // ten sam przypis po obu stronach = ten sam numer i podobna treść (zmiany treści śledzone w nim)
@@ -750,29 +797,31 @@ function rlMakeState(was, now, opts, coarse) {
   state.pairedNotes = samePair;
   [was, now].forEach((side) => { side.noteKey = (kind, id) => (samePair(kind, id) ? `nr${id}` : side.note(kind, id)); });
 
-  state.adoptRel = memo((id) => {
-    const r = was.relEl(id);
-    if (!r) return id;
-    const want = was.rel(id);
-    const list = rlAllKids(now.rels.documentElement);
+  state.adoptRel = memo((id, name) => {
+    const old = was.parts.get(name), part = now.parts.get(name);
+    const r = was.relEl(id, old);
+    if (!r || !part) return id;
+    const want = was.rel(id, old.doc);
+    part.rels ||= rlParse(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="${old.rels.documentElement.namespaceURI}"/>`);
+    const list = rlAllKids(part.rels.documentElement);
     const isHf = /\/(header|footer)$/.test(r.getAttribute("Type") || "");
-    const alive = (x) => (isHf ? x.getAttribute("Target") === r.getAttribute("Target") && !!now.zip.file(now.partOf(x)) : now.rel(x.getAttribute("Id")) === want && (x.getAttribute("TargetMode") === "External" || !!now.zip.file(now.partOf(x))));
+    const alive = (x) => (isHf ? x.getAttribute("Target") === r.getAttribute("Target") && !!now.zip.file(now.partOf(x)) : now.rel(x.getAttribute("Id"), part.doc) === want && (x.getAttribute("TargetMode") === "External" || !!now.zip.file(now.partOf(x))));
     const same = list.find((x) => x.getAttribute("Id") === id && alive(x)) || list.find(alive);
     if (same) return same.getAttribute("Id");
     let n = list.length + 1;
     while (list.some((x) => x.getAttribute("Id") === `rId${n}`)) n++;
-    const rel = now.rels.createElementNS(now.rels.documentElement.namespaceURI, "Relationship");
+    const rel = part.rels.createElementNS(part.rels.documentElement.namespaceURI, "Relationship");
     ["Type", "Target", "TargetMode"].forEach((k) => { if (r.getAttribute(k)) rel.setAttribute(k, r.getAttribute(k)); });
     rel.setAttribute("Id", `rId${n}`);
     if (r.getAttribute("TargetMode") !== "External") {
       const from = was.partOf(r);
-      let to = from;
-      for (let k = 1; now.zip.file(to) || [...state.copies.values()].includes(to); k++) to = from.replace(/(\.\w+)$/, `-dwb${k}$1`);
+      let to = state.copies.get(from) || from; // ten sam obraz w treści i w nagłówku — jedna kopia
+      if (!state.copies.has(from)) for (let k = 1; now.zip.file(to) || [...state.copies.values()].includes(to); k++) to = from.replace(/(\.\w+)$/, `-dwb${k}$1`);
       if (was.zip.file(from)) state.copies.set(from, to);
       rel.setAttribute("Target", to.replace(/^word\//, ""));
     }
-    now.rels.documentElement.appendChild(rel);
-    state.dirty.add("word/_rels/document.xml.rels");
+    part.rels.documentElement.appendChild(rel);
+    state.dirty.add(part.relsName);
     return `rId${n}`;
   });
   state.adoptNote = memo((kind, id) => {
@@ -783,6 +832,7 @@ function rlMakeState(was, now, opts, coarse) {
     const next = ids.includes(parseInt(id, 10)) ? String(Math.max(0, ...ids) + 1) : id;
     const copy = now.notes[kind].importNode(old, true);
     copy.setAttributeNS(W_NS, "w:id", next);
+    rlAdoptRels(state, copy, `word/${kind}s.xml`);
     now.notes[kind].documentElement.appendChild(copy);
     state.dirty.add(`word/${kind}s.xml`);
     return next;
@@ -798,6 +848,7 @@ function rlMakeState(was, now, opts, coarse) {
     if (!here || next !== id) {
       const copy = now.comments.importNode(old, true);
       copy.setAttributeNS(W_NS, "w:id", next);
+      rlAdoptRels(state, copy, "word/comments.xml");
       now.comments.documentElement.appendChild(copy);
       state.dirty.add("word/comments.xml");
     }
@@ -897,6 +948,7 @@ function rlViewAfter(side, mode, fmt) {
   rlFillRefs(copy[0]);
   rlSects(copy[0]).forEach((s) => rlRefs(s).sort((a, b) => `${a.localName}${rlAttr(a, "type")}`.localeCompare(`${b.localName}${rlAttr(b, "type")}`)).forEach((r, i) => s.insertBefore(r, s.childNodes[i])));
   const view = { ...side, notes: { footnote: copy[1], endnote: copy[2] } };
+  view.rel = (id, d) => side.rel(id, docs[copy.indexOf(d)]); // kopia części ma jej relacje
   view.noteEl = (kind, id) => (view.notes[kind] ? rlDeep(view.notes[kind].documentElement, kind).find((n) => rlAttr(n, "id") === id) : null) || null;
   view.note = (kind, id) => { const n = view.noteEl(kind, id); return n ? rlCanonKids(n, view, fmt) : `?${id}`; };
   return [copy[0], ...copy.slice(3)].map((d) => rlCanon(d.documentElement, view, fmt)).join("\n");
@@ -909,6 +961,23 @@ async function rlVerify(oldZip, newZip, red, fmt) {
   const from = new Map([...red.copies].map(([a, b]) => [b, a]));
   red.now.crc = (path) => (from.has(path) ? was.crc(from.get(path)) : crc(path));
   return rlViewAfter(red.now, "reject", fmt) === rlViewAfter(was, "reject", fmt) && rlViewAfter(red.now, "accept", fmt) === rlViewAfter(now, "accept", fmt);
+}
+
+// Każda poprawka ma własny numer w całym pliku: po nim idzie pojedyncze Akceptuj / Odrzuć, a Word
+// zgłasza powtórkę jako błąd. Powtarzają się rozcięta cudza wstawka i wiersz zapisany jako stary + nowy.
+const RL_REV_RE = /^(ins|del|moveFrom|moveTo|cellIns|cellDel|cellMerge|\w+Change)$/;
+function rlUniqueIds(state) {
+  const seen = new Set();
+  state.now.parts.forEach(({ name, doc }) => {
+    if (name === "word/comments.xml") return;
+    Array.from(doc.getElementsByTagNameNS(W_NS, "*")).forEach((n) => {
+      if (!RL_REV_RE.test(n.localName)) return;
+      const id = rlAttr(n, "id");
+      if (id && !seen.has(id)) { seen.add(id); return; }
+      n.setAttributeNS(W_NS, "w:id", String(state.nextId++));
+      state.dirty.add(name);
+    });
+  });
 }
 
 // Główna funkcja: bajty starszej i nowszej wersji → bajty nowszej z poprawkami.
@@ -933,7 +1002,7 @@ async function dwbRedline(oldBytes, newBytes, opts = {}) {
   }
   const ser = new XMLSerializer();
   const { now } = state;
-  now.docs = { "word/document.xml": now.doc, "word/_rels/document.xml.rels": now.rels, "word/comments.xml": now.comments, "word/footnotes.xml": now.notes.footnote, "word/endnotes.xml": now.notes.endnote, ...Object.fromEntries(now.hf) };
+  now.docs = Object.fromEntries([...now.parts.values()].flatMap((x) => [[x.name, x.doc], [x.relsName, x.rels]]));
   state.dirty.forEach((name) => {
     let xml = ser.serializeToString(now.docs[name]);
     if (name === "word/document.xml") xml = dedupeSdtIds(dedupeDocPrIds(xml)); // przywrócony obraz / kontrolka obok nowej wersji
@@ -968,7 +1037,7 @@ async function rlBuild(oldZip, newZip, opts, coarse) {
   if (refs(was) !== refs(now)) [was, now].forEach((s) => rlFillRefs(s.doc));
   const ends = [was, now].map((s) => rlKid(body(s), "sectPr"));
   rlDiffBlocks(state, body(was), body(now));
-  if (state.fmt && ends[0] && ends[1]) rlPairProps(state, body(now), body(was), "sectPr");
+  if (state.fmt && ends[0] && ends[1] && rlPairProps(state, body(now), body(was), "sectPr")) state.stats.changed++;
   // przypisy obecne po obu stronach — zmiany ich treści
   for (const kind of RL_NOTE_KINDS) {
     if (!was.notes[kind] || !now.notes[kind]) continue;
@@ -992,6 +1061,7 @@ async function rlBuild(oldZip, newZip, opts, coarse) {
     const pair = (x, list) => list.some((y) => rlAttr(y, "id") === rlAttr(x, "id"));
     s.filter((x) => !pair(x, e)).concat(e.filter((x) => !pair(x, s))).forEach(rlDrop);
   }
+  rlUniqueIds(state);
   return state;
 }
 

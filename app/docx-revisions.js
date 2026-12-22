@@ -182,7 +182,7 @@ async function scanDocxRevisionsNow(bytes) {
       docParaIndex = paraIndex;
     }
     const where = (el) => {
-      const p = revClosest(el, "p") || (/^(tr|tc|tbl)Pr/.test(el.parentNode?.localName || "") ? revKids(el.parentNode.parentNode, "p")[0] : null);
+      const p = revClosest(el, "p") || (/^((tr|tc|tbl)Pr|tblGrid$)/.test(el.parentNode?.localName || "") ? revKids(el.parentNode.parentNode, "p")[0] : null);
       return { part, partName: name, paraIndex: p && paraIndex.has(p) ? paraIndex.get(p) : null, context: p ? revParaText(p) : "" };
     };
     const add = (kind, el, text) => {
@@ -207,6 +207,7 @@ async function scanDocxRevisionsNow(bytes) {
     });
     REV_CHANGE_TAGS.forEach((tag) => {
       revKids(doc.documentElement, tag).forEach((el) => {
+        if (revGridOwner(el)) return; // siatka kolumn nie ma autora — idzie z wyglądem swojej tabeli
         const owner = revClosest(el, "r") || revClosest(el, "p") || el.parentNode;
         add(tag === "rPrChange" ? "format" : tag === "pPrChange" ? "paraFormat" : "otherFormat", el, revText(owner));
       });
@@ -301,12 +302,12 @@ async function countDocxRevisions(bytes) {
   let changes = 0;
   for (const name of Object.keys(zip.files).filter((n) => REV_PARTS_RE.test(n))) {
     const xml = await zip.file(name).async("string");
-    // cały wiersz to jedna zmiana, choć znaczniki ma w każdej komórce — wtedy liczy pełny skan
-    if (/<w:trPr>(?:(?!<\/w:trPr>).)*<w:(ins|del) /s.test(xml)) {
+    // cały wiersz to jedna zmiana, choć znaczniki ma w każdej komórce, a siatka idzie z tabelą — wtedy liczy pełny skan
+    if (/<w:tblGridChange\b/.test(xml) || /<w:trPr>(?:(?!<\/w:trPr>).)*<w:(ins|del) /s.test(xml)) {
       const all = await scanDocxRevisions(bytes);
       return { changes: all.changes.length, comments: all.comments.reduce((n, c) => n + 1 + c.replies.length, 0) };
     }
-    changes += (xml.match(/<w:(ins|del|moveFrom|moveTo|rPrChange|pPrChange|sectPrChange|tblPrChange|tcPrChange|trPrChange|tblGridChange)\b/g) || []).length;
+    changes += (xml.match(/<w:(ins|del|moveFrom|moveTo|rPrChange|pPrChange|sectPrChange|tblPrChange|tcPrChange|trPrChange)\b/g) || []).length;
   }
   const cXml = await zip.file("word/comments.xml")?.async("string");
   const comments = cXml ? (cXml.match(/<w:comment\b/g) || []).length : 0;
@@ -361,14 +362,24 @@ function revRestoreProps(change) {
 }
 
 // Zmiana w środku wiersza, który ta sama osoba w całości wstawiła / usunęła — to jedna decyzja
-// razem z wierszem (plik ma osobne znaczniki w każdej komórce).
+// razem z wierszem (plik ma osobne znaczniki w każdej komórce). Wiersz tabeli zagnieżdżonej należy
+// do najbardziej zewnętrznego: to on jest na liście w Recenzji.
 function revRowOwner(el) {
+  let owner = null;
   for (let tr = revClosest(el, "tr"); tr; tr = revClosest(tr.parentNode, "tr")) {
     const trPr = revChildren(tr).find((c) => c.localName === "trPr");
     const mark = trPr && revChildren(trPr).find((c) => c.localName === el.localName && c !== el && revAttr(c, "author") === revAttr(el, "author"));
-    if (mark) return mark;
+    if (mark) owner = mark;
   }
-  return null;
+  return owner;
+}
+// w:tblGridChange z samej definicji nie ma autora: decyduje o niej zmiana wyglądu tej tabeli, a gdy
+// jej nie ma (pliki z Worda) — pierwsza zmiana jej wiersza lub komórki.
+function revGridOwner(el) {
+  if (el.localName !== "tblGridChange") return null;
+  const tbl = revClosest(el, "tbl");
+  const own = (tag) => revKids(tbl, tag).find((c) => c.parentNode.localName !== "rPr" && revClosest(c, "tbl") === tbl && !revClosest(c, "p"));
+  return own("tblPrChange") || own("tcPrChange") || own("trPrChange") || own("ins") || own("del") || null;
 }
 
 // Link, pole, kontrolka albo tabela bez niczego w środku po przyjęciu / odrzuceniu — znika
@@ -387,13 +398,15 @@ function revDropEmptyShells(from) {
 function applyRevisionsToDoc(doc, mode, ids) {
   const pick = (el) => {
     if (!ids || ids.has(revAttr(el, "id"))) return true;
-    const row = /^(ins|del)$/.test(el.localName) ? revRowOwner(el) : null;
-    return !!row && ids.has(revAttr(row, "id"));
+    const owner = /^(ins|del)$/.test(el.localName) ? revRowOwner(el) : revGridOwner(el);
+    return !!owner && ids.has(revAttr(owner, "id"));
   };
   // wybór przed zmianami: znacznik wiersza znika jako pierwszy, a wskazuje swoje komórki
   const touchedShells = new Set();
-  const picked = new Set(["ins", "del", "moveFrom", "moveTo"].flatMap((tag) => revKids(doc.documentElement, tag)).filter(pick));
-  picked.forEach((el) => { for (let s = revClosest(el, "sdt"); s; s = revClosest(s.parentNode, "sdt")) touchedShells.add(s); });
+  const picked = new Set(["ins", "del", "moveFrom", "moveTo", ...REV_CHANGE_TAGS].flatMap((tag) => revKids(doc.documentElement, tag)).filter(pick));
+  picked.forEach((el) => { if (!/Change$/.test(el.localName)) for (let s = revClosest(el, "sdt"); s; s = revClosest(s.parentNode, "sdt")) touchedShells.add(s); });
+  // wiersz z komórkami i siatka z tabelą to jedna pozycja na liście, więc i jedna w „Odrzucono: …”
+  const parts = new Set([...picked].filter((el) => (/^(ins|del)$/.test(el.localName) ? revRowOwner(el) : revGridOwner(el))));
   let count = 0;
   const merges = [];
   const rowsToRemove = [];
@@ -401,7 +414,7 @@ function applyRevisionsToDoc(doc, mode, ids) {
   ["ins", "del", "moveFrom", "moveTo"].forEach((tag) => {
     revKids(doc.documentElement, tag).forEach((el) => {
       if (!el.parentNode || !picked.has(el)) return;
-      count++;
+      if (!parts.has(el)) count++;
       const keepContent = mode === "accept" ? (tag === "ins" || tag === "moveTo") : (tag === "del" || tag === "moveFrom");
       if (revIsParaMark(el)) {
         const p = revClosest(el, "p");
@@ -446,8 +459,8 @@ function applyRevisionsToDoc(doc, mode, ids) {
   });
   REV_CHANGE_TAGS.forEach((tag) => {
     revKids(doc.documentElement, tag).forEach((el) => {
-      if (!el.parentNode || !pick(el)) return;
-      count++;
+      if (!el.parentNode || !picked.has(el)) return;
+      if (!parts.has(el)) count++;
       if (mode === "accept") el.parentNode.removeChild(el);
       else revRestoreProps(el);
     });

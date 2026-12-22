@@ -179,9 +179,10 @@ const dwbTrack = (() => {
   }
 
   // Akceptuj/Odrzuć w trakcie śledzenia — to samo na pliku „przed”
-  async function mirrorRevisions(edit) {
+  async function mirrorRevisions(edit, before) {
     if (!state.on || !state.baseline || edit?.op !== "revisions") return;
-    const { bytes } = await buildPatchedDocx(state.baseline, [edit]);
+    // nic jeszcze nie zmienione: po decyzji to dalej ten sam plik (inaczej wyglądał na zmieniony i pytał o imię)
+    const bytes = state.baseline === before ? originalFileBytes : (await buildPatchedDocx(state.baseline, [edit])).bytes;
     state.baseline = bytes;
     state.baseKeys = await baselineKeys(bytes);
   }

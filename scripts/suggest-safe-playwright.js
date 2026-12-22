@@ -15,6 +15,7 @@ const pw = require("playwright");
 const { APP_URL } = require("./docx-test-helpers");
 const ooxml = require("./ooxml-validate");
 const { buildSuggestDoc } = require("./fixtures/suggest-doc");
+const review = require("./fixtures/suggest-review-cases");
 
 const ENGINE = process.env.ENGINE === "webkit" ? "webkit" : "chromium";
 const PART = process.env.PART || "";
@@ -34,10 +35,14 @@ function installSnapshot() {
     const b = mode ? (await buildPatchedDocx(bytes, [{ op: "revisions", action: mode, ids: null }], { forcePrune: true })).bytes : bytes;
     const zip = await JSZip.loadAsync(b);
     const read = async (n) => (zip.file(n) ? new DOMParser().parseFromString(await zip.file(n).async("string"), "application/xml") : null);
-    const rels = new Map(Array.from((await read("word/_rels/document.xml.rels")).documentElement.children).map((r) => [r.getAttribute("Id"), `${r.getAttribute("Target")}`]));
-    const media = async (rid) => { const f = zip.file(`word/${rels.get(rid)}`); return f ? `bajty:${(await f.async("uint8array")).length}` : `adres:${rels.get(rid)}`; };
+    // każda część (treść, nagłówek, przypisy…) ma własne relacje: ten sam numer może znaczyć co innego
+    const relsOf = async (n) => new Map(Array.from((await read(n.replace("word/", "word/_rels/") + ".rels"))?.documentElement.children || []).map((r) => [r.getAttribute("Id"), `${r.getAttribute("Target")}`]));
+    const all = new Map();
+    const open = async (n) => { const d = await read(n); if (d) all.set(d, await relsOf(n)); return d; };
+    const rels = { get: (id, n) => all.get(n.ownerDocument).get(id), has: (id, n) => all.get(n.ownerDocument).has(id) };
+    const media = async (rid, n) => { const f = zip.file(`word/${rels.get(rid, n)}`); if (!f) problems.push(`obraz bez pliku ${rid}`); return f ? `bajty:${(await f.async("uint8array")).length}` : `adres:${rels.get(rid, n)}`; };
     const notes = {};
-    for (const k of ["footnote", "endnote"]) { const d = await read(`word/${k}s.xml`); notes[k] = new Map(d ? Array.from(d.getElementsByTagNameNS(W, k)).map((n) => [n.getAttributeNS(W, "id"), n]) : []); }
+    for (const k of ["footnote", "endnote"]) { const d = await open(`word/${k}s.xml`); notes[k] = new Map(d ? Array.from(d.getElementsByTagNameNS(W, k)).map((n) => [n.getAttributeNS(W, "id"), n]) : []); }
     const problems = [];
     const prop = (e, skip = []) => !e ? "" : kids(e).filter((c) => !skip.includes(c.localName) && !/Change$/.test(c.localName)).map((c) => {
       const at = Array.from(c.attributes).filter((a) => !/^xmlns|rsid/.test(a.name)).map((a) => `${a.localName}=${a.value}`).filter((x) => !(/^val=(1|true|on)$/.test(x) && /^(b|i|bCs|iCs|strike|caps|smallCaps|keepNext|keepLines|pageBreakBefore)$/.test(c.localName))).sort().join(",");
@@ -51,7 +56,7 @@ function installSnapshot() {
           const k = n.localName;
           if (["pPr", "bookmarkStart", "bookmarkEnd", "commentRangeStart", "commentRangeEnd", "proofErr", "tcPr"].includes(k)) continue;
           if (k === "ins" || k === "del" || /^move/.test(k)) { problems.push(`została poprawka ${k}`); await walk(n, ctx); continue; }
-          if (k === "hyperlink") { const rid = n.getAttributeNS(R, "id"); if (rid && !rels.has(rid)) problems.push(`link bez relacji ${rid}`); await walk(n, `${ctx}link:${rid ? rels.get(rid) : `#${n.getAttributeNS(W, "anchor")}`} `); continue; }
+          if (k === "hyperlink") { const rid = n.getAttributeNS(R, "id"); if (rid && !rels.has(rid, n)) problems.push(`link bez relacji ${rid}`); await walk(n, `${ctx}link:${rid ? rels.get(rid, n) : `#${n.getAttributeNS(W, "anchor")}`} `); continue; }
           if (k !== "r") { push(ctx, `<${k}:${prop(kid(n, "sdtPr"), ["id"])}:${n.textContent}${n.getAttributeNS(W, "instr") || ""}>`); continue; }
           const fmt = `${ctx}${prop(kid(n, "rPr"))}`;
           for (const c of kids(n)) {
@@ -63,7 +68,7 @@ function installSnapshot() {
               push(fmt, `[${kind}:${note ? (await Promise.all(kids(note).map(async (p) => `${prop(kid(p, "pPr"))}/${JSON.stringify(await inline(p))}`))).join("¶") : "?"}]`);
             } else if (c.getElementsByTagNameNS("*", "blip").length) {
               const ext = c.getElementsByTagNameNS("*", "extent")[0];
-              push(fmt, `[obraz ${await media(c.getElementsByTagNameNS("*", "blip")[0].getAttributeNS(R, "embed"))} ${ext?.getAttribute("cx")}x${ext?.getAttribute("cy")}]`);
+              push(fmt, `[obraz ${await media(c.getElementsByTagNameNS("*", "blip")[0].getAttributeNS(R, "embed"), c)} ${ext?.getAttribute("cx")}x${ext?.getAttribute("cy")}]`);
             } else push(fmt, `<${c.localName}${Array.from(c.attributes).filter((a) => !/^xmlns/.test(a.name)).map((a) => ` ${a.localName}=${a.value}`).join("")}>${c.textContent}`);
           }
         }
@@ -75,7 +80,7 @@ function installSnapshot() {
     const inherited = new Map();
     const sect = (s) => {
       if (!s) return "";
-      kids(s).filter((c) => /^(header|footer)Reference$/.test(c.localName)).forEach((c) => inherited.set(`${c.localName}:${c.getAttributeNS(W, "type")}`, rels.get(c.getAttributeNS(R, "id"))));
+      kids(s).filter((c) => /^(header|footer)Reference$/.test(c.localName)).forEach((c) => inherited.set(`${c.localName}:${c.getAttributeNS(W, "type")}`, rels.get(c.getAttributeNS(R, "id"), c)));
       return ` SEKCJA{${prop(s, ["headerReference", "footerReference"])} ${[...inherited].map((x) => x.join("=")).sort().join(" ")}}`;
     };
     const blocks = async (c, pad) => {
@@ -91,15 +96,42 @@ function installSnapshot() {
       }
       return out;
     };
-    const lines = await blocks((await read("word/document.xml")).getElementsByTagNameNS(W, "body")[0], "");
-    for (const n of Object.keys(zip.files).filter((x) => /^word\/(header|footer)\d*\.xml$/.test(x)).sort()) lines.push(`${n}:`, ...await blocks((await read(n)).documentElement, " "));
-    const cx = await read("word/comments.xml");
-    const refs = new Set(Array.from((await read("word/document.xml")).getElementsByTagNameNS(W, "commentReference")).map((e) => e.getAttributeNS(W, "id")));
-    lines.push(`KOMENTARZE: ${cx ? Array.from(cx.getElementsByTagNameNS(W, "comment")).filter((c) => refs.has(c.getAttributeNS(W, "id"))).map((c) => c.textContent).sort().join(" | ") : ""}`);
+    const main = await open("word/document.xml");
+    const lines = await blocks(main.getElementsByTagNameNS(W, "body")[0], "");
+    for (const n of Object.keys(zip.files).filter((x) => /^word\/(header|footer)\d*\.xml$/.test(x)).sort()) lines.push(`${n}:`, ...await blocks((await open(n)).documentElement, " "));
+    const cx = await open("word/comments.xml");
+    const refs = new Set(Array.from(main.getElementsByTagNameNS(W, "commentReference")).map((e) => e.getAttributeNS(W, "id")));
+    lines.push(`KOMENTARZE: ${cx ? Array.from(cx.getElementsByTagNameNS(W, "comment")).filter((c) => refs.has(c.getAttributeNS(W, "id"))).map((c) => c.textContent + Array.from(c.getElementsByTagNameNS("*", "*")).filter((e) => e.hasAttributeNS(R, "id") || e.hasAttributeNS(R, "embed")).map((e) => ` →${rels.get(e.getAttributeNS(R, "id") || e.getAttributeNS(R, "embed"), e)}`).join("")).sort().join(" | ") : ""}`);
     return [...lines, ...problems.map((x) => `PROBLEM: ${x}`)];
   };
   window.__diff = (a, b) => { const i = a.findIndex((x, k) => x !== b[k]); return i < 0 && a.length === b.length ? null : { i, jest: a[i < 0 ? b.length : i], ma_byc: b[i < 0 ? a.length : i], linii: [a.length, b.length] }; };
   window.__b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+  // Wspólne sprawdzenia każdego pliku z poprawkami: numery bez powtórek, zmiany policzone, decyzje po autorze i tryb awaryjny
+  window.__extra = async (old, now, red, opts) => {
+    const out = {}, zip = await JSZip.loadAsync(red.bytes), ids = new Map();
+    for (const n of Object.keys(zip.files).filter((x) => /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(x))) {
+      for (const m of (await zip.file(n).async("string")).matchAll(/<w:(ins|del|moveFrom|moveTo|cellIns|cellDel|cellMerge|numberingChange|\w+Change) [^>]*?w:id="(-?\d+)"/g)) ids.set(m[2], [...(ids.get(m[2]) || []), m[1]]);
+    }
+    out.dup = [...ids].filter((x) => x[1].length > 1).map((x) => `${x[0]}: ${x[1].join("+")}`).join("; ");
+    out.n = red.stats.changed + red.stats.added + red.stats.removed;
+    const scan = await scanDocxRevisions(red.bytes), mine = scan.changes.filter((c) => c.author === opts.author).map((c) => c.id);
+    out.authors = [...scan.authors.keys()].sort().join();
+    const by = async (action, list) => (await buildPatchedDocx(red.bytes, [{ op: "revisions", action, ids: list }], { forcePrune: true })).bytes;
+    // tylko moje: po odrzuceniu zostaje „przed” z cudzymi poprawkami, po przyjęciu „po” z cudzymi — więc dalsze Odrzuć / Akceptuj daje to samo
+    if (mine.length) {
+      const [rej, acc] = [await by("reject", mine), await by("accept", mine)];
+      out.mineRej = __diff(await __snap(rej, "reject"), await __snap(old, "reject")) || __diff(await __snap(rej, "accept"), await __snap(old, "accept"));
+      out.mineAcc = __diff(await __snap(acc, "accept"), await __snap(now, "accept"));
+      out.left = [...new Set([rej, acc].map((b) => b))].length && (await Promise.all([rej, acc].map(async (b) => (await scanDocxRevisions(b)).changes.filter((c) => c.author === opts.author || c.author === "?").map((c) => c.kind).join()))).filter(Boolean).join(" / ");
+    }
+    // tryb awaryjny (całe bloki) ma dawać ten sam wynik — włącza się, gdy dokładna różnica zawiedzie
+    try {
+      const [a, b, c] = await Promise.all([old, now, now].map((x) => JSZip.loadAsync(x)));
+      const state = await rlBuild(a, b, opts, true);
+      out.coarse = (await rlVerify(a, c, state, true)) ? null : "wynik niezgodny";
+    } catch (e) { out.coarse = String(e.message); }
+    return out;
+  };
   // numer akapitu po początku tekstu
   window.__at = async (bytes, start) => { const d = await getDocumentXmlDom(bytes); const i = collectParagraphElements(d.documentElement, "all").findIndex((p) => p.textContent.startsWith(start)); if (i < 0) throw new Error(`brak akapitu „${start}”`); return i; };
 }
@@ -166,6 +198,7 @@ async function engine(browser) {
   await page.goto(APP_URL, { waitUntil: "load" });
   await page.evaluate(() => ensureDocLibs(true));
   await page.evaluate(installSnapshot);
+  await page.evaluate(review.installCases);
   const base = (await buildSuggestDoc()).toString("base64");
   const basePath = path.join(OUT, "wzor.docx");
   fs.writeFileSync(basePath, Buffer.from(base, "base64"));
@@ -177,8 +210,9 @@ async function engine(browser) {
       await page.evaluate(`window.__case = ${src}`); // napis przez protokół przeglądarki — CSP strony nie pozwala na eval
       r = await page.evaluate(async ([b64, name, kind]) => {
         const old = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        let now = old;
-        if (kind === "op") {
+        let now = old, was = old;
+        if (kind === "review") ({ old: was, now } = await window.__pair(old, window.__case));
+        else if (kind === "op") {
           for (const e of await window.__case((s) => __at(old, s))) { const x = await buildPatchedDocx(now, [e]); if (!x.changeCount) throw new Error(`operacja nic nie zrobiła: ${JSON.stringify(e)}`); now = x.bytes; }
         } else {
           const zip = await JSZip.loadAsync(old);
@@ -197,20 +231,30 @@ async function engine(browser) {
           now = await zip.generateAsync({ type: "uint8array" });
           if (part === "word/document.xml") now = (await buildPatchedDocx(now, [{ op: "coreMetadata", fields: { title: "x" } }], { forcePrune: true })).bytes; // porządki jak przy zapisie (osierocone przypisy)
         }
-        const red = await dwbRedline(old, now, { author: "Ola", date: "2026-12-22T10:00:00Z", trackOn: true, keepRevisions: true });
-        const [o, n, rej, acc] = [await __snap(old), await __snap(now), await __snap(red.bytes, "reject"), await __snap(red.bytes, "accept")];
-        return { changed: JSON.stringify(o) !== JSON.stringify(n), reject: __diff(rej, o), accept: __diff(acc, n), warn: red.untracked || (red.coarse ? "całe bloki zamiast dokładnej różnicy" : null), b64: __b64(red.bytes), po: __b64(now) };
+        const opts = { author: "Ola", date: "2026-12-22T10:00:00Z", trackOn: true, keepRevisions: true };
+        const red = await dwbRedline(was, now, opts);
+        const mode = kind === "review" ? ["reject", "accept"] : []; // „przed” bywa już z cudzymi poprawkami
+        const [o, n, rej, acc] = [await __snap(was, mode[0]), await __snap(now, mode[1]), await __snap(red.bytes, "reject"), await __snap(red.bytes, "accept")];
+        return { changed: JSON.stringify(o) !== JSON.stringify(n), reject: __diff(rej, o), accept: __diff(acc, n), warn: red.untracked || (red.coarse ? "całe bloki zamiast dokładnej różnicy" : null), b64: __b64(red.bytes), po: __b64(now), przed: kind === "review" ? __b64(was) : null, x: await __extra(was, now, red, opts) };
       }, [base, name, kind]);
     } catch (e) { check(`${name}`, false, e.message.split("\n")[0]); return; }
     check(`${name}: Odrzuć wszystkie = przed zmianą`, r.changed && !r.reject && !r.warn, JSON.stringify({ zmieniono: r.changed, ...r.reject, warn: r.warn }));
     check(`${name}: Akceptuj wszystkie = to, co widać`, !r.accept, JSON.stringify(r.accept));
+    const { x } = r;
+    check(`${name}: każda poprawka ma własny numer`, !x.dup, x.dup);
+    check(`${name}: zmiana jest policzona`, x.n > 0, String(x.n));
+    check(`${name}: autor poprawek znany`, !/(^|,)(\?|)(,|$)/.test(x.authors), x.authors);
+    check(`${name}: Odrzuć i Akceptuj tylko moje`, !x.mineRej && !x.mineAcc && !x.left, JSON.stringify({ odrzuć: x.mineRej, akceptuj: x.mineAcc, zostało: x.left }));
+    check(`${name}: tryb awaryjny`, !x.coarse, x.coarse);
     const f = path.join(OUT, `${name.replace(/[^\p{L}\d]+/gu, "-")}.docx`);
     fs.writeFileSync(f, Buffer.from(r.b64, "base64"));
+    if (process.env.OUT && r.przed) fs.writeFileSync(f.replace(/docx$/, "przed.docx"), Buffer.from(r.przed, "base64"));
     if (process.env.OUT) fs.writeFileSync(f.replace(/docx$/, "po.docx"), Buffer.from(r.po, "base64")); // dla tools/word-oracle/probe-track-safe.js
     out.push([name, f]);
   };
   for (const [name, fn] of Object.entries(CASES)) await one(name, fn, "op");
   for (const [name, fn] of Object.entries(XML_CASES)) await one(name, fn, "xml");
+  for (const [name, c] of Object.entries(review.CASES)) await one(name, `({ ${Object.entries(c).map(([k, v]) => `${k}: ${v}`).join(", ")} })`, "review");
   if (ooxml.available()) {
     const all = ooxml.validate([basePath, ...out.map((x) => x[1])]);
     const by = new Map(all.map((r) => [path.resolve(r.file), r]));

@@ -1,9 +1,16 @@
 // Część „aplikacja” testu suggest-safe-playwright.js: Sugerowanie w prawdziwej stronie.
 const fs = require("fs");
 const path = require("path");
+const JSZip = require("jszip");
 const { APP_URL } = require("../docx-test-helpers");
 const { buildSuggestDoc } = require("./suggest-doc");
 
+// plik wzorcowy z podmienionymi częściami: { "word/x.xml": (treść) => nowa treść }
+async function variant(buffer, parts) {
+  const zip = await JSZip.loadAsync(buffer);
+  for (const [n, fn] of Object.entries(parts)) { const s = fn(zip.file(n) ? await zip.file(n).async("string") : ""); if (s == null) zip.remove(n); else zip.file(n, s); }
+  return zip.generateAsync({ type: "nodebuffer" });
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 exports.run = async (browser, { check, installSnapshot, DOCX, OUT }) => {
@@ -79,7 +86,7 @@ exports.run = async (browser, { check, installSnapshot, DOCX, OUT }) => {
     await idle(page);
   };
   // plik jak na dysku → Odrzuć = oryginał, Akceptuj = to, co widać
-  const disk = async (page, name, { base = doc, now = null, bytes = null } = {}) => {
+  const diskOf = async (page, name, { base = doc, now = null, bytes = null } = {}) => {
     const r = await page.evaluate(async ([base, now, given]) => {
       const u8 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
       const clean = await buildDocumentForSave();
@@ -101,6 +108,7 @@ exports.run = async (browser, { check, installSnapshot, DOCX, OUT }) => {
     }
     return r;
   };
+  const disk = diskOf;
   const only = (name) => !process.env.CASE || name.includes(process.env.CASE);
   const scenario = async (name, fn) => { if (!only(name)) return; try { await fn(); } catch (e) { check(`${name}: przebieg bez wyjątku`, false, String(e.message).split("\n").slice(0, 2).join(" ")); } };
 
@@ -154,17 +162,25 @@ exports.run = async (browser, { check, installSnapshot, DOCX, OUT }) => {
     "zmieniony styl": (page) => op(page, "Czynsz", { op: "paraFormat", style: "h2", resetDirect: true }),
     "zmienione wyrównanie": (page) => op(page, "Czynsz", { op: "paraFormat", align: "center" }),
     "założona lista": (page) => op(page, "Kaucja", { op: "list", kind: "bullet" }),
+    "cieniowana komórka": (page) => op(page, "A2", { op: "table", action: "shade", fill: "FFEE00", scope: "cell" }),
+    "powtarzany nagłówek tabeli": (page) => op(page, "A1", { op: "table", action: "headerRow" }),
+    "strona w poziomie": (page) => op(page, "Kaucja", { op: "pageSetup", orient: "landscape", scope: "all" }),
   };
-  if (Object.keys(ACTIONS).some(only) || ["zapis i ponowne otwarcie", "blokada"].some(only)) {
-    const page = await boot();
+  // jedna sekcja: układ strony stoi tylko w ostatnim w:sectPr
+  const oneSection = await variant(doc, { "word/document.xml": (s) => s.replace(/<w:pPr><w:sectPr>.*?<\/w:sectPr><\/w:pPr>/, "") });
+  if (Object.keys(ACTIONS).some(only) || ["zapis i ponowne otwarcie", "usunięty podział sekcji: decyzja", "blokada"].some(only)) {
+    let page = await boot(), used = 0;
     for (const [name, act] of Object.entries(ACTIONS)) await scenario(name, async () => {
-      await open(page);
+      if (used++ === 8) page = await boot(); // aplikacja trzyma najwyżej 12 otwartych kart
+      const base = name === "strona w poziomie" ? oneSection : doc;
+      const disk = (page, name, o) => diskOf(page, name, { base, ...o });
+      await open(page, base);
       await act(page);
       await idle(page);
       await sleep(400);
       const r = await disk(page, name);
       // „Pokaż poprawki w dokumencie” i wyłączenie Sugerowania: te same poprawki są w dokumencie
-      const wide = /wiersz|tabela|zdjęcie|przypis|styl/.test(name);
+      const wide = /wiersz|tabela|zdjęcie|przypis|styl|komórka|tabeli|poziomie/.test(name);
       if (!wide) return;
       await page.evaluate(() => dwbTrack.bake({ keepOn: true }));
       await idle(page);
@@ -210,11 +226,35 @@ exports.run = async (browser, { check, installSnapshot, DOCX, OUT }) => {
       await open(page, Buffer.from(r.b64, "base64"), { suggest: false });
       const one = await page.evaluate(async () => {
         const c = (await scanDocxRevisions(originalFileBytes)).changes.find((x) => x.kind === "rowDel");
-        await applyDocumentEdit({ op: "revisions", action: "reject", ids: [c.id] });
+        const n = await applyDocumentEdit({ op: "revisions", action: "reject", ids: [c.id] });
         const s = await scanDocxRevisions(await buildDocumentForSave());
-        return { kinds: s.changes.map((x) => x.kind), text: (await getDocumentXmlString(await buildDocumentForSave())).includes(">A2</w:t>") };
+        return { n, kinds: s.changes.map((x) => x.kind), text: (await getDocumentXmlString(await buildDocumentForSave())).includes(">A2</w:t>") };
       });
-      check("odrzucony sam wiersz: wraca z treścią, reszta zmian zostaje", one.text && one.kinds.join() === "paraFormat", JSON.stringify(one));
+      check("odrzucony sam wiersz: wraca z treścią, reszta zmian zostaje", one.n === 1 && one.text && one.kinds.join() === "paraFormat", JSON.stringify(one));
+    });
+
+    // ── Odrzuć / Akceptuj działa także wtedy, gdy samej decyzji nie dałoby się zapisać jako propozycji ──
+    await scenario("usunięty podział sekcji: decyzja", async () => {
+      const page = await boot();
+      const two = await variant(doc, {
+        "word/document.xml": (s) => s.replace("</w:p><w:tbl>", "</w:p><w:p><w:r><w:t>Druga część.</w:t></w:r></w:p><w:tbl>").replace(/<w:sectPr>(?!.*<w:sectPr>)/, '<w:sectPr><w:headerReference w:type="default" r:id="rId20"/>'),
+        "word/_rels/document.xml.rels": (s) => s.replace("</Relationships>", '<Relationship Id="rId20" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/></Relationships>'),
+        "[Content_Types].xml": (s) => s.replace("</Types>", '<Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>'),
+        "word/header1.xml": (s) => s,
+      });
+      const h1 = await (await JSZip.loadAsync(two)).file("word/header1.xml").async("string");
+      const base = await variant(two, { "word/header2.xml": () => h1.replace("Treść wzorcowa", "Druga część:") });
+      await open(page, base);
+      await wipe(page, "Koniec części");
+      const r = await disk(page, "usunięty podział sekcji", { base });
+      for (const action of ["reject", "accept"]) {
+        await open(page, Buffer.from(r.b64, "base64"), { suggest: false });
+        await page.waitForFunction(() => dwbTrack.isOn());
+        const n = await page.evaluate((action) => applyDocumentEdit({ op: "revisions", action, ids: null }), action);
+        await idle(page);
+        const s = await page.evaluate(async ([want]) => __diff(await __snap(await buildDocumentForSave()), await __snap(Uint8Array.from(atob(want), (c) => c.charCodeAt(0)))), [action === "reject" ? base.toString("base64") : r.clean]);
+        check(`usunięty podział sekcji: ${action === "reject" ? "Odrzuć" : "Akceptuj"} wszystkie działa w Sugerowaniu`, n > 0 && !s, JSON.stringify({ n, s }));
+      }
     });
 
     // ── czego nie da się śledzić ─────────────────────────────────────────────
@@ -237,6 +277,87 @@ exports.run = async (browser, { check, installSnapshot, DOCX, OUT }) => {
     });
   }
 
+  // ── druga karta i powrót: Sugerowanie dalej piszące ────────────────────────
+  await scenario("powrót na kartę", async () => {
+    const page = await boot();
+    const card = (i) => page.evaluate((i) => dwbOpenDocs.switchTo(i), i);
+    for (const reading of [false, true]) {
+      await open(page);
+      const mine = await page.evaluate(() => dwbOpenDocs.list().find((d) => d.active).id);
+      await caret(page, "Kaucja");
+      await page.keyboard.type(" raz");
+      if (reading) await page.evaluate(() => appFrame.setReadOnly(true));
+      await open(page, doc, { suggest: false });
+      await page.evaluate(() => appFrame.setReadOnly(true)); // druga karta w Czytaniu
+      await card(mine);
+      await idle(page);
+      await sleep(500);
+      const want = reading ? "read" : "suggest";
+      check(`powrót na kartę (${reading ? "Czytanie" : "Sugerowanie"}): ten sam tryb`, (await pill(page)) === want && (await page.evaluate(() => dwbTrack.isOn())), `${await pill(page)}`);
+    }
+  });
+
+  // ── szkic: ten sam plik zapisany raz ───────────────────────────────────────
+  await scenario("szkic bez powtórki", async () => {
+    const page = await boot();
+    await open(page);
+    await caret(page, "Kaucja");
+    await page.keyboard.type(" oraz odsetki");
+    const kept = () => page.evaluate(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      dwbDrafts.save(0);
+      await new Promise((r) => setTimeout(r, 400));
+      await dwbDrafts._flush();
+      return new Promise((res) => { const q = indexedDB.open("dwb-drafts", 1); q.onsuccess = () => { const s = q.result.transaction(["drafts", "bytes"]), k = s.objectStore("bytes").getAllKeys(); s.oncomplete = () => { res(k.result.length); q.result.close(); }; }; });
+    });
+    const same = await page.evaluate(() => originalFileBytes === dwbTrack.snapshot().baseline);
+    const first = await kept();
+    check("szkic bez powtórki: samo pisanie trzyma jeden plik", same && first === 1, JSON.stringify({ same, first }));
+    await op(page, "A2", { op: "table", action: "delRow" });
+    await idle(page);
+    const second = await kept();
+    check("szkic bez powtórki: po zmianie budowy wersja „przed” jest osobno", second === 2, String(second));
+    await page.evaluate(() => dwbUndo.undo());
+    await idle(page);
+    await kept();
+    await page.reload({ waitUntil: "load" });
+    await page.evaluate(() => ensureDocLibs(true));
+    await page.evaluate(installSnapshot);
+    await page.locator("#draftRecovery .btn.primary").first().click({ timeout: 8000 });
+    await idle(page);
+    await sleep(700);
+    const r = await disk(page, "szkic bez powtórki");
+    check("szkic bez powtórki: po przywróceniu dalej Sugerowanie", (await mode(page)) === "suggest" && r.authors.join() === "Ola", `${await mode(page)} ${r.authors}`);
+  });
+
+  // ── Porównaj wersje: ostrzeżenie, gdy czegoś nie da się odtworzyć ──────────
+  await scenario("porównanie", async () => {
+    const page = await boot();
+    const noNotes = await variant(doc, {
+      "word/document.xml": (s) => s.replace(/<w:r><w:rPr><w:rStyle w:val="FootnoteReference"\/><\/w:rPr><w:footnoteReference[^>]*><\/w:r>/g, ""),
+      "word/footnotes.xml": () => null,
+      "word/_rels/document.xml.rels": (s) => s.replace(/<Relationship Id="rId4"[^>]*>/, ""),
+      "[Content_Types].xml": (s) => s.replace(/<Override PartName="\/word\/footnotes.xml"[^>]*>/, ""),
+      "word/settings.xml": (s) => s.replace(/<w:footnotePr>.*?<\/w:footnotePr>/, ""),
+    });
+    for (const [what, newer, warns] of [["bez przypisów", noNotes, true], ["zwykła zmiana", await variant(doc, { "word/document.xml": (s) => s.replace("4000", "5000") }), false]]) {
+      await open(page, doc, { suggest: false });
+      const said = await page.evaluate(async ([a, b]) => {
+        const u8 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+        document.querySelectorAll(".toast").forEach((x) => x.remove());
+        await ensureLazyFeature("compare");
+        compareLast = { source: u8(b), refBytes: u8(a), refName: "starsza.docx" };
+        document.querySelectorAll("#compareNewer button[data-newer]").forEach((x) => x.classList.toggle("is-on", x.dataset.newer === "current"));
+        const seen = [], real = window.toast;
+        window.toast = (m, ...r) => { seen.push(m); return real(m, ...r); };
+        await createRedlineDocument();
+        window.toast = real;
+        return seen.join(" | ");
+      }, [doc.toString("base64"), newer.toString("base64")]);
+      check(`porównanie (${what}): ${warns ? "mówi, że czegoś nie da się odrzucić" : "bez ostrzeżenia"}`, /nie da się odrzucić/.test(said) === warns, said);
+    }
+  });
+
   // ── pytanie o imię ─────────────────────────────────────────────────────────
   await scenario("imię", async () => {
     const page = await boot({ name: "", dialog: "" });
@@ -247,6 +368,15 @@ exports.run = async (browser, { check, installSnapshot, DOCX, OUT }) => {
     await sleep(2200);
     const dialog = page.locator("dialog[open], [role=dialog]:visible, [role=alertdialog]:visible").filter({ hasText: "kto poprawia" });
     check("imię: samo otwarcie pliku ze śledzeniem o nic nie pyta", (await dialog.count()) === 0);
+    // sama decyzja w Recenzji to nie zmiana do podpisania
+    const anna = await variant(Buffer.from(tracked, "base64"), { "word/document.xml": (s) => s.replace("4000 zł.</w:t></w:r>", '4000 zł.</w:t></w:r><w:ins w:id="50" w:author="Anna" w:date="2026-12-01T08:00:00Z"><w:r><w:t xml:space="preserve"> dopisek</w:t></w:r></w:ins>') });
+    await open(page, anna, { suggest: false });
+    await page.waitForFunction(() => dwbTrack.isOn());
+    await page.evaluate(() => applyDocumentEdit({ op: "revisions", action: "reject", ids: null }));
+    await sleep(2200);
+    check("imię: samo „Odrzuć” o nic nie pyta", (await dialog.count()) === 0);
+    await open(page, Buffer.from(tracked, "base64"), { suggest: false });
+    await page.waitForFunction(() => dwbTrack.isOn());
     await caret(page, "Kaucja");
     await page.keyboard.type(" i");
     await dialog.first().waitFor({ timeout: 6000 }).catch(() => {});
