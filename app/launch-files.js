@@ -32,7 +32,7 @@ function initFileLaunch() {
         else await ingestFile(items[0].file, items[0].handle ? { handle: items[0].handle } : {});
       } catch (e) {
         log(String(e?.message || e), "error");
-        toast(t("openExternalFailed"), "error");
+        toast(t("openExternalFailed"), "error", { details: e?.message });
       }
     });
   }
@@ -65,7 +65,7 @@ async function openSharedFile() {
     else await ingestFile(items[0].file);
   } catch (e) {
     log(String(e?.message || e), "error");
-    toast(t("openExternalFailed"), "error");
+    toast(t("openExternalFailed"), "error", { details: e?.message });
   }
 }
 

@@ -248,7 +248,7 @@ async function saveDocument() {
     if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
   } catch (e) {
     log(String(e.message || e), "error");
-    toast(t("saveFailed"), "error");
+    toast(t("saveFailed"), "error", { details: e?.message });
   } finally {
     setLoading(false);
   }
@@ -298,7 +298,7 @@ async function saveDocumentAs() {
   // wymaga świeżego gestu użytkownika — inaczej SecurityError i ciche przejście na prompt().
   const failed = (e) => {
     log(String(e?.message || e), "error");
-    toast(t("saveFailed"), "error");
+    toast(t("saveFailed"), "error", { details: e?.message });
   };
   const forDisk = (bytes) => (typeof dwbTrack !== "undefined" ? dwbTrack.bytesForDisk(bytes) : bytes); // z poprawkami przy śledzeniu
 

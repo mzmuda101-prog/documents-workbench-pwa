@@ -255,7 +255,7 @@ const dwbUndo = (() => {
       return true;
     } catch (err) {
       log(`Cofnij/Ponów: ${err.message || err}`, "error");
-      toast(t("undoFailed"), "error");
+      toast(t("undoFailed"), "error", { details: err?.message });
       return false;
     } finally {
       setLoading(false);

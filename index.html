@@ -19,6 +19,7 @@
     <link rel="apple-touch-icon" href="assets/images/apple-touch-icon.png?v=20261114-logo" />
     <link rel="preload" as="font" type="font/woff2" href="assets/fonts/space-grotesk-latin.woff2" crossorigin />
     <link rel="preload" as="font" type="font/woff2" href="assets/fonts/space-grotesk-latin-ext.woff2" crossorigin />
+    <link rel="stylesheet" href="styles/toast-stack.css?v=v1.02.13" />
     <link rel="stylesheet" href="styles/app.css?v=v1.02.13" />
     <link rel="stylesheet" href="styles/quick-wheel.css?v=v1.02.13" />
     <link rel="stylesheet" href="styles/command-palette.css?v=v1.02.13" />
@@ -1346,7 +1347,7 @@
         <div id="loadingText">Ładowanie…</div>
       </div>
     </div>
-    <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+    <div class="toast-container" id="toastContainer"></div>
     <div class="cursor-hint" id="cursorHint" aria-hidden="true">
       <div class="cursor-hint-scaler"><span id="cursorHintText"></span></div>
     </div>
@@ -1378,6 +1379,7 @@
         <p class="newdoc-foot" data-i18n="newDocFoot">Plik powstaje na tym urządzeniu. „Zapisz” zapyta, gdzie go zapisać.</p>
       </form>
     </dialog>
+    <script defer src="app/toast-stack.js?v=v1.02.13"></script>
     <script defer src="app/core.js?v=v1.02.13"></script>
     <script defer src="app/wasm-core.js?v=v1.02.13"></script>
     <script defer src="app/language.js?v=v1.02.13"></script>

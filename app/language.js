@@ -3673,6 +3673,7 @@ const I18N = {
 // ── kontrakt UX Sheet + Docs (v1.00.05): okna, dymki, motyw, skróty, wygody wokół dokumentu ──
 Object.assign(I18N.pl, {
   toastClose: "Zamknij",
+  toastMore: "Pokaż całe powiadomienie",
   undoAction: "Cofnij",
   undoStale: "Od tamtej pory doszły inne zmiany — cofaj po kolei (Ctrl/⌘+Z albo ↶).",
   dlgOk: "OK",
@@ -3794,6 +3795,7 @@ Object.assign(I18N.pl, {
 });
 Object.assign(I18N.en, {
   toastClose: "Close",
+  toastMore: "Show the whole notification",
   undoAction: "Undo",
   undoStale: "Other changes came after it — undo step by step (Ctrl/⌘+Z or ↶).",
   dlgOk: "OK",

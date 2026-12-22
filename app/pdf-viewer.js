@@ -859,7 +859,7 @@
       const msg = String(e?.message || e);
       if (e?.name === "PasswordException") toast(T("Nie udało się otworzyć PDF-a chronionego hasłem.", "Could not open the password-protected PDF."), "error");
       else if (e?.name === "InvalidPDFException" || /Invalid PDF/i.test(msg)) toast(T("To nie jest poprawny plik PDF (albo jest uszkodzony).", "This is not a valid PDF file (or it is damaged)."), "error");
-      else toast(T("Nie udało się otworzyć pliku PDF.", "Could not open the PDF file."), "error");
+      else toast(T("Nie udało się otworzyć pliku PDF.", "Could not open the PDF file."), "error", { details: msg });
       if (typeof log === "function") log("Podgląd PDF: " + msg, "error");
       return false;
     } finally {

@@ -718,7 +718,7 @@ const dwbTextbox = (() => {
       } catch (err) {
         pendingSelect = null;
         if (typeof log === "function") log(`Pole tekstowe: ${err.message || err}`, "error");
-        if (typeof toast === "function") toast(t("saveFailed"), "error");
+        if (typeof toast === "function") toast(t("saveFailed"), "error", { details: err?.message });
       }
     }
 
