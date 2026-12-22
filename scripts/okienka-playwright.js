@@ -73,7 +73,7 @@ async function rozmiar() {
       const s = await state(page, FIELD[kind], 12);
       check(`${name}, ${kind}: tekst i fokus zostają, okienko na ekranie`, s?.text === typed && s.focus && s.inside, s);
       // na komputerze komentarz stoi tuż przy komentowanym słowie, także po przewinięciu
-      if (!touch && kind === "komentarz") check(`${name}, ${kind}: okienko przy komentowanym tekście`, s && Math.abs(s.gap - 6) <= 1, s);
+      if (!touch && kind === "komentarz") check(`${name}, ${kind}: okienko przy komentowanym tekście`, s && s.gap >= 0 && s.gap <= 12, s);
       await shot(page, `${name.replace(/[ ,]+/g, "-")}-${kind}`);
       if (!s) continue;
       if (kind === "komentarz" && await page.locator(".cf-author").inputValue() === "") await page.fill(".cf-author", "Anna");

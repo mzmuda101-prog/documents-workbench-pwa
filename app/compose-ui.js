@@ -640,7 +640,7 @@ const composeUi = (() => {
       setTimeout(reveal, 280);
     });
     document.body.appendChild(el);
-    pop = { el, anchor, anchorRect: initRect, fixedRect: !!validRect(opts.rect), spot: opts.spot };
+    pop = { el, anchor, anchorRect: initRect, fixedRect: !!validRect(opts.rect), spot: opts.spot, start: "" };
     if (el.classList.contains("compose-pop-form")) {
       document.body.classList.add("compose-form-open");
       if (typeof dwbPhoneBar !== "undefined" && dwbPhoneBar?.place) dwbPhoneBar.place();
@@ -648,6 +648,7 @@ const composeUi = (() => {
     anchor?.setAttribute("aria-expanded", "true");
     anchor?.classList.add("is-on");
     placePop(el, anchor);
+    if (popKeepsText()) pop.start = formState(el);
     // z klawiatury (Enter/spacja na przycisku) — fokus do pierwszej pozycji
     const autofocus = el.querySelector("[data-autofocus]");
     if (autofocus) autofocus.focus({ preventScroll: true });
@@ -6332,16 +6333,42 @@ const composeUi = (() => {
   // dokumentu (też jego bezwład tuż po otwarciu), obrót i klawiatura ekranowa wyrzucały wpisany tekst.
   const popIsForm = () => !!pop?.el.classList.contains("compose-pop-form");
   const popKeepsText = () => !!pop?.el.classList.contains("compose-pop-hf");
+  const formState = (el) => JSON.stringify([...el.querySelectorAll("input, select, .seg .is-on")].map((x) => (x.type === "checkbox" ? x.checked : x.value ?? x.dataset.v)));
+  const popChanged = () => popKeepsText() && formState(pop.el) !== pop.start;
   let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
+  let leftField = null;
+  // zmieniony nagłówek / stopka: jak przy niezapisanym dokumencie pytamy, zamiast wyrzucić tekst
+  async function askSaveForm() {
+    const { el } = pop, field = leftField;
+    const answer = await appDialog({
+      title: t("hfSaveTitle"), message: t("dlgSaveMsg"), docBound: true,
+      actions: [
+        { label: t("save"), value: "save", kind: "primary" },
+        { label: t("dlgDontSave"), value: "discard", kind: "secondary" },
+        { label: t("dlgCancel"), value: null, kind: "secondary" },
+      ],
+    });
+    if (pop?.el !== el) return;
+    if (answer === "save") el.querySelector(".lf-ok").click();
+    else if (answer === "discard") closePop();
+    else field?.focus({ preventScroll: true });
+  }
   document.addEventListener("click", (e) => {
-    if (pressedOutside && popKeepsText() && !pop.el.contains(e.target)) closePop();
+    if (pressedOutside && popKeepsText() && !pop.el.contains(e.target)) {
+      if (popChanged()) { e.preventDefault(); e.stopImmediatePropagation(); askSaveForm(); } // kliknięty przycisk nie otworzy innego okienka w miejsce tego
+      else closePop();
+    }
     pressedOutside = false;
   }, true);
   document.addEventListener("pointerdown", (e) => {
     pressedOutside = false;
-    if (!pop || pop.el.contains(e.target) || pop.anchor.contains(e.target)) return;
-    if (e.target.closest?.("#cmdPaletteBackdrop")) return;
-    if (popKeepsText()) { pressedOutside = true; return; }
+    if (!pop || pop.el.contains(e.target) || (pop.anchor.contains(e.target) && !popChanged())) return;
+    if (e.target.closest?.("#cmdPaletteBackdrop, .app-dialog")) return;
+    if (popKeepsText()) {
+      pressedOutside = true;
+      leftField = pop.el.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement) : null;
+      return;
+    }
     if (e.target.closest?.("#fmtBold, #fmtItalic, #fmtUnderline, #fmtStrike") && activeCommentEditor()) return; // format tekstu komentarza
     closePop();
   }, true);
