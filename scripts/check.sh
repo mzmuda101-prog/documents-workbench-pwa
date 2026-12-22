@@ -14,8 +14,14 @@ SERVER_PID=""
 cleanup() { [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null; return 0; }
 trap cleanup EXIT
 
+# SHARD=2/4: tylko co czwarty krok, od drugiego (CI dzieli bramkę na maszyny). LIST=1: wypisz kroki, nic nie puszczaj.
+# Że żaden krok nie ginie w podziale, pilnuje scripts/ci/podzial-bramki.mjs.
+SHARD=${SHARD:-1/1}
+N=0
+mine() { N=$((N + 1)); [ $(((N - 1) % ${SHARD#*/} + 1)) -eq "${SHARD%/*}" ] || return 1; [ -z "${LIST:-}" ] || { echo "$1"; return 1; }; }
 step() { # step "nazwa" polecenie...
   local name="$1"; shift
+  mine "$name" || return 0
   local t0=$SECONDS
   echo "::group::$name"
   echo "==> $name"
@@ -46,6 +52,7 @@ step "lint (biome)" npm run lint --silent
 step "typy (tsc)" npm run check --silent
 step "build (jak na Vercel)" npm run build --silent
 
+if [ -z "${LIST:-}" ]; then
 # Własny serwer testów na wolnym porcie: cudzy serwer na 7823 mógłby serwować inny folder.
 PORT=$(python3 - "${CHECK_PORT:-7823}" <<'PY'
 import socket, sys
@@ -63,6 +70,7 @@ export APP_URL="http://127.0.0.1:$PORT/"
 python3 scripts/test-server.py "$PORT" >/dev/null 2>&1 &
 SERVER_PID=$!
 for _ in $(seq 1 50); do curl -s -o /dev/null "$APP_URL" && break; sleep 0.1; done
+fi # LIST
 
 step "testy przeglądarkowe (Chromium + WebKit)" env JOBS="${JOBS:-4}" node scripts/run-tests.mjs "${TESTS[@]/#/node scripts/}" "${SKIP[@]}"
 
@@ -72,6 +80,7 @@ for f in scripts/ci/*.js scripts/ci/*.mjs; do
   [ -e "$f" ] && step "ci: $(basename "$f")" node "$f"
 done
 
+[ -n "${LIST:-}" ] && exit 0
 echo
 if [ ${#FAILED[@]} -eq 0 ]; then
   echo "check.sh: wszystko przeszło (${SECONDS} s)"
