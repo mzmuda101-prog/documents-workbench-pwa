@@ -29,12 +29,14 @@ async function start(viewport, context) {
   await idle(t.page);
   return t;
 }
+const frames = (page) => page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); }));
 // zaznaczenie słowa „ważne” w akapicie n i okienko otwarte jak z menu kontekstowego
 const openForm = async (page, kind, n) => {
+  await page.evaluate((n) => document.querySelectorAll(".docx-editable-p")[n].scrollIntoView({ block: "center" }), n);
+  await frames(page);
   await page.evaluate(([kind, n]) => {
     const p = document.querySelectorAll(".docx-editable-p")[n];
     /** @type {any} */ (p.closest(".docx-edit-root")).focus({ preventScroll: true });
-    p.scrollIntoView({ block: "center" });
     const r = formDomRange(p, 0, 5);
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
     document.dispatchEvent(new Event("selectionchange"));
@@ -68,10 +70,13 @@ async function rozmiar() {
       const resized = page.evaluate(() => new Promise((r) => { addEventListener("resize", () => requestAnimationFrame(() => requestAnimationFrame(r)), { once: true }); }));
       await page.setViewportSize(b);
       await resized;
-      await page.evaluate(() => { docViewportEl.scrollTop += 30; });
-      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      const s = await state(page, FIELD[kind], 12);
+      let s = await state(page, FIELD[kind], 12);
       check(`${name}, ${kind}: tekst i fokus zostają, okienko na ekranie`, s?.text === typed && s.focus && s.inside, s);
+      if (!s) continue;
+      await page.evaluate(() => { docViewportEl.scrollTop += 30; });
+      await frames(page);
+      s = await state(page, FIELD[kind], 12);
+      check(`${name}, ${kind}: to samo po przewinięciu`, s?.text === typed && s.focus && s.inside, s);
       // na komputerze komentarz stoi tuż przy komentowanym słowie, także po przewinięciu
       if (!touch && kind === "komentarz") check(`${name}, ${kind}: okienko przy komentowanym tekście`, s && s.gap >= 0 && s.gap <= 12, s);
       await shot(page, `${name.replace(/[ ,]+/g, "-")}-${kind}`);
