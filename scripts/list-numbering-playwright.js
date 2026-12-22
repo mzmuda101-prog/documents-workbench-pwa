@@ -70,6 +70,7 @@ async function run() {
   await page.evaluate(() => { const p = collectPreviewParagraphElements(document.querySelector(".docx-preview-host"))[3]; placeCaret(p, 0); });
   await page.keyboard.press("Shift+Tab");
   await idle(page);
+  await page.waitForFunction(() => !pendingInlineCursor && docCaretParagraph(getSelection()?.anchorNode)?.textContent?.replace(/\uFEFF/g, "") === "trzeci", null, { timeout: 10000 }).catch(() => {});
   l = await labels(page);
   check("Shift+Tab: punkt poziom wyżej, dalsze numery przeliczone (B., C.)", l.slice(0, 5).join("|") === "A. Alfa|A.i pierwszy|A.ii drugi|B. trzeci|C. Beta", JSON.stringify(l));
   // Backspace na początku „trzeci” → numer znika, Beta wraca do B.

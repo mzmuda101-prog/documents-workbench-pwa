@@ -656,13 +656,16 @@ async function changedParagraphIndices(before, after) {
     const brs = Array.from(p.getElementsByTagNameNS(W_NS, "br")).map((b) => b.getAttributeNS(W_NS, "type") || "").filter((t) => t === "page" || t === "column").join(",");
     return `${pbbVal}|${sect ? 1 : 0}|${brs}`;
   };
-  const hasBreakMarkup = (s) => /<w:pageBreakBefore\b|<w:sectPr\b|<w:br\b[^>]*\bw:type="(?:page|column)"/.test(s);
+  const hasBreakMarkup = (sa, sb) =>
+    /<w:pageBreakBefore\b|<w:br\b[^>]*\bw:type="(?:page|column)"/.test(sa)
+    || /<w:pageBreakBefore\b|<w:br\b[^>]*\bw:type="(?:page|column)"/.test(sb)
+    || sa.split("<w:sectPr").length !== sb.split("<w:sectPr").length;
   const fastIdx = window.DwbWasm?.xmlChangedParagraphs?.(xa, xb);
   if (fastIdx !== undefined) {
     if (!fastIdx || !fastIdx.length) return fastIdx;
     const sa = typeof xa === "string" ? xa : new TextDecoder().decode(xa);
     const sb = typeof xb === "string" ? xb : new TextDecoder().decode(xb);
-    if (!hasBreakMarkup(sa) && !hasBreakMarkup(sb)) return fastIdx;
+    if (!hasBreakMarkup(sa, sb)) return fastIdx;
     const da = new DOMParser().parseFromString(sa, "application/xml"), db = new DOMParser().parseFromString(sb, "application/xml");
     const pa = collectParagraphElements(da.documentElement, "all"), pb = collectParagraphElements(db.documentElement, "all");
     if (fastIdx.some((i) => !pa[i] || !pb[i] || paraBreakSig(pa[i]) !== paraBreakSig(pb[i]))) return null;

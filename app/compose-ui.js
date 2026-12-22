@@ -6289,11 +6289,12 @@ const composeUi = (() => {
   // klik obok / przewinięcie / zmiana rozmiaru — okienko znika
   document.addEventListener("pointerdown", (e) => {
     if (!pop || pop.el.contains(e.target) || pop.anchor.contains(e.target)) return;
+    if (e.target.closest?.("#cmdPaletteBackdrop")) return;
     if (e.target.closest?.("#fmtBold, #fmtItalic, #fmtUnderline, #fmtStrike") && activeCommentEditor()) return; // format tekstu komentarza
     closePop();
   }, true);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && pop) { e.preventDefault(); e.stopPropagation(); closePop(true); }
+    if (e.key === "Escape" && pop && !document.querySelector("#cmdPaletteBackdrop:not([hidden])")) { e.preventDefault(); e.stopPropagation(); closePop(true); }
   }, true);
   docViewportEl?.addEventListener("scroll", () => { closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
   // zoom dokumentu (przyciski, suwak, dwa palce): karta i edytor komentarza w tej samej skali

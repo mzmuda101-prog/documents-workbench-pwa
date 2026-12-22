@@ -206,13 +206,35 @@
         if (s?.rangeCount && docCanvasEl.contains(s.anchorNode)) s.removeAllRanges();
         return;
       }
-      if (dismissDocumentSelection()) { e.preventDefault(); return; }
+      // Znajdź → Enter → Esc: zachowaj trafienie zanim dismissDocumentSelection wyczyści podświetlenia
+      const activeFindMatch = (a === searchQueryEl && typeof frMatches !== "undefined" && typeof frActiveIndex !== "undefined" && frActiveIndex >= 0)
+        ? frMatches[frActiveIndex]
+        : null;
+      const dismissed = dismissDocumentSelection();
       if (a === searchQueryEl) {
         e.preventDefault();
+        if (activeFindMatch) {
+          if (!readOnlyMode && activeFindMatch.el?.isConnected && activeFindMatch.el.classList.contains("docx-editable-p")) {
+            if (typeof focusDocParagraph === "function") focusDocParagraph(activeFindMatch.el);
+            const s = window.getSelection?.();
+            if (s && activeFindMatch.range && activeFindMatch.range.startContainer?.isConnected) {
+              const r = activeFindMatch.range.cloneRange();
+              r.collapse(true);
+              s.removeAllRanges();
+              s.addRange(r);
+            } else if (typeof placeCaret === "function") {
+              placeCaret(activeFindMatch.el, activeFindMatch.start || 0);
+            }
+          } else {
+            docViewportEl?.focus({ preventScroll: true });
+          }
+          return;
+        }
         if (typeof returnFocusToEditor === "function") returnFocusToEditor(docViewportEl);
         else docViewportEl?.focus({ preventScroll: true });
         return;
       }
+      if (dismissed) { e.preventDefault(); return; }
       if (inFormField(a)) return; // pola: Esc należy do nich (np. czyszczenie szukajki ustawień)
       if (!rootEl.classList.contains("sidebar-docked") && isSidebarOpen()) { e.preventDefault(); setSidebarOpen(false); panelToggle?.focus(); return; }
       if (dwbView.isActive()) { e.preventDefault(); dwbView.set(false); }

@@ -145,8 +145,10 @@ async function run() {
     before === after && s.sdt["20"]?.text === "ACME sp. z o.o." && s.paras[12].startsWith("Uwagi") && /różnych miejscach/.test(mergeToast), `${before}→${after} | ${mergeToast}`);
 
   // ── pole wyboru: klik w dokumencie ─────────────────────────────────────────
+  await page.evaluate(() => { window.__prevBytes = originalFileBytes; });
   await clickField(page, "s5");
-  await idle(page);
+  await page.waitForFunction(() => originalFileBytes !== window.__prevBytes && document.getElementById("loadingOverlay")?.classList.contains("hidden") && typeof formScan !== "undefined" && formScan?.bytes === originalFileBytes, null, { timeout: 20000 });
+  await page.waitForTimeout(250);
   s = await fileState(page);
   check("klik w ☐ zaznacza: checked=1, ☒, czcionka MS Gothic", s.sdt["15"].checked === "1" && s.sdt["15"].text === "☒" && s.sdt["15"].font === "MS Gothic", JSON.stringify(s.sdt["15"]));
   check("dopisany wcześniej tekst przetrwał", s.paras[12] === "Uwagi można pisać tu zwyczajnie. Dopisane.", s.paras[12]);

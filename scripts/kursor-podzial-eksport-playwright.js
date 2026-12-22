@@ -230,6 +230,56 @@ async function run() {
   ps = await getParas(page);
   check("9d: menu ⋯ + Esc wraca do kursora", ps[2]?.includes("[M1]"), JSON.stringify(ps));
 
+  // 1j. Regresja #2: paleta otwarta z pola Szukaj -> Esc wraca do pola Szukaj (nie do dokumentu)
+  await placeCaretAtEndOfPara(page, 0);
+  const p0Before = (await getParas(page))[0];
+  await page.keyboard.press(`${MOD}+f`);
+  await page.waitForTimeout(200);
+  await page.keyboard.type("abc");
+  await page.keyboard.press(`${MOD}+Shift+P`);
+  await page.waitForSelector("#cmdPaletteInput", { state: "visible", timeout: 4000 });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  await page.keyboard.type("@A");
+  await page.waitForTimeout(200);
+  const searchVal = await page.evaluate(() => document.getElementById("searchQuery")?.value || "");
+  const p0After = (await getParas(page))[0];
+  check("R2a: paleta z pola Szukaj + Esc wraca do pola Szukaj, dokument nietknięty", searchVal === "abc@A" && p0After === p0Before, JSON.stringify({ searchVal, p0Before, p0After }));
+  await page.evaluate(() => { const el = document.getElementById("searchQuery"); if (el) { el.value = ""; el.dispatchEvent(new Event("input", { bubbles: true })); } });
+
+  // 1k. Regresja #2b: paleta otwarta z okna komentarza nie zamyka go i zwraca fokus do komentarza
+  await selectWordInPara(page, 1, "celowym");
+  await page.evaluate(() => composeUi.openCommentForm());
+  await page.waitForSelector(".compose-pop-comment .cf-rich, .compose-pop-comment textarea", { state: "visible", timeout: 4000 });
+  await page.keyboard.type("Moj komentarz");
+  await page.keyboard.press(`${MOD}+Shift+P`);
+  await page.waitForSelector("#cmdPaletteInput", { state: "visible", timeout: 4000 });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  await page.keyboard.type("!");
+  await page.waitForTimeout(200);
+  const cmtState = await page.evaluate(() => {
+    const f = document.querySelector(".compose-pop-comment .cf-rich, .compose-pop-comment textarea");
+    return { open: !!f, text: f ? (f.value ?? f.textContent ?? "") : "" };
+  });
+  check("R2b: paleta z komentarza + Esc zostawia okno otwarte i zwraca fokus", cmtState.open && cmtState.text.includes("Moj komentarz!"), JSON.stringify(cmtState));
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+
+  // 1l. Regresja #3: Znajdź -> Enter -> Esc stawia kursor na znalezionym trafieniu
+  await placeCaretAtEndOfPara(page, 0);
+  await page.keyboard.press(`${MOD}+f`);
+  await page.waitForTimeout(200);
+  await page.keyboard.type("Trzeci");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+  await page.keyboard.type("FIND_OK_");
+  await page.waitForTimeout(250);
+  ps = await getParas(page);
+  check("R3: Znajdź -> Enter -> Esc stawia kursor na trafieniu (nie cofa do 1. akapitu)", ps[2]?.includes("FIND_OK_Trzeci") && !ps[0]?.includes("FIND_OK_"), JSON.stringify(ps));
+
   // ── 2. PODZIAŁ STRONY NA PUSTEJ LINII + OKNO AKAPIT + STYL / WYCZYŚĆ (błędy 6 i 7) ──
   await newBlankDoc(page);
   await page.keyboard.type("Szanowni Panstwo,");
@@ -346,7 +396,7 @@ async function run() {
   );
   check(
     "5b: Markdown zachowuje łamanie linii, pogrubienie, kursywę i przypis",
-    /Jan Kowalski.*\nul\. Długa 1.*\n00-001 Łódź/.test(md) && md.includes("**termin**") && md.includes("*uwaga*") && md.includes("Z VAT 23%."),
+    /Jan Kowalski(?:<br>|  \n)ul\. Długa 1(?:<br>|  \n)00-001 Łódź/.test(md) && md.includes("**termin**") && md.includes("*uwaga*") && md.includes("Z VAT 23%."),
     JSON.stringify(md)
   );
   check(
@@ -358,8 +408,119 @@ async function run() {
     html.slice(html.indexOf("<body>"))
   );
 
+  // 5d. Wielostronicowy dokument z przypisem dolnym i końcowym (regresja #1)
+  await newBlankDoc(page);
+  await page.keyboard.type("Strona pierwsza");
+  await page.getByRole("tab", { name: "Wstaw" }).click();
+  await page.waitForTimeout(150);
+  await page.getByRole("button", { name: "Przypis dolny" }).first().click();
+  await page.waitForTimeout(1000);
+  await page.keyboard.type("TRESC PRZYPISU DOLNEGO");
+  await page.waitForTimeout(600);
+  await placeCaretAtEndOfPara(page, 0);
+  await page.keyboard.press("Enter");
+  await page.keyboard.press(`${MOD}+Enter`);
+  await waitPages(page, 2, 4000);
+  await page.keyboard.type("Strona druga");
+  await page.getByRole("tab", { name: "Wstaw" }).click();
+  await page.waitForTimeout(150);
+  await page.getByRole("button", { name: "Przypis końcowy" }).first().click();
+  await page.waitForTimeout(1000);
+  await page.keyboard.type("TRESC PRZYPISU KONCOWEGO");
+  await page.waitForTimeout(800);
+
+  const txtMp = await downloadExport(page, "exTxtBtn");
+  const mdMp = await downloadExport(page, "exMdBtn");
+  const htmlMp = await downloadExport(page, "exHtmlBtn");
+  check(
+    "R1: wielostronicowy eksport TXT/MD/HTML zawiera oba przypisy (dolny i końcowy)",
+    txtMp.includes("TRESC PRZYPISU DOLNEGO") && txtMp.includes("TRESC PRZYPISU KONCOWEGO")
+      && mdMp.includes("TRESC PRZYPISU DOLNEGO") && mdMp.includes("TRESC PRZYPISU KONCOWEGO")
+      && htmlMp.includes("TRESC PRZYPISU DOLNEGO") && htmlMp.includes("TRESC PRZYPISU KONCOWEGO"),
+    JSON.stringify({ txtMp, mdMp })
+  );
+
+  // 5e. Drobiazgi 1-3: MD flanking (**Uwaga:**tekst), Shift+Enter (# / -), nagłówek z <br>, tabela bez dubli i przypis w komórce
+  const edgeRes = await page.evaluate(() => {
+    const md1 = exportToMarkdown([
+      { kind: "para", text: "Uwaga:tekst", runs: [{ text: "Uwaga:", bold: true }, { text: "tekst" }] },
+      { kind: "para", text: "Linia 1\n# nie naglowek\n- nie lista", runs: [{ text: "Linia 1" }, { br: true }, { text: "# nie naglowek" }, { br: true }, { text: "- nie lista" }] },
+      { kind: "heading", level: 2, text: "Tytul\nPodtytul", runs: [{ text: "Tytul" }, { br: true }, { text: "Podtytul" }] },
+    ]);
+    // Symuluj tabelę z przypisem w komórce przez exportCellText
+    const td = document.createElement("td");
+    td.innerHTML = '<p>100<sup data-dwb-note="footnote:9">1</sup></p>';
+    document.body.appendChild(td);
+    const cellTxt = exportCellText(td);
+    td.remove();
+    return { md1, cellTxt };
+  });
+  check(
+    "R5: MD flanking (<strong>Uwaga:</strong>tekst), ucieczka #/-, nagłówek z <br>, przypis w komórce 100[1]",
+    edgeRes.md1.includes("<strong>Uwaga:</strong>tekst")
+      && edgeRes.md1.includes("\\# nie naglowek")
+      && edgeRes.md1.includes("\\- nie lista")
+      && edgeRes.md1.includes("## Tytul<br>Podtytul")
+      && edgeRes.cellTxt === "100[1]",
+    JSON.stringify(edgeRes)
+  );
+
+  // Sprawdź brak dublowania tabel w buildExportModel
+  await newBlankDoc(page);
+  await page.getByRole("tab", { name: "Wstaw" }).click();
+  await page.waitForTimeout(150);
+  await page.getByRole("button", { name: /^Tabela/ }).first().click();
+  await page.waitForSelector('.compose-pop button[data-r="2"][data-c="2"]', { state: "visible", timeout: 4000 });
+  await page.locator('.compose-pop button[data-r="2"][data-c="2"]').click();
+  await page.waitForSelector(".docx-preview-host table td p", { timeout: 6000 });
+  await page.waitForTimeout(400);
+  await page.evaluate(() => {
+    const cells = document.querySelectorAll(".docx-preview-host table td p");
+    if (cells[0]) { cells[0].textContent = "UNIKALNA_KOMORKA_TABELI"; }
+  });
+  const tblTxt = await page.evaluate(async () => {
+    await ensureLazyFeature(PANEL_LAZY_FEATURE["panel-export"]);
+    return exportToTxt(buildExportModel());
+  });
+  const tblCount = (tblTxt.match(/UNIKALNA_KOMORKA_TABELI/g) || []).length;
+  check("R5-tbl: eksport nie dubluje treści tabeli", tblCount === 1, JSON.stringify({ tblCount, tblTxt }));
+
   assertNoErrors(errors, "kursor-podzial-eksport");
   await browser.close();
+
+  // ── 4. TELEFON 390x844: zamknięcie palety bez fokusu w tekście (regresja #4) ──
+  const mob = await createTestPage({ width: 390, height: 844, hasTouch: true, isMobile: true });
+  await bootApp(mob.page);
+  await newBlankDoc(mob.page);
+  await mob.page.keyboard.type("Tekst na telefonie");
+  await mob.page.waitForTimeout(400);
+  // Zdejmij fokus z edytora (jak po schowaniu klawiatury)
+  await mob.page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    window.getSelection()?.removeAllRanges();
+  });
+  await mob.page.waitForTimeout(200);
+  await mob.page.click("#appMenuBtn");
+  await mob.page.waitForSelector("#cmdPaletteMenuItem", { state: "visible", timeout: 4000 });
+  await mob.page.click("#cmdPaletteMenuItem");
+  await mob.page.waitForSelector("#cmdPaletteInput", { state: "visible", timeout: 4000 });
+  await mob.page.click(".cp-close");
+  await mob.page.waitForTimeout(250);
+  const mobFocusAfterClose = await mob.page.evaluate(() => !!document.activeElement?.closest?.(".docx-edit-root, .docx-editable-p"));
+  check("R4a: telefon 390px: zamknięcie palety (X) bez wcześniejszego fokusu nie wraca do tekstu", !mobFocusAfterClose, String(mobFocusAfterClose));
+
+  await mob.page.click("#appMenuBtn");
+  await mob.page.waitForSelector("#cmdPaletteMenuItem", { state: "visible", timeout: 4000 });
+  await mob.page.click("#cmdPaletteMenuItem");
+  await mob.page.waitForSelector("#cmdPaletteInput", { state: "visible", timeout: 4000 });
+  await mob.page.keyboard.type("motyw");
+  await mob.page.waitForTimeout(200);
+  await mob.page.keyboard.press("Enter");
+  await mob.page.waitForTimeout(250);
+  const mobFocusAfterCmd = await mob.page.evaluate(() => !!document.activeElement?.closest?.(".docx-edit-root, .docx-editable-p"));
+  check("R4b: telefon 390px: polecenie Motyw bez wcześniejszego fokusu nie wraca do tekstu", !mobFocusAfterCmd, String(mobFocusAfterCmd));
+  assertNoErrors(mob.errors, "kursor-podzial-eksport-mobile");
+  await mob.browser.close();
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\nWynik (${process.env.ENGINE || "chromium"}): ${results.length - failed.length}/${results.length} OK`);

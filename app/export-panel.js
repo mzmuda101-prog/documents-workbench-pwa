@@ -18,7 +18,7 @@ function exportListLevel(p) {
 }
 
 function exportCellText(cell) {
-  return (cell.innerText ?? cell.textContent ?? "").replace(/\uFEFF/g, "").replace(/\s*\n+\s*/g, " ").replace(/\s+/g, " ").trim();
+  return extractExportRuns(cell).text.replace(/\s*\n+\s*/g, " ").replace(/\s+/g, " ").trim();
 }
 
 function exportIsBold(el, baseBold) {
@@ -114,10 +114,9 @@ function collectExportFootnotes() {
   if (!host) return [];
   const seen = new Set();
   const items = [];
-  host.querySelectorAll("ol.dwb-notes:not(.dwb-page-notes) > li[data-dwb-note]").forEach((li) => {
+  host.querySelectorAll("ol.dwb-notes > li[data-dwb-note]").forEach((li) => {
     const key = li.getAttribute("data-dwb-note") || "";
     if (key && seen.has(key)) return;
-    if (key) seen.add(key);
     const refSup = key ? host.querySelector(`sup[data-dwb-note="${CSS.escape(key)}"]`) : null;
     const num = (li.getAttribute("data-dwb-note-num") || refSup?.textContent || String(items.length + 1)).replace(/\uFEFF/g, "").trim();
     const paras = [...li.querySelectorAll("p")];
@@ -138,7 +137,9 @@ function collectExportFootnotes() {
       }
     }
     const text = runs.map((r) => (r.br ? "\n" : r.noteRef ? `[${r.noteRef}]` : r.text)).join("").trim();
-    if (text) items.push({ num, text, runs });
+    if (!text) return;
+    if (key) seen.add(key);
+    items.push({ num, text, runs });
   });
   return items;
 }
@@ -153,6 +154,7 @@ function buildExportModel() {
       if (rows.length) model.push({ kind: "table", rows });
       return;
     }
+    if (item.el.closest?.("table")) return;
     const { runs, text } = extractExportRuns(item.el);
     if (!text) return;
     if (item.type === "heading") { model.push({ kind: "heading", level: item.level || 2, text, runs }); return; }
@@ -181,10 +183,21 @@ function mdEscape(s) {
   return s.replace(/([\\`*_{}\[\]<>|])/g, "\\$1");
 }
 
-function mdRuns(runs, fallbackText) {
-  if (!Array.isArray(runs) || !runs.length) return mdEscape(fallbackText || "").replace(/\n/g, "  \n");
-  return runs.map((r) => {
-    if (r.br) return "  \n";
+function mdEscapeBlockStarts(s) {
+  return s
+    .replace(/(^|\n)([ \t]*)(#{1,6})(?=\s|$)/g, "$1$2\\$3")
+    .replace(/(^|\n)([ \t]*)([-+*])(?=\s)/g, "$1$2\\$3")
+    .replace(/(^|\n)([ \t]*\d+)([.)])(?=\s)/g, "$1$2\\$3")
+    .replace(/(^|\n)([ \t]*)>/g, "$1$2\\>");
+}
+
+function mdRuns(runs, fallbackText, opts = {}) {
+  const brStr = opts.inHeading ? "<br>" : "  \n";
+  if (!Array.isArray(runs) || !runs.length) return mdEscape(fallbackText || "").replace(/\n/g, brStr);
+  const isWord = (ch) => !!ch && /[\p{L}\p{N}]/u.test(ch);
+  const isPunct = (ch) => !!ch && /[\p{P}\p{S}]/u.test(ch);
+  return runs.map((r, idx) => {
+    if (r.br) return brStr;
     if (r.noteRef) return `[^${r.noteRef}]`;
     const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(r.text || "");
     const pre = m ? m[1] : "";
@@ -192,9 +205,20 @@ function mdRuns(runs, fallbackText) {
     const post = m ? m[3] : "";
     if (!core) return pre + post;
     let out = mdEscape(core);
-    if (r.bold && r.italic) out = `***${out}***`;
-    else if (r.bold) out = `**${out}**`;
-    else if (r.italic) out = `*${out}*`;
+    if (r.bold || r.italic) {
+      const prevRun = idx > 0 ? runs[idx - 1] : null;
+      const nextRun = idx + 1 < runs.length ? runs[idx + 1] : null;
+      const prevCh = pre ? pre[pre.length - 1] : (prevRun && !prevRun.br && !prevRun.noteRef && prevRun.text ? prevRun.text[prevRun.text.length - 1] : "");
+      const nextCh = post ? post[0] : (nextRun && !nextRun.br && !nextRun.noteRef && nextRun.text ? nextRun.text[0] : "");
+      const badFlank = (isWord(prevCh) && isPunct(core[0])) || (isPunct(core[core.length - 1]) && isWord(nextCh));
+      if (badFlank) {
+        if (r.bold && r.italic) out = `<strong><em>${escHtml(core)}</em></strong>`;
+        else if (r.bold) out = `<strong>${escHtml(core)}</strong>`;
+        else out = `<em>${escHtml(core)}</em>`;
+      } else if (r.bold && r.italic) out = `***${out}***`;
+      else if (r.bold) out = `**${out}**`;
+      else out = `*${out}*`;
+    }
     return pre + out + post;
   }).join("");
 }
@@ -202,7 +226,7 @@ function mdRuns(runs, fallbackText) {
 function exportToMarkdown(model) {
   const out = [];
   model.forEach((b, i) => {
-    if (b.kind === "heading") out.push(`${"#".repeat(Math.min(6, b.level))} ${mdRuns(b.runs, b.text)}`);
+    if (b.kind === "heading") out.push(`${"#".repeat(Math.min(6, b.level))} ${mdRuns(b.runs, b.text, { inHeading: true })}`);
     else if (b.kind === "li") {
       // „1.” / „1)” — lista numerowana Markdownu; inne numery (a), II.) zostają przy tekście
       const numbered = b.label && /^\d+[.)]$/.test(b.label);
@@ -216,7 +240,7 @@ function exportToMarkdown(model) {
       out.push([line(b.rows[0]), `|${" --- |".repeat(width)}`, ...b.rows.slice(1).map(line)].join("\n"));
     } else if (b.kind === "footnotes") {
       out.push(b.items.map((n) => `[^${n.num}]: ${mdRuns(n.runs, n.text)}`).join("\n"));
-    } else out.push(mdRuns(b.runs, b.text));
+    } else out.push(mdEscapeBlockStarts(mdRuns(b.runs, b.text)));
   });
   return `${out.join("\n\n")}\n`;
 }
