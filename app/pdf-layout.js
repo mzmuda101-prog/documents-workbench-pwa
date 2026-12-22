@@ -1850,9 +1850,12 @@
     // pierwsze słowo nowego wiersza nie zmieściłoby się na końcu poprzedniego
     const width = box.x1 - box.x0;
     const right = Math.max(maxRight(para), l.x1);
-    const prevFill = prev.x1 >= right - Math.max(size * 3.2, width * 0.06);
-    if (!prevFill) return false;
     const fw = firstWordWidth(l);
+    const prevFill = prev.x1 >= right - Math.max(size * 3.2, width * 0.06);
+    // wiersz krótszy, bo długie słowo z następnego się nie zmieściło (tekst niewyjustowany), to nie
+    // koniec akapitu — ale tylko w środku zdania: dalej mała litera, a duża tylko w akapicie, który już się
+    // zawijał, i bez kropki przed nią (inaczej sklejałyby się listingi i adresy: „git merge develop” / „Auto-merging…”)
+    if (!prevFill && !(prev.x1 >= right - fw - size * 0.3 && prev.x1 - prev.x0 > (right - prev.x0) * 0.6 && midSentence(para, l))) return false;
     if (fw > 0 && right - prev.x1 > fw + size * 0.3) return false;
     // dwa bardzo krótkie wiersze w szerokiej komórce/obszarze („Jan Kowalski” / „ul. Długa 55” zajmujące
     // < 55% szerokości komórki, gdzie pierwsze słowo kolejnego wiersza spokojnie mieści się na poprzednim)
@@ -1892,6 +1895,12 @@
       if (pt.length === 1 && l.tokens.filter((t) => t.type === "text").length === 1) return false;
     }
     return true;
+  }
+
+  function midSentence(para, l) {
+    const text = (x) => x.parts.flatMap((p) => p.glyphs || []).map((g) => g.u || "").join("").trim();
+    if (/^\p{Ll}/u.test(text(l))) return true;
+    return para.lines.length >= 2 && /^\p{Lu}/u.test(text(l)) && !/[.!?:;…]["”’)\]]*$/u.test(text(para.lines[para.lines.length - 1]));
   }
 
   function firstWordWidth(l) {

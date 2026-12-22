@@ -8,7 +8,7 @@
 //
 // Model: blok = { type: "p" | "h" | "li" | "quote" | "code" | "hr" | "table", level, ordered,
 // checked, runs: [{ text, bold, italic, underline, strike, highlight, link, code } | { break }],
-// rows: [[runs]], head }. Jeden zwykły akapit → wstawienie w miejscu kursora (bez przerysowania);
+// rows: [[runs]], head, merges: [{ r, c, rs, cs }] } (rows to pełna siatka; pola pod scaleniem są puste). Jeden zwykły akapit → wstawienie w miejscu kursora (bez przerysowania);
 // więcej → op „pasteBlocks” (docx-compose.js) — jeden krok Cofnij.
 
 const dwbPaste = (() => {
@@ -79,6 +79,55 @@ const dwbPaste = (() => {
       if (hex && hex !== "FFFFFF") return hex;
     }
     return null;
+  }
+
+  // ── tabela ze scaleniami ───────────────────────────────────────────────────
+  // Układ komórek jak w przeglądarce: komórka staje w pierwszej wolnej kolumnie, nad którą nie wisi
+  // scalenie z góry. Zajęte miejsca trzymamy jako przedziały (nie pola siatki), a potem usuwamy
+  // kolumny, w których nie zaczyna się żadna komórka, i wiersze bez komórek — dlatego rowspan="65534"
+  // albo colspan="1000" z uszkodzonego źródła nie tworzy ogromnej tabeli ani niczego nie zawiesza.
+  const MAX_TABLE_COLS = 63; // granica Worda
+  function tableBlocks(src, head) {
+    const placed = [];
+    let busy = []; // { from, to, until } wg kolumn
+    src.forEach(({ cells, end }, r) => {
+      busy = busy.filter((b) => b.until > r);
+      const added = [];
+      let col = 0;
+      let i = 0;
+      for (const cell of cells) {
+        while (i < busy.length && busy[i].from <= col) col = Math.max(col, busy[i++].to);
+        const to = Math.min(col + Math.max(1, cell.cs || 1), i < busy.length ? busy[i].from : Infinity);
+        const until = Math.min(end, cell.rs === 0 ? end : r + Math.max(1, cell.rs || 1)); // rowspan="0" = do końca grupy
+        placed.push({ cell, r, until, from: col, to });
+        added.push({ from: col, to, until });
+        col = to;
+      }
+      busy = [...busy, ...added].sort((a, b) => a.from - b.from);
+    });
+    if (!placed.length) return [];
+    const starts = [...new Set(placed.map((p) => p.from))].sort((a, b) => a - b);
+    const colOf = new Map(starts.map((x, i) => [x, i]));
+    const endCol = (x) => { let lo = 0, hi = starts.length; while (lo < hi) { const m = (lo + hi) >> 1; if (starts[m] < x) lo = m + 1; else hi = m; } return lo; };
+    const rowOf = []; // numer wiersza po usunięciu pustych
+    let n = 0;
+    src.forEach((s, r) => { rowOf[r] = n; if (s.cells.length) n++; });
+    rowOf.push(n);
+    // Word nie otwiera tabel szerszych niż 63 kolumny — wtedy wiersze jako tekst z tabulatorami
+    if (starts.length > MAX_TABLE_COLS) {
+      return src.filter((s) => s.cells.length).map((s) => ({ type: "p", runs: s.cells.flatMap((c, i) => (i ? [{ text: "\t" }, ...c.runs] : c.runs)) }));
+    }
+    const rows = Array.from({ length: n }, () => starts.map(() => []));
+    const shd = rows.map((row) => row.map(() => null));
+    const merges = [];
+    placed.forEach(({ cell, r, until, from, to }) => {
+      const m = { r: rowOf[r], c: colOf.get(from), rs: rowOf[until] - rowOf[r], cs: endCol(to) - colOf.get(from) };
+      rows[m.r][m.c] = cell.runs;
+      for (let y = 0; y < m.rs; y++) shd[m.r + y][m.c] = cell.fill;
+      if (m.rs > 1 || m.cs > 1) merges.push(m);
+    });
+    const hasShd = placed.some((p) => p.cell.fill);
+    return [{ type: "table", rows, head, ...(merges.length ? { merges } : {}), ...(hasShd ? { shd } : {}), runs: [] }];
   }
 
   // ── HTML ───────────────────────────────────────────────────────────────────
@@ -200,28 +249,29 @@ const dwbPaste = (() => {
       }
       if (tag === "table") {
         flush();
-        const rows = [];
-        const shd = [];
+        const src = []; // wiersze: komórki { runs, fill, rs, cs } i numer pierwszego wiersza za ich grupą (tbody…)
         let head = false;
-        let hasShd = false;
-        el.querySelectorAll(":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr").forEach((tr, ri) => {
+        const hidden = (n) => /display\s*:\s*none/i.test(n.getAttribute("style") || "");
+        const trs = [...el.querySelectorAll(":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr")]
+          // techniczny wiersz Worda i Excela z samymi szerokościami kolumn (height=0)
+          .filter((tr) => !hidden(tr) && !(tr.getAttribute("height") === "0" && !(tr.textContent || "").trim()));
+        const groupEnd = new Map(trs.map((tr, ri) => [tr.parentElement, ri + 1]));
+        trs.forEach((tr, ri) => {
           const cells = [];
-          const fills = [];
           const trBg = cellBg(tr);
-          tr.querySelectorAll(":scope > td, :scope > th").forEach((td) => {
+          /** @type {NodeListOf<HTMLTableCellElement>} */ (tr.querySelectorAll(":scope > td, :scope > th")).forEach((td) => {
+            if (hidden(td)) return; // np. ukryty ciąg dalszy scalenia
             if (ri === 0 && td.localName === "th") head = true;
             const fill = cellBg(td) || trBg;
-            if (fill) hasShd = true;
-            fills.push(fill);
             // treść komórki: bloki → jeden akapit (wiersze = łamania)
             const sub = fromHtml(td.innerHTML);
             const runs = [];
             sub.forEach((b, i) => { if (i) runs.push({ break: true }); (b.type === "table" ? [{ text: b.rows.map((r) => r.map(plain).join("\t")).join(" ") }] : b.runs).forEach((r) => runs.push(r)); });
-            cells.push(tidy(runs));
+            cells.push({ runs: tidy(runs), fill, rs: td.rowSpan, cs: td.colSpan });
           });
-          if (cells.length) { rows.push(cells); shd.push(fills); }
+          src.push({ cells, end: groupEnd.get(tr.parentElement) || trs.length });
         });
-        if (rows.length) blocks.push({ type: "table", rows, head, ...(hasShd ? { shd } : {}), runs: [] });
+        blocks.push(...tableBlocks(src, head));
         return;
       }
       if (tag === "pre") {
@@ -545,7 +595,7 @@ const dwbPaste = (() => {
     const rows = [];
     let off = 0;
     plan.items.forEach((it) => {
-      if (it.block?.type === "table") { off += it.block.rows.reduce((n, r) => n + r.length, 0); return; }
+      if (it.block?.type === "table") { off += composePasteTableCells(it.block); return; }
       if (it.block && it.block.type === "p" && !(it.merge && offset > 0)) {
         const text = plain(it.block.runs || []);
         rows.push({ i: index + off, kind: NUM_RE.test(text) ? "number" : BUL_RE.test(text) ? "bullet" : null });

@@ -420,7 +420,9 @@ const dwbPrint = (() => {
   function applyZoom() {
     if (!overlay || !state) return;
     if (state.fit) state.zoom = fitZoom();
-    overlay.querySelector(".pp-pages").style.setProperty("--pp-zoom", String(state.zoom));
+    const pages = overlay.querySelector(".pp-pages");
+    pages.style.setProperty("--pp-zoom", String(state.zoom));
+    pages.style.setProperty("--pp-h", `${pages.offsetHeight}px`); // app.css: miejsce po pomniejszonych kartkach
     overlay.querySelector(".pp-zoom-val").textContent = `${Math.round(state.zoom * 100)}%`;
   }
 
