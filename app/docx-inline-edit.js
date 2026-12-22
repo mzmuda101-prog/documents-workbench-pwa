@@ -1136,14 +1136,20 @@ function getCaretOffset(el) {
 // zaznaczenie w tekście znika. Dawniej wynik: „Ustaw kursor w akapicie”, choć kursor był.
 // Pamiętamy ostatnie położenie kursora/zaznaczenia w edytowalnym akapicie i przywracamy je.
 let lastDocCaret = null; // { p, range }
-document.addEventListener("selectionchange", () => {
+let restoringDocCaret = false;
+function rememberDocCaret() {
+  if (restoringDocCaret) return;
   const sel = window.getSelection?.();
   if (!sel?.rangeCount) return;
   const range = sel.getRangeAt(0);
   const pick = (n) => (n?.nodeType === 1 ? n : n?.parentElement)?.closest?.(".docx-editable-p, .docx-locked-p") || null;
   const p = pick(range.startContainer) || pick(range.endContainer);
   if (p && docCanvasEl?.contains(p)) lastDocCaret = { p, range: range.cloneRange() };
-});
+}
+document.addEventListener("selectionchange", rememberDocCaret);
+// „selectionchange” przychodzi z opóźnieniem: paleta albo Szukaj otwarte tuż po pisaniu zapamiętywały kursor
+// sprzed ostatnich liter. Fokus wychodzi z tekstu = ostatnia chwila na prawdziwe miejsce.
+docCanvasEl?.addEventListener("focusout", rememberDocCaret);
 
 // Zablokowany akapit pod bieżącym albo ostatnim zaznaczeniem — nie wracamy po cichu do
 // poprzedniego edytowalnego akapitu (testerzy AI 2026-11-27, AUDYT-MOBILE #9).
@@ -1159,20 +1165,37 @@ function lockedDocCaret() {
 }
 
 // Akapit z kursorem: bieżący, a gdy fokus uciekł do panelu — ostatni zapamiętany (przywrócony).
-function restoreDocCaret() {
+function restoreDocCaret(opts) {
   if (readOnlyMode) return null;
+  const force = !!opts?.force;
   const active = docCaretParagraph(document.activeElement);
-  if (active) return active;
+  if (active && !force) return active;
   if (lockedDocCaret()) return null;
   const saved = lastDocCaret;
   if (!saved || !saved.p.isConnected || !saved.p.classList.contains("docx-editable-p")) return null;
-  focusDocParagraph(saved.p);
-  const sel = window.getSelection();
-  sel.removeAllRanges();
-  try { sel.addRange(saved.range); } catch (_) {
-    const r = document.createRange(); r.selectNodeContents(saved.p); r.collapse(false); sel.addRange(r);
+  restoringDocCaret = true;
+  try {
+    focusDocParagraph(saved.p);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    try { sel.addRange(saved.range.cloneRange()); } catch (_) {
+      const r = document.createRange(); r.selectNodeContents(saved.p); r.collapse(false); sel.addRange(r);
+    }
+  } finally {
+    restoringDocCaret = false;
   }
   return saved.p;
+}
+
+// Wspólny powrót fokusu do dokumentu po zamknięciu nakładek (paleta, szukanie, okienka, menu).
+// W Edycji przywraca dokładny kursor lub zaznaczenie; poza Edycją albo bez kursora — fallback.
+function returnFocusToEditor(fallbackEl) {
+  if (restoreDocCaret({ force: true })) return true;
+  if (fallbackEl && fallbackEl.isConnected && typeof fallbackEl.focus === "function") {
+    try { fallbackEl.focus({ preventScroll: true }); } catch (_) {}
+    return true;
+  }
+  return false;
 }
 
 // Wstawienie z panelu jako osobny krok cofania (undo.js ładuje się później — sprawdzamy w chwili użycia).
@@ -1189,6 +1212,12 @@ function asUndoStep(label, fn) {
 // Całość = jeden krok cofania.
 function onDocPaste(e) {
   if (readOnlyMode) return;
+  // Linux (X11): środkowy przycisk otwierający koło poleceń potrafi przy mouseup wysłać wklejenie
+  // zaznaczenia podstawowego (PRIMARY) w aktywny akapit — ignorujemy wklejenie przy otwartym kole.
+  if (document.body.classList.contains("qw-open")) {
+    e.preventDefault();
+    return;
+  }
   // wklejenie w miejsce zaznaczenia kilku akapitów: najpierw usuwamy zaznaczenie (doc-selection.js).
   // Odmowa (część tabeli i tekst obok niej — komunikat selPartialTable) = nic nie wklejamy, jak przy
   // pisaniu. Dawniej wklejanie szło dalej na nietkniętym zaznaczeniu: przeglądarka sklejała akapit spod
@@ -3086,7 +3115,7 @@ async function paragraphsWithDirectFormat(indices) {
     await inlineStructuralChain;
     const doc = await getDocumentXmlDom(originalFileBytes);
     const paragraphs = collectParagraphElements(doc.documentElement, "all");
-    const keep = new Set(["sectPr", "pPrChange"]);
+    const keep = new Set(["sectPr", "pPrChange", "pageBreakBefore"]);
     const revMark = new Set(["ins", "del", "moveFrom", "moveTo", "rPrChange"]);
     return indices.filter((i) => {
       const pPr = Array.from(paragraphs[i]?.childNodes || []).find((c) => c.localName === "pPr");

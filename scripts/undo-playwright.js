@@ -30,7 +30,8 @@ const viewEqualsFile = (page) => page.evaluate(async () => {
   const xml = (await extractParagraphTextsFromDocx(bytes)).map(String);
   return JSON.stringify(dom) === JSON.stringify(xml) ? "ok" : `DOM ${dom.length} / plik ${xml.length}`;
 });
-const idle = (page) => page.waitForFunction(() => !document.getElementById("loadingOverlay") || document.getElementById("loadingOverlay").classList.contains("hidden"), null, { timeout: 20000 }).then(() => page.waitForTimeout(250));
+// Cofnij/Ponów pokazuje nakładkę dopiero po 150 ms, więc sama nakładka nie wystarcza: na wolnym CI odczyt wypadał przed końcem kroku.
+const idle = (page) => page.waitForFunction(() => (!document.getElementById("loadingOverlay") || document.getElementById("loadingOverlay").classList.contains("hidden")) && !dwbUndo.isBusy() && !typingHeld() && !inlineLocksPending && !inlineStructuralPending, null, { timeout: 20000 }).then(() => page.waitForTimeout(250));
 
 async function placeCaretEnd(page, needle) {
   await page.locator(".docx-preview-host p", { hasText: needle }).first().click();

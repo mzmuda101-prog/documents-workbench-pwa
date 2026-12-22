@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.09",
+    pl: [
+      "Kursor i zaznaczenie zostają na miejscu: po zamknięciu Palety poleceń (Esc, klik obok, wykonanie polecenia), wyszukiwania (Ctrl/⌘+F), okna linku (Ctrl/⌘+K) oraz menu (Tabela, ⋯) dalsze pisanie trafia dokładnie tam, gdzie był kursor — a po przejściu do trafienia w wyszukiwaniu (Enter, potem Esc) kursor staje na znalezionym miejscu.",
+      "Podział strony (Ctrl/⌘+Enter) na pustej linii oraz opcja „Podział strony przed” w oknie Akapit od razu pokazują nową kartkę i poprawną liczbę stron. Nadanie stylu (np. Nagłówek 2) oraz „Wyczyść formatowanie” nie kasują już podziału strony.",
+      "Eksport do TXT, Markdown i HTML zachowuje łamanie linii (Shift+Enter) i dopisuje treść wszystkich przypisów (dolnych i końcowych, także w dokumentach wielostronicowych) na końcu pliku; Markdown i HTML zachowują też pogrubienie i kursywę, a tabele nie dublują się już w eksporcie.",
+    ],
+    en: [
+      "Cursor and selection stay put: after closing the Command Palette (Esc, clicking outside, or running a command), Find (Ctrl/⌘+F), the Link dialog (Ctrl/⌘+K), or menus (Table, ⋯), typing continues right where the cursor was — and after jumping to a search match (Enter, then Esc), the cursor lands on the match.",
+      "Inserting a page break (Ctrl/⌘+Enter) on an empty line or enabling “Page break before” in the Paragraph dialog immediately shows the new page and updates the page counter. Applying a style (e.g. Heading 2) or “Clear formatting” no longer removes the page break.",
+      "Export to TXT, Markdown, and HTML preserves line breaks (Shift+Enter) and appends all footnotes and endnotes (including in multi-page documents) at the end of the file; Markdown and HTML also preserve bold and italic formatting, and tables are no longer duplicated in exports.",
+    ],
+  },
+  {
     v: "v1.02.08",
     pl: [
       "Tabela wklejona z arkusza lub strony zachowuje scalone komórki, a dane stoją we właściwych kolumnach, także po zapisaniu i ponownym otwarciu. Tabela szersza niż 63 kolumny (granica Worda) wkleja się jako tekst z tabulatorami.",

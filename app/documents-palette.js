@@ -1011,6 +1011,21 @@ const dwbCommandPalette = (() => {
     return typeof docCaretParagraph === "function" && !!docCaretParagraph(e.target);
   }
 
+  /** @type {boolean} */
+  let openedFromEditor = false;
+  /** @type {HTMLElement | null} */
+  let savedExternalFocus = null;
+  /** @type {Range | null} */
+  let savedExternalRange = null;
+  /** @type {HTMLElement | null} */
+  let triggerPrevFocus = null;
+  /** @type {HTMLElement | null} */
+  let menuPrevFocus = null;
+
+  function isInEditor(/** @type {Element | null} */ el) {
+    return !!(el && el.closest?.(".docx-edit-root, .docx-editable-p"));
+  }
+
   const palette = SwbCommandPalette.createCommandPalette({
     storageKey: "dwb-cmd-palette-recent-v1",
     maxRecent: 5,
@@ -1026,6 +1041,51 @@ const dwbCommandPalette = (() => {
       if (isBlockedByOverlay()) return false;
       if (isLinkShortcutContext(e)) return false;
       return true;
+    },
+    onOpen: ({ prevFocus }) => {
+      const origin = triggerPrevFocus || prevFocus;
+      triggerPrevFocus = null;
+      openedFromEditor = canEdit() && isInEditor(origin);
+      savedExternalFocus = !openedFromEditor && origin && origin !== document.body && origin !== document.documentElement
+        ? origin
+        : null;
+      savedExternalRange = null;
+      if (savedExternalFocus?.isContentEditable) {
+        const sel = window.getSelection?.();
+        if (sel?.rangeCount && savedExternalFocus.contains(sel.anchorNode)) {
+          savedExternalRange = sel.getRangeAt(0).cloneRange();
+        }
+      }
+    },
+    onClose: ({ restoreFocus, prevFocus }) => {
+      if (!restoreFocus) return false;
+      if (openedFromEditor && canEdit() && typeof returnFocusToEditor === "function") {
+        return returnFocusToEditor(prevFocus);
+      }
+      if (savedExternalFocus && savedExternalFocus.isConnected && typeof savedExternalFocus.focus === "function") {
+        try { savedExternalFocus.focus({ preventScroll: true }); } catch (_) {}
+        if (savedExternalRange && savedExternalRange.startContainer?.isConnected) {
+          const sel = window.getSelection?.();
+          if (sel) {
+            sel.removeAllRanges();
+            try { sel.addRange(savedExternalRange.cloneRange()); } catch (_) {}
+          }
+        }
+        return true;
+      }
+      return false;
+    },
+    onRun: (item) => {
+      if (!openedFromEditor || !canEdit() || typeof returnFocusToEditor !== "function") return;
+      if (String(item?.id || "").startsWith("heading:")) return;
+      if (isBlockedByOverlay() || document.querySelector(".compose-pop")) return;
+      if (typeof dwbBackstage !== "undefined" && dwbBackstage?.isOpen?.()) return;
+      if (typeof pendingInlineCursor !== "undefined" && pendingInlineCursor) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement && !active.closest?.("#cmdPaletteBackdrop")) {
+        if (active.matches?.("input, textarea, select, [contenteditable='true']") || active.closest?.(".docx-edit-root, dialog[open], .compose-pop")) return;
+      }
+      returnFocusToEditor(null);
     },
   });
 
@@ -1067,8 +1127,13 @@ const dwbCommandPalette = (() => {
 
   function wireTriggers() {
     syncTriggerLabels();
+    const captureActive = () => (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    byId("cmdPaletteBtn")?.addEventListener("pointerdown", () => { triggerPrevFocus = captureActive(); }, true);
     byId("cmdPaletteBtn")?.addEventListener("click", () => palette.open());
+    byId("appMenuBtn")?.addEventListener("pointerdown", () => { menuPrevFocus = captureActive(); }, true);
     byId("cmdPaletteMenuItem")?.addEventListener("click", () => {
+      triggerPrevFocus = menuPrevFocus;
+      menuPrevFocus = null;
       if (typeof appFrame !== "undefined" && appFrame?.setMenuOpen) appFrame.setMenuOpen(false);
       else {
         const menu = byId("appMenu");

@@ -6,6 +6,14 @@
 let frMatches = []; // [{ paraIndex, occurrence, start, end, text, context, el }]
 let frScannedFind = ""; // fraza, dla której są frMatches — ↑↓ po zmianie frazy szukają od nowa
 let frActiveIndex = -1;
+let frJumpFrom = null; // miejsce kursora w tekście w chwili przejścia do trafienia
+const frCaretMark = () => [lastDocCaret?.range.startContainer, lastDocCaret?.range.startOffset];
+// Trafienie, przy którym jest teraz użytkownik. Kursor postawiony potem gdzie indziej = już go tam nie ma
+// (trafienie zostaje podświetlone, ale Esc z pola Szukaj ma wtedy wrócić do kursora).
+function frJumpedMatch() {
+  const at = frCaretMark();
+  return frJumpFrom && frJumpFrom[0] === at[0] && frJumpFrom[1] === at[1] ? frMatches[frActiveIndex] || null : null;
+}
 let frOtherCount = 0; // trafienia poza treścią (nagłówki, stopki, przypisy)
 
 const frReplaceEl = document.getElementById("frReplace");
@@ -154,6 +162,7 @@ function focusFrMatch(index, opts = {}) {
   docCanvasEl?.querySelectorAll(".search-hit-active").forEach((el) => el.classList.remove("search-hit-active"));
   frActiveIndex = i;
   activeSearchIndex = i;
+  if (scroll) frJumpFrom = frCaretMark();
   searchMatches = frMatches.map((m) => m.el);
   const m = frMatches[i];
   if (frHighlightApi && m.range) {

@@ -13,6 +13,7 @@ const results = [];
 const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail });
 
 const idle = (page) => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden")
+  && !typingHeld() && !dwbUndo.isBusy() // zmiana pola i Cofnij pracują chwilę, zanim pokażą nakładkę
   && typeof formScan !== "undefined" && formScan?.bytes === originalFileBytes, null, { timeout: 20000 }).then(() => page.waitForTimeout(250));
 
 // Stan pliku: kontrolki po w:id (tekst, placeholder, styl, lastValue, checked, fullDate), stare pola, customXml.
@@ -61,10 +62,12 @@ async function settled(page, pred) {
 }
 
 async function clickField(page, key) {
-  const box = await page.evaluate((k) => {
+  const box = await page.evaluate(async (k) => {
+    const start = () => { const n = formUi.ranges.get(k).startContainer; return n.nodeType === 1 ? n : n.parentElement; };
+    start().scrollIntoView({ block: "center" });
+    // zdarzenie „scroll” przychodzi w następnej klatce i zamyka okienko pola: klik dopiero po nim
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const r = formUi.ranges.get(k);
-    const el = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
-    el.scrollIntoView({ block: "center" });
     const rect = [...r.getClientRects()].find((q) => q.width > 0) || r.getBoundingClientRect();
     return { x: rect.left + Math.min(rect.width / 2, 20), y: rect.top + rect.height / 2 };
   }, key);
@@ -145,8 +148,10 @@ async function run() {
     before === after && s.sdt["20"]?.text === "ACME sp. z o.o." && s.paras[12].startsWith("Uwagi") && /różnych miejscach/.test(mergeToast), `${before}→${after} | ${mergeToast}`);
 
   // ── pole wyboru: klik w dokumencie ─────────────────────────────────────────
+  await page.evaluate(() => { window.__prevBytes = originalFileBytes; });
   await clickField(page, "s5");
-  await idle(page);
+  await page.waitForFunction(() => originalFileBytes !== window.__prevBytes && document.getElementById("loadingOverlay")?.classList.contains("hidden") && typeof formScan !== "undefined" && formScan?.bytes === originalFileBytes, null, { timeout: 20000 });
+  await page.waitForTimeout(250);
   s = await fileState(page);
   check("klik w ☐ zaznacza: checked=1, ☒, czcionka MS Gothic", s.sdt["15"].checked === "1" && s.sdt["15"].text === "☒" && s.sdt["15"].font === "MS Gothic", JSON.stringify(s.sdt["15"]));
   check("dopisany wcześniej tekst przetrwał", s.paras[12] === "Uwagi można pisać tu zwyczajnie. Dopisane.", s.paras[12]);
@@ -173,14 +178,14 @@ async function run() {
   check("klik w listę otwiera okienko z pozycjami", opts.join("|") === "Wybierz element.|Sprzedaż|Marketing|IT", opts.join("|"));
   await page.click(".ff-pop .ff-pop-opt:has-text('Marketing')");
   await idle(page);
-  s = await fileState(page);
+  s = await settled(page, (x) => x.sdt["12"].text === "Marketing");
   check("wybór „Marketing”: tekst + lastValue=MKT", s.sdt["12"].text === "Marketing" && s.sdt["12"].last === "MKT", JSON.stringify(s.sdt["12"]));
 
   // ── lista na cały akapit ───────────────────────────────────────────────────
   await clickField(page, "s7");
   await page.click(".ff-pop .ff-pop-opt:has-text('Pilny')");
   await idle(page);
-  s = await fileState(page);
+  s = await settled(page, (x) => x.sdt["17"].text === "Pilny");
   check("lista-akapit: „Pilny”", s.sdt["17"].text === "Pilny" && s.sdt["17"].last === "P", JSON.stringify(s.sdt["17"]));
 
   // ── tekst z tekstem zastępczym ─────────────────────────────────────────────
