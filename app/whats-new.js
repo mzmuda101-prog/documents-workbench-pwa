@@ -7,6 +7,21 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.11",
+    pl: [
+      "Pola {{...}} wypełniasz prosto w tekście: kliknij albo stuknij pole, zaznaczy się całe, i pisz. Tekst zastępuje pole i zachowuje jego wygląd. Drugie kliknięcie stawia zwykły kursor, żeby poprawić samo pole, a Tab i Shift+Tab przechodzą między polami. Działa też w tabelach, przypisach, okienku nagłówka i stopki oraz w Sugerowaniu. Panel „Pola” zostaje do wypełniania wszystkiego naraz.",
+      "Nazwy pól mogą mieć polskie litery i spacje, np. {{Imię i nazwisko}}: w tekście, w panelu „Pola” i w korespondencji seryjnej.",
+      "Zmiana tekstu nagłówka albo stopki zachowuje wygląd pozostałego tekstu, a przewinięcie dokumentu nie zamyka już ich okienka i nie kasuje tego, co w nim wpisano.",
+      "Cofnij i Ponów nie gubią już liter wpisanych, gdy jeszcze trwają: zostają w dokumencie i mają własny krok Cofnij. Cofnięcie pisania zaraz po większej zmianie nie przywraca też starej treści akapitu.",
+    ],
+    en: [
+      "Fill in {{...}} fields right in the text: click or tap a field to select all of it, then type. Your text replaces the field and keeps its look. A second click places a normal cursor so you can edit the field itself, and Tab and Shift+Tab move between fields. It also works in tables, footnotes, the header and footer window, and Suggesting. The Fields panel is still there for filling everything at once.",
+      "Field names can use accented letters and spaces, for example {{Full name}}: in the text, in the Fields panel, and in mail merge.",
+      "Editing header or footer text keeps the look of the rest of the text, and scrolling the document no longer closes their window and discards what you typed.",
+      "Undo and Redo no longer lose letters typed while they are still running: the letters stay in the document with their own undo step. Undoing typing right after a larger change no longer brings back old paragraph text either.",
+    ],
+  },
+  {
     v: "v1.02.10",
     pl: [
       "Poprzednie wersje (Plik > Informacje, na telefonie w panelu narzędzi): każdy zapis zostawia w przeglądarce kopię dokumentu, a pierwszy także plik sprzed zapisu. Lista z datą, godziną i rozmiarem jest też po zamknięciu aplikacji.",

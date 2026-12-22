@@ -202,7 +202,7 @@ const dwbMiniBar = (() => {
   canvas.addEventListener("pointerup", (e) => {
     if (e.pointerType !== "mouse" || e.button !== 0) return;
     setTimeout(() => {
-      if (!on() || !selRange()) return;
+      if (!on() || !selRange() || dwbFields.isPicked()) return; // klik w {{pole}} to nie zaznaczanie do formatowania
       wanted = true;
       place();
     }, 0);

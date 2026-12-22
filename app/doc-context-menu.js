@@ -367,7 +367,7 @@ const dwbDocMenu = (() => {
   function syncChip() {
     if (Date.now() - lastTouch > 4000) { hideChip(); return; } // tylko po dotyku — myszą jest prawy klik
     const r = selRange();
-    if (!r || r.collapsed || !String(r).trim() || (menuEl && !menuEl.classList.contains("hidden"))) { hideChip(); return; }
+    if (!r || r.collapsed || !String(r).trim() || dwbFields.isPicked() || (menuEl && !menuEl.classList.contains("hidden"))) { hideChip(); return; }
     if (!chipEl) {
       chipEl = document.createElement("button");
       chipEl.type = "button";

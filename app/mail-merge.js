@@ -21,7 +21,7 @@ const mmRunBtn = document.getElementById("mmRunBtn");
 
 function mmFoldKey(s) {
   return String(s || "").trim().toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/\p{M}/gu, "")
-    .replace(/[\s-]+/g, "_").replace(/[^a-z0-9_.]/g, "");
+    .replace(/[\s-]+/g, "_").replace(/[^\p{L}\p{N}_.]/gu, "");
 }
 
 // CSV: separator ; , albo tabulator (ten, którego najwięcej w 1. wierszu poza cudzysłowami),

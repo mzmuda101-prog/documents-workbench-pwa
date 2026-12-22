@@ -923,7 +923,7 @@ function applyPlaceholderFillInXml(xml, values, scope, opts = {}) {
   let count = 0;
   Object.entries(values || {}).forEach(([name, val]) => {
     if (val == null || (val === "" && !opts.allowEmpty)) return; // allowEmpty — korespondencja seryjna: pusta komórka = puste pole
-    const safeName = String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const safeName = String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "[ \\u00a0]+");
     const res = applyReplaceInXml(current, {
       op: "replace",
       find: `\\{\\{\\s*${safeName}\\s*\\}\\}`,

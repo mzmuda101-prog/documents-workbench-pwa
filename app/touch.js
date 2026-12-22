@@ -262,6 +262,7 @@
     const range = rangeAtPoint(x, y);
     const fs = effectiveFontSizeAt(tap.p, range, tap.el);
     if (!(fs > 0) || fs * getDocZoom() >= 16) return;
+    const field = dwbFields.fieldAtPoint(tap.p, x, y); // przed powiększeniem — potem tekst jest gdzie indziej
     if (e.cancelable) e.preventDefault();
     lockViewportScaleBriefly(500);
     if (!ensureDesktopEditZoom(tap.p, range, tap.el)) return;
@@ -281,6 +282,7 @@
       sel.removeAllRanges();
       sel.addRange(r);
     }
+    if (field) dwbFields.pick(field); // „click” tu nie przyjdzie (preventDefault)
     scrollViewportToCaret(tap.p);
     queueDismissSync();
     checkSoon();

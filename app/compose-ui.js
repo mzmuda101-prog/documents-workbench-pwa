@@ -5681,6 +5681,7 @@ const composeUi = (() => {
     if (opts.pageNumber && !st.footer.number) { st.footer.number = "n"; st.footer.numAlign = "center"; }
     hideImageCard();
     closePop();
+    let fieldIn = null; // klik w {{pole}} w nagłówku strony: okienko otwiera się z tym polem zaznaczonym
     openPop(insertBtn, (el) => {
       el.classList.add("compose-pop-form", "compose-pop-hf");
       el.setAttribute("role", "dialog");
@@ -5717,7 +5718,8 @@ const composeUi = (() => {
       const hIn = el.querySelector(".hf-h"); const fIn = el.querySelector(".hf-f"); const nSel = el.querySelector(".hf-n"); const first = el.querySelector(".hf-first");
       hIn.value = st.header.text; fIn.value = st.footer.text; nSel.value = st.footer.number || ""; first.checked = st.firstDifferent;
       hIn.placeholder = t("hfHeaderPh"); fIn.placeholder = t("hfFooterPh");
-      (opts.pageNumber ? nSel : hIn).dataset.autofocus = "1";
+      if (opts.field) fieldIn = (opts.footer ? [fIn, hIn] : [hIn, fIn]).find((x) => x.value.includes(opts.field));
+      (fieldIn || (opts.pageNumber ? nSel : hIn)).dataset.autofocus = "1";
       el.querySelectorAll(".hf-even [data-k], .hf-eo + [data-k]").forEach((x) => { x.textContent = t(x.dataset.k); });
       const eo = el.querySelector(".hf-eo"); const ehIn = el.querySelector(".hf-eh"); const efIn = el.querySelector(".hf-ef");
       eo.checked = st.evenOdd; ehIn.value = st.even.header.text; efIn.value = st.even.footer.text;
@@ -5782,6 +5784,11 @@ const composeUi = (() => {
       });
       el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("input[type=text]")) { e.preventDefault(); el.querySelector(".lf-ok").click(); } });
     });
+    // na dotyku klawiatura wysunie się dopiero po stuknięciu w okienku — ono zaznaczy pole
+    if (fieldIn && !matchMedia("(pointer: coarse)").matches) {
+      const at = fieldIn.value.indexOf(opts.field);
+      fieldIn.setSelectionRange(at, at + opts.field.length);
+    }
   }
 
   // ── stan paska (styl i wyrównanie akapitu z kursorem) ──────────────────────
@@ -6286,17 +6293,26 @@ const composeUi = (() => {
     insertImageFile(file, p);
   }, true);
 
-  // klik obok / przewinięcie / zmiana rozmiaru — okienko znika
+  // klik obok / przewinięcie / zmiana rozmiaru — okienko znika. Nagłówek i stopka tylko po kliknięciu obok:
+  // przewijanie dokumentu (kółkiem, palcem, paskiem, też jego bezwład tuż po otwarciu) wyrzucało wpisany tekst.
+  const popOutlivesScroll = () => !!pop?.el.classList.contains("compose-pop-hf");
+  let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
+  document.addEventListener("click", (e) => {
+    if (pressedOutside && popOutlivesScroll() && !pop.el.contains(e.target)) closePop();
+    pressedOutside = false;
+  }, true);
   document.addEventListener("pointerdown", (e) => {
+    pressedOutside = false;
     if (!pop || pop.el.contains(e.target) || pop.anchor.contains(e.target)) return;
     if (e.target.closest?.("#cmdPaletteBackdrop")) return;
+    if (popOutlivesScroll()) { pressedOutside = true; return; }
     if (e.target.closest?.("#fmtBold, #fmtItalic, #fmtUnderline, #fmtStrike") && activeCommentEditor()) return; // format tekstu komentarza
     closePop();
   }, true);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && pop && !document.querySelector("#cmdPaletteBackdrop:not([hidden])")) { e.preventDefault(); e.stopPropagation(); closePop(true); }
   }, true);
-  docViewportEl?.addEventListener("scroll", () => { closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
+  docViewportEl?.addEventListener("scroll", () => { if (!popOutlivesScroll()) closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
   // zoom dokumentu (przyciski, suwak, dwa palce): karta i edytor komentarza w tej samej skali
   docCanvasEl?.addEventListener("dwb-zoom", () => {
     if (pop?.el.classList.contains("compose-pop-comment")) pop.el.style.setProperty("--cc-z", String(commentZoom()));
@@ -6307,7 +6323,7 @@ const composeUi = (() => {
   docCanvasEl?.addEventListener("click", (e) => {
     if (readOnlyMode || !e.target.closest?.(".docx-preview-host section.docx > header, .docx-preview-host section.docx > footer")) return;
     if (e.target.closest("a")) return;
-    openHeaderFooterForm();
+    openHeaderFooterForm({ footer: !!e.target.closest("footer"), field: dwbFields.fieldAtPoint(e.target.closest("p"), e.clientX, e.clientY)?.token });
   });
 
   // Ctrl/⌘+Alt+M = komentarz (jak w Wordzie; po e.code — Alt na Macu zmienia znak)

@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.02.10";
+const CACHE_VERSION = "v1.02.11";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -71,6 +71,7 @@ const SHELL_ASSETS = [
   `./app/offline-status.js?v=${ASSET_V}`,
   `./app/lazy-features.js?v=${ASSET_V}`,
   `./app/app-frame.js?v=${ASSET_V}`,
+  `./app/field-fill.js?v=${ASSET_V}`,
   `./app/touch.js?v=${ASSET_V}`,
   `./app/pinch-zoom.js?v=${ASSET_V}`,
   `./app/page-breaks.js?v=${ASSET_V}`,
