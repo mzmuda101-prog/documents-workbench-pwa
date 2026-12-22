@@ -44,6 +44,16 @@ const openForm = async (page, kind, n) => {
   }, [kind, n]);
   await page.waitForSelector(".compose-pop-form");
 };
+// miejsce na kartce poza okienkiem; dopiero gdy ono stoi: przez pierwsze 150 ms rośnie i stuknięcie „obok” trafiało w środek
+const clickOutside = async (page, touch) => {
+  const p = await (await page.waitForFunction(() => {
+    const el = document.querySelector(".compose-pop-form");
+    if (!el || el.getAnimations().some((a) => a.playState !== "finished")) return null;
+    const v = docViewportEl.getBoundingClientRect(), r = el.getBoundingClientRect();
+    return { x: v.left + v.width / 2, y: r.bottom + 20 < Math.min(v.bottom, innerHeight) ? r.bottom + 12 : r.top - 12 };
+  })).jsonValue();
+  await (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
+};
 const FIELD = { link: ".compose-pop-link .lf-url", komentarz: ".compose-pop-comment .cf-rich" };
 const state = (page, sel, n) => page.evaluate(([sel, n]) => {
   const f = /** @type {any} */ (document.querySelector(sel));
@@ -101,14 +111,7 @@ async function obok() {
   for (const [name, view, touch] of [["komputer", { width: 1280, height: 900 }, false], ["telefon", { width: 390, height: 844 }, true]]) {
     const { browser, page, errors } = await start(view, touch ? { hasTouch: true, isMobile: true } : {});
     const open = async () => { await page.evaluate(() => composeUi.openHeaderFooterForm()); await page.waitForSelector(".compose-pop-hf .hf-h"); };
-    const outside = async () => { // miejsce na kartce poza okienkiem
-      const p = await page.evaluate(() => {
-        const v = docViewportEl.getBoundingClientRect(), r = document.querySelector(".compose-pop-hf").getBoundingClientRect();
-        const y = r.bottom + 20 < Math.min(v.bottom, innerHeight) ? r.bottom + 12 : r.top - 12;
-        return { x: v.left + v.width / 2, y };
-      });
-      await (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
-    };
+    const outside = () => clickOutside(page, touch);
     const answer = async (i) => { await page.locator("dialog.app-dialog .app-dialog-btn").nth(i).click(); await page.waitForSelector("dialog.app-dialog", { state: "detached" }); };
     await open();
     await outside();
@@ -160,13 +163,7 @@ async function obok() {
 async function tekst() {
   for (const [name, view, touch] of [["komputer", { width: 1280, height: 900 }, false], ["telefon", { width: 390, height: 844 }, true]]) {
     const { browser, page, errors } = await start(view, touch ? { hasTouch: true, isMobile: true } : {});
-    const outside = async () => {
-      const p = await page.evaluate(() => {
-        const v = docViewportEl.getBoundingClientRect(), r = document.querySelector(".compose-pop-form").getBoundingClientRect();
-        return { x: v.left + v.width / 2, y: r.bottom + 20 < Math.min(v.bottom, innerHeight) ? r.bottom + 12 : r.top - 12 };
-      });
-      await (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
-    };
+    const outside = () => clickOutside(page, touch);
     const now = (sel) => page.evaluate((sel) => { const f = /** @type {any} */ (document.querySelector(sel)); return { text: f ? f.value ?? f.textContent : null, focus: !!f && document.activeElement === f, ask: document.querySelector("dialog.app-dialog")?.textContent || "" }; }, sel);
     const answer = async (i) => { await page.locator("dialog.app-dialog .app-dialog-btn").nth(i).click(); await page.waitForSelector("dialog.app-dialog", { state: "detached" }); };
     for (const [kind, typed] of [["link", "www.przyklad.pl/obok"], ["komentarz", "Uwaga obok"]]) {
