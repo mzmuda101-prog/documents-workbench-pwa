@@ -8,8 +8,9 @@ const fs = require("fs");
 const { createTestPage, bootApp, assertNoErrors } = require("./docx-test-helpers");
 
 const ENGINE = process.env.ENGINE === "webkit" ? "webkit" : "chromium";
-const isMac = process.platform === "darwin";
-const MOD = isMac ? "Meta" : "Control";
+// Klawisz bierzemy z aplikacji, nie z systemu maszyny: WebKit z Playwrighta także na Linuksie przedstawia się jako Safari na Macu (⌘)
+let isMac = false;
+let MOD = "Control";
 const results = [];
 const check = (name, ok, detail) => {
   results.push({ name, ok: !!ok, detail: detail || "" });
@@ -105,6 +106,8 @@ async function downloadExport(page, btnId) {
 async function run() {
   const { browser, page, errors } = await createTestPage(undefined, { engine: ENGINE });
   await bootApp(page);
+  isMac = await page.evaluate(() => dwbShortcuts.isApple);
+  MOD = isMac ? "Meta" : "Control";
 
   // ── 1. KURSOR I ZAZNACZENIE (błędy 3 i 9) ──────────────────────────────────
   await newBlankDoc(page);
