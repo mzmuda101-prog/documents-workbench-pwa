@@ -33,7 +33,7 @@ function sign(file, first = "") {
   fs.copyFileSync(file, copy);
   try {
     execFileSync("open", ["-g", "-a", "Microsoft Word", copy]);
-    for (let i = 0; quiet('tell application "Microsoft Word" to get name of active document') !== name; i++) { if (i > 60) throw new Error("Word nie otworzył pliku"); sleep(250); }
+    for (let i = 0; quiet('tell application "Microsoft Word" to get name of active document') !== name; i++) { if (i > 160) throw new Error("Word nie otworzył pliku"); sleep(250); }
     return word.osa(`tell application "Microsoft Word"
       set res to ""
       tell active document
@@ -42,7 +42,7 @@ function sign(file, first = "") {
       end tell
       close active document saving no
       return res
-    end tell`, 30000).split("\n");
+    end tell`, 120000).split("\n");
   } catch (e) {
     quiet(`tell application "Microsoft Word" to if name of active document is "${name}" then close active document saving no`);
     throw new Error(String(e.stderr || e.message).trim().split("\n").pop());
