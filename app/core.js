@@ -142,7 +142,7 @@ function toastDuration(type, msg, hasAction) {
 function toast(msg, type = "info", opts = {}) {
   const hasAction = !!(opts && opts.action && typeof opts.onAction === "function");
   const last = _lastMergeToast;
-  if (!hasAction && !opts.own && TOAST_MERGE_TYPES.has(type) && last && last.type === type && last.el.isConnected
+  if (!hasAction && !opts.own && TOAST_MERGE_TYPES.has(type) && last && last.type === type && !last.el._t.open && last.el.isConnected
     && !last.el.classList.contains("out") && performance.now() - last.at < TOAST_MERGE_MS) {
     last.label.textContent = msg;
     last.at = performance.now();
