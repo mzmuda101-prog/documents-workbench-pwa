@@ -1166,7 +1166,7 @@ html.dwb-reflow-text .doc-zoom-shell { min-width: 0; }
 /* Tabela dopasowana do ekranu (mobile-doc-zoom.js: szerokość 100%, stały układ kolumn) zostaje
    tabelą — jako blok szerokość 100% miała tylko otoczka, a komórki kurczyły się do treści: szare
    pasy wierszy (harmonogram z Excela) węższe niż strona, pusty wiersz jako kreska 4 px */
-.doc-canvas.doc-reflow-mode .docx table:not(.dwb-table-keep)[style*="table-layout: fixed"] { display: table; }
+.doc-canvas.doc-reflow-mode .docx table:not(.dwb-table-keep, .dwb-table-wide)[style*="table-layout: fixed"] { display: table; }
 .doc-canvas.doc-reflow-mode .docx img {
   max-width: 100% !important; height: auto !important;
 }
@@ -1756,7 +1756,9 @@ body.drag-active .doc-panel { outline: 2px dashed var(--accent); outline-offset:
 .status-bar { justify-content: flex-start; }
 .status-words { color: var(--muted); font-variant-numeric: tabular-nums; }
 .status-words:empty { display: none; }
-.status-bar .log-panel { margin-left: auto; }
+/* dziennik techniczny schowany (trafia do zgłoszenia: Plik → Zgłoś błąd); ?debug go pokazuje */
+.status-bar .log-panel { display: none; margin-left: auto; }
+html.dwb-debug .status-bar .log-panel { display: block; }
 /* niezapisane zmiany: osobna pigułka (bursztyn), #status zostaje na komunikaty */
 #status.unsaved { color: inherit; font-weight: inherit; }
 .status-dirty { color: var(--warning); background: var(--warning-bg); padding: 2px 9px; border-radius: var(--r-full); font-weight: 600; white-space: nowrap; }
@@ -2028,6 +2030,11 @@ body.kb-open .section-strip, body.kb-open .status-bar { display: none !important
 }
 .section-chip:focus-visible, .mode-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .app-menu-kbd { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* telefon (też w poziomie): skróty klawiszowe to szum. Rozmiar urządzenia, nie okna — iPad z klawiaturą zostaje ze skrótami także w wąskim oknie */
+@media (pointer: coarse) and (max-device-width: 480px), (pointer: coarse) and (max-device-height: 480px) {
+  .app-menu-kbd { display: none; }
+}
 
 /* ── podpowiedzi (cursor-hint, silnik z Sheet) ── */
 .cursor-hint { position: fixed; top: 0; left: 0; z-index: var(--z-hint); display: inline-flex; pointer-events: none; opacity: 0; transition: opacity 140ms var(--ease-out); }
@@ -3337,8 +3344,13 @@ html.iv-side .app { margin-right: var(--iv-side-app, 50vw); }
 .pp-scroll { flex: 1; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .pp-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .pp-canvas { min-height: 0; padding: 18px 16px 40px; text-size-adjust: none; -webkit-text-size-adjust: none; }
-.pp-host { max-width: none !important; }
-.pp-pages { zoom: var(--pp-zoom, 1); }
+.pp-host { max-width: none !important; display: flow-root; } /* flow-root: ujemny margines .pp-pages skraca też obszar przewijania */
+/* transform, nie zoom: przy zoom Safari nie schodzi z literami poniżej 9 px, więc na telefonie (44%) wiersze
+   tabeli rosły i nachodziły na tekst pod nią. Transform nie zmienia układu — szerokość i wysokość oddaje calc */
+.pp-pages {
+  transform: scale(var(--pp-zoom, 1)); transform-origin: 0 0; box-sizing: border-box;
+  width: calc(100% / var(--pp-zoom, 1)); margin-bottom: calc(var(--pp-h, 0px) * (var(--pp-zoom, 1) - 1));
+}
 .doc-canvas.pp-canvas:not(.doc-reflow-mode) .docx-wrapper.pp-pages > section.docx.pp-sheet {
   position: relative; overflow: hidden; box-sizing: border-box; margin-inline: auto !important;
   margin-bottom: 24px !important; flex: none;
@@ -3379,7 +3391,7 @@ body:not(.has-document) #printPreviewMenuItem, body:not(.has-document) #pageSetu
   body.pp-open .pp-scroll { overflow: visible; }
   body.pp-open .pp-canvas { padding: 0 !important; }
   body.pp-open .pp-host .docx-wrapper { padding: 0 !important; }
-  body.pp-open .pp-pages { zoom: 1 !important; }
+  body.pp-open .pp-pages { transform: none !important; width: auto !important; margin-bottom: 0 !important; }
   /* kartka o włos niższa od strony: zaokrąglenie rozmiaru (np. A4 = 1122,5 px) nie wypycha pustej strony */
   body.pp-open .doc-canvas.pp-canvas:not(.doc-reflow-mode) .docx-wrapper.pp-pages > section.docx.pp-sheet { margin: 0 !important; box-shadow: none !important; break-after: page; break-inside: avoid; max-height: calc(100vh - 2px); }
   body.pp-open .doc-canvas.pp-canvas .docx-wrapper.pp-pages > section.docx.pp-sheet:last-child { break-after: auto; }
@@ -4332,9 +4344,7 @@ body.rb-reading .rb-r1 > .rb-strip, body:not(.has-document) .rb-r1 > .rb-strip {
 body.rb-on .status-bar .zoom-group { margin-left: auto; padding: 0; border: 0; background: none; }
 body.rb-on .status-bar .zoom-group .tb-btn { min-width: 26px; height: 24px; font-size: 13px; }
 body.rb-on .status-bar .zoom-now { height: 24px; min-width: 46px; }
-/* dziennik techniczny: przy wstążce schowany (trafia do zgłoszenia: Plik → Zgłoś błąd); ?debug go pokazuje */
-body.rb-on .status-bar .log-panel { display: none; }
-html.dwb-debug body.rb-on .status-bar .log-panel { display: block; margin-left: 8px; }
+html.dwb-debug body.rb-on .status-bar .log-panel { margin-left: 8px; }
 /* ── Dolny pasek przy wstążce (etap 4, makieta v4 .b3) ─────────────────────────────────────
    [karty dokumentów — zawsze, przewijane ze strzałkami] … Sugerowanie · Str. · wyrazy · błędy ·
    język · powiększenie. Poza wstążką (telefon) te dodatki są schowane. */
@@ -4800,6 +4810,8 @@ body.rb-classic .ribbon .rb-r2 .rb-cst > .tb-btn, body.rb-classic .rb-cst > .rb-
 
 /* Widok mobilny, „Tabele w pełnym rozmiarze”: tabela z szerokościami z pliku, przewija się w bok
    we własnym pasku (krawędź wygasa — attachOverflowFade), strona zostaje w ekranie */
+/* „dwb-table-wide”: słowa nie mieszczą się w kolumnach na szerokość ekranu (mobile-doc-zoom.js: fitColumnsToWords) */
+.doc-canvas.doc-reflow-mode .docx table.dwb-table-wide,
 .doc-reflow-mode table.dwb-table-keep { display: block; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
 
 /* Odstępy między kartami przy wstążce (wstążka, szyna, dokument, dolny pasek): 8 px, nie 12;
