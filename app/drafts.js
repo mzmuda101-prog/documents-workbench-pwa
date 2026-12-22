@@ -104,7 +104,7 @@ const dwbDrafts = (() => {
     const { bytes, data, track } = await collect();
     if (!bytes) return;
     if (!stamp && fileHandle) {
-      try { const f = await fileHandle.getFile(); stamp = { size: f.size, lastModified: f.lastModified }; } catch (_) { /* brak zgody — bez odcisku */ }
+      try { const f = await dwbVersions.within(fileHandle.getFile()); stamp = { size: f.size, lastModified: f.lastModified }; } catch (_) { /* brak zgody — bez odcisku */ }
     }
     const rec = {
       id, fileName: currentFileName || "dokument.docx", savedAt: Date.now(), data, stamp,

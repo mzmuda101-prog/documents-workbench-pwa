@@ -210,7 +210,9 @@ const dwbVersions = (() => {
     return new File([bytes], `${v.name.replace(/\.docx$/i, "")} (${t("verSuffix", { when })}).docx`, { type: DOCX_MIME });
   }
   async function openVersion(v) {
-    if (!(await ingestFile(await versionFile(v), { silent: true, fresh: true }))) return;
+    const file = await versionFile(v);
+    // skąd ta treść: w nowej karcie panel dalej pokazuje pozostałe wersje tego dokumentu
+    if (!(await ingestFile(file, { silent: true, fresh: true, versions: { base: { file, at: v.at, name: v.name, fp: v.fp } } }))) return;
     if (typeof dwbBackstage !== "undefined") dwbBackstage?.close({ refocus: false });
     toast(t("verOpened", { when: dwbComfort.whenText(v.at, true) }), "success");
   }
@@ -274,7 +276,9 @@ const dwbVersions = (() => {
   const sizeOf = (d) => formatFileSize(d.list.reduce((n, v) => n + v.size, 0));
   // Dokument z listy bez otwartego pliku: zwinięty, żeby kilkanaście dokumentów mieściło się na ekranie
   function docFold(doc) {
-    const box = el("details", "ver-doc");
+    const box = /** @type {HTMLDetailsElement} */ (el("details", "ver-doc"));
+    box.dataset.doc = doc.id;
+    box.open = !!hostEl.querySelector(`.ver-doc[data-doc="${doc.id}"][open]`); // po usunięciu kopii zostaje rozwinięty
     const head = el("summary");
     const name = el("span", "ver-name", doc.name);
     name.dir = "auto";
@@ -363,5 +367,5 @@ const dwbVersions = (() => {
   document.addEventListener("dwb:lang", renderIfOpen);
   document.getElementById("panel-versions")?.addEventListener("toggle", renderIfOpen);
 
-  return { saved, beforeOverwrite, freeSpace, render, snapshot: () => state, limits, _idle: () => queue };
+  return { saved, within, beforeOverwrite, freeSpace, render, snapshot: () => state, limits, _idle: () => queue };
 })();

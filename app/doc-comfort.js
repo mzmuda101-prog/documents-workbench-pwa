@@ -317,8 +317,15 @@ const dwbComfort = (() => {
         };
         req.onerror = () => { recentDb = null; reject(req.error); };
         // Stare okno apki trzyma bazę. Odmowa zostaje, dopóki to żądanie nie ruszy: następne open()
-        // czekałoby za nim bez żadnego zdarzenia, a z nim zapis kopii i lista.
-        req.onblocked = () => { recentBlocked = true; reject(new DOMException("dwb-recent: otwarte w starszym oknie", "BlockedError")); };
+        // czekałoby za nim bez żadnego zdarzenia, a z nim zapis kopii i lista. Tak samo czeka drugie
+        // nowe okno (kolejka jest wspólna, „blocked” dostaje tylko pierwsze), stąd limit czasu.
+        const blocked = () => {
+          if (req.readyState === "done") return;
+          recentBlocked = true;
+          reject(new DOMException("dwb-recent: otwarte w starszym oknie", "BlockedError"));
+        };
+        req.onblocked = blocked;
+        setTimeout(blocked, 2500);
       });
       recentDb.catch(() => {});
     }
