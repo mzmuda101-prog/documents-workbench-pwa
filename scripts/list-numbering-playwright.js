@@ -17,14 +17,17 @@ const results = [];
 const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail });
 // Numeracja i licznik „Zapisz” liczą się w requestAnimationFrame: ramka zarejestrowana teraz biegnie PO nich, więc czekamy na stan, nie na zegar.
 const frames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-// inlineStructuralPending: zmiany struktury (Tab, Enter, Backspace) trafiają do pliku asynchronicznie; klawisz wciśnięty przed ich końcem trafiał w niedokończony stan (CI, Linux)
-const idle = (page) => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && !inlineLocksPending && !inlineStructuralPending, null, { timeout: 20000 }).then(() => page.waitForTimeout(350)).then(() => frames(page));
+// inlineStructuralPending: Tab i Enter trafiają do pliku w tle; typingHeld: Backspace na początku punktu przebudowuje plik i przerysowuje
+// (nakładka pojawia się dopiero przy rysowaniu, więc sama nie wystarcza: na wolnym CI odczyt wypadał przed zmianą numerów)
+const idle = (page) => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && !inlineLocksPending && !inlineStructuralPending && !typingHeld(), null, { timeout: 20000 }).then(() => page.waitForTimeout(350)).then(() => frames(page));
 const labels = (page) => page.evaluate(() => collectPreviewParagraphElements(document.querySelector(".docx-preview-host")).map((p) => `${dwbListNum.labelOf(p) ?? "-"} ${p.textContent.replace(/﻿/g, "")}`));
 
 async function open(page, name, spec) {
   const buffer = await buildDocx(spec);
+  // drugi plik: „jest akapit i nie ma nakładki” było prawdą jeszcze dla poprzedniego dokumentu
+  await page.evaluate(() => { window.__opened = false; document.addEventListener("dwb:doc-loaded", () => { window.__opened = true; }, { once: true }); });
   await page.locator("#fileInput").setInputFiles({ name, mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer });
-  await page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && document.querySelector(".docx-preview-host p"), null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__opened && document.getElementById("loadingOverlay")?.classList.contains("hidden") && document.querySelector(".docx-preview-host p"), null, { timeout: 30000 });
   await page.evaluate(() => { if (readOnlyMode) appFrame.setReadOnly(false); });
   await idle(page);
 }
@@ -70,13 +73,12 @@ async function run() {
   await page.evaluate(() => { const p = collectPreviewParagraphElements(document.querySelector(".docx-preview-host"))[3]; placeCaret(p, 0); });
   await page.keyboard.press("Shift+Tab");
   await idle(page);
-  await page.waitForFunction(() => !pendingInlineCursor && docCaretParagraph(getSelection()?.anchorNode)?.textContent?.replace(/\uFEFF/g, "") === "trzeci", null, { timeout: 10000 }).catch(() => {});
   l = await labels(page);
   check("Shift+Tab: punkt poziom wyżej, dalsze numery przeliczone (B., C.)", l.slice(0, 5).join("|") === "A. Alfa|A.i pierwszy|A.ii drugi|B. trzeci|C. Beta", JSON.stringify(l));
   // Backspace na początku „trzeci” → numer znika, Beta wraca do B.
-  // Shift+Tab odrysowuje listę i ustawia kursor chwilę później: Backspace bez kursora w „trzeci” szedł donikąd
-  const caret = () => page.evaluate(() => { const p = docCaretParagraph(getSelection()?.anchorNode); return { in: p ? p.textContent.replace(/﻿/g, "") : null, off: getSelection()?.anchorOffset, focus: document.activeElement?.className?.slice?.(0, 40) }; });
+  const caret = () => page.evaluate(() => { const p = docCaretParagraph(document.activeElement); return { in: p ? p.textContent.replace(/\uFEFF/g, "") : null, off: getSelection()?.anchorOffset, focus: document.activeElement?.className?.slice?.(0, 40) }; });
   const caretBefore = await caret();
+  check("Shift+Tab: kursor zostaje na początku tego samego punktu", caretBefore.in === "trzeci" && caretBefore.off === 0, JSON.stringify(caretBefore));
   await page.keyboard.press("Backspace");
   await idle(page);
   l = await labels(page);
