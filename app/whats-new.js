@@ -13,12 +13,14 @@ const WHATS_NEW = [
       "Kliknięcie obok okienka nagłówka i stopki, linku albo komentarza nie wyrzuca już wpisanego tekstu. Aplikacja pyta, czy go zapisać.",
       "W ciemnym motywie linki, odsyłacze i kratki do zaznaczania na białej kartce mają ten sam czytelny kolor co w jasnym.",
       "Ekran „Plik” otwarty i od razu zamknięty zawsze znika.",
+      "Dłuższe dymki wiszą dłużej, żeby dało się je przeczytać, ale najwyżej 20 sekund. Krótkie zostają krótkie.",
     ],
     en: [
       "The link and comment windows and other forms stay on screen with the text you typed after you rotate the phone, open the keyboard, resize the window or scroll the document.",
       "Clicking next to the header and footer, link or comment window no longer throws away the text you typed. The app asks whether to save it.",
       "In the dark theme, links, cross-references and checkboxes on the white page have the same readable color as in the light theme.",
       "The File screen always goes away when you open it and close it right away.",
+      "Longer notifications stay on screen longer so you can read them, but no more than 20 seconds. Short ones stay short.",
     ],
   },
   {
