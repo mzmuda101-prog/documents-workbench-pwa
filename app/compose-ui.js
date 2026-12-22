@@ -481,7 +481,10 @@ const composeUi = (() => {
     el.remove();
     anchor?.setAttribute("aria-expanded", "false");
     anchor?.classList.remove("is-on");
-    if (focusAnchor) anchor?.focus?.();
+    if (focusAnchor) {
+      if (typeof returnFocusToEditor === "function") returnFocusToEditor(anchor);
+      else anchor?.focus?.();
+    }
     if (typeof dwbPhoneBar !== "undefined" && dwbPhoneBar?.place) dwbPhoneBar.place();
     if (hadFocus && document.body.classList.contains("kb-open")) {
       requestAnimationFrame(() => {

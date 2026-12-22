@@ -252,7 +252,8 @@ const appFrame = (() => {
       if (buildEl && typeof APP_BUILD_VERSION !== "undefined") buildEl.textContent = t("versionLabel", { v: APP_BUILD_VERSION });
       if (opts.focusFirst) { const first = menuItems()[0]; if (first) first.focus(); }
     } else if (opts.returnFocus) {
-      menuBtn.focus();
+      if (typeof returnFocusToEditor === "function") returnFocusToEditor(menuBtn);
+      else menuBtn.focus();
     }
   }
   if (menuBtn && menuEl) {

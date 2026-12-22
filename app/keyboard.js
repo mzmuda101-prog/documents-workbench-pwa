@@ -207,6 +207,12 @@
         return;
       }
       if (dismissDocumentSelection()) { e.preventDefault(); return; }
+      if (a === searchQueryEl) {
+        e.preventDefault();
+        if (typeof returnFocusToEditor === "function") returnFocusToEditor(docViewportEl);
+        else docViewportEl?.focus({ preventScroll: true });
+        return;
+      }
       if (inFormField(a)) return; // pola: Esc należy do nich (np. czyszczenie szukajki ustawień)
       if (!rootEl.classList.contains("sidebar-docked") && isSidebarOpen()) { e.preventDefault(); setSidebarOpen(false); panelToggle?.focus(); return; }
       if (dwbView.isActive()) { e.preventDefault(); dwbView.set(false); }

@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.06",
+    pl: [
+      "Kursor i zaznaczenie zostają na miejscu: po zamknięciu Palety poleceń (Esc, klik obok, wykonanie polecenia), wyszukiwania (Ctrl/⌘+F), okna linku (Ctrl/⌘+K) oraz menu (Tabela, ⋯) dalsze pisanie trafia dokładnie tam, gdzie był kursor.",
+      "Podział strony (Ctrl/⌘+Enter) na pustej linii oraz opcja „Podział strony przed” w oknie Akapit od razu pokazują nową kartkę i poprawną liczbę stron. Nadanie stylu (np. Nagłówek 2) oraz „Wyczyść formatowanie” nie kasują już podziału strony.",
+      "Eksport do TXT, Markdown i HTML zachowuje łamanie linii (Shift+Enter) i dopisuje treść przypisów na końcu pliku; Markdown i HTML zachowują też pogrubienie i kursywę.",
+    ],
+    en: [
+      "Cursor and selection stay put: after closing the Command Palette (Esc, clicking outside, or running a command), Find (Ctrl/⌘+F), the Link dialog (Ctrl/⌘+K), or menus (Table, ⋯), typing continues right where the cursor was.",
+      "Inserting a page break (Ctrl/⌘+Enter) on an empty line or enabling “Page break before” in the Paragraph dialog immediately shows the new page and updates the page counter. Applying a style (e.g. Heading 2) or “Clear formatting” no longer removes the page break.",
+      "Export to TXT, Markdown, and HTML preserves line breaks (Shift+Enter) and appends footnotes at the end of the file; Markdown and HTML also preserve bold and italic formatting.",
+    ],
+  },
+  {
     v: "v1.02.05",
     pl: [
       "Nowa Paleta poleceń („Szukaj narzędzia”): naciśnij Ctrl/⌘+K (poza tekstem) albo Ctrl/⌘+Shift+P (zawsze, także podczas pisania), albo kliknij przycisk z ikoną na wstążce (na telefonie pozycja „Szukaj narzędzia…” w menu ⋯). Paleta otwiera się natychmiast bez animacji i pozwala błyskawicznie znaleźć każde polecenie po nazwie lub potocznych synonimach bez polskich znaków (np. „skan”, „porownaj”, „recenzja”, „ciemny”, „kolko”).",

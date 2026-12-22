@@ -579,7 +579,8 @@ const SwbCommandPalette = (() => {
       backdrop.hidden = true;
       const target = prevFocus;
       prevFocus = null;
-      if (restoreFocus && target && target.isConnected) {
+      const handled = typeof o.onClose === "function" ? o.onClose({ restoreFocus, prevFocus: target }) === true : false;
+      if (!handled && restoreFocus && target && target.isConnected) {
         try { target.focus(); } catch { /* element nie może przyjąć fokusu */ }
       }
     }

@@ -1136,7 +1136,9 @@ function getCaretOffset(el) {
 // zaznaczenie w tekście znika. Dawniej wynik: „Ustaw kursor w akapicie”, choć kursor był.
 // Pamiętamy ostatnie położenie kursora/zaznaczenia w edytowalnym akapicie i przywracamy je.
 let lastDocCaret = null; // { p, range }
+let restoringDocCaret = false;
 document.addEventListener("selectionchange", () => {
+  if (restoringDocCaret) return;
   const sel = window.getSelection?.();
   if (!sel?.rangeCount) return;
   const range = sel.getRangeAt(0);
@@ -1159,20 +1161,37 @@ function lockedDocCaret() {
 }
 
 // Akapit z kursorem: bieżący, a gdy fokus uciekł do panelu — ostatni zapamiętany (przywrócony).
-function restoreDocCaret() {
+function restoreDocCaret(opts) {
   if (readOnlyMode) return null;
+  const force = !!opts?.force;
   const active = docCaretParagraph(document.activeElement);
-  if (active) return active;
+  if (active && !force) return active;
   if (lockedDocCaret()) return null;
   const saved = lastDocCaret;
   if (!saved || !saved.p.isConnected || !saved.p.classList.contains("docx-editable-p")) return null;
-  focusDocParagraph(saved.p);
-  const sel = window.getSelection();
-  sel.removeAllRanges();
-  try { sel.addRange(saved.range); } catch (_) {
-    const r = document.createRange(); r.selectNodeContents(saved.p); r.collapse(false); sel.addRange(r);
+  restoringDocCaret = true;
+  try {
+    focusDocParagraph(saved.p);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    try { sel.addRange(saved.range.cloneRange()); } catch (_) {
+      const r = document.createRange(); r.selectNodeContents(saved.p); r.collapse(false); sel.addRange(r);
+    }
+  } finally {
+    restoringDocCaret = false;
   }
   return saved.p;
+}
+
+// Wspólny powrót fokusu do dokumentu po zamknięciu nakładek (paleta, szukanie, okienka, menu).
+// W Edycji przywraca dokładny kursor lub zaznaczenie; poza Edycją albo bez kursora — fallback.
+function returnFocusToEditor(fallbackEl) {
+  if (restoreDocCaret({ force: true })) return true;
+  if (fallbackEl && fallbackEl.isConnected && typeof fallbackEl.focus === "function") {
+    try { fallbackEl.focus({ preventScroll: true }); } catch (_) {}
+    return true;
+  }
+  return false;
 }
 
 // Wstawienie z panelu jako osobny krok cofania (undo.js ładuje się później — sprawdzamy w chwili użycia).
@@ -3086,7 +3105,7 @@ async function paragraphsWithDirectFormat(indices) {
     await inlineStructuralChain;
     const doc = await getDocumentXmlDom(originalFileBytes);
     const paragraphs = collectParagraphElements(doc.documentElement, "all");
-    const keep = new Set(["sectPr", "pPrChange"]);
+    const keep = new Set(["sectPr", "pPrChange", "pageBreakBefore"]);
     const revMark = new Set(["ins", "del", "moveFrom", "moveTo", "rPrChange"]);
     return indices.filter((i) => {
       const pPr = Array.from(paragraphs[i]?.childNodes || []).find((c) => c.localName === "pPr");

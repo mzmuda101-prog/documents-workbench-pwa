@@ -1027,6 +1027,25 @@ const dwbCommandPalette = (() => {
       if (isLinkShortcutContext(e)) return false;
       return true;
     },
+    onClose: ({ restoreFocus, prevFocus }) => {
+      if (!restoreFocus) return false;
+      if (typeof returnFocusToEditor === "function" && canEdit()) {
+        return returnFocusToEditor(prevFocus);
+      }
+      return false;
+    },
+    onRun: (item) => {
+      if (!canEdit() || typeof returnFocusToEditor !== "function") return;
+      if (String(item?.id || "").startsWith("heading:")) return;
+      if (isBlockedByOverlay() || document.querySelector(".compose-pop")) return;
+      if (typeof dwbBackstage !== "undefined" && dwbBackstage?.isOpen?.()) return;
+      if (typeof pendingInlineCursor !== "undefined" && pendingInlineCursor) return;
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== document.documentElement && !active.closest?.("#cmdPaletteBackdrop")) {
+        if (active.matches?.("input, textarea, select, [contenteditable='true']") || active.closest?.(".docx-edit-root, dialog[open], .compose-pop")) return;
+      }
+      returnFocusToEditor(null);
+    },
   });
 
   // Bezkolizyjny skrót zapasowy Ctrl/⌘+Shift+P — działa ZAWSZE, również gdy kursor stoi w tekście (Edycja)

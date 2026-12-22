@@ -138,6 +138,7 @@ const dwbRibbon = (() => {
     if (e.key !== "Escape" || !on || e.isComposing) return;
     setTimeout(() => {
       if (document.activeElement !== searchEl) return; // coś innego już przeniosło fokus
+      if (typeof returnFocusToEditor === "function" && returnFocusToEditor(typeof docViewportEl !== "undefined" ? docViewportEl : null)) return;
       if (typeof docViewportEl !== "undefined" && docViewportEl) docViewportEl.focus({ preventScroll: true });
       else searchEl.blur();
     }, 0);
@@ -232,7 +233,10 @@ const dwbRibbon = (() => {
     if (!modeMenu || modeMenu.hidden) return;
     modeMenu.hidden = true;
     modeBtn?.setAttribute("aria-expanded", "false");
-    if (refocus) modeBtn?.focus();
+    if (refocus) {
+      if (typeof returnFocusToEditor === "function") returnFocusToEditor(modeBtn);
+      else modeBtn?.focus();
+    }
   }
   function openModeMenu() {
     if (!modeMenu || !modeBtn) return;
