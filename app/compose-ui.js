@@ -5675,7 +5675,7 @@ const composeUi = (() => {
     if (readOnlyMode || !originalFileBytes) return;
     let st;
     // sekcja akapitu z kursorem — przy kilku sekcjach nagłówek każdej jest osobny (albo połączony)
-    const at = activeParagraph() || lastP;
+    const at = opts.at || activeParagraph() || lastP;
     const paraIndex = at?.isConnected ? resolveParaIndex(at) : -1;
     try { await mergeInlineEditsIntoBytes(); st = await readHeaderFooterState(originalFileBytes, paraIndex); } catch (err) { log(`Nagłówek: ${err.message || err}`, "error"); return; }
     if (opts.pageNumber && !st.footer.number) { st.footer.number = "n"; st.footer.numAlign = "center"; }
@@ -6294,25 +6294,25 @@ const composeUi = (() => {
   }, true);
 
   // klik obok / przewinięcie / zmiana rozmiaru — okienko znika. Nagłówek i stopka tylko po kliknięciu obok:
-  // przewijanie dokumentu (kółkiem, palcem, paskiem, też jego bezwład tuż po otwarciu) wyrzucało wpisany tekst.
-  const popOutlivesScroll = () => !!pop?.el.classList.contains("compose-pop-hf");
+  // przewijanie dokumentu (też jego bezwład tuż po otwarciu), obrót i klawiatura Androida wyrzucały wpisany tekst.
+  const popKeepsText = () => !!pop?.el.classList.contains("compose-pop-hf");
   let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
   document.addEventListener("click", (e) => {
-    if (pressedOutside && popOutlivesScroll() && !pop.el.contains(e.target)) closePop();
+    if (pressedOutside && popKeepsText() && !pop.el.contains(e.target)) closePop();
     pressedOutside = false;
   }, true);
   document.addEventListener("pointerdown", (e) => {
     pressedOutside = false;
     if (!pop || pop.el.contains(e.target) || pop.anchor.contains(e.target)) return;
     if (e.target.closest?.("#cmdPaletteBackdrop")) return;
-    if (popOutlivesScroll()) { pressedOutside = true; return; }
+    if (popKeepsText()) { pressedOutside = true; return; }
     if (e.target.closest?.("#fmtBold, #fmtItalic, #fmtUnderline, #fmtStrike") && activeCommentEditor()) return; // format tekstu komentarza
     closePop();
   }, true);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && pop && !document.querySelector("#cmdPaletteBackdrop:not([hidden])")) { e.preventDefault(); e.stopPropagation(); closePop(true); }
   }, true);
-  docViewportEl?.addEventListener("scroll", () => { if (!popOutlivesScroll()) closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
+  docViewportEl?.addEventListener("scroll", () => { if (!popKeepsText()) closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
   // zoom dokumentu (przyciski, suwak, dwa palce): karta i edytor komentarza w tej samej skali
   docCanvasEl?.addEventListener("dwb-zoom", () => {
     if (pop?.el.classList.contains("compose-pop-comment")) pop.el.style.setProperty("--cc-z", String(commentZoom()));
@@ -6323,7 +6323,8 @@ const composeUi = (() => {
   docCanvasEl?.addEventListener("click", (e) => {
     if (readOnlyMode || !e.target.closest?.(".docx-preview-host section.docx > header, .docx-preview-host section.docx > footer")) return;
     if (e.target.closest("a")) return;
-    openHeaderFooterForm({ footer: !!e.target.closest("footer"), field: dwbFields.fieldAtPoint(e.target.closest("p"), e.clientX, e.clientY)?.token });
+    // sekcja klikniętej strony, nie ta z kursorem
+    openHeaderFooterForm({ at: e.target.closest("section.docx").querySelector(":scope > article p[data-para-index]"), footer: !!e.target.closest("footer"), field: dwbFields.fieldAtPoint(e.target.closest("p"), e.clientX, e.clientY)?.token });
   });
 
   // Ctrl/⌘+Alt+M = komentarz (jak w Wordzie; po e.code — Alt na Macu zmienia znak)
@@ -6341,12 +6342,12 @@ const composeUi = (() => {
     const a = pop.anchor.getBoundingClientRect();
     const b = scroller.getBoundingClientRect();
     const visible = scroller.contains(pop.anchor) && a.width > 0 ? a.right > b.left + 4 && a.left < b.right - 4 : true;
-    if (visible || pop.el.classList.contains("compose-pop-comment")) placePop(pop.el, pop.anchor); else closePop();
+    if (visible || popKeepsText() || pop.el.classList.contains("compose-pop-comment")) placePop(pop.el, pop.anchor); else closePop();
   };
   bar?.addEventListener("scroll", onToolbarScroll(bar), { passive: true });
   const rbCmdSc = document.querySelector('#ribbon [data-strip="cmds"] .rb-sc');
   rbCmdSc?.addEventListener("scroll", onToolbarScroll(rbCmdSc), { passive: true });
-  window.addEventListener("resize", () => closePop());
+  window.addEventListener("resize", () => { if (popKeepsText()) placePop(pop.el, pop.anchor); else closePop(); });
   // klawiatura ekranowa wysuwa się / chowa: okienko i karty liczą miejsce od nowa (karta ułożona
   // przy klawiaturze była ściśnięta do jednej linijki i taka zostawała)
   const onPopViewportChange = () => {

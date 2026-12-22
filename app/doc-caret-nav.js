@@ -675,7 +675,7 @@
   function onClick(e) {
     if (readOnlyMode || e.button !== 0 || e.detail > 1) return;
     const h = host();
-    if (!h || !h.contains(e.target) || e.target.closest(".docx-editable-p, .docx-locked-p, a, button, input, textarea, select")) return;
+    if (!h || !h.contains(e.target) || e.target.closest(".docx-editable-p, .docx-locked-p, a, button, input, textarea, select, header, footer")) return; // nagłówek i stopka mają okienko
     if (!window.getSelection()?.isCollapsed) return;
     const td = e.target.closest("td, th");
     const list = td ? paras().filter((p) => p.closest("td, th") === td) : paras();

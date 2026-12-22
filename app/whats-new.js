@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.13",
+    pl: [
+      "Panel „Pola” wypełnia też pola {{...}} w nagłówkach, stopkach i przypisach, także przy kilku sekcjach i osobnym nagłówku pierwszej strony. Wygląd i numer strony zostają, a jedno Cofnij przywraca wszystko. Gdy Word sam wstawia dany tekst, na przykład tytuł z właściwości pliku, panel pisze przy polu, że go nie wypełni.",
+      "Obrót telefonu, zmiana rozmiaru okna i wysunięcie klawiatury nie zamykają już okienka nagłówka i stopki, więc wpisany tekst nie ginie.",
+      "Na iPadzie w Widoku mobilnym w Edycji widać nagłówek i stopkę, a stuknięcie otwiera ich okienko. Przy kilku sekcjach otwiera się nagłówek tej sekcji, w którą stuknięto.",
+    ],
+    en: [
+      "The Fields panel now also fills in {{...}} fields in headers, footers and footnotes, including documents with several sections or a different first page. The look and the page number stay, and one Undo brings everything back. When Word inserts a text itself, such as the title from file properties, the panel says next to the field that it will not fill it in.",
+      "Rotating the phone, resizing the window or opening the keyboard no longer closes the header and footer window, so the text you typed is not lost.",
+      "On iPad, Mobile view in Editing now shows the header and footer, and tapping them opens their window. With several sections, the header of the tapped section opens.",
+    ],
+  },
+  {
     v: "v1.02.11",
     pl: [
       "Pola {{...}} wypełniasz prosto w tekście: kliknij albo stuknij pole, zaznaczy się całe, i pisz. Tekst zastępuje pole i zachowuje jego wygląd. Drugie kliknięcie stawia zwykły kursor, żeby poprawić samo pole, a Tab i Shift+Tab przechodzą między polami. Działa też w tabelach, przypisach, okienku nagłówka i stopki oraz w Sugerowaniu. Panel „Pola” zostaje do wypełniania wszystkiego naraz.",
