@@ -539,12 +539,12 @@ let reviewCountJob = 0;
 
 async function refreshReviewCounts() {
   const job = ++reviewCountJob;
-  if (!originalFileBytes || !window.JSZip) {
-    docReviewCounts = { changes: 0, comments: 0 };
-  } else {
-    try { docReviewCounts = await countDocxRevisions(originalFileBytes); } catch (_) { docReviewCounts = { changes: 0, comments: 0 }; }
+  let counts = { changes: 0, comments: 0 };
+  if (originalFileBytes && window.JSZip) {
+    try { counts = await countDocxRevisions(originalFileBytes); } catch (_) { /* plik nieczytelny = zero */ }
   }
-  if (job !== reviewCountJob) return;
+  if (job !== reviewCountJob) return; // nowsze liczenie już trwa — spóźniony wynik nie może go nadpisać
+  docReviewCounts = counts;
   if (typeof appFrame !== "undefined") appFrame.syncPanelCounts();
   if (typeof dwbMargin !== "undefined") dwbMargin.syncCounts?.(); // licznik nad dymkami
   // otwarty panel Recenzja nadąża za edycjami (Cofnij, zmiany z innych paneli)
