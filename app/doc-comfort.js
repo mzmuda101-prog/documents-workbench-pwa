@@ -305,11 +305,15 @@ const dwbComfort = (() => {
         };
         req.onsuccess = () => {
           req.result.onversionchange = () => { req.result.close(); recentDb = null; }; // nowsza apka w innym oknie
+          recentDb = Promise.resolve(req.result); // także po odblokowaniu
           resolve(req.result);
         };
-        req.onerror = () => reject(req.error);
+        req.onerror = () => { recentDb = null; reject(req.error); };
+        // Stare okno apki trzyma bazę. Odmowa zostaje, dopóki to żądanie nie ruszy: następne open()
+        // czekałoby za nim bez żadnego zdarzenia, a z nim zapis kopii i lista.
         req.onblocked = () => reject(new Error("dwb-recent: otwarte w starszym oknie"));
-      }).catch((e) => { recentDb = null; throw e; });
+      });
+      recentDb.catch(() => {});
     }
     return recentDb;
   }

@@ -139,6 +139,36 @@ async function computer(browser) {
   await page.context().close();
 }
 
+// Baza sprzed tej funkcji (wersja 1): „Ostatnio otwierane” zostają, a stare okno apki nie wiesza zapisu
+async function upgrade(browser) {
+  label = "stara baza";
+  const context = await browser.newContext({ serviceWorkers: "block", locale: "pl-PL", acceptDownloads: true });
+  await context.addInitScript(() => { sessionStorage.setItem("introPlayed", "true"); window.__dwbAutoDialog = "accept"; delete window.showSaveFilePicker; });
+  const old = await context.newPage();
+  await old.goto(new URL("manifest.json", APP_URL).href);
+  await old.evaluate(() => new Promise((done, fail) => {
+    const r = indexedDB.open("dwb-recent", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("files", { keyPath: "id" }).put({ id: "x|1", name: "stary.docx", size: 1, type: "", openedAt: Date.now(), bytes: new Uint8Array(1) });
+    r.onsuccess = () => { window.__db = r.result; done(); };
+    r.onerror = fail;
+  }));
+  const page = await context.newPage();
+  await boot(page);
+  await page.setInputFiles("#fileInput", { name: "umowa.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from(SAMPLE) });
+  await page.waitForFunction(() => !!document.querySelector(".docx-preview-host p") && document.getElementById("loadingOverlay").classList.contains("hidden"));
+  await edit(page, " X");
+  await save(page);
+  check("apka otwarta w starszym oknie: zapis działa, jest informacja", !(await page.evaluate(() => hasUnsavedChanges)) && (await page.locator(".toast", { hasText: "bez kopii" }).count()) === 1);
+  await old.close();
+  await edit(page, " Y");
+  await save(page);
+  const l = await lists(page);
+  check("po zamknięciu starego okna kopie powstają", l.length === 1 && l[0].rows.length >= 1, l);
+  await boot(page);
+  check("„Ostatnio otwierane” zostały", await page.locator(".recent-name", { hasText: "stary.docx" }).waitFor({ timeout: 5000 }).then(() => true, () => false));
+  await context.close();
+}
+
 async function phone(browser) {
   label = "webkit 390";
   const page = await newPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -181,7 +211,7 @@ async function phone(browser) {
   await page.context().close();
 }
 
-for (const [engine, run] of [["chromium", computer], ["webkit", phone]]) {
+for (const [engine, run] of [["chromium", computer], ["chromium", upgrade], ["webkit", phone]]) {
   if (process.env.ENGINE && process.env.ENGINE !== engine) continue;
   const browser = await pw[engine].launch();
   try { await run(browser); } catch (e) { check("test dobiegł końca", false, e.message); }

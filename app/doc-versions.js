@@ -207,7 +207,9 @@ const dwbVersions = (() => {
       body.append(time, el("span", "ver-meta", [formatFileSize(v.size), tag].filter(Boolean).join(" · ")));
       const del = button("recent-del", "", t("verRemoveAria", { when }), () => removeOne(doc, v));
       del.innerHTML = dwbComfort.svgX;
-      li.append(body, button("btn", t("verOpen"), t("verOpenAria", { when }), () => openVersion(v)), button("btn", t("verCompare"), t("verCompareAria", { when }), () => compareVersion(v)), del);
+      const acts = el("div", "ver-acts");
+      acts.append(button("btn", t("verOpen"), t("verOpenAria", { when }), () => openVersion(v)), button("btn", t("verCompare"), t("verCompareAria", { when }), () => compareVersion(v)), del);
+      li.append(body, acts);
       ul.append(li);
     });
     return [ul, button("btn ver-all", t("verRemoveAll"), t("verRemoveAllAria", { name: doc.name }), () => removeAll(doc))];
