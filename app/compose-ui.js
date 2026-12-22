@@ -506,9 +506,11 @@ const composeUi = (() => {
     const viewW = vv ? vv.width : window.innerWidth;
     const viewH = vv ? vv.height : window.innerHeight;
     const isForm = el.classList.contains("compose-pop-form");
-    const raw = pop?.fixedRect ? pop.anchorRect : anchor?.getBoundingClientRect?.();
+    // przycisk zniknął (obrót zmienia układ paska, dymek narysowany od nowa) albo okienko stoi przy tekście: miejsce z dokumentu
+    const btnR = pop?.fixedRect ? null : anchor?.getBoundingClientRect?.();
+    const raw = validRect(btnR) ? btnR : pop?.spot?.();
     let r = validRect(raw) ? raw : pop?.anchorRect;
-    if (validRect(raw) && pop && !pop.fixedRect) pop.anchorRect = raw;
+    if (validRect(raw) && pop) pop.anchorRect = raw;
     const lane = anchor && validRect(anchor.getBoundingClientRect?.()) ? marginLane(el, anchor, viewW) : null;
     el.style.width = lane ? `${lane.width}px` : "";
     el.style.maxWidth = lane ? "none" : "";
@@ -638,7 +640,7 @@ const composeUi = (() => {
       setTimeout(reveal, 280);
     });
     document.body.appendChild(el);
-    pop = { el, anchor, anchorRect: initRect, fixedRect: !!validRect(opts.rect) };
+    pop = { el, anchor, anchorRect: initRect, fixedRect: !!validRect(opts.rect), spot: opts.spot };
     if (el.classList.contains("compose-pop-form")) {
       document.body.classList.add("compose-form-open");
       if (typeof dwbPhoneBar !== "undefined" && dwbPhoneBar?.place) dwbPhoneBar.place();
@@ -1012,6 +1014,14 @@ const composeUi = (() => {
   }
   const foldText = (s) => String(s || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
+  // Gdzie teraz stoi tekst, którego dotyczy okienko (po obrocie kartka bywa narysowana od nowa)
+  function textSpot({ index, start, end }) {
+    const p = collectPreviewParagraphElements(host())[index];
+    if (!p) return null;
+    const r = end > start ? formDomRange(p, start, end)?.getBoundingClientRect() : null;
+    return validRect(r) ? r : p.getBoundingClientRect();
+  }
+
   // Okienko „Link” (Ctrl/⌘+K) — jak „Wstaw hiperłącze” w Wordzie: tekst do wyświetlenia, rodzaj
   // celu (strona WWW / to miejsce w dokumencie / adres e-mail z tematem), etykietka ekranowa.
   // Miejsca w dokumencie: Początek dokumentu, Nagłówki, Zakładki (jak Word) + u nas Obrazy
@@ -1260,7 +1270,7 @@ const composeUi = (() => {
       el.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && e.target.closest("input")) { e.preventDefault(); submit(); }
       });
-    });
+    }, { spot: () => textSpot(ctx) });
   }
 
   // ── zakładki: okienko „Zakładka” (Word: Wstaw → Zakładka, Ctrl+Shift+F5) ─────
@@ -5392,7 +5402,7 @@ const composeUi = (() => {
         r.collapse(false);
         setTimeout(() => { if (document.activeElement === ed) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); } }, 0);
       }
-    }, { rect });
+    }, { rect, spot: () => (ctx ? textSpot(ctx) : commentRanges().find((x) => x.id === (opts.replyTo || opts.editId))?.range.getBoundingClientRect()) });
     if (!authorName() && !editing) setTimeout(() => pop?.el.querySelector(".cf-rich")?.focus(), 0);
   }
 
@@ -6318,8 +6328,9 @@ const composeUi = (() => {
     insertImageFile(file, p);
   }, true);
 
-  // klik obok / przewinięcie / zmiana rozmiaru — okienko znika. Nagłówek i stopka tylko po kliknięciu obok:
-  // przewijanie dokumentu (też jego bezwład tuż po otwarciu), obrót i klawiatura Androida wyrzucały wpisany tekst.
+  // klik obok / przewinięcie / zmiana rozmiaru — menu znika. Formularz znika tylko po kliknięciu obok: przewijanie
+  // dokumentu (też jego bezwład tuż po otwarciu), obrót i klawiatura ekranowa wyrzucały wpisany tekst.
+  const popIsForm = () => !!pop?.el.classList.contains("compose-pop-form");
   const popKeepsText = () => !!pop?.el.classList.contains("compose-pop-hf");
   let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
   document.addEventListener("click", (e) => {
@@ -6338,7 +6349,7 @@ const composeUi = (() => {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && pop && !document.querySelector("#cmdPaletteBackdrop:not([hidden])")) { e.preventDefault(); e.stopPropagation(); closePop(true); }
   }, true);
-  docViewportEl?.addEventListener("scroll", () => { if (!popKeepsText()) closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
+  docViewportEl?.addEventListener("scroll", () => { if (popIsForm()) placePop(pop.el, pop.anchor); else closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
   // zoom dokumentu (przyciski, suwak, dwa palce): karta i edytor komentarza w tej samej skali
   docCanvasEl?.addEventListener("dwb-zoom", () => {
     if (pop?.el.classList.contains("compose-pop-comment")) pop.el.style.setProperty("--cc-z", String(commentZoom()));
@@ -6362,18 +6373,18 @@ const composeUi = (() => {
     openCommentForm(insertBtn);
   }, true);
   // przewinięcie rzędu paska / wstążki: okienko jedzie za swoim przyciskiem; znika, gdy przycisk schowa się
-  // pod krawędzią (okienko komentarza zostaje zawsze — B / I / U są w tym rzędzie)
+  // pod krawędzią (formularz zostaje zawsze; przy komentarzu B / I / U są w tym rzędzie)
   const onToolbarScroll = (scroller) => () => {
     if (!pop) return;
     const a = pop.anchor.getBoundingClientRect();
     const b = scroller.getBoundingClientRect();
     const visible = scroller.contains(pop.anchor) && a.width > 0 ? a.right > b.left + 4 && a.left < b.right - 4 : true;
-    if (visible || popKeepsText() || pop.el.classList.contains("compose-pop-comment")) placePop(pop.el, pop.anchor); else closePop();
+    if (visible || popIsForm()) placePop(pop.el, pop.anchor); else closePop();
   };
   bar?.addEventListener("scroll", onToolbarScroll(bar), { passive: true });
   const rbCmdSc = document.querySelector('#ribbon [data-strip="cmds"] .rb-sc');
   rbCmdSc?.addEventListener("scroll", onToolbarScroll(rbCmdSc), { passive: true });
-  window.addEventListener("resize", () => { if (popKeepsText()) placePop(pop.el, pop.anchor); else closePop(); });
+  window.addEventListener("resize", () => { if (popIsForm()) placePop(pop.el, pop.anchor); else closePop(); });
   // klawiatura ekranowa wysuwa się / chowa: okienko i karty liczą miejsce od nowa (karta ułożona
   // przy klawiaturze była ściśnięta do jednej linijki i taka zostawała)
   const onPopViewportChange = () => {
