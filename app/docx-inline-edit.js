@@ -1208,6 +1208,12 @@ function asUndoStep(label, fn) {
 // Całość = jeden krok cofania.
 function onDocPaste(e) {
   if (readOnlyMode) return;
+  // Linux (X11): środkowy przycisk otwierający koło poleceń potrafi przy mouseup wysłać wklejenie
+  // zaznaczenia podstawowego (PRIMARY) w aktywny akapit — ignorujemy wklejenie przy otwartym kole.
+  if (document.body.classList.contains("qw-open")) {
+    e.preventDefault();
+    return;
+  }
   // wklejenie w miejsce zaznaczenia kilku akapitów: najpierw usuwamy zaznaczenie (doc-selection.js).
   // Odmowa (część tabeli i tekst obok niej — komunikat selPartialTable) = nic nie wklejamy, jak przy
   // pisaniu. Dawniej wklejanie szło dalej na nietkniętym zaznaczeniu: przeglądarka sklejała akapit spod
