@@ -70,7 +70,7 @@ async function runDocumentComparison() {
   compareRunBtn.disabled = true; compareSetStatus(t("compareWorking"));
   try {
     // Include local, unsaved edits without mutating app state or the original package.
-    const source = pendingDocEdits.length ? (await buildPatchedDocx(originalFileBytes, pendingDocEdits)).bytes : originalFileBytes;
+    const source = await buildDocumentForSave();
     const refBytes = new Uint8Array(await file.arrayBuffer());
     const [current, reference] = await Promise.all([dwbCompareParagraphs(source), dwbCompareParagraphs(refBytes)]);
     const result = dwbCompareAlign(current, reference);
@@ -79,6 +79,15 @@ async function runDocumentComparison() {
   } catch (err) {
     compareSetStatus(t("compareFailed"));
   } finally { compareRunBtn.disabled = false; }
+}
+
+// „Porównaj” przy poprzedniej wersji (doc-versions.js): plik wskazany za użytkownika, otwarty dokument = nowszy
+async function compareWithFile(file) {
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  compareFileEl.files = dt.files;
+  /** @type {HTMLElement | null} */ (compareNewerEl?.querySelector('button[data-newer="current"]'))?.click();
+  await runDocumentComparison();
 }
 
 // Alignment names additions relative to its right side (the picked reference): „added” = only in

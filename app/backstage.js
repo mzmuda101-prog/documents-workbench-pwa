@@ -33,6 +33,7 @@ const dwbBackstage = (() => {
     if (sec === "new" && recentHost && typeof dwbComfort !== "undefined") dwbComfort.renderRecent(recentHost);
     // Statystyki i Metadane: details.open jest już true przy kolejnym otwarciu, więc zdarzenie „toggle” nie odpala się ponownie
     if (sec === "info") {
+      dwbVersions.render();
       if (typeof renderDocumentStats === "function") renderDocumentStats();
       if (typeof loadMetadataFromDocument === "function") loadMetadataFromDocument().catch(() => {});
     }

@@ -3845,6 +3845,26 @@ body.dwb-painting .docx-preview-host * {
   .recent-del:hover { background: var(--danger-bg); color: var(--danger); }
 }
 
+/* „Poprzednie wersje” (doc-versions.js): data i rozmiar · Otwórz · Porównaj · ✕; wąsko przyciski schodzą pod datę */
+.ver-title { display: none; margin: 0; font-size: 18px; color: var(--ink); }
+.bs-sec .ver-title { display: block; }
+.ver-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ver-item {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 6px 8px 12px;
+  border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--panel);
+}
+.ver-when { flex: 1 1 170px; min-width: 0; display: grid; gap: 1px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ver-meta { font-size: 12.5px; color: var(--muted); }
+.ver-item .recent-del { margin-left: auto; }
+.ver-all { justify-self: start; }
+.ver-empty, .ver-name, .ver-similar { margin: 0; font-size: 14px; }
+.ver-similar { margin-top: 12px; }
+.ver-name { font-weight: 600; overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  .ver-item .btn, .ver-all { min-height: 44px; }
+  .ver-item .recent-del { inline-size: 44px; block-size: 44px; }
+}
+
 /* telefon z otwartym dokumentem: zamknięty uchwyt panelu zasłaniał pierwsze litery tekstu
    w Widoku mobilnym (audyt D8) — panel otwiera przycisk narzędzi w wyspie, uchwyt wraca jako „Schowaj panel” */
 @media (max-width: 768px) {

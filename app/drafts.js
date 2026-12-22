@@ -109,6 +109,7 @@ const dwbDrafts = (() => {
     const rec = {
       id, fileName: currentFileName || "dokument.docx", savedAt: Date.now(), data, stamp,
       handle: fileHandle || null,
+      versionsId: dwbVersions.snapshot().id || null, // do którego dokumentu należą „Poprzednie wersje”
       track: track ? { author: track.author, same: track.baseline === bytes } : null,
     };
     const base = rec.track?.same ? null : track?.baseline || null; // plik „przed” taki sam jak bieżący — zapisany raz
@@ -235,7 +236,7 @@ const dwbDrafts = (() => {
     if (edits.length) bytes = (await buildPatchedDocx(bytes, edits)).bytes;
     suspended++;
     try {
-      const ok = await ingestFile(new File([bytes], rec.fileName, { type: DOCX_MIME }), { silent: true, track: rec.track?.baseline ? rec.track : null, ...(handle ? { handle } : {}) });
+      const ok = await ingestFile(new File([bytes], rec.fileName, { type: DOCX_MIME }), { silent: true, track: rec.track?.baseline ? rec.track : null, versions: { id: rec.versionsId }, ...(handle ? { handle } : {}) });
       if (!ok) return false;
       // Sugerowanie trwa dalej — bez tego dokument wracał w Czytaniu, a przycisk „Edycja” kończył śledzenie
       if (rec.track?.baseline && typeof appFrame !== "undefined") appFrame.setReadOnly(false);

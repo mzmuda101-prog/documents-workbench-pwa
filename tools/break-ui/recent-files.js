@@ -41,8 +41,7 @@ const FIXTURES = {
 async function seed(page, list) {
   await page.evaluate(async (items) => {
     const db = await new Promise((res, rej) => {
-      const r = indexedDB.open("dwb-recent", 1);
-      r.onupgradeneeded = () => r.result.createObjectStore("files", { keyPath: "id" });
+      const r = indexedDB.open("dwb-recent"); // baza już jest: apka założyła ją przy starcie
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     });
     await new Promise((res, rej) => {

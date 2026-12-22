@@ -195,7 +195,7 @@
         <div class="bs-body"><section class="bs-sec" data-bs-sec="new" aria-labelledby="bsH-new"><h2 id="bsH-new" data-i18n="bsNew">Nowy</h2>
   <div class="bs-tiles"><button type="button" class="bs-tile bs-lead" data-bs-do="newDocMenuItem"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><path d="M14 2v6h6M12 12v6M9 15h6"/></svg><b data-i18n="bsBlank">Pusty dokument</b><small data-i18n="bsBlankDesc">Ctrl/⌘+Alt+N · A4</small></button><button type="button" class="bs-tile" data-bs-do="openMenuItem"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg><b data-i18n="bsOpenFile">Otwórz plik</b><small data-i18n="bsOpenFileDesc">Word lub PDF · Ctrl/⌘+O</small></button><button type="button" class="bs-tile" data-bs-do="photoMenuItem"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg><b data-i18n="photoDoc">Zdjęcie dokumentu</b><small data-i18n="bsPhotoDesc">Rozpoznanie tekstu na tym urządzeniu</small></button><button type="button" class="bs-tile" data-bs-do="emptySampleBtn"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg><b data-i18n="emptySample">Przewodnik po aplikacji</b><small data-i18n="bsGuideDesc">Przykładowy dokument z opisem funkcji</small></button></div>
   <div class="bs-recent" id="bsRecent"></div></section>
-<section class="bs-sec" data-bs-sec="info" aria-labelledby="bsH-info" hidden><h2 id="bsH-info" data-i18n="bsInfo">Informacje</h2><span class="rb-slot" data-rb="#panel-stats"></span><span class="rb-slot" data-rb="#panel-metadata"></span></section>
+<section class="bs-sec" data-bs-sec="info" aria-labelledby="bsH-info" hidden><h2 id="bsH-info" data-i18n="bsInfo">Informacje</h2><span class="rb-slot" data-rb="#panel-versions"></span><span class="rb-slot" data-rb="#panel-stats"></span><span class="rb-slot" data-rb="#panel-metadata"></span></section>
 <section class="bs-sec" data-bs-sec="export" aria-labelledby="bsH-export" hidden><h2 id="bsH-export" data-i18n="bsExport">Eksportuj</h2><span class="rb-slot" data-rb="#panel-export"></span></section>
 <section class="bs-sec" data-bs-sec="compare" aria-labelledby="bsH-compare" hidden><h2 id="bsH-compare" data-i18n="comparePanel">Porównaj wersje</h2><span class="rb-slot" data-rb="#panel-compare"></span></section>
 <section class="bs-sec" data-bs-sec="opts" aria-labelledby="bsH-opts" hidden><h2 id="bsH-opts" data-i18n="bsOptions">Opcje</h2>
@@ -319,6 +319,21 @@
                 </div>
                 <button class="btn" id="metaScrubBtn" type="button" data-i18n="metadataScrub" data-hint data-hint-pl="Czyści autora, ostatnio zmieniającego, opis i temat — przed wysłaniem pliku dalej" data-hint-en="Clears author, last modified by, description and subject — before sharing the file">Usuń dane osobowe</button>
                 <div class="hint" id="metaStatus" aria-live="polite"></div>
+              </div>
+            </details>
+
+            <!-- Plik > Informacje: kopie z każdego „Zapisz” (doc-versions.js) -->
+            <details class="panel" id="panel-versions">
+              <summary>
+                <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></svg>
+                <span class="panel-title" data-i18n="verPanel">Poprzednie wersje</span>
+                <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9" /></svg>
+              </summary>
+              <div class="panel-body stack">
+                <h3 class="ver-title" data-i18n="verPanel">Poprzednie wersje</h3>
+                <p class="hint" data-i18n="verIntro">Każdy zapis zostawia tu kopię. Kopie leżą tylko w tej przeglądarce, na tym urządzeniu, i nigdzie nie są wysyłane. Przeglądarka może je sama wyczyścić, więc to nie jest kopia zapasowa.</p>
+                <div class="stack" id="verBody"></div>
+                <p class="hint" data-i18n="verLimits">Zostaje do 20 wersji jednego dokumentu i 100 MB razem. Najstarsze znikają pierwsze.</p>
               </div>
             </details>
 
@@ -1432,6 +1447,7 @@
     <script defer src="app/phone-bar.js?v=v1.02.08"></script>
     <script defer src="app/doc-context-menu.js?v=v1.02.08"></script>
     <script defer src="app/doc-comfort.js?v=v1.02.08"></script>
+    <script defer src="app/doc-versions.js?v=v1.02.08"></script>
     <script defer src="app/launch-files.js?v=v1.02.08"></script>
     <script defer src="app/pdf-viewer.js?v=v1.02.08"></script>
     <script defer src="app/quick-wheel.js?v=v1.02.08"></script>

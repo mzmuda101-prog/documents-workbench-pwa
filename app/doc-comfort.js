@@ -297,10 +297,18 @@ const dwbComfort = (() => {
     if (!recentDb) {
       recentDb = new Promise((resolve, reject) => {
         if (typeof indexedDB === "undefined") { reject(new Error("no indexedDB")); return; }
-        const req = indexedDB.open(RECENT_DB, 1);
-        req.onupgradeneeded = () => req.result.createObjectStore("files", { keyPath: "id" });
-        req.onsuccess = () => resolve(req.result);
+        const req = indexedDB.open(RECENT_DB, 2);
+        req.onupgradeneeded = (e) => {
+          if (e.oldVersion < 1) req.result.createObjectStore("files", { keyPath: "id" });
+          req.result.createObjectStore("versions", { keyPath: "id" }); // „Poprzednie wersje” (doc-versions.js)
+          req.result.createObjectStore("version-bytes");
+        };
+        req.onsuccess = () => {
+          req.result.onversionchange = () => { req.result.close(); recentDb = null; }; // nowsza apka w innym oknie
+          resolve(req.result);
+        };
         req.onerror = () => reject(req.error);
+        req.onblocked = () => reject(new Error("dwb-recent: otwarte w starszym oknie"));
       }).catch((e) => { recentDb = null; throw e; });
     }
     return recentDb;
@@ -537,5 +545,5 @@ const dwbComfort = (() => {
   }
   document.addEventListener("DOMContentLoaded", init);
 
-  return { showReadHint, hideReadHint, goToPage, syncPage, renderRecent, rememberPlace, enterEditAt };
+  return { showReadHint, hideReadHint, goToPage, syncPage, renderRecent, rememberPlace, enterEditAt, db: rdb, whenText, svgX };
 })();

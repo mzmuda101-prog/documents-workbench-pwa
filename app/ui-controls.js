@@ -227,11 +227,14 @@ async function saveDocument() {
   }
   setLoading(true, t("savingFile"));
   try {
+    const before = await dwbVersions.beforeOverwrite(handle);
+    let disk;
     await withSavedFile(async (bytes) => {
       const writable = await handle.createWritable();
       try {
         // śledzenie zmian: na dysk plik z poprawkami, w aplikacji zostaje czysty stan (dalej śledzimy)
-        await writable.write(typeof dwbTrack !== "undefined" ? await dwbTrack.bytesForDisk(bytes) : bytes);
+        disk = typeof dwbTrack !== "undefined" ? await dwbTrack.bytesForDisk(bytes) : bytes;
+        await writable.write(disk);
         await writable.close();
       } catch (writeErr) {
         await writable.abort?.().catch(() => {});
@@ -240,6 +243,7 @@ async function saveDocument() {
       return true;
     });
     toast(t("saveDone"), "success");
+    if (disk) dwbVersions.saved(disk, { name: handle.name || currentFileName, handle, before });
     document.dispatchEvent(new CustomEvent("dwb:saved")); // strażnik spójności (self-check.js)
     if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
   } catch (e) {
@@ -314,11 +318,13 @@ async function saveDocumentAs() {
     }
     if (handle) {
       let size = 0;
+      let disk;
       try {
         const ok = await withSavedFile(async (bytes) => {
           const writable = await handle.createWritable();
           try {
-            await writable.write(await forDisk(bytes));
+            disk = await forDisk(bytes);
+            await writable.write(disk);
             await writable.close();
           } catch (writeErr) {
             await writable.abort?.().catch(() => {});
@@ -340,6 +346,7 @@ async function saveDocumentAs() {
         currentFileFresh = false; // jest już na dysku
         setFileUi(currentFileName, size);
         toast(t("saveDone"), "success");
+        dwbVersions.saved(disk, { name: currentFileName, handle });
         document.dispatchEvent(new CustomEvent("dwb:saved")); // strażnik spójności (self-check.js)
         if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
         return;
@@ -352,9 +359,11 @@ async function saveDocumentAs() {
   const nameRaw = ((await appPrompt(t("saveAsPrompt"), suggested, { title: t("saveAsTitle"), ok: t("saveAsOk") })) || "").trim();
   if (!nameRaw) return;
   const name = nameRaw.toLowerCase().endsWith(".docx") ? nameRaw : `${nameRaw}.docx`;
+  let disk;
   try {
     const ok = await withSavedFile(async (bytes) => {
-      await downloadBytes(await forDisk(bytes), name);
+      disk = await forDisk(bytes);
+      await downloadBytes(disk, name);
       return true;
     });
     if (!ok) return;
@@ -366,6 +375,7 @@ async function saveDocumentAs() {
   currentFileFresh = false;
   // pobranie: przeglądarka (Safari/iPhone) jeszcze pyta „Pobrać?” — nie mówimy „zapisano”
   toast(t("saveDownloaded", { name }), "success");
+  dwbVersions.saved(disk, { name });
   document.dispatchEvent(new CustomEvent("dwb:saved"));
   if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
 }
