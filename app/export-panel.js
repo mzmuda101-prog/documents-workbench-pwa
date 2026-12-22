@@ -17,35 +17,169 @@ function exportListLevel(p) {
   return m ? Number(m[1]) : -1;
 }
 
-function exportCellText(cell) {
-  return (cell.innerText ?? cell.textContent ?? "").replace(/\s*\n+\s*/g, " ").replace(/\s+/g, " ").trim();
+const exportRunsText = (runs) => runs.map((r) => (r.br ? "\n" : r.noteRef ? `[${r.noteRef}]` : r.text)).join("").trim();
+
+// Kilka akapitów jednego pojemnika (komórka tabeli, przypis) jako jeden ciąg z łamaniem linii między nimi
+function exportJoinedRuns(root, opts) {
+  const runs = [];
+  const paras = [...root.querySelectorAll("p")];
+  (paras.length ? paras : [root]).forEach((el) => {
+    const part = extractExportRuns(el, opts);
+    if (part.text) runs.push(...(runs.length ? [{ br: true }] : []), ...part.runs);
+  });
+  return runs;
 }
 
-// Model neutralny: [{ kind: "heading"|"para"|"li"|"table", level, text, rows }]
+function exportCell(cell) {
+  const runs = exportJoinedRuns(cell);
+  return { runs, text: exportRunsText(runs).replace(/\s+/g, " ") };
+}
+
+function exportIsBold(el, baseBold) {
+  if (!el || el.nodeType !== 1) return false;
+  if (el.tagName === "B" || el.tagName === "STRONG") return true;
+  if (baseBold) return false;
+  const fw = getComputedStyle(el).fontWeight;
+  return fw === "bold" || parseInt(fw, 10) >= 600;
+}
+
+function exportIsItalic(el, baseItalic) {
+  if (!el || el.nodeType !== 1) return false;
+  if (el.tagName === "I" || el.tagName === "EM") return true;
+  if (baseItalic) return false;
+  return getComputedStyle(el).fontStyle === "italic";
+}
+
+// Zbiera fragmenty akapitu z zachowaniem łamań linii (<br>), pogrubienia, kursywy i odnośników przypisów.
+function extractExportRuns(rootEl, opts = {}) {
+  const baseStyle = getComputedStyle(rootEl);
+  const baseBold = baseStyle.fontWeight === "bold" || parseInt(baseStyle.fontWeight, 10) >= 600;
+  const baseItalic = baseStyle.fontStyle === "italic";
+  const raw = [];
+  const walk = (node, bold, italic) => {
+    if (node.nodeType === 3) {
+      const s = (node.nodeValue || "").replace(/\uFEFF/g, "").replace(/[\t\r\n ]+/g, " ");
+      if (s) raw.push({ text: s, bold, italic });
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const el = /** @type {HTMLElement} */ (node);
+    if (el.classList?.contains("dwb-fmt-mark")) return;
+    if (opts.skipNoteMark && (el.classList?.contains("dwb-note-mark") || el.tagName === "SUP" && el.dataset?.dwbNoteMark)) return;
+    if (el.tagName === "BR") {
+      raw.push({ br: true });
+      return;
+    }
+    if (el.tagName === "SUP" && el.dataset?.dwbNote) {
+      const num = (el.textContent || "").replace(/\uFEFF/g, "").trim();
+      if (num) raw.push({ noteRef: num, noteKey: el.dataset.dwbNote });
+      return;
+    }
+    const nextBold = bold || exportIsBold(el, baseBold);
+    const nextItalic = italic || exportIsItalic(el, baseItalic);
+    for (const child of el.childNodes) walk(child, nextBold, nextItalic);
+  };
+  for (const child of rootEl.childNodes) walk(child, false, false);
+
+  // Złóż sąsiednie fragmenty o tym samym stylu i usuń nadmiarowe spacje przy krawędziach linii
+  const merged = [];
+  for (const r of raw) {
+    if (r.br || r.noteRef) {
+      merged.push(r);
+      continue;
+    }
+    const prev = merged[merged.length - 1];
+    if (prev && !prev.br && !prev.noteRef && prev.bold === r.bold && prev.italic === r.italic) {
+      prev.text += r.text;
+    } else {
+      merged.push({ ...r });
+    }
+  }
+  // Usuń końcowe puste <br> (znaczniki pustej linii contenteditable) i wiodące/końcowe spacje całego bloku
+  while (merged.length && (merged[merged.length - 1].br || (!merged[merged.length - 1].noteRef && !merged[merged.length - 1].text.trim()))) {
+    if (merged[merged.length - 1].br) merged.pop();
+    else if (!merged[merged.length - 1].text.trim()) merged.pop();
+    else break;
+  }
+  while (merged.length && !merged[0].br && !merged[0].noteRef) {
+    merged[0].text = merged[0].text.replace(/^\s+/, "");
+    if (!merged[0].text) merged.shift();
+    else break;
+  }
+  if (merged.length && !merged[merged.length - 1].br && !merged[merged.length - 1].noteRef) {
+    merged[merged.length - 1].text = merged[merged.length - 1].text.replace(/\s+$/, "");
+    if (!merged[merged.length - 1].text) merged.pop();
+  }
+  // Wyczyść spacje tuż przed i tuż po <br>
+  for (let i = 0; i < merged.length; i++) {
+    if (!merged[i].br) continue;
+    const prev = merged[i - 1];
+    const next = merged[i + 1];
+    if (prev && !prev.br && !prev.noteRef) prev.text = prev.text.replace(/[ \t]+$/, "");
+    if (next && !next.br && !next.noteRef) next.text = next.text.replace(/^[ \t]+/, "");
+  }
+  const runs = merged.filter((r) => r.br || r.noteRef || r.text);
+  return { runs, text: exportRunsText(runs) };
+}
+
+function collectExportFootnotes() {
+  const host = docCanvasEl?.querySelector(".docx-preview-host");
+  if (!host) return [];
+  const seen = new Set();
+  const items = [];
+  host.querySelectorAll("ol.dwb-notes > li[data-dwb-note]").forEach((li) => {
+    const key = li.getAttribute("data-dwb-note") || "";
+    if (key && seen.has(key)) return;
+    const refSup = key ? host.querySelector(`sup[data-dwb-note="${CSS.escape(key)}"]`) : null;
+    const num = (li.getAttribute("data-dwb-note-num") || refSup?.textContent || String(items.length + 1)).replace(/\uFEFF/g, "").trim();
+    const runs = exportJoinedRuns(li, { skipNoteMark: true });
+    // Usuń powtórzony numer przypisu na samym początku treści, jeśli jest
+    if (runs[0] && !runs[0].br && !runs[0].noteRef && num) {
+      const re = new RegExp(`^${num.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[.\\s]+`);
+      const stripped = runs[0].text.replace(re, "");
+      if (stripped !== runs[0].text) {
+        runs[0] = { ...runs[0], text: stripped };
+        if (!runs[0].text) runs.shift();
+      }
+    }
+    const text = exportRunsText(runs);
+    if (!text) return;
+    if (key) seen.add(key);
+    items.push({ num, text, runs });
+  });
+  return items;
+}
+
+// Model neutralny: [{ kind: "heading"|"para"|"li"|"table"|"footnotes", level, text, runs, rows, items }]
 function buildExportModel() {
   const { outline } = analyzeDocumentDom(docCanvasEl);
   const model = [];
   outline.forEach((item) => {
     if (item.type === "table") {
-      const rows = [...item.el.querySelectorAll("tr")].map((tr) => [...tr.children].map(exportCellText));
+      if (item.el.parentElement?.closest("table")) return; // tabela w komórce: jej tekst jest już w tej komórce
+      const rows = [...item.el.querySelectorAll("tr")].filter((tr) => tr.closest("table") === item.el).map((tr) => [...tr.children].map(exportCell));
       if (rows.length) model.push({ kind: "table", rows });
       return;
     }
-    const text = (item.el.textContent || "").replace(/\s+/g, " ").trim();
+    if (item.el.closest?.("table")) return;
+    const { runs, text } = extractExportRuns(item.el);
     if (!text) return;
-    if (item.type === "heading") { model.push({ kind: "heading", level: item.level || 2, text }); return; }
+    if (item.type === "heading") { model.push({ kind: "heading", level: item.level || 2, text, runs }); return; }
     const lvl = exportListLevel(item.el);
     // numer listy jak w Wordzie („1.”, „a)”, „II.”) — list-numbering.js; punktor = null
     const label = lvl >= 0 && typeof dwbListNum !== "undefined" ? dwbListNum.labelOf(item.el) : null;
-    model.push(lvl >= 0 ? { kind: "li", level: lvl, text, label: label && label.trim() ? label.trim() : null } : { kind: "para", text });
+    model.push(lvl >= 0 ? { kind: "li", level: lvl, text, runs, label: label && label.trim() ? label.trim() : null } : { kind: "para", text, runs });
   });
+  const footnotes = collectExportFootnotes();
+  if (footnotes.length) model.push({ kind: "footnotes", items: footnotes });
   return model;
 }
 
 function exportToTxt(model) {
   const line = (b) => {
-    if (b.kind === "table") return b.rows.map((r) => r.join("\t")).join("\n");
+    if (b.kind === "table") return b.rows.map((r) => r.map((c) => c.text).join("\t")).join("\n");
     if (b.kind === "li") return `${"  ".repeat(b.level)}${b.label || "•"} ${b.text}`; // jak „Zwykły tekst” z Worda: prawdziwe numery
+    if (b.kind === "footnotes") return `---\n${b.items.map((n) => `[${n.num}] ${n.text}`).join("\n")}`;
     return b.text;
   };
   // punkty jednej listy jeden pod drugim, reszta bloków oddzielona pustą linią
@@ -56,24 +190,77 @@ function mdEscape(s) {
   return s.replace(/([\\`*_{}\[\]<>|])/g, "\\$1");
 }
 
+function mdEscapeBlockStarts(s) {
+  return s
+    .replace(/(^|\n)([ \t]*)(#{1,6})(?=\s|$)/g, "$1$2\\$3")
+    .replace(/(^|\n)([ \t]*)([-+*])(?=\s)/g, "$1$2\\$3")
+    .replace(/(^|\n)([ \t]*\d+)([.)])(?=\s)/g, "$1$2\\$3")
+    .replace(/(^|\n)([ \t]*)>/g, "$1$2\\>");
+}
+
+function mdRuns(runs, fallbackText, opts = {}) {
+  const brStr = opts.oneLine ? "<br>" : "  \n";
+  if (!Array.isArray(runs) || !runs.length) return mdEscape(fallbackText || "").replace(/\n/g, brStr);
+  const isWord = (ch) => !!ch && /[\p{L}\p{N}]/u.test(ch);
+  const isPunct = (ch) => !!ch && /[\p{P}\p{S}]/u.test(ch);
+  return runs.map((r, idx) => {
+    if (r.br) return brStr;
+    if (r.noteRef) return `[^${r.noteRef}]`;
+    const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(r.text || "");
+    const pre = m ? m[1] : "";
+    const core = m ? m[2] : "";
+    const post = m ? m[3] : "";
+    if (!core) return pre + post;
+    let out = mdEscape(core);
+    if (r.bold || r.italic) {
+      const prevRun = idx > 0 ? runs[idx - 1] : null;
+      const nextRun = idx + 1 < runs.length ? runs[idx + 1] : null;
+      const prevCh = pre ? pre[pre.length - 1] : (prevRun && !prevRun.br && !prevRun.noteRef && prevRun.text ? prevRun.text[prevRun.text.length - 1] : "");
+      const nextCh = post ? post[0] : (nextRun && !nextRun.br && !nextRun.noteRef && nextRun.text ? nextRun.text[0] : "");
+      const badFlank = (isWord(prevCh) && isPunct(core[0])) || (isPunct(core[core.length - 1]) && isWord(nextCh));
+      if (badFlank) {
+        if (r.italic) out = `<em>${out}</em>`; // treść znacznika to dalej Markdown, więc zostaje mdEscape
+        if (r.bold) out = `<strong>${out}</strong>`;
+      } else if (r.bold && r.italic) out = `***${out}***`;
+      else if (r.bold) out = `**${out}**`;
+      else out = `*${out}*`;
+    }
+    return pre + out + post;
+  }).join("");
+}
+
 function exportToMarkdown(model) {
   const out = [];
   model.forEach((b, i) => {
-    if (b.kind === "heading") out.push(`${"#".repeat(Math.min(6, b.level))} ${mdEscape(b.text)}`);
+    if (b.kind === "heading") out.push(`${"#".repeat(Math.min(6, b.level))} ${mdRuns(b.runs, b.text, { oneLine: true })}`);
     else if (b.kind === "li") {
       // „1.” / „1)” — lista numerowana Markdownu; inne numery (a), II.) zostają przy tekście
       const numbered = b.label && /^\d+[.)]$/.test(b.label);
-      const item = `${"  ".repeat(b.level)}${numbered ? b.label : "-"} ${b.label && !numbered ? `${mdEscape(b.label)} ` : ""}${mdEscape(b.text)}`;
+      const item = `${"  ".repeat(b.level)}${numbered ? b.label : "-"} ${b.label && !numbered ? `${mdEscape(b.label)} ` : ""}${mdRuns(b.runs, b.text)}`;
       const prev = model[i - 1];
       if (prev?.kind === "li" && out.length) out[out.length - 1] += `\n${item}`;
       else out.push(item);
     } else if (b.kind === "table") {
       const width = Math.max(...b.rows.map((r) => r.length));
-      const line = (r) => `| ${Array.from({ length: width }, (_, c) => mdEscape(r[c] || "")).join(" | ")} |`;
+      const line = (r) => `| ${Array.from({ length: width }, (_, c) => (r[c] ? mdRuns(r[c].runs, r[c].text, { oneLine: true }) : "")).join(" | ")} |`;
       out.push([line(b.rows[0]), `|${" --- |".repeat(width)}`, ...b.rows.slice(1).map(line)].join("\n"));
-    } else out.push(mdEscape(b.text));
+    } else if (b.kind === "footnotes") {
+      out.push(b.items.map((n) => `[^${n.num}]: ${mdRuns(n.runs, n.text)}`).join("\n"));
+    } else out.push(mdEscapeBlockStarts(mdRuns(b.runs, b.text)));
   });
   return `${out.join("\n\n")}\n`;
+}
+
+function htmlRuns(runs, fallbackText) {
+  if (!Array.isArray(runs) || !runs.length) return escHtml(fallbackText || "").replace(/\n/g, "<br>");
+  return runs.map((r) => {
+    if (r.br) return "<br>";
+    if (r.noteRef) return `<sup>${escHtml(r.noteRef)}</sup>`;
+    let out = escHtml(r.text || "");
+    if (r.bold) out = `<strong>${out}</strong>`;
+    if (r.italic) out = `<em>${out}</em>`;
+    return out;
+  }).join("");
 }
 
 function exportToHtmlBody(model) {
@@ -81,15 +268,19 @@ function exportToHtmlBody(model) {
   let inList = false;
   model.forEach((b) => {
     if (b.kind !== "li" && inList) { out.push("</ul>"); inList = false; }
-    if (b.kind === "heading") out.push(`<h${Math.min(6, b.level)}>${escHtml(b.text)}</h${Math.min(6, b.level)}>`);
+    if (b.kind === "heading") out.push(`<h${Math.min(6, b.level)}>${htmlRuns(b.runs, b.text)}</h${Math.min(6, b.level)}>`);
     else if (b.kind === "li") {
       if (!inList) { out.push("<ul>"); inList = true; }
       out.push(b.label
-        ? `<li style="margin-left:${b.level * 1.2}em;list-style:none">${escHtml(b.label)} ${escHtml(b.text)}</li>`
-        : `<li style="margin-left:${b.level * 1.2}em">${escHtml(b.text)}</li>`);
+        ? `<li style="margin-left:${b.level * 1.2}em;list-style:none">${escHtml(b.label)} ${htmlRuns(b.runs, b.text)}</li>`
+        : `<li style="margin-left:${b.level * 1.2}em">${htmlRuns(b.runs, b.text)}</li>`);
     } else if (b.kind === "table") {
-      out.push("<table>", ...b.rows.map((r, i) => `<tr>${r.map((c) => `<${i ? "td" : "th"}>${escHtml(c)}</${i ? "td" : "th"}>`).join("")}</tr>`), "</table>");
-    } else out.push(`<p>${escHtml(b.text)}</p>`);
+      out.push("<table>", ...b.rows.map((r, i) => `<tr>${r.map((c) => `<${i ? "td" : "th"}>${htmlRuns(c.runs, c.text)}</${i ? "td" : "th"}>`).join("")}</tr>`), "</table>");
+    } else if (b.kind === "footnotes") {
+      out.push("<hr>", '<ol class="footnotes">', ...b.items.map((n) => (/^\d+$/.test(n.num)
+        ? `<li value="${n.num}">${htmlRuns(n.runs, n.text)}</li>`
+        : `<li style="list-style:none">${escHtml(n.num)}. ${htmlRuns(n.runs, n.text)}</li>`)) /* końcowe: i, ii… */, "</ol>");
+    } else out.push(`<p>${htmlRuns(b.runs, b.text)}</p>`);
   });
   if (inList) out.push("</ul>");
   return out.join("\n");

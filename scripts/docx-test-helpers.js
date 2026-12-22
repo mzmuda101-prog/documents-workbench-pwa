@@ -1,6 +1,6 @@
 // Shared Playwright helpers for documents-workbench test scripts.
 
-const { chromium } = require("playwright");
+const pw = require("playwright");
 const path = require("path");
 const fs = require("fs");
 
@@ -13,9 +13,10 @@ function fixtureExists(filePath) {
   return fs.existsSync(filePath);
 }
 
-async function createTestPage(viewport = { width: 1280, height: 900 }) {
-  const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({ serviceWorkers: "block", viewport });
+// opts.engine: "webkit" (domyślnie Chromium); opts.context: dodatkowe ustawienia, np. { hasTouch: true, isMobile: true }
+async function createTestPage(viewport = { width: 1280, height: 900 }, opts = {}) {
+  const browser = await pw[opts.engine || "chromium"].launch({ headless: true });
+  const context = await browser.newContext({ serviceWorkers: "block", viewport, ...opts.context });
   await context.addInitScript(() => sessionStorage.setItem("introPlayed", "true"));
   const page = await context.newPage();
   const errors = [];

@@ -45,7 +45,7 @@ async function run() {
 
   // eksport widzi edycje (z DOM), tabela → MD
   const model = await page.evaluate(() => exportToMarkdown([
-    { kind: "table", rows: [["A", "B|c"], ["1", "2"]] },
+    { kind: "table", rows: [["A", "B|c"], ["1", "2"]].map((r) => r.map((text) => ({ text }))) },
     { kind: "li", level: 0, text: "raz" }, { kind: "li", level: 1, text: "dwa" },
   ]));
   check("MD: tabela z nagłówkiem, | escapowane, lista zagnieżdżona", model.includes("| A | B\\|c |") && model.includes("| --- | --- |") && model.includes("- raz\n  - dwa"), model);

@@ -16,6 +16,8 @@
 //     t?: (key: string, params?: Record<string, string | number>) => string,
 //     formatShortcut?: (s: string) => string,
 //     canOpen?: (e?: KeyboardEvent) => boolean,
+//     onOpen?: (info: { prevFocus: HTMLElement | null }) => void,
+//     onClose?: (info: { restoreFocus: boolean, prevFocus: HTMLElement | null }) => boolean | void,
 //     onRun?: (item: CommandItem) => void,
 //   });
 //   palette.open(initialQuery?) / palette.close(opts?) / palette.toggle() / palette.isOpen() / palette.destroy()
@@ -563,6 +565,7 @@ const SwbCommandPalette = (() => {
         return;
       }
       prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      if (typeof o.onOpen === "function") o.onOpen({ prevFocus });
       openState = true;
       syncChromeText();
       input.value = typeof initialQuery === "string" ? initialQuery : "";
@@ -579,7 +582,8 @@ const SwbCommandPalette = (() => {
       backdrop.hidden = true;
       const target = prevFocus;
       prevFocus = null;
-      if (restoreFocus && target && target.isConnected) {
+      const handled = typeof o.onClose === "function" ? o.onClose({ restoreFocus, prevFocus: target }) === true : false;
+      if (!handled && restoreFocus && target && target.isConnected) {
         try { target.focus(); } catch { /* element nie może przyjąć fokusu */ }
       }
     }

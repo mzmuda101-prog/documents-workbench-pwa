@@ -648,8 +648,29 @@ async function changedParagraphIndices(before, after) {
     [xa, xb] = await Promise.all([za.file("word/document.xml")?.async(mode), zb.file("word/document.xml")?.async(mode)]);
   }
   if (!xa || !xb) return null;
+  const paraBreakSig = (p) => {
+    const pPr = Array.from(p.childNodes).find((c) => c.nodeType === 1 && c.namespaceURI === W_NS && c.localName === "pPr");
+    const pbb = pPr ? Array.from(pPr.childNodes).find((c) => c.nodeType === 1 && c.namespaceURI === W_NS && c.localName === "pageBreakBefore") : null;
+    const pbbVal = pbb ? (pbb.getAttributeNS(W_NS, "val") || "1") : "";
+    const sect = pPr ? Array.from(pPr.childNodes).some((c) => c.nodeType === 1 && c.namespaceURI === W_NS && c.localName === "sectPr") : false;
+    const brs = Array.from(p.getElementsByTagNameNS(W_NS, "br")).map((b) => b.getAttributeNS(W_NS, "type") || "").filter((t) => t === "page" || t === "column").join(",");
+    return `${pbbVal}|${sect ? 1 : 0}|${brs}`;
+  };
+  const hasBreakMarkup = (sa, sb) =>
+    /<w:pageBreakBefore\b|<w:br\b[^>]*\bw:type="(?:page|column)"/.test(sa)
+    || /<w:pageBreakBefore\b|<w:br\b[^>]*\bw:type="(?:page|column)"/.test(sb)
+    || sa.split("<w:sectPr").length !== sb.split("<w:sectPr").length;
   const fastIdx = window.DwbWasm?.xmlChangedParagraphs?.(xa, xb);
-  if (fastIdx !== undefined) return fastIdx;
+  if (fastIdx !== undefined) {
+    if (!fastIdx || !fastIdx.length) return fastIdx;
+    const sa = typeof xa === "string" ? xa : new TextDecoder().decode(xa);
+    const sb = typeof xb === "string" ? xb : new TextDecoder().decode(xb);
+    if (!hasBreakMarkup(sa, sb)) return fastIdx;
+    const da = new DOMParser().parseFromString(sa, "application/xml"), db = new DOMParser().parseFromString(sb, "application/xml");
+    const pa = collectParagraphElements(da.documentElement, "all"), pb = collectParagraphElements(db.documentElement, "all");
+    if (fastIdx.some((i) => !pa[i] || !pb[i] || paraBreakSig(pa[i]) !== paraBreakSig(pb[i]))) return null;
+    return fastIdx;
+  }
   const sa = typeof xa === "string" ? xa : new TextDecoder().decode(xa);
   const sb = typeof xb === "string" ? xb : new TextDecoder().decode(xb);
   const da = new DOMParser().parseFromString(sa, "application/xml"), db = new DOMParser().parseFromString(sb, "application/xml");
@@ -660,7 +681,7 @@ async function changedParagraphIndices(before, after) {
   pa.forEach((p, i) => { if (ser.serializeToString(p) !== ser.serializeToString(pb[i])) changed.push(i); });
   // obiekty rysowane po ułożeniu stron (pola tekstowe, kształty, obrazy pływające) — tylko pełny render
   const drawn = (p) => ["drawing", "pict", "object"].some((tag) => p.getElementsByTagNameNS(W_NS, tag).length) || p.getElementsByTagName("mc:AlternateContent").length;
-  if (changed.some((i) => drawn(pa[i]) || drawn(pb[i]))) return null;
+  if (changed.some((i) => drawn(pa[i]) || drawn(pb[i]) || paraBreakSig(pa[i]) !== paraBreakSig(pb[i]))) return null;
   // reszta dokumentu (tabele, sekcje, kolejność) — ta sama: zmienione akapity zastąpione znacznikiem
   changed.forEach((i) => { pa[i].parentNode.replaceChild(da.createComment("p"), pa[i]); pb[i].parentNode.replaceChild(db.createComment("p"), pb[i]); });
   if (ser.serializeToString(da) !== ser.serializeToString(db)) return null;

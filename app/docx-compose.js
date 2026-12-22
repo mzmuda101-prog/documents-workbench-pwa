@@ -501,7 +501,7 @@ async function applyParaFormatInZip(zip, xml, edit) {
     if (edit.clearDirect || edit.resetDirect) {
       Array.from(pPr.childNodes).forEach((c) => {
         if (c.nodeType !== 1) return;
-        if (c.localName === "sectPr" || c.localName === "pPrChange") return;
+        if (c.localName === "sectPr" || c.localName === "pPrChange" || c.localName === "pageBreakBefore") return;
         if (c.localName === "rPr") {
           Array.from(c.childNodes).forEach((r) => { if (r.nodeType === 1 && !["ins", "del", "moveFrom", "moveTo", "rPrChange"].includes(r.localName)) c.removeChild(r); });
           if (c.firstElementChild) return;
