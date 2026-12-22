@@ -47,6 +47,7 @@ const dwbBackstage = (() => {
     opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.querySelector(".rb-file");
     document.body.classList.toggle("bs-has-doc", !!originalFileBytes);
     place();
+    clearTimeout(hideTimer); // zegar niedawnego zamknięcia schowałby ekran, zanim dostanie „is-open”
     el.hidden = false;
     show(sec);
     document.body.classList.add("bs-open");

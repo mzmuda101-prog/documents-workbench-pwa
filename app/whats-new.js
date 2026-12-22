@@ -7,6 +7,25 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.13",
+    pl: [
+      "Panel „Pola” wypełnia też pola {{...}} w nagłówkach, stopkach i przypisach, także przy kilku sekcjach i osobnym nagłówku pierwszej strony. Wygląd i numer strony zostają, a jedno Cofnij przywraca wszystko. Gdy Word sam wstawia dany tekst, na przykład tytuł z właściwości pliku, panel pisze przy polu, że go nie wypełni.",
+      "Obrót telefonu, zmiana rozmiaru okna i wysunięcie klawiatury nie zamykają już okienka nagłówka i stopki, więc wpisany tekst nie ginie.",
+      "Na iPadzie w Widoku mobilnym w Edycji widać nagłówek i stopkę, a stuknięcie otwiera ich okienko. Przy kilku sekcjach otwiera się nagłówek tej sekcji, w którą stuknięto.",
+      "Okienko nagłówka i stopki zmienia też osobny nagłówek i stopkę pierwszej strony. Stuknięcie w nagłówek pierwszej albo parzystej strony otwiera właśnie ten nagłówek.",
+      "Otwarcie innego pliku, przejście na inną kartę i zamknięcie dokumentu zamykają okienka z wpisanym tekstem, więc nie da się go już zapisać do niewłaściwego pliku.",
+      "Na telefonie Widok mobilny w Edycji pokazuje nagłówek i stopkę tak samo jak w Czytaniu: po włączeniu „Nagłówek i stopka w Widoku mobilnym” w panelu Widok. Wcześniej nagłówek w Edycji wystawał nad kartkę i był ucięty.",
+    ],
+    en: [
+      "The Fields panel now also fills in {{...}} fields in headers, footers and footnotes, including documents with several sections or a different first page. The look and the page number stay, and one Undo brings everything back. When Word inserts a text itself, such as the title from file properties, the panel says next to the field that it will not fill it in.",
+      "Rotating the phone, resizing the window or opening the keyboard no longer closes the header and footer window, so the text you typed is not lost.",
+      "On iPad, Mobile view in Editing now shows the header and footer, and tapping them opens their window. With several sections, the header of the tapped section opens.",
+      "The header and footer window now also edits the separate first page header and footer. Tapping the header of a first or even page opens exactly that header.",
+      "Opening another file, switching tabs or closing the document now closes windows with typed text, so it can no longer be saved into the wrong file.",
+      "On phones, Mobile view in Editing now shows the header and footer the same way as Reading: after you turn on “Header and footer in Mobile view” in the View panel. Before, the header in Editing stuck out above the page and was cut off.",
+    ],
+  },
+  {
     v: "v1.02.12",
     pl: [
       "Dymki z informacjami słuchają palca: szybki ruch do krawędzi ekranu wyrzuca dymek, a pociągnięcie w przeciwną stronę pokazuje cały tekst i szczegóły. Kilka dymków rozkłada się wtedy w listę.",

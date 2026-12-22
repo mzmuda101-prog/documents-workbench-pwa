@@ -758,6 +758,7 @@
         docCanvasEl.replaceChildren();
       }
       originalFileBytes = bytes;
+      documentReplaced();
       pendingDocEdits = [];
       if (typeof dwbClipComments !== "undefined") dwbClipComments.clear();
       if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();

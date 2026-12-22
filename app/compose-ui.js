@@ -5675,9 +5675,11 @@ const composeUi = (() => {
     if (readOnlyMode || !originalFileBytes) return;
     let st;
     // sekcja akapitu z kursorem — przy kilku sekcjach nagłówek każdej jest osobny (albo połączony)
-    const at = activeParagraph() || lastP;
+    const at = opts.at || activeParagraph() || lastP;
     const paraIndex = at?.isConnected ? resolveParaIndex(at) : -1;
+    const serial = dwbDocSerial;
     try { await mergeInlineEditsIntoBytes(); st = await readHeaderFooterState(originalFileBytes, paraIndex); } catch (err) { log(`Nagłówek: ${err.message || err}`, "error"); return; }
+    if (serial !== dwbDocSerial) return; // w trakcie czytania otwarto inny plik
     if (opts.pageNumber && !st.footer.number) { st.footer.number = "n"; st.footer.numAlign = "center"; }
     hideImageCard();
     closePop();
@@ -5699,6 +5701,12 @@ const composeUi = (() => {
           <label class="compose-field"><span data-k="hfStartAt"></span><input type="text" class="hf-start" inputmode="numeric" autocomplete="off" enterkeyhint="done"></label>
         </div>
         <label class="compose-check"><input type="checkbox" class="hf-first"><span></span></label>
+        <div class="hf-firstpage">
+          <label class="compose-field"><span data-k="hfFirstHeader"></span><input type="text" class="hf-1h" autocomplete="off" enterkeyhint="next"></label>
+          ${segAlign("1h", st.first.header.align)}
+          <label class="compose-field"><span data-k="hfFirstFooter"></span><input type="text" class="hf-1f" autocomplete="off" enterkeyhint="done"></label>
+          ${segAlign("1f", st.first.footer.align)}
+        </div>
         <label class="compose-check"><input type="checkbox" class="hf-eo"><span data-k="hfEvenOdd"></span></label>
         <div class="hf-even">
           <label class="compose-field"><span data-k="hfEvenHeader"></span><input type="text" class="hf-eh" autocomplete="off" enterkeyhint="next"></label>
@@ -5718,14 +5726,24 @@ const composeUi = (() => {
       const hIn = el.querySelector(".hf-h"); const fIn = el.querySelector(".hf-f"); const nSel = el.querySelector(".hf-n"); const first = el.querySelector(".hf-first");
       hIn.value = st.header.text; fIn.value = st.footer.text; nSel.value = st.footer.number || ""; first.checked = st.firstDifferent;
       hIn.placeholder = t("hfHeaderPh"); fIn.placeholder = t("hfFooterPh");
-      if (opts.field) fieldIn = (opts.footer ? [fIn, hIn] : [hIn, fIn]).find((x) => x.value.includes(opts.field));
-      (fieldIn || (opts.pageNumber ? nSel : hIn)).dataset.autofocus = "1";
-      el.querySelectorAll(".hf-even [data-k], .hf-eo + [data-k]").forEach((x) => { x.textContent = t(x.dataset.k); });
+      el.querySelectorAll(".hf-even [data-k], .hf-firstpage [data-k], .hf-eo + [data-k]").forEach((x) => { x.textContent = t(x.dataset.k); });
       const eo = el.querySelector(".hf-eo"); const ehIn = el.querySelector(".hf-eh"); const efIn = el.querySelector(".hf-ef");
       eo.checked = st.evenOdd; ehIn.value = st.even.header.text; efIn.value = st.even.footer.text;
       const syncEven = () => { el.querySelector(".hf-even").hidden = !eo.checked; };
       eo.addEventListener("change", syncEven);
       syncEven();
+      const h1In = el.querySelector(".hf-1h"); const f1In = el.querySelector(".hf-1f");
+      h1In.value = st.first.header.text; f1In.value = st.first.footer.text;
+      const syncFirst = () => { el.querySelector(".hf-firstpage").hidden = !first.checked; };
+      first.addEventListener("change", syncFirst);
+      syncFirst();
+      // kliknięty nagłówek pierwszej / parzystej strony: jego pola na górze okienka, z nimi zaczyna się pisanie
+      const type = opts.type === "first" && st.firstDifferent ? "first" : opts.type === "even" && st.evenOdd ? "even" : "default";
+      const clicked = { first: [h1In, f1In], even: [ehIn, efIn], default: [hIn, fIn] }[type];
+      if (type !== "default") el.querySelector(".compose-cap").after(el.querySelector(type === "first" ? ".hf-firstpage" : ".hf-even"));
+      if (opts.footer) clicked.reverse();
+      if (opts.field) fieldIn = clicked.find((x) => x.value.includes(opts.field));
+      (fieldIn || (opts.pageNumber ? nSel : opts.type ? clicked[0] : hIn)).dataset.autofocus = "1";
       // „Połącz z poprzednią” jak w Wordzie: tylko od drugiej sekcji
       const link = el.querySelector(".hf-link");
       el.querySelector(".hf-linkrow").hidden = st.sections < 2 || st.section < 2;
@@ -5741,10 +5759,17 @@ const composeUi = (() => {
       });
       if (st.sections > 1) el.querySelector(".compose-cap").textContent = `${t("hfTitle")} — ${t("hfSectionOf", { n: st.section, total: st.sections })}`;
       const notes = [];
-      if (st.header.complex || st.footer.complex) notes.push(t("hfComplex"));
+      if (opts.type === "even" && !st.evenOdd) notes.push(t("hfEvenOff"));
+      const partsShown = [st, ...(st.firstDifferent ? [st.first] : []), ...(st.evenOdd ? [st.even] : [])].flatMap((x) => [x.header, x.footer]);
+      if (partsShown.some((x) => x.complex)) notes.push(t("hfComplex"));
+      if (partsShown.some((x) => x.mixed)) notes.push(t("hfMixed"));
+      if (partsShown.some((x) => x.mixed && x !== st.first.header && x !== st.first.footer)) notes.push(t("hfMixedNumber"));
       if (st.sections > 1) notes.push(t("hfSections", { n: st.sections }));
       notes.push(t("hfWordUpdates"));
       el.querySelector(".hf-note").textContent = notes.join(" ");
+      // klikniętej części nie da się tu zmienić w całości: uwaga od razu pod tytułem, nie na dole
+      const tapped = (type === "default" ? st : st[type])[opts.footer ? "footer" : "header"];
+      if (opts.type && (tapped.complex || tapped.mixed || (opts.type === "even" && !st.evenOdd))) el.querySelector(".compose-cap").after(el.querySelector(".hf-note"));
       const segs = {};
       el.querySelectorAll("[data-seg]").forEach((g) => {
         segs[g.dataset.seg] = g.querySelector(".is-on")?.dataset.v || "left";
@@ -5774,7 +5799,7 @@ const composeUi = (() => {
           header: { text: hIn.value.trim(), align: segs.h },
           footer: { text: fIn.value.trim(), align: segs.f },
           number: { fmt: nSel.value || null, align: segs.n, numFmt: numFmt.value, start: /^\d+$/.test(startIn.value.trim()) ? parseInt(startIn.value.trim(), 10) : null },
-          firstDifferent: first.checked,
+          firstDifferent: first.checked, first: { header: { text: h1In.value.trim(), align: segs["1h"] }, footer: { text: f1In.value.trim(), align: segs["1f"] } },
           section: st.section - 1, linked: link.checked,
           evenOdd: eo.checked, even: { header: { text: ehIn.value.trim(), align: segs.eh }, footer: { text: efIn.value.trim(), align: segs.ef } },
         };
@@ -6294,25 +6319,26 @@ const composeUi = (() => {
   }, true);
 
   // klik obok / przewinięcie / zmiana rozmiaru — okienko znika. Nagłówek i stopka tylko po kliknięciu obok:
-  // przewijanie dokumentu (kółkiem, palcem, paskiem, też jego bezwład tuż po otwarciu) wyrzucało wpisany tekst.
-  const popOutlivesScroll = () => !!pop?.el.classList.contains("compose-pop-hf");
+  // przewijanie dokumentu (też jego bezwład tuż po otwarciu), obrót i klawiatura Androida wyrzucały wpisany tekst.
+  const popKeepsText = () => !!pop?.el.classList.contains("compose-pop-hf");
   let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
   document.addEventListener("click", (e) => {
-    if (pressedOutside && popOutlivesScroll() && !pop.el.contains(e.target)) closePop();
+    if (pressedOutside && popKeepsText() && !pop.el.contains(e.target)) closePop();
     pressedOutside = false;
   }, true);
   document.addEventListener("pointerdown", (e) => {
     pressedOutside = false;
     if (!pop || pop.el.contains(e.target) || pop.anchor.contains(e.target)) return;
     if (e.target.closest?.("#cmdPaletteBackdrop")) return;
-    if (popOutlivesScroll()) { pressedOutside = true; return; }
+    if (popKeepsText()) { pressedOutside = true; return; }
     if (e.target.closest?.("#fmtBold, #fmtItalic, #fmtUnderline, #fmtStrike") && activeCommentEditor()) return; // format tekstu komentarza
     closePop();
   }, true);
+  document.addEventListener("dwb:doc-replaced", () => closePop()); // wpisany tekst był dla poprzedniego dokumentu
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && pop && !document.querySelector("#cmdPaletteBackdrop:not([hidden])")) { e.preventDefault(); e.stopPropagation(); closePop(true); }
   }, true);
-  docViewportEl?.addEventListener("scroll", () => { if (!popOutlivesScroll()) closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
+  docViewportEl?.addEventListener("scroll", () => { if (!popKeepsText()) closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
   // zoom dokumentu (przyciski, suwak, dwa palce): karta i edytor komentarza w tej samej skali
   docCanvasEl?.addEventListener("dwb-zoom", () => {
     if (pop?.el.classList.contains("compose-pop-comment")) pop.el.style.setProperty("--cc-z", String(commentZoom()));
@@ -6323,7 +6349,8 @@ const composeUi = (() => {
   docCanvasEl?.addEventListener("click", (e) => {
     if (readOnlyMode || !e.target.closest?.(".docx-preview-host section.docx > header, .docx-preview-host section.docx > footer")) return;
     if (e.target.closest("a")) return;
-    openHeaderFooterForm({ footer: !!e.target.closest("footer"), field: dwbFields.fieldAtPoint(e.target.closest("p"), e.clientX, e.clientY)?.token });
+    // sekcja i rodzaj (pierwsza / parzysta strona) klikniętego nagłówka, nie ta z kursorem
+    openHeaderFooterForm({ type: e.target.closest("header, footer").dataset.dwbHf || "default", at: e.target.closest("section.docx").querySelector(":scope > article p[data-para-index]"), footer: !!e.target.closest("footer"), field: dwbFields.fieldAtPoint(e.target.closest("p"), e.clientX, e.clientY)?.token });
   });
 
   // Ctrl/⌘+Alt+M = komentarz (jak w Wordzie; po e.code — Alt na Macu zmienia znak)
@@ -6341,12 +6368,12 @@ const composeUi = (() => {
     const a = pop.anchor.getBoundingClientRect();
     const b = scroller.getBoundingClientRect();
     const visible = scroller.contains(pop.anchor) && a.width > 0 ? a.right > b.left + 4 && a.left < b.right - 4 : true;
-    if (visible || pop.el.classList.contains("compose-pop-comment")) placePop(pop.el, pop.anchor); else closePop();
+    if (visible || popKeepsText() || pop.el.classList.contains("compose-pop-comment")) placePop(pop.el, pop.anchor); else closePop();
   };
   bar?.addEventListener("scroll", onToolbarScroll(bar), { passive: true });
   const rbCmdSc = document.querySelector('#ribbon [data-strip="cmds"] .rb-sc');
   rbCmdSc?.addEventListener("scroll", onToolbarScroll(rbCmdSc), { passive: true });
-  window.addEventListener("resize", () => closePop());
+  window.addEventListener("resize", () => { if (popKeepsText()) placePop(pop.el, pop.anchor); else closePop(); });
   // klawiatura ekranowa wysuwa się / chowa: okienko i karty liczą miejsce od nowa (karta ułożona
   // przy klawiaturze była ściśnięta do jednej linijki i taka zostawała)
   const onPopViewportChange = () => {

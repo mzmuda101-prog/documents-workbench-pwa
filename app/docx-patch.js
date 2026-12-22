@@ -794,6 +794,69 @@ async function replaceInOtherParts(zip, edit) {
   return total;
 }
 
+// ── pola {{...}} w nagłówkach, stopkach i przypisach (panel „Pola”) ──────────
+const docxOtherPartNames = (zip) => Object.keys(zip.files).filter((n) => /^word\/(header\d*|footer\d*|footnotes|endnotes)\.xml$/i.test(n));
+// Pola Worda, których wynik to tekst z tego samego dokumentu — resztę (TITLE, DOCPROPERTY, PAGE…) Word liczy sam.
+const FILLABLE_WORD_FIELD_RE = /^\s*(STYLEREF|REF|HYPERLINK)\b/i;
+
+// Pola {{...}} akapitu w kolejności trafień replaceInParagraphXml. blocked = wartości nie wolno tu wpisać:
+// Word nadpisze ją sam (kontrolka powiązana z danymi pliku, wynik pola Worda) albo pole {{...}} zachodzi na numer strony.
+function otherPartPlaceholders(p) {
+  const re = new RegExp(PLACEHOLDER_TOKEN_RE.source, "gu");
+  const matches = findParagraphMatches(p, re);
+  if (!matches.length) return [];
+  const nodes = paragraphTextNodes(p);
+  const info = new Map(); // w:t → { key: pola Worda, w których leży, ok }
+  const open = [];
+  Array.from(p.getElementsByTagNameNS(W_NS, "*")).forEach((n, i) => {
+    if (n.localName === "fldChar") {
+      const type = n.getAttributeNS(W_NS, "fldCharType");
+      if (type === "begin") open.push({ id: i, instr: "" });
+      else if (type === "end") open.pop();
+    } else if (n.localName === "instrText" && open.length) open[open.length - 1].instr += n.textContent;
+    else if (n.localName === "t") {
+      const fields = open.map((f) => ({ ...f }));
+      let moved = false;
+      let bound = false;
+      for (let a = n.parentNode; a && a.nodeType === 1; a = a.parentNode) {
+        if (a.localName === "fldSimple") fields.push({ id: a, instr: a.getAttributeNS(W_NS, "instr") || "" });
+        if (a.localName === "moveFrom") moved = true;
+        if (a.localName === "sdt" && a.getElementsByTagNameNS(W_NS, "sdtPr")[0]?.getElementsByTagNameNS("*", "dataBinding").length) bound = true;
+      }
+      info.set(n, { fields, moved, ok: !bound && fields.every((f) => FILLABLE_WORD_FIELD_RE.test(f.instr)) });
+    }
+  });
+  let pos = 0;
+  const spans = nodes.map((n) => { const start = pos; pos += (n.textContent || "").length; return { start, end: pos, node: n, ...info.get(n) }; });
+  return matches.map(({ start, end, m }, k) => {
+    const own = spans.filter((s) => s.start < end && s.end > start);
+    const sameField = own.every((s) => s.fields.map((f) => f.id).every((id, i) => id === own[0].fields[i]?.id) && s.fields.length === own[0].fields.length);
+    return { k, name: cleanPlaceholderName(m[1]), token: m[0], node: own[0].node, moved: own.some((s) => s.moved), blocked: !sameField || own.some((s) => !s.ok) };
+  }).filter((f) => !f.moved);
+}
+
+async function fillPlaceholdersInOtherParts(zip, edit) {
+  const re = new RegExp(PLACEHOLDER_TOKEN_RE.source, "gu");
+  let total = 0;
+  for (const name of docxOtherPartNames(zip)) {
+    const xml = await zip.file(name).async("string");
+    const doc = new DOMParser().parseFromString(xml, "application/xml");
+    let count = 0;
+    Array.from(doc.getElementsByTagNameNS(W_NS, "p")).forEach((p) => {
+      otherPartPlaceholders(p).reverse().forEach((f) => { // od końca: numery wcześniejszych trafień się nie zmieniają
+        const value = Object.hasOwn(edit.values, f.name) ? edit.values[f.name] : null;
+        if (f.blocked || value == null || (value === "" && !edit.allowEmpty)) return;
+        count += replaceInParagraphXml(p, re, { replace: String(value) }, (k) => k === f.k);
+        clearSdtPlaceholderAround(f.node);
+      });
+    });
+    if (!count) continue;
+    total += count;
+    zip.file(name, keepXmlProlog(xml, new XMLSerializer().serializeToString(doc)));
+  }
+  return total;
+}
+
 async function countInOtherParts(bytes, edit) {
   const re = buildFindRegex(edit);
   if (!re || !bytes) return 0;
@@ -1148,6 +1211,7 @@ function canTryFastXmlPatch(list, lastEditOpts) {
     const op = e.op || "replace";
     if (!FAST_XML_ONLY_OPS.has(op)) return false;
     if (op === "paragraphBatch" && e.items?.some((it) => it.note)) return false;
+    if (op === "placeholderFill" && e.otherParts) return false;
     if (op === "replace" && e.otherParts && !(i === list.length - 1 && lastEditOpts?.target)) return false;
   }
   return true;
@@ -1337,6 +1401,7 @@ async function buildPatchedDocx(bytes, edits, lastEditOpts = {}) {
     total += res.count;
     // „Zamień wszystkie” z zaznaczonym „też w nagłówkach, stopkach i przypisach”
     if (normalized.op === "replace" && normalized.otherParts && !opts.target) total += await replaceInOtherParts(zip, normalized);
+    if (normalized.op === "placeholderFill" && normalized.otherParts) total += await fillPlaceholdersInOtherParts(zip, normalized);
   }
   if (typeof finalizeComposeParts === "function") xml = await finalizeComposeParts(zip, xml); // nowe linki: powiązania + styl
   // ten sam przypis dwa razy w treści (Kopiuj/Wklej) — kopia przypisu z nowym numerem, jak w Wordzie

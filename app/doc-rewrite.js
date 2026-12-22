@@ -215,6 +215,7 @@ const dwbRewrite = (() => {
     if (dialog) return dialog;
     dialog = el("dialog", "lai-dialog rw-dialog");
     dialog.setAttribute("aria-labelledby", "rwTitle");
+    dialog.dataset.docBound = "1";
     dialog.addEventListener("close", () => { abort?.abort(); abort = null; });
     dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
     document.body.appendChild(dialog);

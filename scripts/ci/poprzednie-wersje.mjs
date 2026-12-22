@@ -285,6 +285,21 @@ async function computer(browser) {
   const cmp = await page.evaluate(() => document.getElementById("compareResults").textContent);
   check("Porównaj: istniejący panel, wersja kontra otwarty dokument z niezapisanymi zmianami", /DRUGA/.test(cmp) && /NIEZAPISANE/.test(cmp), cmp.slice(0, 200));
 
+  // ekran Plik otwarty tuż po zamknięciu: zegar chowania z zamknięcia wypada przed najbliższą klatką (zajęta maszyna)
+  const shown = await page.evaluate(async () => {
+    const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const raf = window.requestAnimationFrame;
+    dwbBackstage.open("info");
+    await wait(100);
+    dwbBackstage.close();
+    window.requestAnimationFrame = (f) => setTimeout(() => raf(f), 400);
+    dwbBackstage.open("info");
+    window.requestAnimationFrame = raf;
+    await wait(700);
+    return dwbBackstage.isOpen();
+  });
+  check("ekran Plik otwarty zaraz po zamknięciu zostaje na ekranie", shown);
+
   await openDisk("b");
   l = await lists(page);
   check("inny plik o tej samej nazwie: kopie osobno, podpisane", l.length === 1 && l[0].name === "umowa.docx" && (await page.locator(".ver-similar").count()) === 1, l);

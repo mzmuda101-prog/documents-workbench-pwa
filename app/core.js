@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.02.12";
+const APP_BUILD_VERSION = "v1.02.13";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -258,6 +258,7 @@ function runNextAppDialog() {
   const keyboard = lastInputModality === "keyboard";
   const dlg = document.createElement("dialog");
   dlg.className = "app-dialog";
+  if (opts.docBound) dlg.dataset.docBound = "1"; // odpowiedź dotyczy tego dokumentu — documentReplaced
   dlg.setAttribute("aria-modal", "true");
   const titleId = `appDlgT${Date.now().toString(36)}`;
   const box = document.createElement("form");
@@ -363,9 +364,9 @@ function runNextAppDialog() {
   if (keyboard && inputEl) inputEl.select();
 }
 
-function appConfirm(message, { title = "", ok = "", cancel = "", danger = false } = {}) {
+function appConfirm(message, { title = "", ok = "", cancel = "", danger = false, docBound = false } = {}) {
   return appDialog({
-    title, message,
+    title, message, docBound,
     actions: [
       { label: ok || t("dlgOk"), value: true, kind: danger ? "danger" : "primary" },
       { label: cancel || t("dlgCancel"), value: null, kind: "secondary" },
@@ -378,6 +379,7 @@ function appPrompt(message, value = "", { title = "", placeholder = "", ok = "" 
     title: title || message,
     message: title ? message : "",
     input: { value, placeholder },
+    docBound: true,
     actions: [
       { label: ok || t("dlgOk"), value: true, kind: "primary" },
       { label: t("dlgCancel"), value: null, kind: "secondary" },
@@ -659,6 +661,17 @@ function escHtml(s) {
   return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+// W aplikacji jest od teraz inny dokument (otwarty, przełączony, zamknięty). Okna, które mają w sobie coś
+// z poprzedniego (wpisany tekst, numer akapitu), znikają — inaczej „Zapisz” trafiało do nowego pliku.
+function documentReplaced() {
+  if (typeof dwbDocSerial !== "undefined") dwbDocSerial++;
+  document.querySelectorAll("dialog[data-doc-bound]").forEach((d) => {
+    d.dispatchEvent(new Event("cancel", { cancelable: true })); // jak Esc
+    if (/** @type {HTMLDialogElement} */ (d).open) /** @type {HTMLDialogElement} */ (d).close();
+  });
+  document.dispatchEvent(new CustomEvent("dwb:doc-replaced"));
+}
+
 function clearDocumentState() {
   document.dispatchEvent(new CustomEvent("dwb:doc-clearing"));
   window.dwbPdfViewer?.cleanup?.();
@@ -666,6 +679,7 @@ function clearDocumentState() {
   currentFileFresh = false;
   currentFileType = "";
   originalFileBytes = null;
+  documentReplaced();
   pendingDocEdits = [];
   if (typeof dwbClipComments !== "undefined") dwbClipComments.clear();
   if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();

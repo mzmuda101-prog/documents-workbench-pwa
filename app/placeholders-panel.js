@@ -45,6 +45,7 @@ function renderPlaceholderForm() {
     input.dataset.phName = field.name;
     input.placeholder = field.samples[0]?.token || `{{${field.name}}}`;
     input.autocomplete = "off";
+    input.disabled = field.blocked === field.count;
     label.append(title, input);
     phFormEl.appendChild(label);
 
@@ -53,6 +54,12 @@ function renderPlaceholderForm() {
       hint.className = "hint ph-field-hint";
       hint.textContent = `${field.count}× · ${field.samples.map((s) => s.token).join(", ")}`;
       phFormEl.appendChild(hint);
+    }
+    if (field.blocked) {
+      const note = document.createElement("p");
+      note.className = "hint ph-field-blocked";
+      note.textContent = t("placeholdersBlocked", { n: field.blocked, total: field.count });
+      phFormEl.appendChild(note);
     }
   });
 }
@@ -105,7 +112,7 @@ async function refreshPlaceholderScan() {
   const scan = await scanPlaceholders(bytes);
   if (phStale || base !== originalFileBytes || !placeholderScan) return; // w trakcie przyszła nowa zmiana
   if (phFormBusy()) { phStale = true; return; }
-  const key = (s) => s.fields.map((f) => `${f.name}:${f.count}`).join("|");
+  const key = (s) => s.fields.map((f) => `${f.name}:${f.count}:${f.blocked}`).join("|");
   if (key(scan) === key(placeholderScan)) return;
   const values = collectPlaceholderValues();
   placeholderScan = scan;
@@ -133,13 +140,11 @@ async function applyPlaceholderFill() {
     return;
   }
   // jeden krok Cofnij — bez pytania przed, „Cofnij” w dymku (kontrakt UX §3)
-  const count = await applyDocumentEdit({
-    op: "placeholderFill",
-    values,
-    scope: phScopeEl?.value || "all",
-  });
+  const scope = phScopeEl?.value || "all";
+  const left = placeholderScan.fields.filter((f) => f.blocked && values[f.name]).map((f) => `{{${f.name}}}`).join(", ");
+  const count = await applyDocumentEdit({ op: "placeholderFill", values, scope, otherParts: scope === "all" });
   if (count > 0) {
-    toastUndoable(t("placeholdersApplied", { count }));
+    toastUndoable(t("placeholdersApplied", { count }) + (left ? `. ${t("placeholdersLeft", { list: left })}` : ""));
     await runPlaceholderScan();
     if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
   } else {

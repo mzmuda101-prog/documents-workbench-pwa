@@ -153,10 +153,10 @@ async function ingestFileCore(file, options = {}) {
     await checkDocxZipSafety(incomingBytes);
     window.dwbPdfViewer?.cleanup?.();
     originalFileBytes = incomingBytes;
+    documentReplaced();
     if (typeof reviewNoticePending !== "undefined") reviewNoticePending = true;
     if (typeof dwbClipComments !== "undefined") dwbClipComments.clear(); // schowek komentarzy dotyczył poprzedniego pliku
     if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();
-    if (typeof dwbDocSerial !== "undefined") dwbDocSerial++; // wklejka z formatowaniem tylko w tym samym dokumencie
     // zepsute nazwy krojów ze starszych wersji (naprawa w pamięci; trafi do pliku przy zapisie)
     if (typeof repairDocxFontNames === "function") originalFileBytes = await repairDocxFontNames(originalFileBytes);
     pendingDocEdits = [];
@@ -473,12 +473,13 @@ async function buildDocumentForSaveNow() {
 // Dawniej trafiały do starego widoku: akapit podzielony w pliku, a w podglądzie nie (test chaos).
 function applyDocumentEdit(edit, xmlOpts = {}) {
   if (!originalFileBytes) return Promise.resolve(0);
-  return typeof holdTypingWhile === "function" ? holdTypingWhile(() => applyDocumentEditHeld(edit, xmlOpts), -1) : applyDocumentEditHeld(edit, xmlOpts);
+  const serial = dwbDocSerial;
+  return typeof holdTypingWhile === "function" ? holdTypingWhile(() => applyDocumentEditHeld(edit, xmlOpts, serial), -1) : applyDocumentEditHeld(edit, xmlOpts, serial);
 }
 let docEditBaseBytes = null; // plik tuż przed operacją (po scaleniu pisania) — dla łatki z różnicy
-async function applyDocumentEditHeld(edit, xmlOpts) {
+async function applyDocumentEditHeld(edit, xmlOpts, serial) {
   docEditBaseBytes = null;
-  const res = typeof withQuietFile === "function" ? await withQuietFile(() => applyDocumentEditNow(edit, xmlOpts)) : await applyDocumentEditNow(edit, xmlOpts);
+  const res = typeof withQuietFile === "function" ? await withQuietFile(() => applyDocumentEditNow(edit, xmlOpts, serial)) : await applyDocumentEditNow(edit, xmlOpts, serial);
   if (!res.reload) {
     if (res.quiet && res.n > 0) {
       setDirtyState(true); // zmiana zapisana bez przerysowania (ekran już ją pokazuje)
@@ -742,7 +743,8 @@ function afterQuietDocumentEdit(edit) {
   }
 }
 
-async function applyDocumentEditNow(edit, xmlOpts) {
+async function applyDocumentEditNow(edit, xmlOpts, serial) {
+  if (serial !== dwbDocSerial) return { n: 0, reload: false }; // czekała w kolejce, a otwarto inny plik
   if (typeof mergeInlineEditsIntoBytesNow === "function") await mergeInlineEditsIntoBytesNow();
   docEditBaseBytes = originalFileBytes;
   const normalized = edit.op ? edit : { ...edit, op: "replace" };
@@ -795,6 +797,7 @@ async function applyDocumentEditNow(edit, xmlOpts) {
   recordPendingEdit(normalized);
   const beforeEdit = originalFileBytes;
   const { bytes, changeCount } = await buildPatchedDocx(originalFileBytes, pendingDocEdits, xmlOpts);
+  if (serial !== dwbDocSerial) return { n: 0, reload: false }; // w trakcie otwarto inny plik — wynik był dla poprzedniego
   // Sugerowanie: czego nie da się zapisać jako poprawki, tego nie robimy (track-changes.js mówi dlaczego)
   // (Akceptuj / Odrzuć to decyzja o zmianach, które już są w pliku — działa zawsze)
   if (changeCount > 0 && normalized.op !== "revisions" && typeof dwbTrack !== "undefined" && await dwbTrack.refuse(beforeEdit, bytes)) {

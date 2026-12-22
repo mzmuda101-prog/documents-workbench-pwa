@@ -1172,9 +1172,11 @@ html.dwb-reflow-fill-one .doc-canvas.doc-reflow-mode.read-only .docx p.dwb-fill-
 /* Widok mobilny (Czytanie) bez nagłówka i stopki — jak Word na iPhonie; opcja w panelu Widok */
 html:not(.dwb-reflow-show-hf) .doc-canvas.doc-reflow-mode.read-only .docx-preview-host section.docx > header,
 html:not(.dwb-reflow-show-hf) .doc-canvas.doc-reflow-mode.read-only .docx-preview-host section.docx > footer { display: none; }
-/* stopka w Widoku mobilnym (gdy pokazana; też w Edycji): pod tekstem, bez pola marginesu kartki */
+/* nagłówek i stopka w Widoku mobilnym: nad i pod tekstem, bez pola marginesu kartki (z nim nagłówek wychodził
+   nad kartkę). W Edycji na iPadzie i komputerze widać je zawsze, bo stuknięcie otwiera okienko; telefon ma je w menu. */
+.doc-canvas.doc-reflow-mode .docx-preview-host section.docx > header { margin: 0 0 12px !important; min-height: 0 !important; }
 .doc-canvas.doc-reflow-mode .docx-preview-host section.docx > footer { margin: 12px 0 0 !important; min-height: 0 !important; justify-content: flex-start; }
-html:not(.dwb-reflow-show-hf) .doc-canvas.doc-reflow-mode .docx-preview-host section.docx > footer { display: none; }
+html.is-mobile:not(.dwb-reflow-show-hf) .doc-canvas.doc-reflow-mode .docx-preview-host section.docx > :is(header, footer) { display: none; }
 
 /* iPad (Safari w trybie „komputerowym”): przy CSS zoom z text-size-adjust 100%/auto dzieli
    wielkość liter przez zoom — przy 300% litery zostawały jak przy 100%, rosły tylko odstępy
@@ -2304,7 +2306,7 @@ textarea.ff-pop-input { min-height: 4.5em; resize: vertical; }
 .ff-field > span { overflow-wrap: anywhere; }
 .ff-row.is-empty { border-color: color-mix(in srgb, var(--warning) 45%, var(--border-subtle)); }
 .ff-check { margin: 0; }
-.ff-row :is(input, select, textarea):disabled { opacity: .55; cursor: not-allowed; }
+.ff-row :is(input, select, textarea):disabled, .ph-form input:disabled { opacity: .55; cursor: not-allowed; }
 .ff-protection { color: var(--warning); }
 .fr-options { display: flex; flex-direction: column; gap: 2px; }
 .fr-regex-hint { display: none; }
@@ -3217,6 +3219,7 @@ html.iv-side .app { margin-right: var(--iv-side-app, 50vw); }
 /* ── Etap 4: nagłówek i stopka ── */
 .compose-pop-hf .seg { margin-top: -4px; }
 .compose-pop-hf .seg[hidden] { display: none; }
+.hf-even, .hf-firstpage { display: flex; flex-direction: column; gap: 10px; }
 .seg-icons { width: max-content; }
 .seg-icons button { display: grid; place-items: center; padding: 5px 12px; }
 .seg-icons button.is-on svg { color: #fff; }
