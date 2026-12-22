@@ -75,7 +75,7 @@ const composeUi = (() => {
       await applyDocumentEdit(edit);
     } catch (err) {
       log(`Wstaw/format: ${err.message || err}`, "error");
-      toast(t("saveFailed"), "error");
+      toast(t("saveFailed"), "error", { details: err?.message });
     }
   }
 
@@ -5991,7 +5991,7 @@ const composeUi = (() => {
       return true;
     } catch (err) {
       log(`Nowy dokument: ${err.message || err}`, "error");
-      toast(t("newDocFailed"), "error");
+      toast(t("newDocFailed"), "error", { details: err?.message });
       return false;
     }
   }

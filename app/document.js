@@ -130,7 +130,7 @@ async function ingestFileCore(file, options = {}) {
       made = await window.dwbPhotoImport.toPdf(photos, `${base}.pdf`);
     } catch (e) {
       log(String(e?.message || e), "error");
-      toast(t(/heic|heif/i.test(photos.map((f) => f.name).join(" ")) ? "photoHeicUnsupported" : "photoDecodeFailed"), "error");
+      toast(t(/heic|heif/i.test(photos.map((f) => f.name).join(" ")) ? "photoHeicUnsupported" : "photoDecodeFailed"), "error", { details: e?.message });
       return false;
     } finally {
       setLoading(false);

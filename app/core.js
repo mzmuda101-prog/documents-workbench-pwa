@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.02.11";
+const APP_BUILD_VERSION = "v1.02.12";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -124,13 +124,14 @@ function log(msg, type = "info") {
 // ── dymki: toast(message, type, opts) — wspólny kontrakt UX Sheet + Docs (2026-11-07) ──────────
 // type: info | success | warning | error. info/success 2,8 s, warning/error 5 s (dłuższy tekst — dłużej).
 // opts.action + opts.onAction → przycisk w dymku (np. „Cofnij”); taki dymek wisi ≥ 5 s.
-// ✕ przy ostrzeżeniach, błędach i dymkach z akcją. Kolejne info/success tuż po sobie (np. trzy
+// opts.details → szczegóły (np. treść błędu), widoczne po rozwinięciu. ✕ zawsze; przy samym info/success na dotyku
+// schowany (palcem dymek się wyrzuca). Stos, gest, rozwijanie i zegar: app/toast-stack.js (wspólny z Sheet). Kolejne info/success tuż po sobie (np. trzy
 // „Cofnięto…” pod rząd) PODMIENIAJĄ treść poprzedniego zamiast się piętrzyć — na telefonie stos
 // dymków u góry zasłaniał pasek (audyt D2; wzór: Sheet app/core.js). Ostrzeżenia i błędy zostają
 // osobno — każde niesie inną informację; tak samo dymek z opts.own (nie podmienia i nie jest podmieniany). Najechanie myszą wstrzymuje znikanie.
 const TOAST_MERGE_TYPES = new Set(["success", "info"]);
 const TOAST_MERGE_MS = 2000;
-let _lastMergeToast = null; // { el, label, type, timer, at }
+let _lastMergeToast = null; // { el, label, type, at }
 
 function toastDuration(type, msg, hasAction) {
   const base = type === "error" || type === "warning" ? 5000 : 2800;
@@ -138,142 +139,20 @@ function toastDuration(type, msg, hasAction) {
   return Math.min(10000, Math.max(hasAction ? 5000 : 0, base + extra));
 }
 
-function scheduleToastOut(toastEl, ms) {
-  toastEl._dwbMs = ms;
-  if (toastStackOpen) { toastEl._dwbLeft = ms; return null; } // rozłożony stos — czas stoi
-  toastEl._dwbEnd = performance.now() + ms;
-  return setTimeout(() => dismissToast(toastEl), ms);
-}
-
-// ── stos dymków jak Sonner (Emil Kowalski): najnowszy z przodu, dwa starsze wystają spod niego,
-// pomniejszone; najechanie / fokus / stuknięcie w stos rozkłada go w listę i wstrzymuje znikanie
-// wszystkich (wraca z resztą czasu, ≥ 1,6 s). Dymki leżą absolutnie; transform z --ty/--ts (stos)
-// i --swipe (palec), więc gest i stos się nie gryzą. Telefon: stos u góry, starsze wystają w dół.
-const TOAST_GAP = 8, TOAST_PEEK = 10, TOAST_VISIBLE = 3;
-let toastStackOpen = false;
-let toastNudge = false, toastNudged = false; // jednorazowa podpowiedź „to stos, da się rozłożyć”
-const toastTopEdge = matchMedia("(max-width: 768px) and (pointer: coarse)");
-const liveToasts = () => [...toastContainerEl.children].filter((el) => el.classList.contains("toast") && !el.classList.contains("out")).reverse(); // najnowszy pierwszy
-function layoutToasts() {
-  const list = liveToasts();
-  const lift = toastTopEdge.matches ? 1 : -1;
-  list.forEach((el) => { el.style.height = ""; });
-  const hs = list.map((el) => el.offsetHeight);
-  let y = 0;
-  list.forEach((el, i) => {
-    const open = toastStackOpen;
-    const off = open ? y : i * (toastNudge ? TOAST_PEEK * 2 : TOAST_PEEK);
-    el.style.setProperty("--ty", `${lift * off}px`);
-    el.style.setProperty("--ts", open ? "1" : String(Math.max(0, 1 - i * 0.05)));
-    el.style.height = !open && i > 0 ? `${hs[0]}px` : ""; // schowany = rozmiar przedniego, jak w Sonnerze
-    el.style.zIndex = String(list.length - i);
-    el.classList.toggle("is-behind", !open && i > 0);
-    el.classList.toggle("is-hidden", !open && i >= TOAST_VISIBLE);
-    y += hs[i] + TOAST_GAP;
-  });
-  toastContainerEl.style.height = list.length ? `${toastStackOpen ? y - TOAST_GAP : hs[0]}px` : "";
-  toastContainerEl.classList.toggle("is-stacked", list.length > 1);
-}
-function setToastStack(open) {
-  if (open === toastStackOpen) return;
-  if (open && liveToasts().length < 2) return; // jeden dymek — nie ma czego rozkładać (pauza i tak niżej)
-  toastStackOpen = open;
-  const now = performance.now();
-  liveToasts().forEach((el) => {
-    if (open) { clearTimeout(el._dwbTimer); el._dwbLeft = Math.max(0, (el._dwbEnd || now) - now); }
-    else el._dwbTimer = scheduleToastOut(el, Math.max(el._dwbLeft ?? 0, 1600));
-  });
-  layoutToasts();
-}
-new MutationObserver(layoutToasts).observe(toastContainerEl, { childList: true }); // także testy usuwające dymki
-toastTopEdge.addEventListener?.("change", layoutToasts);
-// RUCH myszy nad stosem, nie samo wejście: dymek, który pojawił się pod nieruchomym kursorem, też
-// dostaje „enter” — rozłożony stos nie znika, więc wisiałby bez końca nad przyciskami pod spodem
-toastContainerEl.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") setToastStack(true); });
-toastContainerEl.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") setToastStack(false); });
-toastContainerEl.addEventListener("focusin", () => setToastStack(true));
-toastContainerEl.addEventListener("focusout", (e) => { if (!toastContainerEl.contains(e.relatedTarget)) setToastStack(false); });
-// dotyk: stuknięcie w stos rozkłada go; stuknięcie obok — składa
-toastContainerEl.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && !toastStackOpen && liveToasts().length > 1) setToastStack(true); });
-document.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse" && toastStackOpen && !toastContainerEl.contains(e.target)) setToastStack(false); }, true);
-
-function dismissToast(toastEl) {
-  if (!toastEl || toastEl.classList.contains("out")) return;
-  clearTimeout(toastEl._dwbTimer);
-  toastEl.classList.add("out");
-  if (_lastMergeToast?.el === toastEl) _lastMergeToast = null;
-  if (liveToasts().length < 2) toastStackOpen = false; // ostatni zostaje sam — znów zwykły dymek
-  layoutToasts(); // reszta stosu dosuwa się od razu
-  setTimeout(() => toastEl.remove(), 200);
-}
-
-// Palcem: dymek zamykamy w stronę krawędzi, z której wjechał (komputer: dół, telefon: góra).
-// Póki palec na nim — idzie 1:1 w stronę zamknięcia, w przeciwną z oporem; po puszczeniu:
-// 40 px albo szybkie machnięcie = zamknij, inaczej szybki powrót. Przechwyt wskaźnika dopiero
-// po 6 px, żeby stuknięcie w „Cofnij” / ✕ dalej było klikiem.
-const TOAST_SWIPE_SLOP = 6, TOAST_SWIPE_DIST = 40, TOAST_SWIPE_VELOCITY = 0.11; // px/ms
-function attachToastSwipe(toastEl) {
-  let id = null, y0 = 0, t0 = 0, dy = 0, dir = 1, dragging = false;
-  const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-  toastEl.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "mouse" || id !== null || toastEl.classList.contains("out")) return; // drugi palec ignorujemy
-    id = e.pointerId; y0 = e.clientY; t0 = performance.now(); dy = 0; dir = toastTopEdge.matches ? -1 : 1; dragging = false;
-  });
-  toastEl.addEventListener("pointermove", (e) => {
-    if (e.pointerId !== id) return;
-    const raw = e.clientY - y0;
-    if (!dragging) {
-      if (Math.abs(raw) < TOAST_SWIPE_SLOP) return;
-      dragging = true;
-      clearTimeout(toastEl._dwbTimer); // trzymany nie znika spod palca
-      toastEl.style.transition = "none";
-      try { toastEl.setPointerCapture(id); } catch (_) {}
-    }
-    const along = raw * dir;
-    dy = along > 0 ? raw : raw * 0.2; // w przeciwną stronę: opór zamiast ściany
-    toastEl.style.setProperty("--swipe", `${dy}px`);
-    toastEl.style.opacity = String(1 - Math.min(Math.max(along, 0) / Math.max(toastEl.offsetHeight, 1), 1) * 0.6);
-  });
-  const end = (e) => {
-    if (e.pointerId !== id) return;
-    id = null;
-    if (!dragging) return;
-    dragging = false;
-    const along = dy * dir;
-    const velocity = along / Math.max(performance.now() - t0, 1);
-    if (e.type === "pointerup" && (along >= TOAST_SWIPE_DIST || (along > 0 && velocity > TOAST_SWIPE_VELOCITY))) {
-      toastEl.style.transition = "opacity 150ms var(--ease-out), transform 150ms var(--ease-out)";
-      if (!reduce()) toastEl.style.setProperty("--swipe", `calc(${dy}px + ${dir * 100}%)`);
-      toastEl.style.opacity = "0"; // styl w linii przebija .out — wygaszamy wprost
-      dismissToast(toastEl);
-      return;
-    }
-    toastEl.style.transition = reduce() ? "none" : "opacity 200ms var(--ease-out), transform 200ms var(--ease-out)";
-    toastEl.style.removeProperty("--swipe");
-    toastEl.style.opacity = "";
-    setTimeout(() => { toastEl.style.transition = ""; }, 220); // potem znów przejścia stosu z CSS
-    toastEl._dwbTimer = scheduleToastOut(toastEl, 1600);
-  };
-  toastEl.addEventListener("pointerup", end);
-  toastEl.addEventListener("pointercancel", end);
-}
-
 function toast(msg, type = "info", opts = {}) {
   const hasAction = !!(opts && opts.action && typeof opts.onAction === "function");
   const last = _lastMergeToast;
-  if (!hasAction && !opts.own && TOAST_MERGE_TYPES.has(type) && last && last.type === type && last.el.isConnected
+  if (!hasAction && !opts.own && TOAST_MERGE_TYPES.has(type) && last && last.type === type && !last.el._t.open && last.el.isConnected
     && !last.el.classList.contains("out") && performance.now() - last.at < TOAST_MERGE_MS) {
     last.label.textContent = msg;
     last.at = performance.now();
-    clearTimeout(last.el._dwbTimer);
-    last.el._dwbTimer = scheduleToastOut(last.el, toastDuration(type, msg, false));
-    layoutToasts();
+    toastTouched(last.el, opts.duration || toastDuration(type, msg, false), opts.details);
     return last.el;
   }
   const toastEl = document.createElement("div");
   toastEl.className = `toast ${type}`;
-  // błąd — od razu (alert); reszta grzecznie w kolejce czytnika ekranu
-  toastEl.setAttribute("role", type === "error" ? "alert" : "status");
+  // błąd i ostrzeżenie — od razu (alert); reszta grzecznie w kolejce czytnika ekranu
+  toastEl.setAttribute("role", type === "error" || type === "warning" ? "alert" : "status");
   const icon = document.createElement("div");
   icon.className = "toast-icon";
   icon.setAttribute("aria-hidden", "true");
@@ -281,7 +160,10 @@ function toast(msg, type = "info", opts = {}) {
   const label = document.createElement("div");
   label.className = "toast-msg";
   label.textContent = msg;
-  toastEl.append(icon, label);
+  const body = document.createElement("div");
+  body.className = "toast-body";
+  body.append(label);
+  toastEl.append(icon, body);
   if (hasAction) {
     const act = document.createElement("button");
     act.type = "button";
@@ -289,44 +171,13 @@ function toast(msg, type = "info", opts = {}) {
     act.textContent = opts.action;
     act.addEventListener("click", (e) => {
       e.stopPropagation();
-      dismissToast(toastEl);
+      toastClose(toastEl);
       opts.onAction();
     }, { once: true });
     toastEl.append(act);
     toastEl.classList.add("has-action");
   }
-  if (hasAction || type === "warning" || type === "error") {
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "toast-close";
-    close.textContent = "✕";
-    close.setAttribute("aria-label", typeof t === "function" ? t("toastClose") : "Zamknij");
-    close.addEventListener("click", (e) => { e.stopPropagation(); dismissToast(toastEl); });
-    toastEl.append(close);
-  }
-  // mysz nad pojedynczym dymkiem = czytam / sięgam po „Cofnij” — nie znikaj spod kursora
-  // (przy kilku dymkach pauzę robi rozłożony stos: setToastStack)
-  // RUCH, nie wejście — dymek, który wyskoczył pod nieruchomym kursorem, nie może wisieć bez końca (jak Sheet)
-  let held = false;
-  toastEl.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" && !held && !toastStackOpen) { held = true; clearTimeout(toastEl._dwbTimer); } });
-  toastEl.addEventListener("pointerleave", (e) => {
-    if (e.pointerType !== "mouse" || !held) return;
-    held = false;
-    if (toastEl.classList.contains("out") || toastStackOpen) return;
-    toastEl._dwbTimer = scheduleToastOut(toastEl, 1600);
-  });
-  attachToastSwipe(toastEl);
-  toastContainerEl.appendChild(toastEl);
-  // pierwszy stos w sesji: brzegi pod spodem raz się lekko rozchodzą i wracają (sam transform)
-  if (!toastNudged && liveToasts().length === 2 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    toastNudged = true;
-    setTimeout(() => {
-      if (toastStackOpen || liveToasts().length < 2) return;
-      toastNudge = true; layoutToasts();
-      setTimeout(() => { toastNudge = false; layoutToasts(); }, 260);
-    }, 450);
-  }
-  toastEl._dwbTimer = scheduleToastOut(toastEl, opts.duration || toastDuration(type, msg, hasAction));
+  toastAdd(toastEl, opts.duration || toastDuration(type, msg, hasAction), { details: opts.details, plain: !hasAction && TOAST_MERGE_TYPES.has(type) });
   _lastMergeToast = !hasAction && !opts.own && TOAST_MERGE_TYPES.has(type) ? { el: toastEl, label, type, at: performance.now() } : null;
   return toastEl;
 }

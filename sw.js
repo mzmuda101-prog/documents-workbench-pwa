@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.02.11";
+const CACHE_VERSION = "v1.02.12";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -24,12 +24,14 @@ const SHELL_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
+  `./styles/toast-stack.css?v=${ASSET_V}`,
   `./styles/app.css?v=${ASSET_V}`,
   `./styles/quick-wheel.css?v=${ASSET_V}`,
   `./styles/command-palette.css?v=${ASSET_V}`,
   "./assets/fonts/space-grotesk-latin.woff2",
   "./assets/fonts/space-grotesk-latin-ext.woff2",
   `./app/theme-boot.js?v=${ASSET_V}`,
+  `./app/toast-stack.js?v=${ASSET_V}`,
   `./app/core.js?v=${ASSET_V}`,
   `./app/wasm-core.js?v=${ASSET_V}`,
   `./app/wasm-worker.js?v=${ASSET_V}`,
