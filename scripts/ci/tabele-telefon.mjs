@@ -114,7 +114,7 @@ async function pasted(browser) {
   const many = Array.from({ length: 70 }, (_, i) => `k${i}`);
   await paste(p, `<table><tr>${many.map((x) => `<td>${x}</td>`).join("")}</tr></table>`, many.join("\t"));
   const wide = await saved(p);
-  check("ponad 63 kolumny (Word by nie otworzył): tekst z tabulatorami, nic nie ginie", !wide.cols && wide.text.includes("k0") && wide.text.includes("k69"), { ...wide, bytes: 0 });
+  check("ponad 63 kolumny (granica Worda): tekst z tabulatorami, nic nie ginie", !wide.cols && wide.text.includes("k0") && wide.text.includes("k69"), { ...wide, bytes: 0 });
   await p.context().close();
 }
 

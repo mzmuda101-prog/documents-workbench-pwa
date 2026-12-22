@@ -7,6 +7,21 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.08",
+    pl: [
+      "Tabela wklejona z arkusza lub strony zachowuje scalone komórki, a dane stoją we właściwych kolumnach, także po zapisaniu i ponownym otwarciu.",
+      "Telefon: tabela z wieloma kolumnami nie łamie już słów w środku, tylko przewija się w bok palcem. Małe tabele wyglądają jak dotąd.",
+      "PDF zamieniony na Worda: akapit nie rozpada się na dwa w środku zdania, więc przy poprawianiu tekst dobrze się przelewa.",
+      "Telefon: w podglądzie wydruku tabela nie nachodzi już na tekst pod nią, z ekranu startowego zniknął dziennik techniczny, a z menu ⋯ skróty klawiszowe.",
+    ],
+    en: [
+      "Tables pasted from a spreadsheet or web page keep their merged cells, and the data stays in the right columns, also after saving and reopening.",
+      "Phone: tables with many columns no longer break words in the middle; swipe the table sideways instead. Small tables look the same as before.",
+      "PDF converted to Word: a paragraph is no longer split in the middle of a sentence, so the text reflows properly when you edit it.",
+      "Phone: in print preview a table no longer overlaps the text below it, the technical log is gone from the start screen, and the ⋯ menu no longer lists keyboard shortcuts.",
+    ],
+  },
+  {
     v: "v1.02.05",
     pl: [
       "Nowa Paleta poleceń („Szukaj narzędzia”): naciśnij Ctrl/⌘+K (poza tekstem) albo Ctrl/⌘+Shift+P (zawsze, także podczas pisania), albo kliknij przycisk z ikoną na wstążce (na telefonie pozycja „Szukaj narzędzia…” w menu ⋯). Paleta otwiera się natychmiast bez animacji i pozwala błyskawicznie znaleźć każde polecenie po nazwie lub potocznych synonimach bez polskich znaków (np. „skan”, „porownaj”, „recenzja”, „ciemny”, „kolko”).",

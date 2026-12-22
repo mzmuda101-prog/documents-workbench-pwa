@@ -86,7 +86,7 @@ const dwbPaste = (() => {
   // scalenie z góry. Zajęte miejsca trzymamy jako przedziały (nie pola siatki), a potem usuwamy
   // kolumny, w których nie zaczyna się żadna komórka, i wiersze bez komórek — dlatego rowspan="65534"
   // albo colspan="1000" z uszkodzonego źródła nie tworzy ogromnej tabeli ani niczego nie zawiesza.
-  const MAX_TABLE_COLS = 63; // granica Worda
+  const MAX_TABLE_COLS = 63;
   function tableBlocks(src, head) {
     const placed = [];
     let busy = []; // { from, to, until } wg kolumn
@@ -113,7 +113,7 @@ const dwbPaste = (() => {
     let n = 0;
     src.forEach((s, r) => { rowOf[r] = n; if (s.cells.length) n++; });
     rowOf.push(n);
-    // Word nie otwiera tabel szerszych niż 63 kolumny — wtedy wiersze jako tekst z tabulatorami
+    // granica Worda to 63 kolumny; szersza tabela: wiersze jako tekst z tabulatorami
     if (starts.length > MAX_TABLE_COLS) {
       return src.filter((s) => s.cells.length).map((s) => ({ type: "p", runs: s.cells.flatMap((c, i) => (i ? [{ text: "\t" }, ...c.runs] : c.runs)) }));
     }
