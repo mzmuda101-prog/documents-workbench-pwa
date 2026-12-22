@@ -42,10 +42,17 @@ async function boot(browser, { expert = false, reduced = false } = {}) {
     document.addEventListener("quickwheel:open", () => window.__opens++);
     document.addEventListener("quickwheel:pick", (e) => window.__picks.push({ id: e.detail.item.id, expert: !!e.detail.expert }));
   });
+  await page.clock.install({ time: await page.evaluate(() => Date.now()) }); // zegar idzie normalnie; zatrzymuje go frozen()
   await sleep(500);
   return { context, page, errors };
 }
 
+/** Gest przy zatrzymanym zegarze strony. Aplikacja pokazuje koło po 220 ms zawahania, a w tłoku same polecenia testu trwały
+ *  dłużej i koło słusznie się pojawiało. Tu między poleceniami mija 0 ms, a page.clock.runFor(100) to zawsze 100 ms. */
+const frozen = async (page, gesture) => {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000)); // zatrzymać da się tylko w przyszłości
+  try { return await gesture(); } finally { await page.clock.resume(); }
+};
 const state = (page) => page.evaluate(() => document.querySelector(".qw")?.dataset.state || "none");
 const log = (page) => page.evaluate(() => ({ opens: window.__opens, picks: window.__picks.slice() }));
 const reset = (page) => page.evaluate(() => { window.__opens = 0; window.__picks = []; });
@@ -82,9 +89,11 @@ async function run() {
   /** Szybki ruch: wciśnij, od razu odjedź (kilka kroków, bez pauzy), puść. */
   const flick = async (page, x, y, dx, dy) => {
     await page.mouse.move(x, y);
-    await mid(page, "down");
-    await page.mouse.move(x + dx, y + dy, { steps: 3 });
-    await mid(page, "up");
+    await frozen(page, async () => {
+      await mid(page, "down");
+      await page.mouse.move(x + dx, y + dy, { steps: 3 });
+      await mid(page, "up");
+    });
     await sleep(150);
   };
 
@@ -188,18 +197,23 @@ async function run() {
     // niewidoczne koło: strzałki i Enter niczego nie wybierają; drugi (lewy) klik przerywa gest
     await reset(page);
     await page.mouse.move(700, 450);
-    await mid(page, "down");
-    await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight"); await page.keyboard.press("Enter");
-    await sleep(100);
-    l = await log(page);
+    l = await frozen(page, async () => {
+      await mid(page, "down");
+      await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowRight"); await page.keyboard.press("Enter");
+      await page.clock.runFor(100);
+      return log(page);
+    });
     check("niewidoczne koło: strzałki i Enter niczego nie wybierają i nie pokazują koła", l.picks.length === 0 && l.opens === 0, l);
     await mid(page, "up"); await sleep(300); await closeAll(page);
     await reset(page);
     await page.mouse.move(700, 450);
-    await mid(page, "down");
-    await page.mouse.click(700, 450);
-    await page.mouse.move(700, 340, { steps: 3 });
-    await mid(page, "up"); await sleep(300);
+    await frozen(page, async () => {
+      await mid(page, "down");
+      await page.mouse.click(700, 450);
+      await page.mouse.move(700, 340, { steps: 3 });
+      await mid(page, "up");
+    });
+    await sleep(300);
     l = await log(page);
     check("lewy klik w trakcie niewidocznego gestu przerywa go (potem ruch i puszczenie nic nie uruchamiają)", l.picks.length === 0 && !(await railOn(page, "find")), l);
     await closeAll(page);
@@ -207,11 +221,15 @@ async function run() {
     // zawahanie liczy się od OSTATNIEGO ruchu: wolny, ciągły ruch po szybkim wypadzie nie pokazuje koła
     await reset(page);
     await page.mouse.move(700, 500);
-    await mid(page, "down");
-    await page.mouse.move(700, 400, { steps: 3 });
-    for (let i = 1; i <= 8; i++) { await page.mouse.move(700, 400 - i * 8, { steps: 1 }); await sleep(100); }
-    const slow = await state(page);
-    await mid(page, "up"); await sleep(400);
+    const slow = await frozen(page, async () => {
+      await mid(page, "down");
+      await page.mouse.move(700, 400, { steps: 3 });
+      for (let i = 1; i <= 8; i++) { await page.mouse.move(700, 400 - i * 8, { steps: 1 }); await page.clock.runFor(100); }
+      const st = await state(page);
+      await mid(page, "up");
+      return st;
+    });
+    await sleep(400);
     l = await log(page);
     check("ciągły wolny ruch po szybkim wypadzie (ponad 800 ms): koło się nie pokazuje, puszczenie uruchamia polecenie", slow !== "open" && l.opens === 0 && l.picks[0]?.id === "find" && l.picks[0].expert, { slow, l });
     await closeRail(page); await closeAll(page);
@@ -287,9 +305,11 @@ async function run() {
     await reset(page);
     await page.evaluate(() => document.getElementById("docViewport").focus());
     await page.mouse.move(700, 450);
-    await page.keyboard.down("q");
-    await page.mouse.move(700, 340, { steps: 3 });
-    await page.keyboard.up("q");
+    await frozen(page, async () => {
+      await page.keyboard.down("q");
+      await page.mouse.move(700, 340, { steps: 3 });
+      await page.keyboard.up("q");
+    });
     await sleep(400);
     l = await log(page);
     check("Q + szybki ruch w górę + puszczenie Q uruchamia Znajdź bez koła", (await railOn(page, "find")) && l.picks[0]?.id === "find" && l.picks[0].expert && l.opens === 0, l);
