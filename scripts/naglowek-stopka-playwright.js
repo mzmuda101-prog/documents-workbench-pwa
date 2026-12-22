@@ -167,12 +167,25 @@ async function ipad() {
   }
   if (ENGINE === "chromium") { // prawdziwe gesty palcem na nagłówku — tylko CDP
     const cdp = await page.context().newCDPSession(page);
-    const c = await spot("header", 1);
-    const at = { x: Math.round(c.x), y: Math.round(c.y) };
-    const top = await page.evaluate(() => docViewportEl.scrollTop);
-    await cdp.send("Input.synthesizeScrollGesture", { ...at, yDistance: 250, gestureSourceType: "touch" });
-    const moved = await page.waitForFunction((y) => docViewportEl.scrollTop < y - 100, top, { timeout: 4000 }).then(() => true, () => false);
-    check("iPad: przewijanie zaczęte na nagłówku przewija, nie otwiera okienka", moved && !(await box(page)), [top, await page.evaluate(() => docViewportEl.scrollTop)]);
+    // surowy dotyk, nie synthesizeScrollGesture: ten na Linuksie (CI) nie ruszał strony wcale
+    const swipe = async ({ x, y }) => {
+      const touch = (type, dy) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: dy == null ? [] : [{ x: Math.round(x), y: Math.round(y + dy) }] });
+      const top = await page.evaluate(() => {
+        window.__touch = [];
+        for (const t of ["touchstart", "touchmove", "touchend", "touchcancel", "pointercancel", "click"]) docViewportEl.addEventListener(t, () => __touch.push(t), { capture: true, passive: true });
+        return docViewportEl.scrollTop;
+      });
+      await touch("touchStart", 0);
+      for (let dy = 25; dy <= 250; dy += 25) await touch("touchMove", dy);
+      await touch("touchEnd");
+      const moved = await page.waitForFunction((t) => docViewportEl.scrollTop < t - 100, top, { timeout: 4000 }).then(() => true, () => false);
+      return { moved, top, now: await page.evaluate(() => docViewportEl.scrollTop), events: await page.evaluate(() => __touch.join(" ")) };
+    };
+    const onHeader = await swipe(await spot("header", 1));
+    const opened = await box(page);
+    // przy porażce to samo od zwykłego tekstu: gdy i ono stoi, winne jest środowisko, nie nagłówek
+    const onText = onHeader.moved ? null : await swipe({ x: 400, y: 800 });
+    check("iPad: przewijanie zaczęte na nagłówku przewija, nie otwiera okienka", onHeader.moved && !opened, { onHeader, opened, onText });
     const d = await spot("header", 1);
     await cdp.send("Input.synthesizePinchGesture", { x: Math.round(d.x), y: Math.round(d.y), scaleFactor: 1.6, gestureSourceType: "touch" });
     const zoom = await page.waitForFunction(() => getDocZoom() > 1.1, null, { timeout: 4000 }).then(() => true, () => false);
