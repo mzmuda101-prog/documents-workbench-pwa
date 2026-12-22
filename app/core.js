@@ -127,7 +127,7 @@ function log(msg, type = "info") {
 // ✕ przy ostrzeżeniach, błędach i dymkach z akcją. Kolejne info/success tuż po sobie (np. trzy
 // „Cofnięto…” pod rząd) PODMIENIAJĄ treść poprzedniego zamiast się piętrzyć — na telefonie stos
 // dymków u góry zasłaniał pasek (audyt D2; wzór: Sheet app/core.js). Ostrzeżenia i błędy zostają
-// osobno — każde niesie inną informację. Najechanie myszą wstrzymuje znikanie.
+// osobno — każde niesie inną informację; tak samo dymek z opts.own (nie podmienia i nie jest podmieniany). Najechanie myszą wstrzymuje znikanie.
 const TOAST_MERGE_TYPES = new Set(["success", "info"]);
 const TOAST_MERGE_MS = 2000;
 let _lastMergeToast = null; // { el, label, type, timer, at }
@@ -261,7 +261,7 @@ function attachToastSwipe(toastEl) {
 function toast(msg, type = "info", opts = {}) {
   const hasAction = !!(opts && opts.action && typeof opts.onAction === "function");
   const last = _lastMergeToast;
-  if (!hasAction && TOAST_MERGE_TYPES.has(type) && last && last.type === type && last.el.isConnected
+  if (!hasAction && !opts.own && TOAST_MERGE_TYPES.has(type) && last && last.type === type && last.el.isConnected
     && !last.el.classList.contains("out") && performance.now() - last.at < TOAST_MERGE_MS) {
     last.label.textContent = msg;
     last.at = performance.now();
@@ -327,7 +327,7 @@ function toast(msg, type = "info", opts = {}) {
     }, 450);
   }
   toastEl._dwbTimer = scheduleToastOut(toastEl, opts.duration || toastDuration(type, msg, hasAction));
-  _lastMergeToast = !hasAction && TOAST_MERGE_TYPES.has(type) ? { el: toastEl, label, type, at: performance.now() } : null;
+  _lastMergeToast = !hasAction && !opts.own && TOAST_MERGE_TYPES.has(type) ? { el: toastEl, label, type, at: performance.now() } : null;
   return toastEl;
 }
 

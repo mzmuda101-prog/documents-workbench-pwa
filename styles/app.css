@@ -3845,6 +3845,34 @@ body.dwb-painting .docx-preview-host * {
   .recent-del:hover { background: var(--danger-bg); color: var(--danger); }
 }
 
+/* „Poprzednie wersje” (doc-versions.js): data i rozmiar · Otwórz · Porównaj · ✕; wąsko przyciski schodzą pod datę */
+.ver-title { display: none; margin: 0; font-size: 18px; color: var(--ink); }
+.bs-sec .ver-title { display: block; }
+.ver-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ver-item {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 6px 8px 12px;
+  border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--panel);
+}
+.ver-when { flex: 1000 1 170px; min-width: 0; display: grid; gap: 1px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ver-meta { font-size: 12.5px; color: var(--muted); }
+.ver-acts { flex: 1 0 auto; display: flex; align-items: center; gap: 6px; } /* wąsko: cały rząd przycisków pod datą, ✕ po prawej */
+.ver-item .recent-del { margin-left: auto; }
+.ver-all { align-self: start; }
+.ver-empty, .ver-name, .ver-similar { margin: 0; font-size: 14px; }
+.ver-similar { margin-top: 12px; }
+.ver-name { font-weight: 600; overflow-wrap: anywhere; }
+.ver-doc { display: grid; border: 1px solid var(--border-subtle); border-radius: 12px; padding: 0 12px; }
+.ver-doc > summary { min-height: 44px; padding: 8px 0; cursor: pointer; }
+.ver-doc > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.ver-doc > summary .ver-meta { display: block; margin-left: 16px; }
+.ver-doc > .ver-all { margin: 10px 0 12px; }
+.recent-blocked { margin: 0; font-size: 14px; color: var(--muted-strong); }
+#verBody:focus { outline: none; }
+@media (pointer: coarse) {
+  .ver-item .btn, .ver-all { min-height: 44px; }
+  .ver-item .recent-del { inline-size: 44px; block-size: 44px; }
+}
+
 /* telefon z otwartym dokumentem: zamknięty uchwyt panelu zasłaniał pierwsze litery tekstu
    w Widoku mobilnym (audyt D8) — panel otwiera przycisk narzędzi w wyspie, uchwyt wraca jako „Schowaj panel” */
 @media (max-width: 768px) {
@@ -4490,7 +4518,8 @@ body.rb-reading .rb-act .hero-save:not(.is-dirty) { display: none; }
 @media (hover: hover) { .bs-nav-btn:hover { background: color-mix(in srgb, var(--on-accent) 14%, transparent); } }
 .bs-nav-btn.is-on { background: color-mix(in srgb, var(--on-accent) 22%, transparent); font-weight: 600; }
 .bs-nav-btn:focus-visible { outline: 2px solid var(--on-accent); outline-offset: -2px; }
-body:not(.has-document) .bs-needs-doc { display: none; }
+body:not(.has-document) .bs-needs-doc,
+body:not(.has-document) .bs-sec[data-bs-sec="info"] .rb-slot:not([data-rb="#panel-versions"]) { display: none; } /* bez dokumentu w Informacjach zostają kopie wersji */
 .bs-body { overflow-y: auto; padding: 28px 36px 48px; }
 .bs-sec[hidden] { display: none; }
 .bs-sec > h2 { margin: 0 0 20px; font-size: 30px; font-weight: 700; letter-spacing: -.01em; color: var(--ink); }

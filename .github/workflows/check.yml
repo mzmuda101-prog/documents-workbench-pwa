@@ -13,7 +13,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  # Bramka (scripts/check.sh) w częściach na osobnych maszynach. Zmieniając liczbę części, zmień też SHARD niżej.
+  testy:
+    name: testy ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     # ubuntu-latest to już 26.04, którego Playwright 1.60 nie obsługuje; wróć do latest po aktualizacji Playwrighta.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -42,7 +48,7 @@ jobs:
           printf 'Dir::Cache::archives "%s/";\nAPT::Keep-Downloaded-Packages "true";\n' ~/apt-pakiety | sudo tee /etc/apt/apt.conf.d/99pakiety
           npx playwright install --with-deps chromium webkit
       # Zapis od razu, żeby padnięte testy nie kasowały pobranych plików.
-      - if: steps.cache.outputs.cache-hit != 'true'
+      - if: steps.cache.outputs.cache-hit != 'true' && matrix.shard == 1
         uses: actions/cache/save@v6
         with:
           path: |
@@ -50,3 +56,15 @@ jobs:
             ~/apt-pakiety/*.deb
           key: ${{ steps.cache.outputs.cache-primary-key }}
       - run: scripts/check.sh
+        env:
+          SHARD: ${{ matrix.shard }}/4
+
+  # Jeden wymagany check dla wszystkich części. always(), bo pominięty job GitHub liczy jako zaliczony.
+  check:
+    if: always()
+    needs: testy
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "${{ needs.testy.result }}" = success
+      - uses: actions/checkout@v4
+      - run: node scripts/ci/podzial-bramki.mjs # żadna część nie wypadła z listy

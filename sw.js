@@ -98,6 +98,7 @@ const SHELL_ASSETS = [
   `./app/phone-bar.js?v=${ASSET_V}`,
   `./app/doc-context-menu.js?v=${ASSET_V}`,
   `./app/doc-comfort.js?v=${ASSET_V}`,
+  `./app/doc-versions.js?v=${ASSET_V}`,
   `./app/cursor-hint.js?v=${ASSET_V}`,
   `./app/launch-files.js?v=${ASSET_V}`,
   `./app/pdf-viewer.js?v=${ASSET_V}`,

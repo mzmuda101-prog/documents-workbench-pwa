@@ -65,7 +65,7 @@ const dwbDrafts = (() => {
       let result;
       Promise.resolve(fn(store, t.objectStore(DRAFT_BYTES))).then((r) => { result = r; });
       t.oncomplete = () => resolve(result);
-      t.onerror = () => reject(t.error);
+      t.onerror = (ev) => reject(t.error || /** @type {IDBRequest} */ (ev.target).error); // t.error jest puste do chwili wycofania
       t.onabort = () => reject(t.error);
     });
   }
@@ -104,21 +104,27 @@ const dwbDrafts = (() => {
     const { bytes, data, track } = await collect();
     if (!bytes) return;
     if (!stamp && fileHandle) {
-      try { const f = await fileHandle.getFile(); stamp = { size: f.size, lastModified: f.lastModified }; } catch (_) { /* brak zgody — bez odcisku */ }
+      try { const f = await dwbVersions.within(fileHandle.getFile()); stamp = { size: f.size, lastModified: f.lastModified }; } catch (_) { /* brak zgody — bez odcisku */ }
     }
     const rec = {
       id, fileName: currentFileName || "dokument.docx", savedAt: Date.now(), data, stamp,
       handle: fileHandle || null,
+      versionsId: dwbVersions.snapshot().id || null, // do którego dokumentu należą „Poprzednie wersje”
       track: track ? { author: track.author, same: track.baseline === bytes } : null,
     };
     const base = rec.track?.same ? null : track?.baseline || null; // plik „przed” taki sam jak bieżący — zapisany raz
     const writeBytes = storedBytes !== bytes; // plik (MB) tylko gdy się zmienił; lista zmian zawsze
+    const write = () => tx("readwrite", (s, b) => {
+      if (writeBytes) b.put(bytes, id);
+      if (!base) b.delete(baseKey(id));
+      else if (storedBase !== base) b.put(base, baseKey(id));
+      try { s.put(rec); } catch (_) { s.put({ ...rec, handle: null }); } // uchwytu nie da się zapisać (np. Safari) — bez niego
+    });
     try {
-      await tx("readwrite", (s, b) => {
-        if (writeBytes) b.put(bytes, id);
-        if (!base) b.delete(baseKey(id));
-        else if (storedBase !== base) b.put(base, baseKey(id));
-        try { s.put(rec); } catch (_) { s.put({ ...rec, handle: null }); } // uchwytu nie da się zapisać (np. Safari) — bez niego
+      await write().catch(async (e) => {
+        // brak miejsca: szkic ważniejszy niż stare kopie z „Poprzednich wersji”, jedna ponowna próba
+        if (e?.name !== "QuotaExceededError" || !(await dwbVersions.freeSpace(bytes.byteLength + (base?.byteLength || 0)))) throw e;
+        await write();
       });
       storedBytes = bytes;
       storedBase = base;
@@ -235,7 +241,7 @@ const dwbDrafts = (() => {
     if (edits.length) bytes = (await buildPatchedDocx(bytes, edits)).bytes;
     suspended++;
     try {
-      const ok = await ingestFile(new File([bytes], rec.fileName, { type: DOCX_MIME }), { silent: true, track: rec.track?.baseline ? rec.track : null, ...(handle ? { handle } : {}) });
+      const ok = await ingestFile(new File([bytes], rec.fileName, { type: DOCX_MIME }), { silent: true, track: rec.track?.baseline ? rec.track : null, versions: { id: rec.versionsId }, ...(handle ? { handle } : {}) });
       if (!ok) return false;
       // Sugerowanie trwa dalej — bez tego dokument wracał w Czytaniu, a przycisk „Edycja” kończył śledzenie
       if (rec.track?.baseline && typeof appFrame !== "undefined") appFrame.setReadOnly(false);

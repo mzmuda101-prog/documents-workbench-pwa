@@ -153,6 +153,7 @@ async function ingestFileCore(file, options = {}) {
     await checkDocxZipSafety(incomingBytes);
     window.dwbPdfViewer?.cleanup?.();
     originalFileBytes = incomingBytes;
+    if (typeof reviewNoticePending !== "undefined") reviewNoticePending = true;
     if (typeof dwbClipComments !== "undefined") dwbClipComments.clear(); // schowek komentarzy dotyczył poprzedniego pliku
     if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();
     if (typeof dwbDocSerial !== "undefined") dwbDocSerial++; // wklejka z formatowaniem tylko w tym samym dokumencie

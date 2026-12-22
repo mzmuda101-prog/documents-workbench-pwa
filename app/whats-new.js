@@ -22,6 +22,21 @@ const WHATS_NEW = [
     ],
   },
   {
+    v: "v1.02.10",
+    pl: [
+      "Poprzednie wersje (Plik > Informacje, na telefonie w panelu narzędzi): każdy zapis zostawia w przeglądarce kopię dokumentu, a pierwszy także plik sprzed zapisu. Lista z datą, godziną i rozmiarem jest też po zamknięciu aplikacji.",
+      "Wersję otworzysz w nowej karcie, porównasz z otwartym dokumentem albo usuniesz. Bieżący dokument i plik na dysku się przy tym nie zmieniają.",
+      "Zostaje do 20 wersji jednego dokumentu, a limit 100 MB jest wspólny dla wszystkich. Bez otwartego dokumentu to samo miejsce pokazuje wszystkie kopie z tego urządzenia i pozwala je usunąć. Kopie leżą tylko na tym urządzeniu i przeglądarka może je wyczyścić, więc to nie jest kopia zapasowa.",
+      "„Porównaj wersje” uwzględnia też tekst, który właśnie wpisujesz i jeszcze nie zapisałeś.",
+    ],
+    en: [
+      "Previous versions (File > Info, on a phone in the tools panel): every save leaves a copy of the document in the browser, and the first one also keeps the file from before saving. The list with date, time and size is there after you close the app, too.",
+      "You can open a version in a new tab, compare it with the open document or delete it. The current document and the file on disk don't change.",
+      "Up to 20 versions of one document are kept, and the 100 MB limit is shared by all documents. With no document open, the same place lists all copies on this device and lets you delete them. Copies stay only on this device and the browser may clear them, so this is not a backup.",
+      "Compare versions now also includes text you have just typed and not saved yet.",
+    ],
+  },
+  {
     v: "v1.02.09",
     pl: [
       "Kursor i zaznaczenie zostają na miejscu: po zamknięciu Palety poleceń (Esc, klik obok, wykonanie polecenia), wyszukiwania (Ctrl/⌘+F), okna linku (Ctrl/⌘+K) oraz menu (Tabela, ⋯) dalsze pisanie trafia dokładnie tam, gdzie był kursor — a po przejściu do trafienia w wyszukiwaniu (Enter, potem Esc) kursor staje na znalezionym miejscu.",
