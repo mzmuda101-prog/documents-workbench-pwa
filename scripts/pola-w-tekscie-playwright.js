@@ -61,9 +61,11 @@ const waitSel = async (page, want) => {
 };
 const para = (page, needle) => page.evaluate((n) => [...document.querySelectorAll(".docx-preview-host .docx-editable-p")].map((p) => p.textContent.replace(/\uFEFF/g, "")).find((s) => s.includes(n)) || "", needle);
 // środek litery `letter` w pierwszym wystąpieniu `text` (na ekranie)
-const point = (page, text, letter = 4) => page.evaluate(({ text, letter }) => {
+const spot = (page, text, letter) => page.evaluate(async ({ text, letter }) => {
   const p = [...document.querySelectorAll(".docx-preview-host p, .docx-preview-host header p, .docx-preview-host footer p")].find((q) => q.textContent.includes(text));
   p.scrollIntoView({ block: "center" });
+  // zdarzenie „scroll” przychodzi klatkę później — po kliku zamknęłoby okienko, które klik otworzył
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   let i = p.textContent.indexOf(text) + letter;
   const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
   for (let n = w.nextNode(); n; n = w.nextNode()) {
@@ -72,6 +74,16 @@ const point = (page, text, letter = 4) => page.evaluate(({ text, letter }) => {
   }
   return null;
 }, { text, letter });
+// czeka, aż widok stanie (zamykany panel, przewijanie): dwa razy z rzędu to samo miejsce
+const point = async (page, text, letter = 4) => {
+  let was = await spot(page, text, letter);
+  for (let i = 0; i < 50; i++) {
+    const now = await spot(page, text, letter);
+    if (now.x === was.x && now.y === was.y) return now;
+    was = now;
+  }
+  return was;
+};
 const click = async (page, text, letter, opts) => { const c = await point(page, text, letter); await page.mouse.click(c.x, c.y, opts); };
 const tap = async (page, text, letter) => { const c = await point(page, text, letter); await page.touchscreen.tap(c.x, c.y); };
 // nowy krok kliknięcia: bez tego drugi klik zaraz po pierwszym byłby dwuklikiem
