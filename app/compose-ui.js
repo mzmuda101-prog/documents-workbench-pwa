@@ -6348,8 +6348,8 @@ const composeUi = (() => {
         { label: t("dlgCancel"), value: null, kind: "secondary" },
       ],
     });
+    if (answer === "save") { el.querySelector(".lf-ok").click(); return; } // także gdy okienko zdążyło zniknąć: pola są w el
     if (pop?.el !== el) return;
-    if (answer === "save") el.querySelector(".lf-ok").click();
     else if (answer === "discard") closePop();
     else field?.focus({ preventScroll: true });
   }
@@ -6374,7 +6374,9 @@ const composeUi = (() => {
   }, true);
   document.addEventListener("dwb:doc-replaced", () => closePop()); // wpisany tekst był dla poprzedniego dokumentu
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && pop && !document.querySelector("#cmdPaletteBackdrop:not([hidden])")) { e.preventDefault(); e.stopPropagation(); closePop(true); }
+    if (e.key === "Escape" && pop && !document.querySelector("#cmdPaletteBackdrop:not([hidden]), dialog.app-dialog")) { // Esc w pytaniu zamyka pytanie, nie okienko pod nim
+      e.preventDefault(); e.stopPropagation(); closePop(true);
+    }
   }, true);
   docViewportEl?.addEventListener("scroll", () => { if (popIsForm()) placePop(pop.el, pop.anchor); else closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
   // zoom dokumentu (przyciski, suwak, dwa palce): karta i edytor komentarza w tej samej skali

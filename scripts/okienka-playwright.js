@@ -127,6 +127,13 @@ async function obok() {
       check(`${name}: Anuluj wraca do pisania`, s.pop === "Wpisany tekst" && !s.ask, s);
       await outside();
       await page.waitForSelector("dialog.app-dialog");
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("dialog.app-dialog", { state: "detached", timeout: 4000 }).catch(() => {});
+      s = await hf(page);
+      check(`${name}: Esc w pytaniu wraca do pisania`, s.pop === "Wpisany tekst" && !s.ask, s);
+      if (s.ask) { await answer(2); await open(); await page.fill(".compose-pop-hf .hf-h", "Wpisany tekst"); }
+      await outside();
+      await page.waitForSelector("dialog.app-dialog");
       await answer(0); // Zapisz
       check(`${name}: Zapisz wstawia nagłówek`, await page.waitForFunction(() => [...document.querySelectorAll(".docx-preview-host section.docx > header")].some((h) => h.textContent.includes("Wpisany tekst")), null, { timeout: 10000 }).then(() => true, () => false), "");
       await idle(page);
