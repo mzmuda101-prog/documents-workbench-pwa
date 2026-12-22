@@ -29,8 +29,9 @@ const BODY = [
   `<w:p>${run("Kaucja płatna z góry.")}</w:p>`,
 ].join("");
 
-async function makeFile(page) {
-  const b64 = await page.evaluate(async (body) => {
+// hf: treść nagłówka i stopki jako XML (z wyglądem); bez niej zwykły tekst
+async function makeFile(page, body = BODY, hf = null, file = FILE) {
+  const b64 = await page.evaluate(async ({ body, hf }) => {
     await ensureDocLibs(false);
     const zip = await JSZip.loadAsync(await (await fetch("docs/samples/notes-sample.docx")).arrayBuffer());
     const doc = await zip.file("word/document.xml").async("string");
@@ -39,17 +40,27 @@ async function makeFile(page) {
     zip.file("word/footnotes.xml", notes.replace(" Brak ujęcia zakupu w Planie nie oznacza odmowy.", " Zobacz {{Akt}}."));
     const raw = await zip.generateAsync({ type: "uint8array" });
     const { bytes } = await buildPatchedDocx(raw, [{ op: "headerFooter", lang: "pl", total: 1, header: { text: "Firma {{Firma}}", align: "left" }, footer: { text: "Stopka {{Stopka}}", align: "left" }, number: { fmt: null, align: "center", numFmt: "decimal", start: null }, firstDifferent: false, section: 0, linked: false, evenOdd: false, even: { header: { text: "", align: "left" }, footer: { text: "", align: "left" } } }]);
+    let out = bytes;
+    if (hf) {
+      const z = await JSZip.loadAsync(bytes);
+      for (const f of Object.keys(z.files).filter((n) => /^word\/(header|footer)\d*\.xml$/.test(n))) {
+        const x = await z.file(f).async("string");
+        const inner = x.includes("{{Firma}}") ? hf.header : x.includes("{{Stopka}}") ? hf.footer : "";
+        if (inner) z.file(f, x.replace(/<w:p[ >][\s\S]*<\/w:p>/, inner));
+      }
+      out = await z.generateAsync({ type: "uint8array" });
+    }
     let s = "";
-    bytes.forEach((b) => { s += String.fromCharCode(b); });
+    out.forEach((b) => { s += String.fromCharCode(b); });
     return btoa(s);
-  }, BODY);
-  fs.writeFileSync(FILE, Buffer.from(b64, "base64"));
+  }, { body, hf });
+  fs.writeFileSync(file, Buffer.from(b64, "base64"));
 }
 
 const idle = (page) => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden")
   && !inlineLocksPending && !inlineStructuralPending && !typingHeld() && !dwbUndo.isBusy(), null, { timeout: 20000 });
-async function open(page) {
-  await loadDocxFile(page, FILE);
+async function open(page, file = FILE) {
+  await loadDocxFile(page, file);
   await page.evaluate(() => appFrame.setReadOnly(false));
   await page.waitForSelector(".docx-edit-root .docx-editable-p");
   await idle(page);
@@ -61,11 +72,9 @@ const waitSel = async (page, want) => {
 };
 const para = (page, needle) => page.evaluate((n) => [...document.querySelectorAll(".docx-preview-host .docx-editable-p")].map((p) => p.textContent.replace(/\uFEFF/g, "")).find((s) => s.includes(n)) || "", needle);
 // środek litery `letter` w pierwszym wystąpieniu `text` (na ekranie)
-const spot = (page, text, letter) => page.evaluate(async ({ text, letter }) => {
+const spot = (page, text, letter) => page.evaluate(({ text, letter }) => {
   const p = [...document.querySelectorAll(".docx-preview-host p, .docx-preview-host header p, .docx-preview-host footer p")].find((q) => q.textContent.includes(text));
   p.scrollIntoView({ block: "center" });
-  // zdarzenie „scroll” przychodzi klatkę później — po kliku zamknęłoby okienko, które klik otworzył
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   let i = p.textContent.indexOf(text) + letter;
   const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
   for (let n = w.nextNode(); n; n = w.nextNode()) {
@@ -136,9 +145,7 @@ async function desktop() {
   await singleClickGap(page);
   await click(page, "{{Adresat}}");
   await waitSel(page, "{{Adresat}}");
-  await page.keyboard.type("Jan");
-  await page.waitForTimeout(1700); // dłuższa przerwa niż krok „Pisanie” (1,5 s) — wypełnienie to dalej jeden krok
-  await page.keyboard.type(" Kos");
+  await page.keyboard.type("Jan Kos");
   check("tekst zastępuje pole", (await para(page, "Dla:")) === "Dla:Jan Kos i {{Miasto}} koniec.", await para(page, "Dla:"));
   check("format pierwszego znaku pola", (await styleOf(page, "Kos")) === "true rgb(192, 0, 0) normal", await styleOf(page, "Kos"));
   await undo(page);
@@ -280,6 +287,145 @@ async function desktop() {
   await browser.close();
 }
 
+// Poprawki po recenzji PR #39: tabela, kroki Cofnij, panel w trakcie pisania, nagłówek, polskie nazwy pól
+async function review() {
+  const { browser, page, errors } = await createTestPage(undefined, { engine: ENGINE });
+  await bootApp(page);
+  MOD = (await page.evaluate(() => dwbShortcuts.isApple)) ? "Meta" : "Control";
+  const file = FILE.replace(".docx", "-2.docx");
+  const cell = (x) => `<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr><w:p>${run(x)}</w:p></w:tc>`;
+  const body = [
+    `<w:p>${run("Dla: {{Miasto}} koniec. {{Drugie}}")}</w:p>`,
+    `<w:p>${run("Osoba: {{Imię i ")}${run("nazwisko}}", RED)}${run(" oraz {{Żona}}.")}</w:p>`,
+    `<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr>${cell("{{Kwota}}")}${cell("obok")}</w:tr><w:tr>${cell("dol")}${cell("{{Rog}}")}</w:tr></w:tbl>`,
+    ...Array.from({ length: 40 }, (_, i) => `<w:p>${run(`Akapit ${i}.`)}</w:p>`),
+  ].join("");
+  const page1 = ["begin", "", "separate", "1", "end"].map((x) => `<w:r><w:rPr><w:i/></w:rPr>${x === "" ? '<w:instrText xml:space="preserve"> PAGE </w:instrText>' : x === "1" ? "<w:t>1</w:t>" : `<w:fldChar w:fldCharType="${x}"/>`}</w:r>`).join("");
+  await makeFile(page, body, {
+    header: `<w:p><w:pPr><w:spacing w:after="240"/></w:pPr>${run("Firma ", "<w:i/>")}${run("{{Fir", RED)}${run("ma}}", "<w:u w:val=\"single\"/>")}${run(" sp. z o.o., {{NIP}}", '<w:color w:val="00B050"/>')}</w:p><w:p>${run("Drugi wiersz", "<w:b/>")}</w:p>`,
+    footer: `<w:p>${run("Stopka ", "<w:b/>")}${run("{{Stopka}}", RED)}</w:p><w:p><w:pPr><w:jc w:val="right"/></w:pPr>${page1}</w:p>`,
+  }, file);
+  await open(page, file);
+  if (!OUT) fs.rmSync(file, { force: true });
+
+  // ── tabela: Tab chodzi po komórkach także tam, gdzie jest samo pole ─────────
+  await click(page, "obok", 1);
+  await page.keyboard.press("Shift+Tab");
+  const cellSel = await sel(page);
+  await page.keyboard.press("Tab");
+  check("Tab z komórki z samym polem = następna komórka", cellSel === "{{Kwota}}" && (await sel(page)) === "obok", [cellSel, await sel(page)]);
+  await click(page, "dol", 1);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await idle(page);
+  const rows = await page.evaluate(() => document.querySelectorAll(".docx-preview-host table tr").length);
+  check("Tab w ostatniej komórce z samym polem dodaje wiersz", rows === 3, rows);
+  await undo(page);
+
+  // ── Cofnij: po przerwie w pisaniu to już następny krok ──────────────────────
+  await click(page, "{{Miasto}}");
+  await waitSel(page, "{{Miasto}}");
+  await page.keyboard.type("Hel");
+  await page.waitForTimeout(1700); // przerwa dłuższa niż krok „Pisanie” (1,5 s)
+  await page.keyboard.type(" Raz.");
+  await undo(page);
+  check("Cofnij po wypełnieniu zabiera tylko ostatni dopisek", (await para(page, "Dla:")).startsWith("Dla: Hel koniec."), await para(page, "Dla:"));
+  await undo(page);
+  check("…a następne przywraca pole", (await para(page, "Dla:")).startsWith("Dla: {{Miasto}} koniec."), await para(page, "Dla:"));
+  await click(page, "{{Miasto}}");
+  await waitSel(page, "{{Miasto}}");
+  await page.keyboard.type("Hel");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Backspace");
+  await undo(page);
+  check("skasowane pole to osobny krok Cofnij", (await para(page, "Dla:")) === "Dla: Hel koniec. {{Drugie}}", await para(page, "Dla:"));
+
+  // ── nazwy z polskimi literami i spacją ──────────────────────────────────────
+  const LONG = "{{Imię i nazwisko}}";
+  await click(page, LONG, 5);
+  check("pole ze spacją i polskimi literami: klik zaznacza całe", await waitSel(page, LONG), await sel(page));
+  await page.keyboard.press("Tab");
+  check("Tab do pola z polską literą na początku", (await sel(page)) === "{{Żona}}", await sel(page));
+  const merged = await page.evaluate(async () => {
+    await ensureLazyFeature("placeholders");
+    mailMergeData = mmTableFromRows([["Imię i nazwisko", "ŻONA", "Kwota"], ["Żaneta Łoś", "Ewa", "5"]], "dane.csv");
+    const { map, missing } = await mmMatch();
+    const texts = await extractParagraphTextsFromDocx(await mmMergeOne(originalFileBytes, mmValuesForRow(mailMergeData.rows[0], map)));
+    return { missing, text: texts.find((x) => x.startsWith("Osoba")), kwota: texts.includes("5") };
+  });
+  check("korespondencja seryjna wypełnia te pola", merged.text === "Osoba: Żaneta Łoś oraz Ewa." && merged.kwota && !merged.missing.some((x) => /Imię|Żona|Kwota/.test(x)), merged);
+  const scan = await page.evaluate(() => {
+    const names = (x) => scanPlaceholdersInText(x).map((h) => h.name);
+    return { old: names("{{imie}} {{ a.b-c_1 }} {{}} {{a:b}} {{a,b}} {{ }}"), hard: names("{{Imię i\u00a0nazwisko}}"), insert: ["Imię i nazwisko", "{{ Żona }}", "a:b", " "].map(normalizePlaceholderName) };
+  });
+  check("dotychczasowe nazwy bez zmian, twarda spacja jak zwykła", scan.old.join() === "imie,a.b-c_1" && scan.hard[0] === "Imię i nazwisko" && scan.insert.join() === "Imię i nazwisko,Żona,,", scan);
+
+  // ── panel: odświeżenie listy nie zabiera fokusu w trakcie pisania ───────────
+  await page.evaluate(async () => { dwbShortcuts.openToolPanel("panel-placeholders"); await ensureLazyFeature("placeholders"); await runPlaceholderScan(); });
+  await click(page, "{{Kwota}}");
+  await waitSel(page, "{{Kwota}}");
+  await page.keyboard.type("7");
+  await page.click('#phForm input[data-ph-name="Firma"]');
+  await page.keyboard.type("ACME Budownictwo", { delay: 90 }); // dłużej niż opóźnienie odświeżenia (0,5 s)
+  const typed = await page.inputValue('#phForm input[data-ph-name="Firma"]');
+  check("panel: litery wpisywane w trakcie odświeżania zostają", typed === "ACME Budownictwo", typed);
+  await page.click("#phInsertName");
+  await page.waitForFunction(() => !document.querySelector('#phForm input[data-ph-name="Kwota"]'), null, { timeout: 8000 }).catch(() => {});
+  const after = await page.evaluate(() => ({ kwota: !!document.querySelector('#phForm input[data-ph-name="Kwota"]'), firma: /** @type {any} */ (document.querySelector('#phForm input[data-ph-name="Firma"]')).value }));
+  check("panel: po wyjściu z pola lista się odświeża, wartość zostaje", !after.kwota && after.firma === "ACME Budownictwo", after);
+  await page.fill('#phForm input[data-ph-name="Imię i nazwisko"]', "Jan Łoś").catch(() => {});
+  await page.fill('#phForm input[data-ph-name="Firma"]', "");
+  await page.click("#phFillBtn");
+  await page.waitForFunction(() => [...document.querySelectorAll(".docx-editable-p")].some((p) => p.textContent.includes("Jan Łoś")), null, { timeout: 8000 }).catch(() => {});
+  await idle(page);
+  check("panel wypełnia pole z polskimi literami i spacją", (await para(page, "Osoba")) === "Osoba: Jan Łoś oraz {{Żona}}.", await para(page, "Osoba"));
+  await page.evaluate(() => setSidebarOpen(false));
+
+  // ── nagłówek: przewijanie nie zamyka okienka, wygląd zostaje ────────────────
+  const scroll = () => page.evaluate(() => new Promise((r) => { docViewportEl.addEventListener("scroll", () => requestAnimationFrame(r), { once: true }); docViewportEl.scrollTop += 120; }));
+  const header = () => page.evaluate(() => /** @type {any} */ (document.querySelector(".compose-pop-hf .hf-h"))?.value ?? null);
+  await click(page, "{{Firma}}");
+  await page.waitForSelector(".compose-pop-hf .hf-h");
+  await scroll(); // przewijanie z bezwładem kończy się już po otwarciu okienka
+  check("nagłówek: przewinięcie tuż po otwarciu nie zamyka okienka", (await header()) !== null, await header());
+  if ((await header()) !== null) await page.keyboard.type("ACME");
+  await page.evaluate(() => docCanvasEl.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", isPrimary: true, bubbles: true }))); // palec na dokumencie
+  await scroll();
+  check("nagłówek: przewinięcie dokumentu nie wyrzuca wpisanego tekstu", (await header()) === "Firma ACME sp. z o.o., {{NIP}}", await header());
+  if (OUT) await page.screenshot({ path: path.join(OUT, `komputer-${ENGINE}-naglowek.png`) });
+  if ((await header()) !== null) {
+    await page.click(".compose-pop-hf .lf-ok");
+    await page.waitForFunction(() => document.querySelector(".docx-preview-host section.docx > header")?.textContent.includes("ACME"), null, { timeout: 15000 });
+    await idle(page);
+  }
+  const partOf = async (needle) => (Object.entries(await savedXml(page)).find(([f, x]) => /header|footer/.test(f) && x.includes(needle)) || ["", ""])[1];
+  // przebiegi jako „tekst|cechy”
+  const looks = (xml) => [...xml.matchAll(/<w:r>(?:<w:rPr>(.*?)<\/w:rPr>)?((?:(?!<\/w:r>).)*)<\/w:r>/gs)].map((m) => [m[2].replace(/<[^>]+>/g, ""), (m[1] || "").match(/<w:(b|i|u|color)\b[^>]*>/g)?.map((x) => x.replace(/<w:|w:val=|[/">]/g, "").trim()).join("+") || ""].join("|")).filter((x) => !x.startsWith("|"));
+  const h = await partOf("Drugi wiersz");
+  check("nagłówek: pole bierze swój wygląd, reszta tekstu zostaje", looks(h).join(" / ") === "Firma |i / ACME|b+color C00000 /  sp. z o.o., {{NIP}}|color 00B050 / Drugi wiersz|b" && /w:after="240"/.test(h), looks(h));
+  const f = await partOf("{{Stopka}}");
+  check("nietknięta stopka i numer strony bez zmian", looks(f).join(" / ") === "Stopka |b / {{Stopka}}|b+color C00000 /  PAGE |i / 1|i", looks(f));
+  await click(page, "{{Stopka}}");
+  await page.waitForSelector(".compose-pop-hf .hf-f");
+  await page.keyboard.type("Gdynia");
+  await page.click(".compose-pop-hf .lf-ok");
+  await page.waitForFunction(() => document.querySelector(".docx-preview-host section.docx > footer")?.textContent.includes("Gdynia"), null, { timeout: 15000 }).catch(() => {});
+  await idle(page);
+  const f2 = await partOf("Gdynia");
+  check("stopka: wypełnione pole i numer strony zachowują wygląd", looks(f2).join(" / ") === "Stopka |b / Gdynia|b+color C00000 /  PAGE |i / 1|i" && /w:val="right"/.test(f2), looks(f2));
+  await click(page, "{{NIP}}");
+  await page.waitForSelector(".compose-pop-hf .hf-h");
+  await click(page, "Akapit 3.", 2);
+  check("nagłówek: klik obok dalej zamyka okienko", (await header()) === null, await header());
+  const split = await page.evaluate(() => typeof composeFieldValues === "function" && [
+    ["{{A}} {{B}}", "Jan Kos {{B}}"], ["{{A}}{{B}}", "Jan{{B}}"], ["{{A b}} {{B}}", "{{A b}} Jan"], ["x {{A}} y", "x  y"], ["x {{A}} y", "z {{A}} y"],
+  ].map(([was, now]) => composeFieldValues(was, now)?.join("|") ?? null));
+  check("podział nowego tekstu na wartości pól", JSON.stringify(split) === JSON.stringify(["Jan Kos|{{B}}", "Jan|{{B}}", "{{A b}}|Jan", "", null]), split);
+
+  assertNoErrors(errors, "poprawki po recenzji");
+  await browser.close();
+}
+
 async function touch(name, viewport) {
   const { browser, page, errors } = await createTestPage(viewport, { engine: ENGINE, context: { hasTouch: true, isMobile: true, deviceScaleFactor: 2 } });
   await bootApp(page);
@@ -322,9 +468,13 @@ async function touch(name, viewport) {
 }
 
 (async () => {
-  await desktop();
-  await touch("telefon", { width: 390, height: 844 });
-  await touch("ipad", { width: 820, height: 1180 });
+  const only = process.env.ONLY; // ONLY=review: same poprawki po recenzji
+  if (!only) await desktop();
+  await review();
+  if (!only) {
+    await touch("telefon", { width: 390, height: 844 });
+    await touch("ipad", { width: 820, height: 1180 });
+  }
   if (!OUT) fs.rmSync(FILE, { force: true });
   console.log(failed ? `❌  pola-w-tekscie (${ENGINE}): ${failed} porażek` : `✅  pola-w-tekscie (${ENGINE})`);
   process.exit(failed ? 1 : 0);

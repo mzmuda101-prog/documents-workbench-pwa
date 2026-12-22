@@ -84,6 +84,8 @@ async function runPlaceholderScan() {
 // Czyta kopię pliku z poprawkami z ekranu — sam dokument i kroki Cofnij zostają nietknięte.
 let phRefreshTimer = 0;
 let phStale = false;
+// lista narysowana od nowa zabrałaby fokus i dalsze litery — czeka, aż pisanie w formularzu się skończy
+const phFormBusy = () => !!phFormEl?.contains(document.activeElement);
 function queuePlaceholderRefresh() {
   if (!placeholderScan) return;
   phStale = true;
@@ -92,6 +94,7 @@ function queuePlaceholderRefresh() {
 }
 async function refreshPlaceholderScan() {
   if (!placeholderScan || !phStale || !phScanBtn?.offsetParent) return; // schowany panel odświeży się po otwarciu
+  if (phFormBusy()) return;
   if (dwbUndo.isBusy()) { queuePlaceholderRefresh(); return; }
   phStale = false;
   await waitInlineStructuralIdle();
@@ -101,6 +104,7 @@ async function refreshPlaceholderScan() {
   const bytes = edits.length ? (await buildPatchedDocx(base, [{ op: "paragraphBatch", items: edits }])).bytes : base;
   const scan = await scanPlaceholders(bytes);
   if (phStale || base !== originalFileBytes || !placeholderScan) return; // w trakcie przyszła nowa zmiana
+  if (phFormBusy()) { phStale = true; return; }
   const key = (s) => s.fields.map((f) => `${f.name}:${f.count}`).join("|");
   if (key(scan) === key(placeholderScan)) return;
   const values = collectPlaceholderValues();
@@ -199,6 +203,7 @@ function wirePlaceholdersPanel() {
   phInsertBtn?.addEventListener("click", insertPlaceholderAtCaret);
   if (phFillBtn) phFillBtn.disabled = true;
   document.addEventListener("dwb:dirty", queuePlaceholderRefresh);
+  phFormEl?.addEventListener("focusout", () => { if (phStale) queuePlaceholderRefresh(); });
   if (phScanBtn) new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) refreshPlaceholderScan(); }).observe(phScanBtn);
 }
 

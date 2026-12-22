@@ -243,7 +243,11 @@ const dwbFields = (() => {
     // tuż po wypełnieniu — poza tabelą i listą, gdzie Tab ma swoje zadanie (komórka, poziom)
     const after = filling() && !filled.closest("td, th") && !isListParagraph(filled);
     const popup = document.querySelector(".sn-suggest:not([hidden])"); // Tab przyjmuje podpowiedź snippetu
-    if (popup || !(selected() || after)) { filled = null; return; }
+    // Tab w tabeli zaznacza treść komórki. Gdy jest nią samo pole, to dalej chodzenie po komórkach,
+    // chyba że pole wybrał klik albo Tab z innego pola.
+    const cur = selected();
+    const onField = cur && (!cur.p.closest("td, th") || same(picked, cur));
+    if (popup || !(onField || after)) { filled = null; picked = null; return; }
     const next = neighbour(e.shiftKey ? -1 : 1);
     if (!next) { filled = null; return; }
     e.preventDefault();

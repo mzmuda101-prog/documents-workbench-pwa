@@ -157,8 +157,7 @@ const dwbUndo = (() => {
   function typing() {
     if (applying || opInProgress || !originalFileBytes || readOnlyMode) return;
     const now = Date.now();
-    // wypełnianie pola {{...}} to jeden krok także z dłuższą przerwą (field-fill.js)
-    if (!burst || (now - burst.lastAt > UNDO_TYPING_PAUSE_MS && !dwbFields.filling())) {
+    if (!burst || now - burst.lastAt > UNDO_TYPING_PAUSE_MS) {
       push("undoOpTyping");
       burst = { lastAt: now };
     } else {
@@ -316,7 +315,9 @@ const dwbUndo = (() => {
   docCanvasEl?.addEventListener("keydown", (e) => {
     if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (!docCaretParagraph(e.target)) return;
-    if (["Enter", "Backspace", "Delete", "Tab"].includes(e.key)) typing();
+    if (!["Enter", "Backspace", "Delete", "Tab"].includes(e.key)) return;
+    if (dwbFields.selected()) endBurst(); // skasowane pole to osobny krok, nie ciąg dalszy poprzedniego
+    typing();
   }, true);
   docCanvasEl?.addEventListener("beforeinput", (e) => {
     if (!docCaretParagraph(e.target)) return;

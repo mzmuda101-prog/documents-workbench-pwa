@@ -6293,17 +6293,26 @@ const composeUi = (() => {
     insertImageFile(file, p);
   }, true);
 
-  // klik obok / przewinięcie / zmiana rozmiaru — okienko znika
+  // klik obok / przewinięcie / zmiana rozmiaru — okienko znika. Nagłówek i stopka tylko po kliknięciu obok:
+  // przewijanie dokumentu (kółkiem, palcem, paskiem, też jego bezwład tuż po otwarciu) wyrzucało wpisany tekst.
+  const popOutlivesScroll = () => !!pop?.el.classList.contains("compose-pop-hf");
+  let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
+  document.addEventListener("click", (e) => {
+    if (pressedOutside && popOutlivesScroll() && !pop.el.contains(e.target)) closePop();
+    pressedOutside = false;
+  }, true);
   document.addEventListener("pointerdown", (e) => {
+    pressedOutside = false;
     if (!pop || pop.el.contains(e.target) || pop.anchor.contains(e.target)) return;
     if (e.target.closest?.("#cmdPaletteBackdrop")) return;
+    if (popOutlivesScroll()) { pressedOutside = true; return; }
     if (e.target.closest?.("#fmtBold, #fmtItalic, #fmtUnderline, #fmtStrike") && activeCommentEditor()) return; // format tekstu komentarza
     closePop();
   }, true);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && pop && !document.querySelector("#cmdPaletteBackdrop:not([hidden])")) { e.preventDefault(); e.stopPropagation(); closePop(true); }
   }, true);
-  docViewportEl?.addEventListener("scroll", () => { closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
+  docViewportEl?.addEventListener("scroll", () => { if (!popOutlivesScroll()) closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
   // zoom dokumentu (przyciski, suwak, dwa palce): karta i edytor komentarza w tej samej skali
   docCanvasEl?.addEventListener("dwb-zoom", () => {
     if (pop?.el.classList.contains("compose-pop-comment")) pop.el.style.setProperty("--cc-z", String(commentZoom()));

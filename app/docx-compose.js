@@ -3795,7 +3795,12 @@ async function composeReadHfPart(zip, rels, ref) {
   const path = rid && Array.from(rels.documentElement.getElementsByTagName("Relationship")).find((r) => r.getAttribute("Id") === rid)?.getAttribute("Target");
   const file = path && zip.file(`word/${path.replace(/^\/?word\//, "")}`);
   if (!file) return st;
-  const root = composeParse(await file.async("string")).documentElement;
+  return composeHfState(composeParse(await file.async("string")).documentElement);
+}
+
+// textP — akapit, którego tekst widać w okienku; numPs — akapity z numerem strony
+function composeHfState(root) {
+  const st = { text: "", align: "left", complex: false, number: null, numAlign: "center", textP: null, numPs: [] };
   st.complex = ["tbl", "drawing", "pict", "sdt", "txbxContent"].some((tag) => root.getElementsByTagNameNS(W_NS, tag).length)
     || Array.from(root.childNodes).filter((n) => n.localName === "p").length > 2;
   Array.from(root.childNodes).filter((n) => n.localName === "p").forEach((p) => {
@@ -3807,12 +3812,53 @@ async function composeReadHfPart(zip, rels, ref) {
       const plain = Array.from(p.childNodes).filter((r) => r.localName === "r" && !r.getElementsByTagNameNS(W_NS, "fldChar").length && !r.getElementsByTagNameNS(W_NS, "instrText").length).map((r) => Array.from(r.getElementsByTagNameNS(W_NS, "t")).map((x) => x.textContent).join("")).join("");
       st.number = /\bNUMPAGES\b/.test(instr) ? "pageOf" : /[–-]/.test(plain) ? "dash" : /\S/.test(plain) ? "page" : "n";
       st.numAlign = align;
+      st.numPs.push(p);
     } else {
       const text = getParagraphText(p).replace(/\n/g, " ");
-      if (text.trim() && !st.text) { st.text = text; st.align = align; }
+      if (text.trim() && !st.text) { st.text = text; st.align = align; st.textP = p; }
     }
   });
   return st;
+}
+
+// Wartości pól {{...}} po zmianie tekstu w okienku: `was` z polami → `now`, gdy reszta tekstu jest ta sama.
+// null = zmieniło się coś poza polami.
+function composeFieldValues(was, now) {
+  const hits = scanPlaceholdersInText(was);
+  if (!hits.length || !now.startsWith(was.slice(0, hits[0].start))) return null;
+  let pos = hits[0].start;
+  const values = [];
+  for (let i = 0; i < hits.length; i++) {
+    const next = hits[i + 1];
+    const gap = was.slice(hits[i].end, next?.start);
+    let end = now.length - gap.length;
+    if (next) {
+      const from = pos + (now.startsWith(hits[i].token, pos) ? hits[i].token.length : 0);
+      end = now.indexOf(gap + next.token, from); // następne pole jeszcze puste — pewna granica
+      if (end < 0) end = now.indexOf(gap, from);
+    } else if (!now.endsWith(gap)) return null;
+    if (end < pos) return null;
+    values.push(now.slice(pos, end));
+    pos = end + gap.length;
+  }
+  return values;
+}
+
+// Nowy tekst akapitu nagłówka / stopki bez utraty wyglądu: wartość pola bierze format jego pierwszego
+// znaku (jak w tekście, field-fill.js), a z reszty zmieniają się tylko różniące się znaki.
+function composeSetHfText(p, text) {
+  const shown = () => getParagraphText(p).replace(/\n/g, " ");
+  const was = shown();
+  const now = was.match(/^\s*/)[0] + text + was.match(/\s*$/)[0]; // okienko oddaje tekst bez spacji na brzegach
+  const values = composeFieldValues(was, now);
+  if (values) {
+    const re = new RegExp(PLACEHOLDER_TOKEN_RE.source, "gu");
+    const tokens = scanPlaceholdersInText(was).map((h) => h.token);
+    for (let k = values.length - 1; k >= 0; k--) {
+      if (values[k] !== tokens[k]) replaceInParagraphXml(p, re, { replace: values[k] }, (i) => i === k);
+    }
+  }
+  if (shown() !== now && !setParagraphTextPreservingRuns(p, now)) setParagraphText(p, text);
 }
 
 async function composeEvenOddOn(zip) {
@@ -3944,11 +3990,12 @@ async function applyHeaderFooterInZip(zip, xml, edit) {
   let ctXml = ct;
   const numStyle = edit.number?.fmt ? await composeEnsureCharStyle(zip, "page number", "PageNumber", "<w:uiPriority w:val=\"99\"/><w:unhideWhenUsed/>") : null;
   const ns = `xmlns:w="${W_NS}" xmlns:r="${R_NS}"`;
-  const newPart = (kind, inner) => {
+  const newPart = (kind, inner, copy) => {
     let n = 1;
     while (zip.file(`word/${kind}${n}.xml`)) n++;
     const name = `${kind}${n}.xml`;
-    zip.file(`word/${name}`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${kind === "header" ? "hdr" : "ftr"} ${ns}>${inner}</w:${kind === "header" ? "hdr" : "ftr"}>`);
+    zip.file(`word/${name}`, copy?.xml || `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:${kind === "header" ? "hdr" : "ftr"} ${ns}>${inner}</w:${kind === "header" ? "hdr" : "ftr"}>`);
+    if (copy?.rels) zip.file(`word/_rels/${name}.rels`, copy.rels);
     if (!ctXml.includes(`PartName="/word/${name}"`)) ctXml = ctXml.replace("</Types>", `<Override PartName="/word/${name}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml"/></Types>`);
     return composeAddRel(rels, kind === "header" ? COMPOSE_REL_HEADER : COMPOSE_REL_FOOTER, name, false);
   };
@@ -3973,6 +4020,7 @@ async function applyHeaderFooterInZip(zip, xml, edit) {
     }
   }
   const si = Math.min(sects.length - 1, Math.max(0, edit.section ?? sects.length - 1));
+  const unlinked = !edit.linked && composeSectionLinked(sects, si);
   // 2) połączona: bez własnych odwołań, treść idzie do sekcji, z której pochodzi nagłówek
   let target = si;
   if (edit.linked && si > 0) {
@@ -3980,37 +4028,73 @@ async function applyHeaderFooterInZip(zip, xml, edit) {
     target = composeHfRefSeen(sects, si - 1, "header", "default")?.owner ?? composeHfRefSeen(sects, si - 1, "footer", "default")?.owner ?? 0;
   }
   const usedElsewhere = (rid, k) => sects.some((s, j) => j !== k && Array.from(s.childNodes).some((n) => (n.localName === "headerReference" || n.localName === "footerReference") && composeRid(n) === rid));
-  // 3) treść części sekcji `target` (własna część — nadpisana, wspólna z inną sekcją — nowa)
-  const writePart = async (kind, type, inner) => {
-    const sect = sects[target];
-    if (!inner) {
-      // pusta, ale sekcja wcześniej ma nagłówek: bez odwołania odziedziczyłaby go — pusta część
-      if (target > 0 && composeHfRefSeen(sects, target - 1, kind, type)) inner = "<w:p/>";
-      else { setRef(sect, kind, type, null); return; }
-    }
-    const rid = composeRid(composeHfRef(sect, kind, type));
+  // 3) treść części sekcji `target`. Część, która już jest, zmieniamy w miejscu (tylko to, co zmieniono
+  //    w okienku) — reszta zachowuje wygląd. Wspólna z inną sekcją — zmiana idzie do kopii.
+  const seenPath = (kind, type) => {
+    const rid = composeRid(composeHfRefSeen(sects, target, kind, type)?.ref);
     const tgt = rid && relEls().find((r) => r.getAttribute("Id") === rid)?.getAttribute("Target");
-    const path = tgt && `word/${tgt.replace(/^\/?word\//, "")}`;
-    if (path && zip.file(path) && !usedElsewhere(rid, target)) {
-      const part = composeParse(await zip.file(path).async("string"));
+    const name = tgt && tgt.replace(/^\/?word\//, "");
+    return name && zip.file(`word/${name}`) ? { rid, name, path: `word/${name}` } : null;
+  };
+  const numberIn = async (kind) => {
+    const at = seenPath(kind, "default");
+    const st = at && composeHfState(composeParse(await zip.file(at.path).async("string")).documentElement);
+    return st?.number ? { fmt: st.number, align: st.numAlign } : null;
+  };
+  // numer strony pokazany w okienku (ze stopki, a gdy tam go nie ma — z nagłówka); nietknięty zostaje, gdzie jest
+  const footerNumber = await numberIn("footer");
+  const shownNumber = footerNumber || await numberIn("header");
+  const wantNumber = edit.number?.fmt ? { fmt: edit.number.fmt, align: edit.number.align || "center" } : null;
+  const sameNumber = wantNumber?.fmt === shownNumber?.fmt && wantNumber?.align === shownNumber?.align;
+  const addNumber = !!wantNumber && !(sameNumber && !footerNumber);
+  const textXml = (conf) => conf?.text ? composeHfParagraph(composeTextRun(conf.text), conf.align) : "";
+  const numberXml = () => composeHfParagraph(composePageNumberXml(edit.number.fmt, edit.lang, numStyle, edit.total), edit.number.align || "center");
+  const add = (root, inner, before) => Array.from(composeParse(`<x ${ns}>${inner}</x>`).documentElement.childNodes)
+    .forEach((n) => root.insertBefore(root.ownerDocument.importNode(n, true), before || null));
+  const patchPart = (root, st, kind, conf) => {
+    const text = conf?.text || "";
+    const drop = (keep) => Array.from(root.childNodes).forEach((n) => { if (!keep.includes(n)) root.removeChild(n); });
+    if (!sameNumber) st.numPs.forEach((p) => root.removeChild(p));
+    const numPs = sameNumber ? st.numPs : [];
+    if (text && st.textP) {
+      if (text !== st.text.trim()) composeSetHfText(st.textP, text);
+      if (conf.align !== st.align) composeSetPPrChild(composeEnsurePPr(st.textP), "jc", { val: COMPOSE_ALIGNS.includes(conf.align) ? conf.align : "left" });
+    } else if (text || st.textP) { // tekst wpisany w puste pole albo wyczyszczony
+      drop(numPs);
+      add(root, textXml(conf), root.firstChild);
+    }
+    if (kind === "footer" && wantNumber && !sameNumber) add(root, numberXml());
+  };
+  const writePart = async (kind, type, conf) => {
+    const sect = sects[target];
+    const own = !!composeHfRef(sect, kind, type);
+    const at = seenPath(kind, type);
+    if (at) {
+      const part = composeParse(await zip.file(at.path).async("string"));
       const root = part.documentElement;
-      while (root.firstChild) root.removeChild(root.firstChild);
-      Array.from(composeParse(`<x ${ns}>${inner}</x>`).documentElement.childNodes).forEach((n) => root.appendChild(part.importNode(n, true)));
-      zip.file(path, composeSerialize(part));
+      const st = composeHfState(root);
+      const same = sameNumber && (conf?.text || "") === st.text.trim() && (!st.textP || conf.align === st.align);
+      if (same && (own || !unlinked)) return;
+      patchPart(root, st, kind, conf);
+      if (!root.firstElementChild) {
+        // pusta, ale sekcja wcześniej ma nagłówek: bez odwołania odziedziczyłaby go — pusta część
+        if (!(target > 0 && composeHfRefSeen(sects, target - 1, kind, type))) { setRef(sect, kind, type, null); return; }
+        add(root, "<w:p/>");
+      }
+      const xmlOut = composeSerialize(part);
+      if (own && !usedElsewhere(at.rid, target)) { zip.file(at.path, xmlOut); return; }
+      const relsFile = zip.file(`word/_rels/${at.name}.rels`);
+      setRef(sect, kind, type, newPart(kind, "", { xml: xmlOut, rels: relsFile && await relsFile.async("string") }));
       return;
     }
-    setRef(sect, kind, type, newPart(kind, inner));
+    const inner = textXml(conf) + (kind === "footer" && addNumber ? numberXml() : "");
+    setRef(sect, kind, type, inner ? newPart(kind, inner) : null);
   };
-  const content = (kind, conf) => {
-    let inner = conf?.text ? composeHfParagraph(composeTextRun(conf.text), conf.align) : "";
-    if (kind === "footer" && edit.number?.fmt) inner += composeHfParagraph(composePageNumberXml(edit.number.fmt, edit.lang, numStyle, edit.total), edit.number.align || "center");
-    return inner;
-  };
-  for (const kind of ["header", "footer"]) await writePart(kind, "default", content(kind, edit[kind]));
+  for (const kind of ["header", "footer"]) await writePart(kind, "default", edit[kind]);
   // 4) strony parzyste: ustawienie dokumentu; wyłączone — bez części „even” (podgląd brał je i tak)
   if (edit.evenOdd !== undefined) {
     await composeSetEvenOdd(zip, !!edit.evenOdd);
-    if (edit.evenOdd) for (const kind of ["header", "footer"]) await writePart(kind, "even", content(kind, edit.even?.[kind]));
+    if (edit.evenOdd) for (const kind of ["header", "footer"]) await writePart(kind, "even", edit.even?.[kind]);
     else sects.forEach((s) => ["header", "footer"].forEach((kind) => setRef(s, kind, "even", null)));
   }
   // rodzaj cyfr na wszystkich sekcjach, początek — tylko w pierwszej (dalsze sekcje kontynuują)
