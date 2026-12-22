@@ -157,7 +157,8 @@ const dwbUndo = (() => {
   function typing() {
     if (applying || opInProgress || !originalFileBytes || readOnlyMode) return;
     const now = Date.now();
-    if (!burst || now - burst.lastAt > UNDO_TYPING_PAUSE_MS) {
+    // wypełnianie pola {{...}} to jeden krok także z dłuższą przerwą (field-fill.js)
+    if (!burst || (now - burst.lastAt > UNDO_TYPING_PAUSE_MS && !dwbFields.filling())) {
       push("undoOpTyping");
       burst = { lastAt: now };
     } else {
@@ -168,10 +169,13 @@ const dwbUndo = (() => {
   async function restore(state) {
     if (typeof waitInlineStructuralIdle === "function") await waitInlineStructuralIdle();
     const bytes = await state.bytesP;
+    // krok bez zapamiętanego kursora (zmiana z panelu): zostaje tam, gdzie jest — inaczej litery
+    // wpisane w trakcie nie miałyby dokąd wrócić
+    const caret = state.caret || currentCaret();
     // Szybka ścieżka (paczka F): plik ten sam, zmieniło się tylko pisanie → podmieniamy
     // treść akapitów zamiast rysować cały dokument (przy ~300 stronach 5 s → ułamek).
     if (bytes === originalFileBytes && typeof restoreInlineParagraphs === "function" && restoreInlineParagraphs(state.inline)) {
-      if (state.caret && !readOnlyMode) focusParagraphAtOffset(state.caret.paraIndex, state.caret.offset);
+      if (caret && !readOnlyMode) focusParagraphAtOffset(caret.paraIndex, caret.offset);
       if (!restoreDocScrollAnchor(state.anchor) && docViewportEl) docViewportEl.scrollTop = state.scrollTop;
       return;
     }
@@ -181,7 +185,7 @@ const dwbUndo = (() => {
     }
     pendingDocEdits = [];
     // syncInlineEditMode (po odświeżeniu bazy) ustawi kursor tam, gdzie był
-    if (state.caret && !readOnlyMode) pendingInlineCursor = state.caret;
+    if (caret && !readOnlyMode) pendingInlineCursor = caret;
     // operacja zmieniła tylko treść kilku akapitów (wyrównanie, Akceptuj, link…) — tylko je od nowa
     const current = originalFileBytes;
     let idx = typeof changedParagraphIndices === "function" ? await changedParagraphIndices(current, target).catch(() => null) : null;
@@ -206,8 +210,15 @@ const dwbUndo = (() => {
     return savedPos < 0 ? Math.max(1, undoStack.length) : Math.abs(undoStack.length - savedPos);
   }
 
-  async function step(direction) {
+  // Litery wpisane w trakcie Cofnij / Ponów są trzymane (holdTypingWhile) i dopisane po nim, już jako
+  // własny krok. Dawniej trafiały do akapitu, który zaraz był podmieniany, i ginęły.
+  function step(direction) {
     if (busy) return busy;
+    busy = holdTypingWhile(() => stepNow(direction), -1).finally(() => { busy = null; sync(); });
+    return busy;
+  }
+
+  async function stepNow(direction) {
     // otwarte pisanie w polu tekstowym: najpierw jego tekst do pliku (własny krok) — jak w Wordzie
     // Cofnij cofa najpierw to pisanie. Wcześniej zapis szedł po przerysowaniu (blur) do złego stanu.
     // (też zapis już w toku — klik w ↶ kończy pisanie przez blur tuż przed tym wywołaniem)
@@ -230,32 +241,27 @@ const dwbUndo = (() => {
     const now = { state: captureState(), label: entry.label };
     (direction === "undo" ? redoStack : undoStack).push(now);
     applying = true;
-    busy = (async () => {
-      try {
-        // nakładka „Cofam…” tylko gdy trwa dłużej (szybka ścieżka nie powinna mrugać)
-        const slowTimer = setTimeout(() => setLoading(true, t(direction === "undo" ? "undoWorking" : "redoWorking")), 150);
-        try { await restore(entry.state); } finally { clearTimeout(slowTimer); }
-        // Wyłączenie Sugerowania to krok „redline”: Cofnij włącza je z powrotem, Ponów wyłącza. Krok sprzed
-        // włączenia nie wyłącza go — cofnięta wtedy zmiana jest po prostu kolejną propozycją.
-        if (typeof dwbTrack !== "undefined" && (entry.state.track || entry.label === UNDO_OP_LABEL.redline)) dwbTrack.resume(entry.state.track).catch(() => {});
-        const dirty = changesSinceSave() > 0;
-        // przez window.setDirtyState: inne moduły (szkic w drafts.js) też muszą wiedzieć, że
-        // cofnięcie wróciło do stanu z pliku; własna obsługa tu pomija zapis (applying=true)
-        window.setDirtyState(dirty);
-        toast(t(direction === "undo" ? "undoDone" : "redoDone", { what: t(entry.label) }), "info");
-        return true;
-      } catch (err) {
-        log(`Cofnij/Ponów: ${err.message || err}`, "error");
-        toast(t("undoFailed"), "error");
-        return false;
-      } finally {
-        setLoading(false);
-        applying = false;
-        busy = null;
-        sync();
-      }
-    })();
-    return busy;
+    try {
+      // nakładka „Cofam…” tylko gdy trwa dłużej (szybka ścieżka nie powinna mrugać)
+      const slowTimer = setTimeout(() => setLoading(true, t(direction === "undo" ? "undoWorking" : "redoWorking")), 150);
+      try { await restore(entry.state); } finally { clearTimeout(slowTimer); }
+      // Wyłączenie Sugerowania to krok „redline”: Cofnij włącza je z powrotem, Ponów wyłącza. Krok sprzed
+      // włączenia nie wyłącza go — cofnięta wtedy zmiana jest po prostu kolejną propozycją.
+      if (typeof dwbTrack !== "undefined" && (entry.state.track || entry.label === UNDO_OP_LABEL.redline)) dwbTrack.resume(entry.state.track).catch(() => {});
+      const dirty = changesSinceSave() > 0;
+      // przez window.setDirtyState: inne moduły (szkic w drafts.js) też muszą wiedzieć, że
+      // cofnięcie wróciło do stanu z pliku; własna obsługa tu pomija zapis (applying=true)
+      window.setDirtyState(dirty);
+      toast(t(direction === "undo" ? "undoDone" : "redoDone", { what: t(entry.label) }), "info");
+      return true;
+    } catch (err) {
+      log(`Cofnij/Ponów: ${err.message || err}`, "error");
+      toast(t("undoFailed"), "error");
+      return false;
+    } finally {
+      setLoading(false);
+      applying = false;
+    }
   }
 
   function sync() {
@@ -321,6 +327,7 @@ const dwbUndo = (() => {
       return;
     }
     if (e.inputType.startsWith("format")) return; // execCommand B/I/U — krok już jest
+    if (e.inputType.startsWith("insert") && dwbFields.selected()) endBurst(); // każde pole osobno
     typing();
   }, true);
   // Kliknięcie/tapnięcie w dokument = nowy krok przy następnym pisaniu.

@@ -853,6 +853,13 @@ function onParagraphBeforeInput(e) {
   if (!p) return;
   if (e.inputType === "insertReplacementText") { replaceWordFromInput(e, p); return; }
   const ch = e.data || "";
+  // zaznaczone pole {{...}}: pisanie (i wklejony tekst) wchodzi w jego miejsce (field-fill.js)
+  if (ch && dwbFields.replaceSelected(ch)) {
+    e.preventDefault();
+    onInlineParagraphInput();
+    announceTypedChar(p, ch);
+    return;
+  }
 
   if (ch && getSnippetExpandMode() === "auto" && SNIPPET_EXPAND_DELIMITER_RE.test(ch)) {
     const before = getTextBeforeCaret(p);
@@ -872,6 +879,13 @@ function onParagraphBeforeInput(e) {
       expandSnippetAtCaret(p, sn2, eaten.length + 1, ch, " ");
       return;
     }
+  }
+
+  if (ch && !currentTypingStyle() && dwbFields.typeOn(ch)) {
+    e.preventDefault();
+    onInlineParagraphInput();
+    announceTypedChar(p, ch);
+    return;
   }
 
   // litera wpisana z kursorem w środku pola/symbolu — obok wyspy, nie w niej
@@ -1285,7 +1299,7 @@ function pastePlainText(p, text) {
   asUndoStep("undoOpPaste", () => {
     lines.forEach((line, i) => {
       if (i) document.execCommand("insertLineBreak");
-      if (line) document.execCommand("insertText", false, line);
+      if (line && !dwbFields.replaceSelected(line)) document.execCommand("insertText", false, line);
     });
   });
   onInlineParagraphInput();
@@ -2392,7 +2406,10 @@ function replayHeldTyping(keys) {
       const ev = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true });
       if (target.dispatchEvent(ev) && key === "Backspace") document.execCommand("delete", false);
     } else {
-      document.execCommand("insertText", false, k);
+      // Chromium przy execCommand nie wysyła „beforeinput” (WebKit tak) — bez niego dopisane litery
+      // nie miały kroku Cofnij ani formatu miejsca
+      const ev = new InputEvent("beforeinput", { inputType: "insertText", data: k, bubbles: true, cancelable: true });
+      if (target.dispatchEvent(ev)) document.execCommand("insertText", false, k);
     }
   });
 }

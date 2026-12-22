@@ -587,6 +587,10 @@ async function patchParagraphsInPlace(indices, { content = false } = {}) {
       if (content) {
         const oldBlobs = typeof collectPreviewBlobUrls === "function" ? collectPreviewBlobUrls(p) : null;
         p.replaceChildren(...rendered[off + k].childNodes);
+        // kopia „z renderu” dla Cofnij idzie za plikiem — stara oddawała treść sprzed tej zmiany
+        const pristine = document.createDocumentFragment();
+        pristine.append(...[...p.childNodes].map((n) => n.cloneNode(true)));
+        pristineParas.set(p, pristine);
         delete p.dataset.lock;
         if (oldBlobs?.size && typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(oldBlobs);
       }

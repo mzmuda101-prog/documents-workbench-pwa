@@ -80,6 +80,39 @@ async function runPlaceholderScan() {
   if (phFillBtn) phFillBtn.disabled = !placeholderScan.fields.length;
 }
 
+// Pole wypełnione w tekście (field-fill.js), Cofnij, pisanie: lista w panelu idzie za dokumentem.
+// Czyta kopię pliku z poprawkami z ekranu — sam dokument i kroki Cofnij zostają nietknięte.
+let phRefreshTimer = 0;
+let phStale = false;
+function queuePlaceholderRefresh() {
+  if (!placeholderScan) return;
+  phStale = true;
+  clearTimeout(phRefreshTimer);
+  phRefreshTimer = setTimeout(refreshPlaceholderScan, 500);
+}
+async function refreshPlaceholderScan() {
+  if (!placeholderScan || !phStale || !phScanBtn?.offsetParent) return; // schowany panel odświeży się po otwarciu
+  if (dwbUndo.isBusy()) { queuePlaceholderRefresh(); return; }
+  phStale = false;
+  await waitInlineStructuralIdle();
+  const base = originalFileBytes;
+  if (!base) return;
+  const edits = collectInlineParagraphEdits();
+  const bytes = edits.length ? (await buildPatchedDocx(base, [{ op: "paragraphBatch", items: edits }])).bytes : base;
+  const scan = await scanPlaceholders(bytes);
+  if (phStale || base !== originalFileBytes || !placeholderScan) return; // w trakcie przyszła nowa zmiana
+  const key = (s) => s.fields.map((f) => `${f.name}:${f.count}`).join("|");
+  if (key(scan) === key(placeholderScan)) return;
+  const values = collectPlaceholderValues();
+  placeholderScan = scan;
+  syncPlaceholderStatus();
+  renderPlaceholderForm();
+  /** @type {NodeListOf<HTMLInputElement> | undefined} */ (phFormEl?.querySelectorAll("input[data-ph-name]"))?.forEach((input) => {
+    if (values[input.dataset.phName]) input.value = values[input.dataset.phName];
+  });
+  if (phFillBtn) phFillBtn.disabled = !scan.fields.length;
+}
+
 function clearPlaceholderPanel() {
   placeholderScan = null;
   syncPlaceholderStatus();
@@ -165,6 +198,8 @@ function wirePlaceholdersPanel() {
   phClearBtn?.addEventListener("click", clearPlaceholderPanel);
   phInsertBtn?.addEventListener("click", insertPlaceholderAtCaret);
   if (phFillBtn) phFillBtn.disabled = true;
+  document.addEventListener("dwb:dirty", queuePlaceholderRefresh);
+  if (phScanBtn) new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) refreshPlaceholderScan(); }).observe(phScanBtn);
 }
 
 wirePlaceholdersPanel();

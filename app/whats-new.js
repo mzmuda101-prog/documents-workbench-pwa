@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.11",
+    pl: [
+      "Pola {{...}} wypełniasz prosto w tekście: kliknij albo stuknij pole, zaznaczy się całe, i pisz. Tekst zastępuje pole i zachowuje jego wygląd. Drugie kliknięcie stawia zwykły kursor, żeby poprawić samo pole, a Tab i Shift+Tab przechodzą między polami. Działa też w tabelach, przypisach, okienku nagłówka i stopki oraz w Sugerowaniu. Panel „Pola” zostaje do wypełniania wszystkiego naraz.",
+      "Cofnij i Ponów nie gubią już liter wpisanych, gdy jeszcze trwają: zostają w dokumencie i mają własny krok Cofnij. Cofnięcie pisania zaraz po większej zmianie nie przywraca też starej treści akapitu.",
+    ],
+    en: [
+      "Fill in {{...}} fields right in the text: click or tap a field to select all of it, then type. Your text replaces the field and keeps its look. A second click places a normal cursor so you can edit the field itself, and Tab and Shift+Tab move between fields. It also works in tables, footnotes, the header and footer window, and Suggesting. The Fields panel is still there for filling everything at once.",
+      "Undo and Redo no longer lose letters typed while they are still running: the letters stay in the document with their own undo step. Undoing typing right after a larger change no longer brings back old paragraph text either.",
+    ],
+  },
+  {
     v: "v1.02.09",
     pl: [
       "Kursor i zaznaczenie zostają na miejscu: po zamknięciu Palety poleceń (Esc, klik obok, wykonanie polecenia), wyszukiwania (Ctrl/⌘+F), okna linku (Ctrl/⌘+K) oraz menu (Tabela, ⋯) dalsze pisanie trafia dokładnie tam, gdzie był kursor — a po przejściu do trafienia w wyszukiwaniu (Enter, potem Esc) kursor staje na znalezionym miejscu.",

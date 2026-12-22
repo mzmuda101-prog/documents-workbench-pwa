@@ -32,6 +32,7 @@ const DWB_SHORTCUTS = [
   { group: "edit", id: "lineBreak", keys: ["Shift+Enter"], pl: "Nowa linia w akapicie", en: "Line break" },
   { group: "edit", id: "pageBreak", keys: ["Mod+Enter"], pl: "Podział strony", en: "Page break" },
   { group: "edit", id: "listIndent", keys: ["Tab", "Shift+Tab"], pl: "Lista: poziom niżej / wyżej", en: "List: demote / promote" },
+  { group: "edit", id: "fieldNext", keys: ["Tab", "Shift+Tab"], pl: "Zaznaczone pole {{...}}: następne / poprzednie", en: "Selected {{...}} field: next / previous" },
   { group: "edit", id: "track", keys: ["Mod+Shift+E"], pl: "Śledzenie zmian", en: "Track changes" },
 
   { group: "format", id: "bold", keys: ["Mod+B"], pl: "Pogrubienie", en: "Bold" },

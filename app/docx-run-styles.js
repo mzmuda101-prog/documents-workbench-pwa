@@ -856,7 +856,8 @@ function getInheritedRunStyleAtCaret(rootEl) {
   if (!sel?.rangeCount || !rootEl) return {};
   const range = sel.getRangeAt(0);
   if (!rootEl.contains(range.startContainer)) return {};
-  const src = caretStyleSourceNode(rootEl, range.startContainer, range.startOffset);
+  // zaznaczenie do zastąpienia: format pierwszego zaznaczonego znaku (jak w Wordzie), nie znaku przed nim
+  const src = (!range.collapsed && firstDocTextNodeIn(range)) || caretStyleSourceNode(rootEl, range.startContainer, range.startOffset);
   const style = {};
   if (rootEl.dataset?.dwbParaRpr && !(rootEl.textContent || "").replace(/\uFEFF/g, "")) {
     try { Object.assign(style, JSON.parse(rootEl.dataset.dwbParaRpr)); } catch (_) { /* uszkodzony wpis */ }
