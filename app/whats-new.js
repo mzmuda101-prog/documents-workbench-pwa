@@ -10,12 +10,12 @@ const WHATS_NEW = [
     v: "v1.02.14",
     pl: [
       "Długi dymek pokazuje miękką mgłą przy brzegu, że jest w nim jeszcze coś do przewinięcia. Po dojechaniu do końca mgła znika.",
-      "Na komputerze ucięty komunikat sam się rozwija, gdy na chwilę zatrzymasz kursor na jego tekście, i zwija się, gdy zjedziesz. Przyciski zostają wtedy na swoim miejscu.",
+      "Na komputerze ucięty komunikat sam się rozwija, gdy na chwilę zatrzymasz kursor na jego tekście, i zwija się, gdy zjedziesz. Kliknięcie strzałki zostawia go otwartego.",
       "Kółko myszy nad dymkiem przewija tylko jego treść, a nie dokument pod spodem.",
     ],
     en: [
       "A long notification shows a soft fog at the edge when there is more to scroll. The fog disappears at the end of the text.",
-      "On a computer, a cut-off message opens by itself when you rest the pointer on its text for a moment, and closes when you move away. The buttons stay where they were.",
+      "On a computer, a cut-off message opens by itself when you rest the pointer on its text for a moment, and closes when you move away. Clicking the arrow keeps it open.",
       "The mouse wheel over a notification scrolls only its text, not the document underneath.",
     ],
   },
