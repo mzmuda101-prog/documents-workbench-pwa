@@ -7,6 +7,23 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.07",
+    pl: [
+      "Sugerowanie niczego już nie gubi. Usunięty wiersz, tabela, zdjęcie, przypis albo kontrolka zostają w pliku jako propozycja usunięcia: „Odrzuć” przywraca je w całości, a „Akceptuj” usuwa. Odrzucona nowa tabela albo wiersz znika bez śladu.",
+      "Sugerowanie śledzi też wygląd: styl akapitu, wyrównanie, listy, pogrubienie, marginesy strony i cieniowanie komórek. Każdą z tych zmian można odrzucić, także w Wordzie.",
+      "Po odświeżeniu strony i kliknięciu „Przywróć” Sugerowanie jest dalej włączone, z tym samym podpisem i tą samą wersją „przed”. „Cofnij” po wyłączeniu Sugerowania włącza je z powrotem.",
+      "Czego nie da się zapisać jako propozycji (np. zmiana definicji stylu albo dodanie nagłówka strony), tego aplikacja w Sugerowaniu nie robi i mówi dlaczego.",
+      "Pytanie „kto poprawia?” pojawia się dopiero przy pierwszej zmianie, a nie przy otwarciu pliku. Usunięty wiersz tabeli to jedna pozycja w Recenzji i jest zaznaczony na czerwono.",
+    ],
+    en: [
+      "Suggesting no longer loses anything. A deleted row, table, picture, footnote or content control stays in the file as a suggested deletion: Reject brings it back in full, Accept removes it. A rejected new table or row disappears completely.",
+      "Suggesting also tracks formatting: paragraph style, alignment, lists, bold, page margins and cell shading. Each of these changes can be rejected, in Word too.",
+      "After you refresh the page and click “Restore”, Suggesting is still on, with the same name and the same “before” version. Undo after turning Suggesting off turns it back on.",
+      "Things that can't be stored as a suggestion (such as changing a style definition or adding a page header) are not done in Suggesting, and the app tells you why.",
+      "The “who is editing?” question now appears with your first change, not when you open the file. A deleted table row is one item in Review and is highlighted in red.",
+    ],
+  },
+  {
     v: "v1.02.05",
     pl: [
       "Nowa Paleta poleceń („Szukaj narzędzia”): naciśnij Ctrl/⌘+K (poza tekstem) albo Ctrl/⌘+Shift+P (zawsze, także podczas pisania), albo kliknij przycisk z ikoną na wstążce (na telefonie pozycja „Szukaj narzędzia…” w menu ⋯). Paleta otwiera się natychmiast bez animacji i pozwala błyskawicznie znaleźć każde polecenie po nazwie lub potocznych synonimach bez polskich znaków (np. „skan”, „porownaj”, „recenzja”, „ciemny”, „kolko”).",
