@@ -1,5 +1,5 @@
 // Wklejane tabele ze scaleniami, szeroka tabela na telefonie, akapit z PDF-a, podgląd wydruku na telefonie,
-// ekran startowy i menu „⋯” (zwiad 2026-12-22, błędy 4 i 10-14). Chromium i WebKit; ENGINE=webkit puszcza jeden.
+// ekran startowy i menu „⋯” (zwiad 2026-12-22, błędy 4 i 10-14). Chromium i WebKit; ENGINE=webkit puszcza jeden, PART=pasted|phone|pdf jedną część.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pw from "playwright";
@@ -61,6 +61,13 @@ const saved = (page) => page.evaluate(async () => {
   const rows = tbl ? [...tbl.children].filter((x) => x.localName === "tr").map((tr) => [...tr.children].filter((x) => x.localName === "tc").reduce((n, tc) => n + val(tc, "gridSpan"), 0)) : [];
   return { rows, cols: tbl ? tbl.getElementsByTagNameNS(W, "gridCol").length : 0, vMerge: (xml.match(/<w:vMerge/g) || []).length, bytes: [...new Uint8Array(bytes)], text: d.documentElement.textContent };
 });
+// tekst zapisanych akapitów: tabulator i łamanie wiersza tylko jako znaczniki Worda (surowy znak w w:t = «»)
+const paras = (page) => page.evaluate(async () => {
+  const xml = await (await JSZip.loadAsync(await buildDocumentForSave())).file("word/document.xml").async("string");
+  const d = new DOMParser().parseFromString(xml, "application/xml");
+  return [...d.getElementsByTagName("w:p")].map((p) => [...p.getElementsByTagName("*")].map((n) =>
+    n.nodeName === "w:t" ? n.textContent.replace(/[\n\t]/g, "«»") : n.nodeName === "w:tab" && n.parentNode.nodeName === "w:r" ? "\t" : n.nodeName === "w:br" ? "\n" : n.nodeName === "w:b" && n.parentNode.parentNode.nodeName === "w:r" ? "*" : "").join(""));
+});
 const regular = (s) => s.rows.length > 0 && s.rows.every((n) => n === s.cols);
 
 const MERGED = `<table><thead><tr><th colspan="3">Plan tygodnia</th></tr><tr><th>Dzień</th><th>Godzina</th><th>Kwota</th></tr></thead>
@@ -109,12 +116,78 @@ async function pasted(browser) {
     check(`uszkodzone scalenia (${name}): cała treść, równa siatka, bez zawieszenia`, regular(r) && r.cols <= 63 && r.rows.length <= 60 && ms < 6000 && want.every((c) => r.text.includes(c)), { ...r, bytes: 0, ms });
     await p.context().close();
   }
-  const p = await open(browser, PC);
+  // ponad 63 kolumny (granica Worda): text/plain celowo inny, żeby było widać, że treść pochodzi z tabeli
+  let p = await open(browser, PC);
   await newDoc(p);
-  const many = Array.from({ length: 70 }, (_, i) => `k${i}`);
-  await paste(p, `<table><tr>${many.map((x) => `<td>${x}</td>`).join("")}</tr></table>`, many.join("\t"));
-  const wide = await saved(p);
-  check("ponad 63 kolumny (granica Worda): tekst z tabulatorami, nic nie ginie", !wide.cols && wide.text.includes("k0") && wide.text.includes("k69"), { ...wide, bytes: 0 });
+  const td = (from, to, x) => Array.from({ length: to - from }, (_, i) => `<td>${x}${i + from}</td>`).join("");
+  await paste(p, `<table><tr>${td(0, 70, "k")}</tr></table>`, "- zastępczy");
+  let got = (await paras(p)).filter(Boolean);
+  check("ponad 63 kolumny: treść tabeli z tabulatorami, nie tekst zastępczy", got.length === 1 && got[0] === Array.from({ length: 70 }, (_, i) => `k${i}`).join("\t"), got);
+  await p.context().close();
+  p = await open(browser, PC);
+  await newDoc(p);
+  await paste(p, `<table><tr><td rowspan="2">R</td><td><b>gruby</b></td>${td(2, 70, "a")}</tr><tr><td>pod</td>${td(2, 70, "b")}</tr></table>`, "zastępczy");
+  got = (await paras(p)).filter(Boolean);
+  check("ponad 63 kolumny ze scaleniem: pogrubienie i kolumny zostają", got.length === 2 && got[0].startsWith("R\t*gruby\ta2\t") && got[0].endsWith("a69") && got[1].startsWith("\tpod\tb2\t") && got[1].endsWith("b69"), got.map((x) => x.slice(0, 40)));
+  await p.context().close();
+
+  for (const [name, attr] of [["display:none", 'style="display:none"'], ["height=0", 'height="0"']]) {
+    p = await open(browser, PC);
+    await newDoc(p);
+    await paste(p, `<table><tr><td rowspan="3">A</td><td>1</td></tr><tr ${attr}><td>${attr.includes("none") ? "ukryte" : ""}</td></tr><tr><td>2</td></tr><tr><td>B</td><td>3</td></tr></table>`);
+    const h = await grid(p);
+    check(`ukryty wiersz w scaleniu (${name}): dane w swoich kolumnach`, JSON.stringify(h) === JSON.stringify(["0,0:A(2x1)", "0,1:1", "1,1:2", "2,0:B", "2,1:3"]), h);
+    await p.context().close();
+  }
+
+  // tabela wklejona do komórki: wiersze jako łamania Worda, nie surowe znaki w tekście
+  p = await open(browser, PC);
+  await newDoc(p);
+  await paste(p, "<table><tr><td>cel</td><td>obok</td></tr></table>");
+  await p.locator("section.docx td p").first().click();
+  await p.keyboard.press("End");
+  await paste(p, "<table><tr><td><b>a</b></td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>", "zastępczy");
+  got = await paras(p);
+  check("tabela wklejona do komórki: łamania i tabulatory Worda, pogrubienie zostaje", got.some((x) => /^cel ?\*a\tb\nc\td$/.test(x)), got);
+  await p.context().close();
+
+  // skrypty i niebezpieczne adresy we wklejanej tabeli
+  p = await open(browser, PC);
+  await newDoc(p);
+  await paste(p, `<table onclick="window.zle=1"><tr><td><script>window.zle=1</script><img src=x onerror="window.zle=1">A</td><td rowspan="2" onmouseover="window.zle=1"><a href="javascript:window.zle=1">B</a> <a href=" java&#10;script:window.zle=1">C</a></td></tr>
+    <tr><td style="background:url(javascript:window.zle=1)"><svg onload="window.zle=1"></svg><iframe srcdoc="<script>parent.zle=1</script>"></iframe>D</td></tr></table>`);
+  const evil = await p.evaluate(async () => {
+    const zip = await JSZip.loadAsync(await buildDocumentForSave());
+    const xml = (await Promise.all(["word/document.xml", "word/_rels/document.xml.rels"].map((n) => zip.file(n).async("string")))).join("");
+    const t = document.querySelector("section.docx table");
+    return { ran: !!window.zle, text: t.textContent.replace(/\s/g, ""), bad: t.querySelectorAll("script, img, svg, iframe, a[href^=java], [onclick], [onmouseover]").length, saved: /javascript|onerror|zle/i.test(xml) };
+  });
+  check("złośliwy HTML we wklejanej tabeli: zostaje sam tekst", !evil.ran && evil.text === "ABCD" && !evil.bad && !evil.saved, evil);
+  await p.context().close();
+
+  // Sugerowanie: scalona tabela trafia do pliku jako propozycja, „Odrzuć” usuwa ją całą, „Akceptuj” zostawia ze scaleniami
+  p = await open(browser, PC);
+  await newDoc(p);
+  await p.keyboard.type("Przed");
+  await p.keyboard.press("Enter");
+  await p.waitForTimeout(500);
+  await p.evaluate(() => { localStorage.setItem("dwb.authorName", "Ola"); return dwbTrack.start({ silent: true }); });
+  await p.waitForFunction(() => dwbTrack.isOn());
+  await p.waitForTimeout(600);
+  await p.locator("section.docx p").last().click();
+  await paste(p, MERGED);
+  const track = await p.evaluate(async () => {
+    const disk = await dwbTrack.bytesForDisk(await buildDocumentForSave());
+    const count = (xml) => ({ ins: (xml.match(/<w:ins /g) || []).length, tbl: (xml.match(/<w:tbl>/g) || []).length, v: (xml.match(/<w:vMerge/g) || []).length, span: (xml.match(/<w:gridSpan/g) || []).length, text: new DOMParser().parseFromString(xml, "application/xml").documentElement.textContent });
+    const out = { file: count(await getDocumentXmlString(disk)) };
+    for (const action of ["accept", "reject"]) {
+      const r = await buildPatchedDocx(disk, [{ op: "revisions", action, ids: null }], { forcePrune: true });
+      out[action] = count(await getDocumentXmlString(r.bytes || r));
+    }
+    return out;
+  });
+  check("Sugerowanie: wklejona scalona tabela jest propozycją", track.file.ins > 0 && track.file.tbl === 1 && track.file.v === 4, track);
+  check("Sugerowanie: Akceptuj zostawia scalenia, Odrzuć usuwa całą tabelę", track.accept.tbl === 1 && track.accept.v === 4 && track.accept.span === 3 && !track.accept.ins && !track.reject.tbl && track.reject.text === "Przed", track);
   await p.context().close();
 }
 
@@ -152,6 +225,44 @@ async function phone(browser) {
   await page.evaluate(() => { commitDocZoom(2); });
   l = await layout(page);
   check("telefon, powiększenie 200%: dalej całe słowa, strona nie jedzie w bok", !l.broken.length && l.page <= 1, l);
+  await page.context().close();
+
+  // powiększanie przyciskami i suwakiem (nie gestem): kolumny dopasowują się w obie strony
+  page = await open(browser, PHONE);
+  await newDoc(page);
+  await paste(page, table([["Nazwisko", "Stanowisko", "Wynagrodzenie"], ["Kowalski", "Elektromonter", "5 400,00 zł"]]));
+  const state = () => page.evaluate(() => ({ wide: document.querySelector("section.docx table").classList.contains("dwb-table-wide"), min: [...document.querySelectorAll("section.docx td")].filter((td) => td.style.minWidth).length }));
+  const slide = async (v) => { await page.evaluate((v) => { const z = document.getElementById("zoomLevel"); z.value = v; z.dispatchEvent(new Event("input", { bubbles: true })); }, String(v)); await page.waitForTimeout(150); };
+  const steps = async (id, n) => { for (let i = 0; i < n; i++) await page.evaluate((id) => document.getElementById(id).click(), id); await page.waitForTimeout(150); };
+  for (const [name, up, down] of [["suwak", () => slide(2.2), () => slide(1)], ["przyciski + i −", () => steps("zoomInBtn", 10), () => steps("zoomOutBtn", 10)]]) {
+    await up();
+    l = await layout(page);
+    const big = await state();
+    check(`telefon, ${name} w górę: całe słowa, strona nie jedzie w bok`, big.wide && !l.broken.length && l.page <= 1, { ...l, big });
+    await down();
+    l = await layout(page);
+    const small = await state();
+    check(`telefon, ${name} w dół: tabela znów cała na ekranie`, !small.wide && !small.min && !l.broken.length && l.over <= 1 && l.page <= 1, { ...l, small });
+  }
+  await page.context().close();
+
+  // scalone wiersze: każda kolumna mierzona i poszerzana jako ona sama
+  page = await open(browser, PHONE);
+  await newDoc(page);
+  await paste(page, `<table><tr><td rowspan="3">I</td><td>1</td><td rowspan="2">x</td><td>Poniedziałek</td><td>Wynagrodzenie</td></tr>
+    <tr><td>Elektromonterzy</td><td>Zastępstwo</td><td>5 400,00 zł</td></tr><tr><td>2</td><td>Stanowisko</td><td>y</td><td>z</td></tr></table>`);
+  l = await layout(page);
+  const cols = await page.evaluate(() => [...document.querySelector("section.docx table").rows].map((r) => [...r.cells].map((c) => c.style.minWidth)));
+  check("telefon, scalone wiersze: całe słowa, wąskie kolumny zostają wąskie", !l.broken.length && l.page <= 1 && cols.every((r) => r.length === 5 && r.every((x, i) => x === cols[0][i])), { ...l, cols });
+  // pisanie w przewiniętej tabeli: tekst wchodzi do klikniętej komórki, tabela nie odskakuje
+  await page.evaluate(() => { document.querySelector("section.docx table").scrollLeft = 9999; });
+  await page.locator("section.docx td", { hasText: "Wynagrodzenie" }).last().tap();
+  await page.waitForTimeout(700);
+  await page.keyboard.press("End");
+  await page.keyboard.type(" brutto");
+  await page.waitForTimeout(700);
+  const typed = await page.evaluate(() => { const t = document.querySelector("section.docx table"); const c = getSelection().getRangeAt(0).getBoundingClientRect(); return { left: t.scrollLeft, cell: getSelection().anchorNode.parentElement.closest("td")?.textContent, caret: c.left, w: innerWidth }; });
+  check("telefon: pisanie w przewiniętej tabeli zostaje w komórce i na ekranie", typed.left > 0 && typed.cell === "Wynagrodzenie brutto" && typed.caret >= 0 && typed.caret <= typed.w, typed);
   await page.context().close();
 
   page = await open(browser, PHONE);
@@ -203,19 +314,30 @@ async function phone(browser) {
 
 async function pdf(browser) {
   const page = await open(browser, PC);
-  await page.setInputFiles("#fileInput", path.join(FIX, "pdf-akapit-niewyjustowany.pdf"));
-  await page.locator("dialog[open] button", { hasText: "Konwertuj na Word" }).click();
-  await page.waitForSelector("section.docx p", { timeout: 60000 });
-  await page.waitForTimeout(800);
-  const texts = await page.evaluate(() => [...document.querySelectorAll("section.docx p")].map((p) => p.textContent.trim()).filter(Boolean));
+  const convert = async (page, file) => {
+    await page.setInputFiles("#fileInput", path.join(FIX, file));
+    await page.locator("dialog[open] button", { hasText: "Konwertuj na Word" }).click();
+    await page.waitForSelector("section.docx p", { timeout: 60000 });
+    await page.waitForTimeout(800);
+    return page.evaluate(() => [...document.querySelectorAll("section.docx p")].map((p) => p.textContent.trim()).filter(Boolean));
+  };
+  const texts = await convert(page, "pdf-akapit-niewyjustowany.pdf");
   check("PDF do Worda: akapit w całości, następny osobno", texts.length === 2 && /ewentualne reklamacje/.test(texts[0]) && texts[1] === "Koniec pisma.", texts);
   await page.context().close();
+  // osobne pozycje, które z samej szerokości wierszy wyglądają jak zawinięte zdanie
+  const page2 = await open(browser, PC);
+  const items = await convert(page2, "pdf-osobne-pozycje.pdf");
+  // „sprzątanie” i podobne krótkie wiersze po najszerszym skleja już zwykła reguła szerokości, więc ich tu nie ma
+  const want = ["wymiana instalacji elektrycznej", "malowanie ścian i sufitów w pokoju", "umowę najmu lokalu mieszkalnego,", "pełnomocnictwo.", "biuro@przedsiebiorstwo.pl",
+    "https://dokumentacja.przedsiebiorstwo-budowlane.example.pl/regulamin-2026", "malowanie ścian"];
+  check("PDF do Worda: punkty listy, e-mail, adres WWW i pozycje w komórce osobno", want.every((x) => items.includes(x)), items);
+  await page2.context().close();
 }
 
 for (const engine of process.env.ENGINE ? [process.env.ENGINE] : ["chromium", "webkit"]) {
   label = engine;
   const browser = await pw[engine].launch({ headless: true });
-  for (const part of [pasted, phone, pdf]) await part(browser).catch((e) => check(part.name, false, e.message));
+  for (const part of [pasted, phone, pdf].filter((f) => !process.env.PART || f.name === process.env.PART)) await part(browser).catch((e) => check(part.name, false, e.message));
   await browser.close();
 }
 console.log(failed ? `tabele-telefon: PADŁO ${failed}` : "tabele-telefon: OK");

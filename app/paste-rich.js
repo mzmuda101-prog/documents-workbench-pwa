@@ -87,6 +87,23 @@ const dwbPaste = (() => {
   // kolumny, w których nie zaczyna się żadna komórka, i wiersze bez komórek — dlatego rowspan="65534"
   // albo colspan="1000" z uszkodzonego źródła nie tworzy ogromnej tabeli ani niczego nie zawiesza.
   const MAX_TABLE_COLS = 63;
+  // Tabela jako tekst: fragmenty każdego wiersza, komórki rozdzielone tabulatorami (puste na końcu pomijamy).
+  // Formatowanie zostaje, nagłówek jest pogrubiony, a łamanie w komórce to spacja, żeby wiersz był jedną linią.
+  function textRows(rows, head) {
+    return rows.map((row, r) => {
+      const runs = [];
+      let tabs = 0;
+      for (const cell of row) {
+        if (plain(cell).trim()) {
+          if (tabs) runs.push({ text: "\t".repeat(tabs) });
+          tabs = 0;
+          cell.forEach((x) => runs.push(x.break ? { text: " " } : head && !r ? { ...x, bold: true } : x));
+        }
+        tabs++;
+      }
+      return runs;
+    });
+  }
   function tableBlocks(src, head) {
     const placed = [];
     let busy = []; // { from, to, until } wg kolumn
@@ -113,10 +130,11 @@ const dwbPaste = (() => {
     let n = 0;
     src.forEach((s, r) => { rowOf[r] = n; if (s.cells.length) n++; });
     rowOf.push(n);
-    // granica Worda to 63 kolumny; szersza tabela: wiersze jako tekst z tabulatorami
-    if (starts.length > MAX_TABLE_COLS) {
-      return src.filter((s) => s.cells.length).map((s) => ({ type: "p", runs: s.cells.flatMap((c, i) => (i ? [{ text: "\t" }, ...c.runs] : c.runs)) }));
-    }
+    // granica Worda to 63 kolumny; szersza tabela: wiersze jako tekst z tabulatorami. Przy ogromnej siatce
+    // (uszkodzone scalenia) bez pustych pól pod scaleniami, żeby nie zająć całej pamięci.
+    const wide = starts.length > MAX_TABLE_COLS;
+    const asText = (list) => textRows(list, head).map((runs) => ({ type: "p", fromTable: true, runs }));
+    if (wide && starts.length * n > 200000) return asText(src.filter((s) => s.cells.length).map((s) => s.cells.map((c) => c.runs)));
     const rows = Array.from({ length: n }, () => starts.map(() => []));
     const shd = rows.map((row) => row.map(() => null));
     const merges = [];
@@ -126,6 +144,7 @@ const dwbPaste = (() => {
       for (let y = 0; y < m.rs; y++) shd[m.r + y][m.c] = cell.fill;
       if (m.rs > 1 || m.cs > 1) merges.push(m);
     });
+    if (wide) return asText(rows);
     const hasShd = placed.some((p) => p.cell.fill);
     return [{ type: "table", rows, head, ...(merges.length ? { merges } : {}), ...(hasShd ? { shd } : {}), runs: [] }];
   }
@@ -252,16 +271,20 @@ const dwbPaste = (() => {
         const src = []; // wiersze: komórki { runs, fill, rs, cs } i numer pierwszego wiersza za ich grupą (tbody…)
         let head = false;
         const hidden = (n) => /display\s*:\s*none/i.test(n.getAttribute("style") || "");
-        const trs = [...el.querySelectorAll(":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr")]
-          // techniczny wiersz Worda i Excela z samymi szerokościami kolumn (height=0)
-          .filter((tr) => !hidden(tr) && !(tr.getAttribute("height") === "0" && !(tr.textContent || "").trim()));
+        // ukryty albo techniczny wiersz Worda i Excela (same szerokości kolumn, height=0): bez komórek, ale
+        // zostaje na liście, bo rowspan komórki nad nim go liczy
+        const skipped = (tr) => hidden(tr) || (tr.getAttribute("height") === "0" && !(tr.textContent || "").trim());
+        const trs = [.../** @type {HTMLTableElement} */ (el).rows]; // kolejność jak na ekranie: thead, tbody, tfoot
+        const first = trs.find((tr) => !skipped(tr));
         const groupEnd = new Map(trs.map((tr, ri) => [tr.parentElement, ri + 1]));
-        trs.forEach((tr, ri) => {
+        trs.forEach((tr) => {
           const cells = [];
+          const end = groupEnd.get(tr.parentElement) || trs.length;
+          if (skipped(tr)) { src.push({ cells, end }); return; }
           const trBg = cellBg(tr);
           /** @type {NodeListOf<HTMLTableCellElement>} */ (tr.querySelectorAll(":scope > td, :scope > th")).forEach((td) => {
             if (hidden(td)) return; // np. ukryty ciąg dalszy scalenia
-            if (ri === 0 && td.localName === "th") head = true;
+            if (tr === first && td.localName === "th") head = true;
             const fill = cellBg(td) || trBg;
             // treść komórki: bloki → jeden akapit (wiersze = łamania)
             const sub = fromHtml(td.innerHTML);
@@ -269,7 +292,7 @@ const dwbPaste = (() => {
             sub.forEach((b, i) => { if (i) runs.push({ break: true }); (b.type === "table" ? [{ text: b.rows.map((r) => r.map(plain).join("\t")).join(" ") }] : b.runs).forEach((r) => runs.push(r)); });
             cells.push({ runs: tidy(runs), fill, rs: td.rowSpan, cs: td.colSpan });
           });
-          src.push({ cells, end: groupEnd.get(tr.parentElement) || trs.length });
+          src.push({ cells, end });
         });
         blocks.push(...tableBlocks(src, head));
         return;
@@ -429,7 +452,7 @@ const dwbPaste = (() => {
     if (html && /<[a-z]/i.test(html)) {
       blocks = fromHtml(html);
       // HTML bez żadnego formatowania (np. z edytora tekstu), a tekst wygląda na Markdown
-      const rich = blocks.some((b) => b.type !== "p" || b.runs.some((r) => !r.break && (r.bold || r.italic || r.underline || r.strike || r.link || r.code || r.highlight)));
+      const rich = blocks.some((b) => b.type !== "p" || b.fromTable || b.runs.some((r) => !r.break && (r.bold || r.italic || r.underline || r.strike || r.link || r.code || r.highlight)));
       // Word / Outlook / OneNote (HTML z „Mso…”): podział na akapity jest w HTML-u (<p> = akapit,
       // <br> = łamanie wiersza). Ich zwykły tekst ma \n w obu miejscach, a linie „1. …” wyglądają
       // na Markdown — wklejka zlepiała wtedy osobne akapity (np. linie z „•”) w jeden (nagranie
@@ -550,7 +573,7 @@ const dwbPaste = (() => {
     const sel = window.getSelection();
     if (index < 0 || !sel?.rangeCount) return;
     // komórka tabeli: tabelę z wklejki wpisujemy tekstem (tabela w tabeli — nie)
-    if (p.closest("td, th")) blocks = blocks.map((b) => (b.type === "table" ? { type: "p", runs: [{ text: b.rows.map((r) => r.map(plain).join("\t")).join("\n") }] } : b));
+    if (p.closest("td, th")) blocks = blocks.map((b) => (b.type === "table" ? { type: "p", runs: textRows(b.rows, b.head).flatMap((r, i) => (i ? [{ break: true }, ...r] : r)) } : b));
     const range = sel.getRangeAt(0);
     if (!range.collapsed) { range.deleteContents(); onInlineParagraphInput(); }
     const pre = document.createRange();

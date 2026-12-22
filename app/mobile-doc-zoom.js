@@ -300,7 +300,7 @@ function fadeKeptTable(table) {
     table.classList.toggle("more-r", max > 1 && table.scrollLeft < max - 2);
   };
   table.addEventListener("scroll", sync, { passive: true });
-  if (typeof ResizeObserver === "function") new ResizeObserver(sync).observe(table);
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => requestAnimationFrame(sync)).observe(table);
   requestAnimationFrame(sync);
 }
 
@@ -886,12 +886,19 @@ function syncMobileDocZoomAfterRender() {
   if (typeof dwbPageBreaks !== "undefined") dwbPageBreaks.schedule(0); // nowy podgląd / inny widok
 }
 
+// Inny zoom = inna szerokość ekranu w pikselach dokumentu: słowa w tabelach mogą się już nie mieścić (albo znów mieścić).
+function refitTables() {
+  if (!shouldUseMobileReflow() || reflowPref(REFLOW_TABLES_KEY)) return;
+  docCanvasEl?.querySelectorAll(".docx-preview-host table").forEach(fitColumnsToWords);
+  if (rootEl.classList.contains("dwb-zoom-transform")) syncPageScaleBox();
+}
+
 function onZoomSliderInput() {
   docZoomManualSeq++;
   const z = clampZoom(parseFloat(zoomLevelEl?.value) || 1);
   if (shouldUseMobileReflow()) reflowScale = z; // [PL] +/− w Widoku mobilnym skalują tekst
   else { pageZoom = z; pageFitMode = "manual"; }
-  keepPlaceWhile(applyZoom);
+  keepPlaceWhile(() => { applyZoom(); refitTables(); });
   syncZoomFitButtonState();
 }
 
@@ -917,11 +924,7 @@ function commitDocZoom(zoom, opts = {}) {
   else { pageZoom = z; pageFitMode = "manual"; }
   if (zoomLevelEl) zoomLevelEl.value = String(z);
   applyZoom();
-  // inny zoom = inna szerokość ekranu w pikselach dokumentu: słowa w tabelach mogą się już nie mieścić (albo znów mieścić)
-  if (shouldUseMobileReflow() && !reflowPref(REFLOW_TABLES_KEY)) {
-    docCanvasEl?.querySelectorAll(".docx-preview-host table").forEach(fitColumnsToWords);
-    if (rootEl.classList.contains("dwb-zoom-transform")) syncPageScaleBox();
-  }
+  refitTables();
   syncZoomFitButtonState();
   return z;
 }
