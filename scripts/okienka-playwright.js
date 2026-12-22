@@ -145,6 +145,12 @@ async function obok() {
       s = await hf(page);
       check(`${name}: Nie zapisuj zamyka bez zmiany`, s.pop === null && !(await page.evaluate(() => document.querySelector(".docx-preview-host").textContent.includes("Porzucony"))), s);
     }
+    await open();
+    await page.click('.compose-pop-hf [data-seg="h"] button[data-v="right"]');
+    await outside();
+    s = await page.waitForSelector("dialog.app-dialog", { timeout: 4000 }).then(() => hf(page), () => hf(page));
+    check(`${name}: zmiana samego wyrównania też pyta`, s.pop !== null && !!s.ask, s);
+    if (s.ask) await answer(1);
     assertNoErrors(errors, `nagłówek, ${name}`);
     await browser.close();
   }

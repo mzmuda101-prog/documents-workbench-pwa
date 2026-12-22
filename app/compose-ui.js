@@ -6333,7 +6333,7 @@ const composeUi = (() => {
   // dokumentu (też jego bezwład tuż po otwarciu), obrót i klawiatura ekranowa wyrzucały wpisany tekst.
   const popIsForm = () => !!pop?.el.classList.contains("compose-pop-form");
   const popKeepsText = () => !!pop?.el.classList.contains("compose-pop-hf");
-  const formState = (el) => JSON.stringify([...el.querySelectorAll("input, select, .seg .is-on")].map((x) => (x.type === "checkbox" ? x.checked : x.value ?? x.dataset.v)));
+  const formState = (el) => JSON.stringify([...el.querySelectorAll("input, select, .seg .is-on")].map((x) => (x.type === "checkbox" ? x.checked : x.dataset.v ?? x.value)));
   const popChanged = () => popKeepsText() && formState(pop.el) !== pop.start;
   let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
   let leftField = null;
