@@ -2241,6 +2241,8 @@ dialog ::highlight(dwb-walk) { background-color: transparent; color: inherit; }
 }
 /* Linki w dokumencie (doc-links.js): klikalne także w akapicie tylko do odczytu */
 .doc-canvas .docx-preview-host a[href] { cursor: pointer; }
+/* kartka jest biała także w ciemnym motywie: linki i pola formularza mają na niej jasny wariant akcentu (kratki, podkreślenia) */
+[data-theme="dark"] section.docx :is(a[href], .ff-field) { --accent: #185abd; }
 .doc-canvas .docx-preview-host a.doc-xref { color: inherit; text-decoration: underline dotted color-mix(in srgb, var(--accent) 70%, transparent); text-underline-offset: 2px; }
 @media (hover: hover) {
   .doc-canvas .docx-preview-host a[href]:hover { text-decoration-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 2px; }

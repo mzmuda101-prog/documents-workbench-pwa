@@ -51,15 +51,18 @@ const dwbBackstage = (() => {
     el.hidden = false;
     show(sec);
     document.body.classList.add("bs-open");
-    requestAnimationFrame(() => {
+    cancelAnimationFrame(openFrame);
+    openFrame = requestAnimationFrame(() => {
       el.classList.add("is-open");
       (nav.querySelector(".is-on") || nav.querySelector("button"))?.focus({ preventScroll: true });
     });
     return true;
   }
   let hideTimer = 0;
+  let openFrame = 0;
   function close({ refocus = true } = {}) {
     if (el.hidden) return;
+    cancelAnimationFrame(openFrame); // zamknięte, zanim zdążyło wjechać: spóźnione „is-open” zostawiało ekran na wierzchu
     el.classList.remove("is-open");
     document.body.classList.remove("bs-open");
     clearTimeout(hideTimer);

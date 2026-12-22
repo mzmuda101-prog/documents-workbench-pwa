@@ -69,6 +69,11 @@ async function desktop(browser) {
     toolbarHidden: getComputedStyle(document.getElementById("docToolbar")).display === "none",
   }));
   check("pusty start: nazwa apki, przyciski, brak „Zapisz” i paska", empty.title === "Documents Workbench" && empty.buttons && empty.saveHidden && empty.toolbarHidden, JSON.stringify(empty));
+  const times = await page.evaluate(() => {
+    const T = (type, n, opts, action) => toastDuration(type, "x".repeat(n), opts, !!action);
+    return [T("info", 12), T("success", 70), T("error", 12), T("info", 170), T("warning", 170), T("info", 12, null, true), T("info", 170, null, true), T("error", 5000), T("info", 12, { duration: 9000 }), T("info", 12, { duration: 60000 })].join();
+  });
+  check("czas dymka rośnie z długością tekstu, najwyżej 20 s", times === "2800,2800,5000,6300,8500,6000,9500,20000,9000,20000", times);
 
   // panel obok dokumentu
   const dock = await page.evaluate(() => {

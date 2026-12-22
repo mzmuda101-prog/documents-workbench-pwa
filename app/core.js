@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.02.14";
+const APP_BUILD_VERSION = "v1.02.15";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -133,10 +133,15 @@ const TOAST_MERGE_TYPES = new Set(["success", "info"]);
 const TOAST_MERGE_MS = 2000;
 let _lastMergeToast = null; // { el, label, type, at }
 
-function toastDuration(type, msg, hasAction) {
-  const base = type === "error" || type === "warning" ? 5000 : 2800;
-  const extra = Math.max(0, String(msg || "").length - 70) * 35; // długi komunikat — czas na przeczytanie
-  return Math.min(10000, Math.max(hasAction ? 5000 : 0, base + extra));
+const TOAST_MS = { info: 2800, success: 2800, warning: 5000, error: 5000 };
+const TOAST_ACTION_MS = 6000;
+const TOAST_MAX_MS = 20000;
+
+// Czas zależy od długości tekstu; ta sama zasada w Sheet i Documents Workbench.
+function toastDuration(type, msg, opts, hasAction) {
+  if (opts && Number(opts.duration) > 0) return Math.min(TOAST_MAX_MS, Number(opts.duration));
+  const base = Math.max(TOAST_MS[type] || TOAST_MS.info, hasAction ? TOAST_ACTION_MS : 0);
+  return Math.min(TOAST_MAX_MS, base + Math.max(0, String(msg ?? "").length - 70) * 35);
 }
 
 function toast(msg, type = "info", opts = {}) {
@@ -146,7 +151,7 @@ function toast(msg, type = "info", opts = {}) {
     && !last.el.classList.contains("out") && performance.now() - last.at < TOAST_MERGE_MS) {
     last.label.textContent = msg;
     last.at = performance.now();
-    toastTouched(last.el, opts.duration || toastDuration(type, msg, false), opts.details);
+    toastTouched(last.el, toastDuration(type, msg, opts, false), opts.details);
     return last.el;
   }
   const toastEl = document.createElement("div");
@@ -177,7 +182,7 @@ function toast(msg, type = "info", opts = {}) {
     toastEl.append(act);
     toastEl.classList.add("has-action");
   }
-  toastAdd(toastEl, opts.duration || toastDuration(type, msg, hasAction), { details: opts.details, plain: !hasAction && TOAST_MERGE_TYPES.has(type) });
+  toastAdd(toastEl, toastDuration(type, msg, opts, hasAction), { details: opts.details, plain: !hasAction && TOAST_MERGE_TYPES.has(type) });
   _lastMergeToast = !hasAction && !opts.own && TOAST_MERGE_TYPES.has(type) ? { el: toastEl, label, type, at: performance.now() } : null;
   return toastEl;
 }
