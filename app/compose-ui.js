@@ -6332,16 +6332,18 @@ const composeUi = (() => {
   // klik obok / przewinięcie / zmiana rozmiaru — menu znika. Formularz znika tylko po kliknięciu obok: przewijanie
   // dokumentu (też jego bezwład tuż po otwarciu), obrót i klawiatura ekranowa wyrzucały wpisany tekst.
   const popIsForm = () => !!pop?.el.classList.contains("compose-pop-form");
-  const popKeepsText = () => !!pop?.el.classList.contains("compose-pop-hf");
-  const formState = (el) => JSON.stringify([...el.querySelectorAll("input, select, .seg .is-on")].map((x) => (x.type === "checkbox" ? x.checked : x.dataset.v ?? x.value)));
-  const popChanged = () => popKeepsText() && formState(pop.el) !== pop.start;
+  const popKeepsText = () => !!pop?.el.matches(".compose-pop-hf, .compose-pop-comment, .compose-pop-link:not(.compose-pop-bm)");
+  const formState = (el) => el.querySelector(".cf-rich")?.innerHTML ?? JSON.stringify([...el.querySelectorAll("input, select, .seg .is-on")].map((x) => (x.type === "checkbox" ? x.checked : x.dataset.v ?? x.value)));
+  // pustego komentarza nie da się zapisać, więc nie ma o co pytać
+  const popChanged = () => popKeepsText() && formState(pop.el) !== pop.start && pop.el.querySelector(".cf-rich")?.textContent.trim() !== "";
   let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
   let leftField = null;
-  // zmieniony nagłówek / stopka: jak przy niezapisanym dokumencie pytamy, zamiast wyrzucić tekst
+  let leftRange = null; // kursor w treści komentarza (pole input pamięta swój)
+  // zmieniony nagłówek / stopka, link, komentarz: jak przy niezapisanym dokumencie pytamy, zamiast wyrzucić tekst
   async function askSaveForm() {
-    const { el } = pop, field = leftField;
+    const { el } = pop, field = leftField, range = leftRange;
     const answer = await appDialog({
-      title: t("hfSaveTitle"), message: t("dlgSaveMsg"), docBound: true,
+      title: t(el.matches(".compose-pop-hf") ? "hfSaveTitle" : el.matches(".compose-pop-link") ? "linkSaveTitle" : "commentSaveTitle"), message: t("dlgSaveMsg"), docBound: true,
       actions: [
         { label: t("save"), value: "save", kind: "primary" },
         { label: t("dlgDontSave"), value: "discard", kind: "secondary" },
@@ -6350,26 +6352,27 @@ const composeUi = (() => {
     });
     if (answer === "save") { el.querySelector(".lf-ok").click(); return; } // także gdy okienko zdążyło zniknąć: pola są w el
     if (pop?.el !== el) return;
-    else if (answer === "discard") closePop();
-    else field?.focus({ preventScroll: true });
+    if (answer === "discard") closePop();
+    else {
+      field?.focus({ preventScroll: true });
+      if (range) { const s = getSelection(); s.removeAllRanges(); s.addRange(range); }
+    }
   }
   document.addEventListener("click", (e) => {
-    if (pressedOutside && popKeepsText() && !pop.el.contains(e.target)) {
-      if (popChanged()) { e.preventDefault(); e.stopImmediatePropagation(); askSaveForm(); } // kliknięty przycisk nie otworzy innego okienka w miejsce tego
-      else closePop();
-    }
+    if (pressedOutside && pop && !pop.el.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); askSaveForm(); } // kliknięty przycisk nie otworzy innego okienka w miejsce tego
     pressedOutside = false;
   }, true);
   document.addEventListener("pointerdown", (e) => {
     pressedOutside = false;
     if (!pop || pop.el.contains(e.target) || (pop.anchor.contains(e.target) && !popChanged())) return;
     if (e.target.closest?.("#cmdPaletteBackdrop, .app-dialog")) return;
-    if (popKeepsText()) {
+    if (e.target.closest?.("#fmtBold, #fmtItalic, #fmtUnderline, #fmtStrike") && activeCommentEditor()) return; // format tekstu komentarza
+    if (popChanged()) {
       pressedOutside = true;
       leftField = pop.el.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement) : null;
+      leftRange = leftField?.isContentEditable && getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null;
       return;
     }
-    if (e.target.closest?.("#fmtBold, #fmtItalic, #fmtUnderline, #fmtStrike") && activeCommentEditor()) return; // format tekstu komentarza
     closePop();
   }, true);
   document.addEventListener("dwb:doc-replaced", () => closePop()); // wpisany tekst był dla poprzedniego dokumentu

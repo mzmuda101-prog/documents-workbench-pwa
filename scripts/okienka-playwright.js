@@ -1,7 +1,7 @@
 // okienka-playwright.js — wpisany tekst nie ginie z okienek: link i komentarz zostają przy swoim miejscu po obrocie,
-// zmianie rozmiaru okna, klawiaturze ekranowej i przewinięciu; kliknięcie obok okienka nagłówka i stopki pyta
-// o zapis. Do tego: „Plik” zamknięty od razu po otwarciu znika, a linki w ciemnym motywie mają kolor z jasnego.
-//   ENGINE=webkit — Safari; ONLY=rozmiar|obok|plik|link — jedna część; OUT=folder — zrzuty.
+// zmianie rozmiaru okna, klawiaturze ekranowej i przewinięciu; kliknięcie obok okienka nagłówka i stopki, linku
+// albo komentarza pyta o zapis. Do tego: „Plik” zamknięty od razu po otwarciu znika, a linki w ciemnym motywie mają kolor z jasnego.
+//   ENGINE=webkit — Safari; ONLY=rozmiar|obok|tekst|plik|link — jedna część; OUT=folder — zrzuty.
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -156,6 +156,64 @@ async function obok() {
   }
 }
 
+// to samo pytanie w okienku linku i komentarza; bez wpisanego tekstu kliknięcie obok zamyka jak dotąd
+async function tekst() {
+  for (const [name, view, touch] of [["komputer", { width: 1280, height: 900 }, false], ["telefon", { width: 390, height: 844 }, true]]) {
+    const { browser, page, errors } = await start(view, touch ? { hasTouch: true, isMobile: true } : {});
+    const outside = async () => {
+      const p = await page.evaluate(() => {
+        const v = docViewportEl.getBoundingClientRect(), r = document.querySelector(".compose-pop-form").getBoundingClientRect();
+        return { x: v.left + v.width / 2, y: r.bottom + 20 < Math.min(v.bottom, innerHeight) ? r.bottom + 12 : r.top - 12 };
+      });
+      await (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
+    };
+    const now = (sel) => page.evaluate((sel) => { const f = /** @type {any} */ (document.querySelector(sel)); return { text: f ? f.value ?? f.textContent : null, focus: !!f && document.activeElement === f, ask: document.querySelector("dialog.app-dialog")?.textContent || "" }; }, sel);
+    const answer = async (i) => { await page.locator("dialog.app-dialog .app-dialog-btn").nth(i).click(); await page.waitForSelector("dialog.app-dialog", { state: "detached" }); };
+    for (const [kind, typed] of [["link", "www.przyklad.pl/obok"], ["komentarz", "Uwaga obok"]]) {
+      await openForm(page, kind, 12);
+      await outside();
+      await page.waitForFunction(() => !document.querySelector(".compose-pop-form"), null, { timeout: 4000 }).catch(() => {});
+      let s = await now(FIELD[kind]);
+      check(`${name}, ${kind}: bez zmian kliknięcie obok po prostu zamyka`, s.text === null && !s.ask, s);
+      await openForm(page, kind, 12);
+      await page.click(FIELD[kind]);
+      await page.keyboard.type(typed);
+      await outside();
+      await page.waitForSelector("dialog.app-dialog", { timeout: 4000 }).catch(() => {});
+      s = await now(FIELD[kind]);
+      check(`${name}, ${kind}: po wpisaniu kliknięcie obok pyta, tekst zostaje`, s.text === typed && /Zapis/.test(s.ask), s);
+      if (!s.ask) continue;
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("dialog.app-dialog", { state: "detached" });
+      await page.keyboard.type("!");
+      s = await now(FIELD[kind]);
+      check(`${name}, ${kind}: Esc wraca do pisania w tym samym miejscu`, s.text === `${typed}!` && s.focus, s);
+      await page.keyboard.press("Backspace");
+      if (kind === "komentarz") { // bez podpisu nie da się zapisać: okienko zostaje z tekstem i mówi, czego brakuje
+        await page.fill(".cf-author", "");
+        await outside();
+        await page.waitForSelector("dialog.app-dialog");
+        await answer(0);
+        s = await now(FIELD[kind]);
+        check(`${name}, ${kind}: Zapisz bez podpisu zostawia okienko i mówi dlaczego`, s.text === typed && await page.evaluate(() => document.body.innerText.includes(t("commentNeedAuthor"))), s);
+        await page.fill(".cf-author", "Anna");
+      }
+      await outside();
+      await page.waitForSelector("dialog.app-dialog");
+      await answer(0);
+      await page.waitForFunction(() => !document.querySelector(".compose-pop-form"));
+      await idle(page);
+      const xml = await page.evaluate(async () => {
+        const zip = await JSZip.loadAsync(await buildDocumentForSave());
+        return (await Promise.all(["word/_rels/document.xml.rels", "word/comments.xml"].map((f) => zip.file(f)?.async("string") || ""))).join("");
+      });
+      check(`${name}, ${kind}: Zapisz trafia do pliku`, xml.includes(typed), "");
+    }
+    assertNoErrors(errors, `link i komentarz, ${name}`);
+    await browser.close();
+  }
+}
+
 async function plik() {
   const { browser, page, errors } = await start({ width: 1280, height: 900 });
   await page.evaluate(() => { dwbBackstage.open("new"); dwbBackstage.close(); });
@@ -190,7 +248,7 @@ async function link() {
 
 (async () => {
   fs.writeFileSync(FILE, await buildDocx({ body: Array.from({ length: 60 }, (_, i) => `ważne zdanie numer ${i + 1} w umowie.`) }));
-  const parts = { rozmiar, obok, plik, link };
+  const parts = { rozmiar, obok, tekst, plik, link };
   for (const [name, run] of Object.entries(parts)) if (!process.env.ONLY || process.env.ONLY === name) await run();
   fs.rmSync(FILE, { force: true });
   console.log(failed ? `❌  okienka (${ENGINE}): ${failed} porażek` : `✅  okienka (${ENGINE})`);
