@@ -9,14 +9,14 @@ const WHATS_NEW = [
   {
     v: "v1.02.08",
     pl: [
-      "Tabela wklejona z arkusza lub strony zachowuje scalone komórki, a dane stoją we właściwych kolumnach, także po zapisaniu i ponownym otwarciu.",
-      "Telefon: tabela z wieloma kolumnami nie łamie już słów w środku, tylko przewija się w bok palcem. Małe tabele wyglądają jak dotąd.",
+      "Tabela wklejona z arkusza lub strony zachowuje scalone komórki, a dane stoją we właściwych kolumnach, także po zapisaniu i ponownym otwarciu. Tabela szersza niż 63 kolumny (granica Worda) wkleja się jako tekst z tabulatorami.",
+      "Telefon: tabela z wieloma kolumnami nie łamie już słów w środku, tylko przewija się w bok palcem, także po powiększeniu. Małe tabele wyglądają jak dotąd.",
       "PDF zamieniony na Worda: akapit nie rozpada się na dwa w środku zdania, więc przy poprawianiu tekst dobrze się przelewa.",
       "Telefon: w podglądzie wydruku tabela nie nachodzi już na tekst pod nią, z ekranu startowego zniknął dziennik techniczny, a z menu ⋯ skróty klawiszowe.",
     ],
     en: [
-      "Tables pasted from a spreadsheet or web page keep their merged cells, and the data stays in the right columns, also after saving and reopening.",
-      "Phone: tables with many columns no longer break words in the middle; swipe the table sideways instead. Small tables look the same as before.",
+      "Tables pasted from a spreadsheet or web page keep their merged cells, and the data stays in the right columns, also after saving and reopening. A table wider than 63 columns (Word's limit) is pasted as text with tabs.",
+      "Phone: tables with many columns no longer break words in the middle; swipe the table sideways instead, also when zoomed in. Small tables look the same as before.",
       "PDF converted to Word: a paragraph is no longer split in the middle of a sentence, so the text reflows properly when you edit it.",
       "Phone: in print preview a table no longer overlaps the text below it, the technical log is gone from the start screen, and the ⋯ menu no longer lists keyboard shortcuts.",
     ],
