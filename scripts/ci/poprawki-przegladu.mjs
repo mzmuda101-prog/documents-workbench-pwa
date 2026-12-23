@@ -1,6 +1,7 @@
 // @ts-check
 // Przegląd wyglądu 2026-12-23: linie tabeli i rozmiar tekstu na telefonie, wyspa szukania, wygaszone Cofnij/Ponów, cele dotykowe.
-// Tylko WebKit na ekranie 3x: linie znikały i tekst rósł tylko tam. Nie dubluje tabele-telefon.mjs (ekran 2x, bez tych miar).
+// WebKit na ekranie 3x: linie znikały i tekst rósł tylko tam. Nie dubluje tabele-telefon.mjs (ekran 2x, bez tych miar).
+// Treść schowka czyta Chromium (też 3x), bo WebKit na Linuksie oddaje przy wklejaniu pusty schowek.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pw from "playwright";
@@ -11,13 +12,17 @@ let failed = 0;
 const check = (/** @type {string} */ name, /** @type {boolean} */ ok, /** @type {unknown} */ info) => { if (!ok) failed++; console.log(`${ok ? "OK  " : "FAIL"} ${name}${ok ? "" : ` ${JSON.stringify(info)}`}`); };
 
 const browser = await pw.webkit.launch();
-const context = await browser.newContext({ serviceWorkers: "block", locale: "pl-PL", viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
-await context.addInitScript(() => { sessionStorage.setItem("introPlayed", "true"); Object.assign(window, { __dwbAutoDialog: "accept" }); });
-const page = await context.newPage();
-page.setDefaultTimeout(8000);
-page.on("pageerror", (e) => check("bez błędów JavaScriptu", false, e.message));
-await page.goto(APP_URL, { waitUntil: "load" });
-await page.evaluate(() => document.getElementById("heroSplash")?.remove());
+const phone = async (/** @type {import("playwright").Browser} */ b) => {
+  const context = await b.newContext({ serviceWorkers: "block", locale: "pl-PL", viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 });
+  await context.addInitScript(() => { sessionStorage.setItem("introPlayed", "true"); Object.assign(window, { __dwbAutoDialog: "accept" }); });
+  const p = await context.newPage();
+  p.setDefaultTimeout(8000);
+  p.on("pageerror", (e) => check("bez błędów JavaScriptu", false, e.message));
+  await p.goto(APP_URL, { waitUntil: "load" });
+  await p.evaluate(() => document.getElementById("heroSplash")?.remove());
+  return p;
+};
+const page = await phone(browser);
 const visible = (/** @type {string} */ sel) => page.locator(sel).isVisible();
 
 // tekst nie zmienia rozmiaru po przejściu na kartki i z powrotem
@@ -33,7 +38,9 @@ await page.waitForTimeout(1500);
 check("Widok desktopowy i z powrotem: te same rozmiary akapitów", (await sizes()) === before, "");
 
 // linie tabeli ze stylu w obu widokach: 0,5 pt, 0,25 pt, linia wyłączona, brak linii
-await page.evaluate(async () => {
+const openLines = async (/** @type {import("playwright").Page} */ p) => {
+await p.evaluate(async () => {
+  await /** @type {any} */ (window).eval("ensureDocLibs")(true);
   const cell = "<w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc>";
   const line = (/** @type {string} */ s, /** @type {number} */ sz) => `<w:${s} w:val="${sz ? "single" : "nil"}" w:sz="${sz}" w:space="0" w:color="000000"/>`;
   const kinds = [4, 2, 0, -1]; // 0: linie wyłączone (nil), -1: tabela bez stylu
@@ -50,49 +57,68 @@ await page.evaluate(async () => {
   input.files = dt.files;
   input.dispatchEvent(new Event("change", { bubbles: true }));
 });
-await page.waitForFunction(() => document.querySelectorAll("section.docx td").length === 16);
-await page.waitForTimeout(800);
+await p.waitForFunction(() => document.querySelectorAll("section.docx td").length === 16);
+await p.waitForTimeout(800);
+};
+await openLines(page);
 // [najcieńsza, najgrubsza] linia każdej tabeli
 const widths = () => page.evaluate(() => [...document.querySelectorAll("section.docx table")].map((t) => {
   const w = [...t.querySelectorAll("td")].flatMap((td) => { const s = getComputedStyle(td); return [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].map(parseFloat); });
   return [Math.min(...w), Math.max(...w)];
 }));
-// prawdziwy schowek: Kopiuj całą tabelę i odczyt przy wklejaniu do pola poza dokumentem
-const copied = async () => {
-  await page.evaluate(() => {
-    const t = /** @type {Element} */ (document.querySelector("section.docx table")), p = t.querySelectorAll("p"), r = document.createRange();
-    /** @type {HTMLElement | null} */ (t.closest("[contenteditable=true]"))?.focus();
-    r.setStart(/** @type {Node} */ (t.previousElementSibling), 0);
-    r.setEnd(p[p.length - 1], p[p.length - 1].childNodes.length);
-    getSelection()?.removeAllRanges(); getSelection()?.addRange(r);
-  });
-  await page.keyboard.press("ControlOrMeta+c");
-  await page.waitForTimeout(100);
-  const marks = await page.locator("[data-dwb-hair]").count();
-  await page.evaluate(() => {
+const selectTable = (/** @type {import("playwright").Page} */ p) => p.evaluate(() => {
+  const t = /** @type {Element} */ (document.querySelector("section.docx table")), ps = t.querySelectorAll("p"), r = document.createRange();
+  /** @type {HTMLElement | null} */ (t.closest("[contenteditable=true]"))?.focus();
+  r.setStart(/** @type {Node} */ (t.previousElementSibling), 0);
+  r.setEnd(ps[ps.length - 1], ps[ps.length - 1].childNodes.length);
+  getSelection()?.removeAllRanges(); getSelection()?.addRange(r);
+});
+// znaczniki pogrubienia: w chwili kopiowania (ma nie być żadnego) i zaraz po nim (mają wrócić)
+const marksOnCopy = async (/** @type {import("playwright").Page} */ p) => {
+  await selectTable(p);
+  await p.evaluate(() => addEventListener("copy", () => Object.assign(window, { __marks: document.querySelectorAll("[data-dwb-hair]").length }), { once: true }));
+  await p.keyboard.press("ControlOrMeta+c");
+  await p.waitForFunction(() => /** @type {any} */ (window).__marks != null && document.querySelector("[data-dwb-hair]"), null, { timeout: 3000 }).catch(() => {});
+  return p.evaluate(() => { const during = /** @type {any} */ (window).__marks; delete /** @type {any} */ (window).__marks; return { during, after: document.querySelectorAll("[data-dwb-hair]").length }; });
+};
+// prawdziwy schowek: odczyt przy wklejaniu do pola poza dokumentem
+const copied = async (/** @type {import("playwright").Page} */ p) => {
+  // Chromium nie gubi cienkich linii i sam ich nie znaczy: znaczniki nadaje ta sama funkcja apki, z wyższym progiem
+  await p.evaluate(() => document.querySelectorAll("section.docx table").forEach((t) => /** @type {any} */ (window).eval("markTableHairlines")(t, /** @type {any} */ (window).eval("tableBorderRules")(document.querySelector(".docx-preview-host")), 2)));
+  const marks = await marksOnCopy(p);
+  await p.evaluate(() => {
     const d = document.createElement("div");
     d.contentEditable = "true"; d.id = "schowek"; d.textContent = "x";
     d.addEventListener("paste", (e) => { e.preventDefault(); e.stopPropagation(); Object.assign(window, { __html: e.clipboardData?.getData("text/html") }); });
     document.body.append(d); d.focus(); getSelection()?.selectAllChildren(d);
   });
-  await page.keyboard.press("ControlOrMeta+v");
-  await page.waitForTimeout(100);
-  const html = await page.evaluate(() => { document.getElementById("schowek")?.remove(); return String(/** @type {any} */ (window).__html || ""); });
+  await p.keyboard.press("ControlOrMeta+v");
+  await p.waitForFunction(() => /** @type {any} */ (window).__html != null, null, { timeout: 3000 }).catch(() => {});
+  const html = await p.evaluate(() => { document.getElementById("schowek")?.remove(); const h = String(/** @type {any} */ (window).__html || ""); delete /** @type {any} */ (window).__html; return h; });
   return { marks, table: /<td/.test(html), bad: html.match(/border[^;"]*: ?(1px|0\.68px|0\.6\d+px)[^;"]*|dwb-hair/)?.[0] || "", pt: /0\.50?pt/.test(html) };
 };
-const setMode = async (/** @type {string} */ name) => { await page.tap("#phIslandMode"); await page.getByText(name, { exact: true }).last().tap(); await page.waitForTimeout(900); };
+// bez menu Tryb: zaznaczenie z poprzedniego kroku jeszcze przewija dokument, a przewijanie zamyka menu
+const setMode = (/** @type {import("playwright").Page} */ p, /** @type {string} */ name) => p.evaluate((ro) => /** @type {any} */ (window).eval("appFrame").setReadOnly(ro), name === "Czytanie");
+const chrome = await pw.chromium.launch();
+const clip = await phone(chrome);
+await openLines(clip);
 for (const [view, min] of /** @type {const} */ ([["Widok mobilny", 1], ["kartki na telefonie", 0.6]])) {
   if (min < 1) { await page.tap("#phIslandView"); await page.waitForTimeout(1200); }
   const w = await widths();
   check(`${view}: widać linie 0,5 i 0,25 pt`, w[0][0] >= min && w[1][0] >= min, w);
   check(`${view}: linie wyłączone i ich brak dalej niewidoczne`, w[2][1] === 0 && w[3][1] === 0, w);
-  const read = await copied();
-  check(`${view}, Czytanie: schowek bez grubości ekranowej`, read.table && !read.bad && read.marks > 0, read);
-  await setMode("Edycja");
-  const edit = await copied();
-  check(`${view}, Edycja: w schowku 0,5 pt z pliku`, edit.table && !edit.bad && edit.pt && edit.marks > 0, edit);
-  await setMode("Czytanie");
+  if (min < 1) { await clip.tap("#phIslandView"); await clip.waitForTimeout(1200); }
+  for (const mode of ["Czytanie", "Edycja"]) {
+    for (const p of [page, clip]) await setMode(p, mode);
+    await page.waitForTimeout(900);
+    const m = await marksOnCopy(page);
+    check(`${view}, ${mode}: pogrubienie zdjęte na czas kopiowania i zaraz z powrotem`, m.during === 0 && m.after > 0, m);
+    const c = await copied(clip);
+    check(`${view}, ${mode}: w schowku tabela bez grubości ekranowej`, c.table && !c.bad && c.marks.during === 0 && c.marks.after > 0 && (c.pt || mode === "Czytanie"), c);
+  }
+  await setMode(page, "Czytanie");
 }
+await chrome.close();
 await page.tap("#phIslandView");
 await page.waitForTimeout(1000);
 
