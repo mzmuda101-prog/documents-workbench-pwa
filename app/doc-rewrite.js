@@ -217,7 +217,11 @@ const dwbRewrite = (() => {
     dialog.setAttribute("aria-labelledby", "rwTitle");
     dialog.dataset.docBound = "1";
     dialog.addEventListener("close", () => { abort?.abort(); abort = null; });
-    dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+    const leave = guardDialog(dialog, {
+      title: t("rewriteTitle"), close: () => dialog.close(),
+      changed: () => !!/** @type {HTMLInputElement | null} */ (dialog.querySelector(".rw-own input"))?.value.trim(), // własne polecenie
+    });
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) leave(e); });
     document.body.appendChild(dialog);
     return dialog;
   }

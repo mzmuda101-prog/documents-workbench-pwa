@@ -288,7 +288,8 @@ snImportBtn?.addEventListener("click", async () => {
     document.body.append(dlg);
     const close = () => { dlg.close(); dlg.remove(); snBodyEl.focus(); };
     dlg.querySelector(".sf-cancel").addEventListener("click", close);
-    dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
+    const start = formState(dlg);
+    guardDialog(dlg, { title: t("snippetsFieldTitle"), close, changed: () => formState(dlg) !== start });
     dlg.querySelector("form").addEventListener("submit", (e) => {
       e.preventDefault();
       const name = dlg.querySelector(".sf-name").value.trim().replace(/\s+/g, "_").replace(/[^\p{L}\p{N}_.-]/gu, "");

@@ -1093,6 +1093,7 @@ function initViewLayoutSwitch() {
   });
   document.addEventListener("pointerdown", (e) => {
     if (!viewPopEl || viewPopEl.hidden || viewPopEl.contains(e.target) || btn.contains(e.target)) return;
+    tapOnlyCloses(e);
     setViewPopOpen(false);
   });
   document.addEventListener("keydown", (e) => {

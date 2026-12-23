@@ -591,7 +591,7 @@ async function applyFormFillInZip(zip, xml, edit) {
 let formScan = null; // { bytes, fields, protection }
 let docFormCounts = { fields: 0, empty: 0 };
 let formNoticePending = false;
-const formUi = { byPara: new Map(), ranges: new Map(), pop: null, panelBytes: null };
+const formUi = { byPara: new Map(), ranges: new Map(), pop: null, start: "", panelBytes: null };
 
 function formMainFields() {
   return (formScan?.fields || []).filter((f) => !f.copyOf);
@@ -1057,6 +1057,7 @@ function openFormPop(f, anchorRect) {
   }
   document.body.append(pop);
   formUi.pop = pop;
+  formUi.start = formState(pop);
   // pod polem, a gdy brak miejsca — nad nim
   const w = Math.min(320, window.innerWidth - 16);
   pop.style.width = `${w}px`;
@@ -1121,16 +1122,14 @@ function jumpToFormField(key, opts = {}) {
 document.addEventListener("DOMContentLoaded", () => {
   docCanvasEl?.addEventListener("click", onFormDocClick);
   docCanvasEl?.addEventListener("keydown", onFormDocKeydown);
-  document.addEventListener("pointerdown", (e) => { if (formUi.pop && !formUi.pop.contains(e.target)) closeFormPop(); }, true);
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && formUi.pop) { e.preventDefault(); e.stopPropagation(); closeFormPop(); }
-  }, true);
+  const changed = () => formState(formUi.pop) !== formUi.start;
+  guardForm({ el: () => formUi.pop, title: (pop) => t("dlgSaveTitle", { name: pop.getAttribute("aria-label") }), changed, close: closeFormPop });
   // fokus poszedł gdzie indziej (np. Wstaw → Pole tekstowe przy otwartym okienku): okienko znika —
   // inaczej zostawało pod spodem i zjadało Esc pisaniu w polu tekstowym (edytor nie kończył się)
-  document.addEventListener("focusin", (e) => { if (formUi.pop && !formUi.pop.contains(e.target)) closeFormPop(); }, true);
+  document.addEventListener("focusin", (e) => { if (formUi.pop && !formUi.pop.contains(e.target) && !e.target.closest?.(".app-dialog")) closeFormPop(); }, true);
   // Edycja ↔ Czytanie przerysowuje dokument — okienko zostawało przy starym polu (test chaos)
   if (typeof readModeEl !== "undefined") readModeEl?.addEventListener("change", () => closeFormPop());
-  docViewportEl?.addEventListener("scroll", () => { if (formUi.pop && !formUi.pop.contains(document.activeElement)) closeFormPop(); }, { passive: true });
+  docViewportEl?.addEventListener("scroll", () => { if (formUi.pop && !formUi.pop.contains(document.activeElement) && !changed()) closeFormPop(); }, { passive: true });
   // Po każdym narysowaniu dokumentu (otwarcie, edycja z panelu, Cofnij): pola od nowa.
   document.addEventListener("dwb:structure", () => {
     refreshFormScan().catch(() => {});

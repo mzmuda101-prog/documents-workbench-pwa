@@ -217,7 +217,7 @@ const dwbDocMenu = (() => {
     menuEl.addEventListener("mousedown", (e) => e.preventDefault()); // zaznaczenie w dokumencie zostaje
     menuEl.addEventListener("keydown", onMenuKey);
     document.body.appendChild(menuEl);
-    document.addEventListener("pointerdown", (e) => { if (menuEl && !menuEl.classList.contains("hidden") && !menuEl.contains(e.target)) close(false); }, true);
+    document.addEventListener("pointerdown", (e) => { if (menuEl && !menuEl.classList.contains("hidden") && !menuEl.contains(e.target)) { tapOnlyCloses(e); close(false); } }, true);
     window.addEventListener("blur", () => close(false));
     window.addEventListener("click", (e) => {
       if (Date.now() > swallowClickUntil || !menuEl.contains(e.target)) return;

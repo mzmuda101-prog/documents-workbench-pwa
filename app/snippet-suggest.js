@@ -78,7 +78,8 @@
       let done = false;
       const finish = (values) => { if (done) return; done = true; dlg.close(); dlg.remove(); resolve(values); };
       cancel.addEventListener("click", () => finish(null));
-      dlg.addEventListener("cancel", (e) => { e.preventDefault(); finish(null); }); // Esc
+      const start = formState(dlg);
+      guardDialog(dlg, { title: title.textContent, close: () => finish(null), changed: () => formState(dlg) !== start });
       form.addEventListener("submit", (e) => {
         e.preventDefault();
         const values = {};

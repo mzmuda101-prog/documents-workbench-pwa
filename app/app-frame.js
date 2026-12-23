@@ -267,6 +267,7 @@ const appFrame = (() => {
     });
     document.addEventListener("pointerdown", (e) => {
       if (menuEl.hidden || menuEl.contains(e.target) || menuBtn.contains(e.target)) return;
+      tapOnlyCloses(e);
       setMenuOpen(false);
     });
     // Esc zamyka menu zawsze, gdy jest otwarte (faza capture — przed innymi Esc).

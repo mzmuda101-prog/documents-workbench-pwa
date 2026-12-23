@@ -602,16 +602,15 @@ const composeUi = (() => {
     const built = build(el);
     syncRole();
     // okienko budowane asynchronicznie (czyta plik, np. Układ strony) — położenie po zbudowaniu
-    if (built?.then) built.then(() => { if (pop?.el === el && el.isConnected) { syncRole(); placePop(el, anchor); } }).catch(() => {});
+    if (built?.then) built.then(() => { if (pop?.el === el && el.isConnected) { syncRole(); placePop(el, anchor); pop.start = popState(el); } }).catch(() => {});
     // przyciski nie zabierają fokusu z dokumentu (kursor i klawiatura ekranowa zostają)
     el.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
     el.addEventListener("keydown", (e) => {
       const items = Array.from(el.querySelectorAll("button"));
       const i = items.indexOf(document.activeElement);
       const hasFields = !!el.querySelector("input, select, textarea, [contenteditable]");
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closePop(true); }
       // w okienku z polami Tab krąży wewnątrz formularza, żeby fokus nie uciekł pod spód
-      else if (e.key === "Tab" && hasFields) {
+      if (e.key === "Tab" && hasFields) {
         const focusables = Array.from(el.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])'))
           .filter((node) => !node.hidden && node.offsetParent !== null);
         if (focusables.length) {
@@ -648,7 +647,7 @@ const composeUi = (() => {
     anchor?.setAttribute("aria-expanded", "true");
     anchor?.classList.add("is-on");
     placePop(el, anchor);
-    if (popKeepsText()) pop.start = formState(el);
+    pop.start = popState(el);
     // z klawiatury (Enter/spacja na przycisku) — fokus do pierwszej pozycji
     const autofocus = el.querySelector("[data-autofocus]");
     if (autofocus) autofocus.focus({ preventScroll: true });
@@ -1360,6 +1359,9 @@ const composeUi = (() => {
       el.querySelector(".bm-close").textContent = t("bmClose");
       nameIn.placeholder = t("bmNamePlaceholder");
       nameIn.value = selName || bookmarkNameFrom(where.text);
+      // zmianą jest tylko nowa nazwa: wybór z listy służy do przejścia albo usunięcia
+      const firstName = nameIn.value;
+      el.dwbState = () => { const n = nameIn.value.trim(); return !n || all.some((b) => b.name === n) ? firstName : n; };
 
       const visible = () => {
         const xs = all.filter((b) => showHidden || !b.hidden);
@@ -2658,11 +2660,21 @@ const composeUi = (() => {
       $(".tf-clear").disabled = !stops.length;
     };
     const warn = $(".mf-warn");
-    const set = () => {
+    const withField = () => {
       const pos = Math.round(parseNum($(".tf-pos").value) * TW_PER_CM);
-      if (!(pos > 0 && pos <= 31680)) { warn.hidden = false; warn.textContent = t("tabsBad"); $(".tf-pos").focus(); return false; }
+      return pos > 0 && pos <= 31680 ? stops.filter((y) => Math.abs(y.pos - pos) > 3).concat({ pos, align: $(".tf-align").value, leader: $(".tf-leader").value }).sort((a, b) => a.pos - b.pos) : null;
+    };
+    // to, co trafi do pliku: lista razem z wpisaną, jeszcze nieustawioną pozycją (samo wczytanie wiersza do pól to nie zmiana)
+    el.dwbState = () => {
+      const typed = $(".tf-pos").value.trim();
+      const list = typed ? withField() : stops;
+      return list ? list.map((x) => `${cmText(x.pos)} ${x.align} ${x.leader}`).join("|") : typed;
+    };
+    const set = () => {
+      const next = withField();
+      if (!next) { warn.hidden = false; warn.textContent = t("tabsBad"); $(".tf-pos").focus(); return false; }
       warn.hidden = true;
-      stops = stops.filter((y) => Math.abs(y.pos - pos) > 3).concat({ pos, align: $(".tf-align").value, leader: $(".tf-leader").value }).sort((a, b) => a.pos - b.pos);
+      stops = next;
       $(".tf-pos").value = "";
       draw();
       return true;
@@ -6332,55 +6344,20 @@ const composeUi = (() => {
   // klik obok / przewinięcie / zmiana rozmiaru — menu znika. Formularz znika tylko po kliknięciu obok: przewijanie
   // dokumentu (też jego bezwład tuż po otwarciu), obrót i klawiatura ekranowa wyrzucały wpisany tekst.
   const popIsForm = () => !!pop?.el.classList.contains("compose-pop-form");
-  const popKeepsText = () => !!pop?.el.matches(".compose-pop-hf, .compose-pop-comment, .compose-pop-link:not(.compose-pop-bm)");
-  const formState = (el) => el.querySelector(".cf-rich")?.innerHTML ?? JSON.stringify([...el.querySelectorAll("input, select, .seg .is-on")].map((x) => (x.type === "checkbox" ? x.checked : x.dataset.v ?? x.value)));
-  // pustego komentarza nie da się zapisać, więc nie ma o co pytać
-  const popChanged = () => popKeepsText() && formState(pop.el) !== pop.start && pop.el.querySelector(".cf-rich")?.textContent.trim() !== "";
-  let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
-  let leftField = null;
-  let leftRange = null; // kursor w treści komentarza (pole input pamięta swój)
-  // zmieniony nagłówek / stopka, link, komentarz: jak przy niezapisanym dokumencie pytamy, zamiast wyrzucić tekst
-  async function askSaveForm() {
-    const { el } = pop, field = leftField, range = leftRange;
-    const answer = await appDialog({
-      title: t(el.matches(".compose-pop-hf") ? "hfSaveTitle" : el.matches(".compose-pop-link") ? "linkSaveTitle" : "commentSaveTitle"), message: t("dlgSaveMsg"), docBound: true,
-      actions: [
-        { label: t("save"), value: "save", kind: "primary" },
-        { label: t("dlgDontSave"), value: "discard", kind: "secondary" },
-        { label: t("dlgCancel"), value: null, kind: "secondary" },
-      ],
-    });
-    if (answer === "save") { el.querySelector(".lf-ok").click(); return; } // także gdy okienko zdążyło zniknąć: pola są w el
-    if (pop?.el !== el) return;
-    if (answer === "discard") closePop();
-    else {
-      field?.focus({ preventScroll: true });
-      if (range) { const s = getSelection(); s.removeAllRanges(); s.addRange(range); }
-    }
-  }
-  document.addEventListener("click", (e) => {
-    if (pressedOutside && pop && !pop.el.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); askSaveForm(); } // kliknięty przycisk nie otworzy innego okienka w miejsce tego
-    pressedOutside = false;
-  }, true);
-  document.addEventListener("pointerdown", (e) => {
-    pressedOutside = false;
-    if (!pop || pop.el.contains(e.target) || (pop.anchor.contains(e.target) && !popChanged())) return;
-    if (e.target.closest?.("#cmdPaletteBackdrop, .app-dialog")) return;
-    if (e.target.closest?.("#fmtBold, #fmtItalic, #fmtUnderline, #fmtStrike") && activeCommentEditor()) return; // format tekstu komentarza
-    if (popChanged()) {
-      pressedOutside = true;
-      leftField = pop.el.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement) : null;
-      leftRange = leftField?.isContentEditable && getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null;
-      return;
-    }
-    closePop();
-  }, true);
+  // treść komentarza i okienka, które same mówią, co jest zmianą (dwbState), a reszta: stan wszystkich pól
+  const popState = (el) => el.querySelector(".cf-rich")?.innerHTML ?? el.dwbState?.() ?? formState(el);
+  // pustego komentarza ani odsyłacza bez celu nie da się zapisać, więc nie ma o co pytać
+  const popChanged = () => popIsForm() && popState(pop.el) !== pop.start && pop.el.querySelector(".cf-rich")?.textContent.trim() !== "" && !pop.el.querySelector(".xr-ok:disabled");
+  const popTitle = (el) => (el.matches(".compose-pop-hf") ? t("hfSaveTitle") : el.matches(".compose-pop-comment") ? t("commentSaveTitle")
+    : el.matches(".compose-pop-link:not(.compose-pop-bm)") ? t("linkSaveTitle")
+      : t("dlgSaveTitle", { name: el.getAttribute("aria-label") || el.querySelector(".compose-cap").textContent }));
+  guardForm({
+    el: () => pop?.el, title: popTitle, changed: popChanged, close: closePop,
+    // okno czcionki bez widocznego przycisku stoi przy akapicie: klik w ten tekst to już klik obok
+    pass: (target) => (pop.anchor.contains(target) && !pop.anchor.matches("p") && !popChanged())
+      || (target.closest?.("#fmtBold, #fmtItalic, #fmtUnderline, #fmtStrike") && activeCommentEditor()), // format tekstu komentarza
+  });
   document.addEventListener("dwb:doc-replaced", () => closePop()); // wpisany tekst był dla poprzedniego dokumentu
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && pop && !document.querySelector("#cmdPaletteBackdrop:not([hidden]), dialog.app-dialog")) { // Esc w pytaniu zamyka pytanie, nie okienko pod nim
-      e.preventDefault(); e.stopPropagation(); closePop(true);
-    }
-  }, true);
   docViewportEl?.addEventListener("scroll", () => { if (popIsForm()) placePop(pop.el, pop.anchor); else closePop(); placeLinkCard(); placeImageCard(); placeCommentCard(); }, { passive: true });
   // zoom dokumentu (przyciski, suwak, dwa palce): karta i edytor komentarza w tej samej skali
   docCanvasEl?.addEventListener("dwb-zoom", () => {

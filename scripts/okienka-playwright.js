@@ -1,7 +1,7 @@
 // okienka-playwright.js — wpisany tekst nie ginie z okienek: link i komentarz zostają przy swoim miejscu po obrocie,
 // zmianie rozmiaru okna, klawiaturze ekranowej i przewinięciu; kliknięcie obok okienka nagłówka i stopki, linku
-// albo komentarza pyta o zapis. Do tego: „Plik” zamknięty od razu po otwarciu znika, a linki w ciemnym motywie mają kolor z jasnego.
-//   ENGINE=webkit — Safari; ONLY=rozmiar|obok|tekst|plik|link — jedna część; OUT=folder — zrzuty.
+// albo komentarza pyta o zapis; tak samo każdy inny formularz (też Esc), a stuknięcie obok na telefonie tylko zamyka. Do tego: „Plik” zamknięty od razu po otwarciu znika, a linki w ciemnym motywie mają kolor z jasnego.
+//   ENGINE=webkit — Safari; FORM=wyrażenie — wybrane formularze z części „formularze”; ONLY=rozmiar|obok|tekst|formularze|okna|stukniecie|plik|link — jedna część; OUT=folder — zrzuty.
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -211,6 +211,234 @@ async function tekst() {
   }
 }
 
+const asked = (page) => page.waitForSelector("dialog.app-dialog", { timeout: 4000 }).then(() => true, () => false);
+const gone = (page, sel) => page.waitForFunction((sel) => !document.querySelector(sel), sel, { timeout: 4000 }).then(() => true, () => false);
+const reply = async (page, i) => { await page.locator("dialog.app-dialog").last().locator(".app-dialog-btn").nth(i).click(); return gone(page, "dialog.app-dialog"); };
+const documentXml = (page) => page.evaluate(async () => (await JSZip.loadAsync(await buildDocumentForSave())).file("word/document.xml").async("string"));
+const PHONE = { width: 390, height: 844 }, TOUCH = { hasTouch: true, isMobile: true };
+// kursor w akapicie z tekstem t i okienko otwarte tą samą funkcją co przycisk na pasku
+async function openAt(page, t, open) {
+  await page.evaluate((t) => {
+    const ps = [...document.querySelectorAll(".docx-editable-p")];
+    const p = ps.find((x) => x.textContent.startsWith(t));
+    p.scrollIntoView({ block: "center" });
+    /** @type {any} */ (p.closest(".docx-edit-root")).focus({ preventScroll: true });
+    const s = getSelection(); s.removeAllRanges(); s.addRange(formDomRange(p, 6, 6));
+    document.dispatchEvent(new Event("selectionchange"));
+  }, t);
+  await frames(page);
+  await open(page);
+  await page.waitForSelector(".compose-pop-form .btn.primary");
+}
+const viaMenu = (openMenu, label) => async (page) => {
+  await page.evaluate(openMenu);
+  await page.locator(".compose-pop button", { hasText: label }).first().click();
+};
+const call = (name, ...args) => (page) => page.evaluate(([name, args]) => { composeUi[name](document.createElement("button"), ...args); }, [name, args]);
+const fill = (sel, v) => (page) => page.fill(`.compose-pop-form ${sel}`, v);
+const pick = (sel, v) => (page) => page.selectOption(`.compose-pop-form ${sel}`, v);
+const click = (sel) => (page) => page.click(`.compose-pop-form ${sel}`);
+// nazwa, otwarcie, zmiana, [co ma być w pliku po „Zapisz”]
+const MARGIN = viaMenu(() => { composeUi.openPageSetup(document.createElement("button")); }, "Niestandardowe");
+const FORMS = [
+  ["tabulatory", call("openTabsForm"), fill(".tf-pos", "4"), 'w:pos="2268"'],
+  ["marginesy", MARGIN, fill(".mf-left", "4"), 'w:left="2268"'],
+  ["obramowanie", call("openParaBorderForm"), click('[data-preset="box"]'), "w:pBdr"],
+  ["obramowanie, sam kolor cienia", call("openParaBorderForm"), click('.pb-shd-colors [data-val="FEF3C7"]'), "FEF3C7"],
+  ["odstępy i wcięcia", call("openLayoutForm"), fill(".lf-before", "33"), 'w:before="660"'],
+  ["czcionka", (page) => page.evaluate(() => { composeUi.openFontForm(document.getElementById("phModeBtn")); }), click(".ff-caps")],
+  ["równanie", call("openMathForm"), fill(".math-input", "a+b"), "m:oMath"],
+  ["odsyłacz", call("openXrefForm"), pick(".xr-as", "PAGEREF"), "PAGEREF"],
+  ["numeracja przypisów", call("openNotesNumberingForm"), fill(".nn-f-start", "5"), 'w:numStart w:val="5"'],
+  ["pole formularza", call("openFormFieldDialog"), fill(".ff-label", "Miasto"), "Miasto"],
+  ["pole z listą, same opcje", call("openFormFieldDialog", "dropdown"), fill(".lf-options", "Opcja-A"), "Opcja-A"],
+  ["zakładka", call("openBookmarkForm"), fill(".bm-name", "nowa_nazwa"), "nowa_nazwa"],
+  ["własny rozmiar tabeli", viaMenu(() => { composeUi.openTablePicker(document.createElement("button")); }, "rozmiar"), fill(".tc-cols", "7")],
+  ["rozmiar komórki", call("openTableSizeForm"), fill(".ts-rowh", "3"), "w:trHeight", "Komórka"],
+  ["sortowanie tabeli", viaMenu(() => { composeUi.openTablePart(document.createElement("button"), ["tableSortGroup"]); }, "Sortuj…"), click('.srt-key[data-k="0"] [data-v="desc"]'), "", "Komórka"],
+  ["tekst zastępczy obrazu", (page) => page.evaluate(() => { composeUi.openImageAlt(0); }), fill("textarea", "Opis obrazu"), "Opis obrazu"],
+];
+async function formularze() {
+  const file2 = FILE.replace(".docx", "-2.docx");
+  const cell = (x) => `<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${x}</w:t></w:r></w:p></w:tc>`;
+  fs.writeFileSync(file2, await buildDocx({
+    styles: '<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style>',
+    body: [{ text: "Rozdział", style: "Heading1" },
+      `<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid>${["Komórka A", "Komórka B", "Komórka C"].map((x) => `<w:tr>${cell(x)}${cell("2")}</w:tr>`).join("")}</w:tbl>`,
+      ...Array.from({ length: 30 }, (_, i) => `Dalszy tekst ${i + 1}.`)],
+  }));
+  for (const [where, view, context, forms] of /** @type {[string, any, any, typeof FORMS][]} */ ([["telefon", PHONE, TOUCH, FORMS], ["komputer", { width: 1280, height: 900 }, {}, FORMS.slice(0, 3)]])) {
+    const { browser, page, errors } = await start(view, context);
+    page.setDefaultTimeout(6000);
+    await loadDocxFile(page, file2);
+    await page.evaluate(() => appFrame.setReadOnly(false));
+    await page.waitForSelector(".docx-edit-root .docx-editable-p");
+    await idle(page);
+    const touch = where === "telefon";
+    if (touch) { // obraz do okienka tekstu zastępczego
+      await page.evaluate(async () => {
+        const c = document.createElement("canvas"); c.width = c.height = 40; c.getContext("2d").fillRect(0, 0, 40, 40);
+        const blob = await new Promise((r) => { c.toBlob(r); });
+        const p = [...document.querySelectorAll(".docx-editable-p")].find((x) => x.textContent.startsWith("Dalszy tekst 3."));
+        await composeUi.insertImageFile(new File([blob], "a.png", { type: "image/png" }), p);
+      });
+      await page.waitForSelector(".docx-preview-host img");
+      await idle(page);
+    }
+    for (const [i, [form, open, change, saved, at = `Dalszy tekst ${i + 5}.`]] of forms.entries()) { // każdy formularz w swoim akapicie
+      if (process.env.FORM && !new RegExp(process.env.FORM).test(form)) continue;
+      const name = `${where}, ${form}`;
+      const F = ".compose-pop-form";
+      try {
+        await openAt(page, at, open);
+        await clickOutside(page, touch);
+        check(`${name}: bez zmian kliknięcie obok po prostu zamyka`, await gone(page, F) && !(await page.$("dialog.app-dialog")), "");
+        await openAt(page, at, open);
+        await page.keyboard.press("Escape");
+        check(`${name}: bez zmian Esc po prostu zamyka`, await gone(page, F) && !(await page.$("dialog.app-dialog")), "");
+        await openAt(page, at, open);
+        await change(page);
+        const before = await page.evaluate(() => formState(document.querySelector(".compose-pop-form"))).catch(() => "");
+        await clickOutside(page, touch);
+        let ok = await asked(page);
+        check(`${name}: po zmianie kliknięcie obok pyta`, ok && !!(await page.$(F)), "");
+        if (form === "tabulatory") await shot(page, `pytanie-${where}`);
+        if (!ok) { if (await page.$(F)) await page.keyboard.press("Escape"); continue; }
+        await reply(page, 2);
+        check(`${name}: Anuluj wraca do wpisanych ustawień`, await page.evaluate(() => formState(document.querySelector(".compose-pop-form"))) === before, "");
+        await page.keyboard.press("Escape");
+        ok = await asked(page);
+        check(`${name}: po zmianie Esc pyta`, ok && !!(await page.$(F)), { pytanie: ok, okienko: !!(await page.$(F)), fokus: await page.evaluate(() => document.activeElement?.className) });
+        if (!ok) continue;
+        await reply(page, 1);
+        check(`${name}: Nie zapisuj zamyka`, await gone(page, F), "");
+        if (saved === undefined) continue;
+        if (saved) check(`${name}: Nie zapisuj nie zmienia pliku`, !(await documentXml(page)).includes(saved), "");
+        await openAt(page, at, open);
+        await change(page);
+        await clickOutside(page, touch);
+        await asked(page);
+        await reply(page, 0);
+        check(`${name}: Zapisz zamyka okienko`, await gone(page, F), "");
+        await idle(page);
+        const xml = await documentXml(page);
+        const good = saved ? xml.includes(saved) : xml.indexOf("Komórka C") < xml.indexOf("Komórka A");
+        check(`${name}: Zapisz trafia do pliku`, good, "");
+      } catch (err) { check(`${name}: przebieg`, false, String(err.message).slice(0, 300)); await page.evaluate(() => document.querySelectorAll("dialog.app-dialog, .compose-pop").forEach((x) => x.remove())); }
+    }
+    if (touch && /tabulatory|^$/.test(process.env.FORM || "")) {
+      await openAt(page, "Dalszy tekst 5.", call("openTabsForm"));
+      await page.click(".compose-pop-form .tabs-row");
+      await clickOutside(page, true);
+      check("tabulatory: samo kliknięcie pozycji na liście to nie zmiana", await gone(page, ".compose-pop-form") && !(await page.$("dialog.app-dialog")), "");
+      await openAt(page, "Dalszy tekst 5.", call("openTabsForm"));
+      await page.click(".compose-pop-form .tabs-del");
+      await clickOutside(page, true);
+      check("tabulatory: usunięcie pozycji z listy pyta", await asked(page), "");
+      if (await page.$("dialog.app-dialog")) await reply(page, 1);
+    }
+    assertNoErrors(errors, `formularze, ${where}`);
+    await browser.close();
+  }
+  fs.rmSync(file2, { force: true });
+}
+
+// okna <dialog> z polem i okienko pola formularza w dokumencie
+async function okna() {
+  const { browser, page, errors } = await start(PHONE, TOUCH);
+  page.setDefaultTimeout(6000);
+  const corner = () => page.touchscreen.tap(12, 830);
+  await page.evaluate(() => { /** @type {any} */ (window).res = "czeka"; appPrompt("Nazwa stylu", "Styl", { title: "Nowy styl" }).then((v) => { /** @type {any} */ (window).res = v; }); });
+  const res = () => page.evaluate(() => /** @type {any} */ (window).res);
+  const questions = () => page.locator("dialog.app-dialog").count();
+  await page.fill("dialog.app-dialog input", "Mój styl");
+  await corner();
+  check("okno z polem: stuknięcie w tło pyta", await page.waitForFunction(() => document.querySelectorAll("dialog.app-dialog").length === 2, null, { timeout: 4000 }).then(() => true, () => false) && await res() === "czeka", await res());
+  if (await questions() === 2) {
+    await page.locator("dialog.app-dialog").last().locator(".app-dialog-btn").nth(2).click();
+    check("okno z polem: Anuluj wraca do tekstu", await questions() === 1 && await page.inputValue("dialog.app-dialog input") === "Mój styl", "");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.querySelectorAll("dialog.app-dialog").length === 2);
+    await page.locator("dialog.app-dialog").last().locator(".app-dialog-btn").nth(0).click();
+    check("okno z polem: Zapisz oddaje wpisany tekst", await gone(page, "dialog.app-dialog") && await res() === "Mój styl", await res());
+  }
+  await page.evaluate(() => { appPrompt("Nazwa stylu", "Styl").then((v) => { /** @type {any} */ (window).res = v; }); });
+  await corner();
+  check("okno z polem: bez zmian tło po prostu zamyka", await gone(page, "dialog.app-dialog") && await res() === null, await res());
+  await page.evaluate(() => ensureLazyFeature("snippets-panel"));
+  await page.evaluate(() => { document.getElementById("snAddFieldBtn").click(); });
+  await page.fill("dialog.sn-dialog .sf-name", "miasto");
+  await page.keyboard.press("Escape");
+  check("pole snippetu: Esc pyta", await asked(page) && !!(await page.$("dialog.sn-dialog")), "");
+  if (await page.$("dialog.app-dialog")) { await reply(page, 0); check("pole snippetu: Zapisz wstawia pole", await page.inputValue("#snBody") === "{{miasto}}", ""); }
+  await page.evaluate(() => { document.getElementById("snAddFieldBtn").click(); });
+  await page.keyboard.press("Escape");
+  check("pole snippetu: bez zmian Esc po prostu zamyka", await gone(page, "dialog.sn-dialog"), "");
+  await page.evaluate(() => { focusParagraphAtOffset(3, 2); return dwbRewrite.open(); });
+  await page.fill(".rw-dialog .rw-own input", "krócej");
+  await corner();
+  check("popraw tekst: własne polecenie, stuknięcie w tło pyta", await asked(page) && !!(await page.$(".rw-dialog[open]")), "");
+  if (await page.$("dialog.app-dialog")) { await reply(page, 1); check("popraw tekst: Nie zapisuj zamyka", !(await page.$(".rw-dialog[open]")), ""); }
+  await loadDocxFile(page, path.join(__dirname, "../docs/samples/forms-sample.docx"));
+  const field = async () => {
+    await page.waitForFunction(() => typeof formUi !== "undefined" && formUi.ranges.size > 0);
+    await page.evaluate(() => { const f = formScan.fields.find((x) => x.kind === "text" && !x.locked); openFormPop(f, { left: 40, right: 200, top: 300, bottom: 320 }); });
+    await page.waitForSelector(".ff-pop-input");
+  };
+  await field();
+  await page.touchscreen.tap(200, 640);
+  check("pole w dokumencie: bez zmian stuknięcie obok po prostu zamyka", await gone(page, ".ff-pop") && !(await page.$("dialog.app-dialog")), "");
+  await field();
+  await page.fill(".ff-pop-input", "Anna Nowak");
+  await page.touchscreen.tap(200, 640);
+  check("pole w dokumencie: po wpisaniu stuknięcie obok pyta", await asked(page) && await page.inputValue(".ff-pop-input") === "Anna Nowak", "");
+  if (await page.$("dialog.app-dialog")) {
+    await reply(page, 0);
+    check("pole w dokumencie: Zapisz wpisuje do pola", await page.waitForFunction(() => document.querySelector(".docx-preview-host").textContent.includes("Anna Nowak"), null, { timeout: 8000 }).then(() => true, () => false), "");
+  }
+  assertNoErrors(errors, "okna");
+  await browser.close();
+}
+
+// telefon: okienko chowa dolny pasek, a pasek wraca już przy dotknięciu, więc klik trafiał w jego przycisk
+async function stukniecie() {
+  const { browser, page, errors } = await start(PHONE, TOUCH);
+  await openAt(page, "ważne zdanie numer 3 ", async () => { await page.evaluate(() => composeUi.openTabsForm(document.querySelector("#phCmd button"))); });
+  await page.click(".compose-pop-form .tf-cancel");
+  await page.waitForFunction(() => !document.getElementById("phCmd").hidden);
+  await frames(page);
+  const spotOf = (sel) => page.evaluate((sel) => { const r = document.querySelector(`#phCmd ${sel}`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel);
+  const font = await spotOf('[data-act="fontForm"]');
+  await page.evaluate(() => { /** @type {any} */ (window).hits = []; document.getElementById("phCmd").addEventListener("click", (e) => /** @type {any} */ (window).hits.push(/** @type {Element} */ (e.target).closest("button")?.dataset.act || "pasek"), true); });
+  const tapped = async (spot) => { // klik przychodzi po puszczeniu palca; WebKit pomija go, gdy tło palety zatrzyma dotknięcie, stąd limit czekania
+    await page.evaluate(() => { /** @type {any} */ (window).clicked = 0; addEventListener("click", () => { /** @type {any} */ (window).clicked = 1; }, { once: true, capture: true }); });
+    await page.touchscreen.tap(spot.x, spot.y);
+    await page.waitForFunction(() => /** @type {any} */ (window).clicked, null, { timeout: 1500 }).catch(() => {});
+    return page.evaluate(() => /** @type {any} */ (window).hits.splice(0));
+  };
+  for (const [name, open, sel, spot = font] of /** @type {[string, () => Promise<any>, string, any?][]} */ ([
+    ["tabulatory", () => page.evaluate(() => composeUi.openTabsForm(document.querySelector("#phCmd button"))), ".compose-pop-form"],
+    ["menu kolorów", () => page.evaluate(() => composeUi.openColorMenu(document.querySelector("#phModeBtn"))), ".compose-pop"],
+    ["paleta poleceń", () => page.evaluate(() => { document.getElementById("cmdPaletteMenuItem").click(); }), ".cp-backdrop:not([hidden])"],
+    ["menu ⋯", () => page.evaluate(() => { document.getElementById("appMenuBtn").click(); }), "#appMenu:not([hidden])", await spotOf(".ph-tsw")], // menu zasłania prawą część paska
+  ])) {
+    await open();
+    await page.waitForSelector(sel);
+    await page.waitForFunction((sel) => document.querySelector(sel).getAnimations({ subtree: true }).every((a) => a.playState === "finished"), sel);
+    const free = await page.evaluate(([sel, x, y]) => { const el = document.querySelector(sel); return el.matches(".cp-backdrop") ? document.elementFromPoint(x, y) === el : !el.contains(document.elementFromPoint(x, y)); }, /** @type {[string, number, number]} */ ([sel, spot.x, spot.y]));
+    if (!free) { check(`stuknięcie obok, ${name}: miejsce przycisku jest odsłonięte`, false, spot); continue; }
+    const hits = await tapped(spot);
+    check(`stuknięcie obok, ${name}: tylko zamyka, przycisk paska się nie uruchamia`, await gone(page, sel) && !hits.length && !(await page.$(".compose-pop-form")), hits);
+    if (name === "tabulatory") await shot(page, "stukniecie");
+    await page.evaluate(() => composeUi.openMenu(document.body, [])); // sprzątanie po porażce
+    await page.keyboard.press("Escape");
+  }
+  const hits = await tapped(font);
+  check("następne stuknięcie w przycisk paska działa", hits.includes("fontForm") && await page.waitForSelector(".compose-pop-font", { timeout: 4000 }).then(() => true, () => false), hits);
+  assertNoErrors(errors, "stuknięcie obok");
+  await browser.close();
+}
+
 async function plik() {
   const { browser, page, errors } = await start({ width: 1280, height: 900 });
   await page.evaluate(() => { dwbBackstage.open("new"); dwbBackstage.close(); });
@@ -245,7 +473,7 @@ async function link() {
 
 (async () => {
   fs.writeFileSync(FILE, await buildDocx({ body: Array.from({ length: 60 }, (_, i) => `ważne zdanie numer ${i + 1} w umowie.`) }));
-  const parts = { rozmiar, obok, tekst, plik, link };
+  const parts = { rozmiar, obok, tekst, formularze, okna, stukniecie, plik, link };
   for (const [name, run] of Object.entries(parts)) if (!process.env.ONLY || process.env.ONLY === name) await run();
   fs.rmSync(FILE, { force: true });
   console.log(failed ? `❌  okienka (${ENGINE}): ${failed} porażek` : `✅  okienka (${ENGINE})`);
