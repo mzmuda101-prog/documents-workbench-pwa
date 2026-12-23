@@ -7,6 +7,23 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.18",
+    pl: [
+      "Panel „Znajdź i zamień” ma pole „Znajdź” obok „Zamień na”. To ta sama fraza co w polu Szukaj na pasku: zmianę w jednym miejscu od razu widać w drugim.",
+      "Na telefonie menu Tryb otwiera się przy przycisku, który stukniesz, także na dole ekranu.",
+      "Na iPadzie w pionie widać więcej kart, bo puste szukanie zwija się do lupy. Stuknij ją albo naciśnij ⌘F, żeby wpisać tekst. Wpisana fraza i liczba trafień zostają na wierzchu.",
+      "W Korekcie podpowiedzi są niebieskie, więc łatwo je odróżnić od „Pomiń” i „Do słownika”.",
+      "Prostsze nazwy: Snippety to teraz „Gotowe teksty”, Placeholdery to „Pola do uzupełnienia”, a Znajdź sens to „Szukaj po znaczeniu”. Twoje zapisane teksty zostają, a stare nazwy dalej działają w palecie poleceń.",
+    ],
+    en: [
+      "The “Find and replace” panel has a Find field next to “Replace with”. It is the same phrase as in the Search field on the toolbar: a change in one shows up in the other right away.",
+      "On a phone, the Mode menu opens next to the button you tap, also at the bottom of the screen.",
+      "On an iPad in portrait you can see more tabs, because an empty search folds into a magnifying glass. Tap it or press ⌘F to type. The phrase and the number of matches stay visible.",
+      "In Proofreading, suggestions are blue, so they are easy to tell apart from “Ignore” and “Add to dictionary”.",
+      "Some Polish names are simpler now. English names, your saved snippets and the command palette work as before.",
+    ],
+  },
+  {
     v: "v1.02.17",
     pl: [
       "Na iPhonie widać cienkie linie tabel, a tekst nie rośnie już po przejściu na widok kartek i z powrotem. Plik i wydruk się nie zmieniły.",

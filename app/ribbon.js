@@ -351,7 +351,7 @@ const dwbRibbon = (() => {
     zoomIn: () => document.getElementById("zoomInBtn")?.click(),
     // wstążka Klasyczna (ribbon-classic.js): przyciski, których Uproszczona nie ma
     fontForm: (b) => cu()?.openFontForm(b),
-    find: () => dwbShortcuts?.openToolPanel("panel-search", document.getElementById("searchQuery")),
+    find: () => dwbShortcuts?.openToolPanel("panel-search", document.getElementById("frFind")),
     replace: () => dwbShortcuts?.openReplace(),
     a11y: async () => {
       dwbShortcuts?.openToolPanel("panel-grammar");
