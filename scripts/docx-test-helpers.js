@@ -1,6 +1,7 @@
 // Shared Playwright helpers for documents-workbench test scripts.
 
 const pw = require("playwright");
+require("./evaluate-reply.cjs");
 const path = require("path");
 const fs = require("fs");
 
@@ -15,7 +16,8 @@ function fixtureExists(filePath) {
 
 // opts.engine: "webkit" (domyślnie Chromium); opts.context: dodatkowe ustawienia, np. { hasTouch: true, isMobile: true }
 // „Execution context was destroyed, most likely because of a navigation” Playwright pisze też wtedy, gdy strona się NIE
-// przeładowała, a przeglądarka posprzątała z pamięci obietnicę, której nic już nie skończy (czyli czynność apki utknęła).
+// przeładowała, a przeglądarka posprzątała z pamięci obietnicę, której nic już nie skończy (czyli czynność apki utknęła; fałszywy alarm
+// przy obietnicy już spełnionej usuwa evaluate-reply.cjs).
 // Błąd ma mówić, który to przypadek i w którym kroku.
 function explainLostPromise(page) {
   const evaluate = page.evaluate.bind(page);

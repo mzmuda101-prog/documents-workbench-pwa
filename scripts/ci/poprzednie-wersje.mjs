@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pw from "playwright";
+import "../evaluate-reply.cjs";
 
 const APP_URL = process.env.APP_URL || "http://127.0.0.1:7823/";
 const SAMPLE = [...fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../docs/samples/headings-sample.docx"))];

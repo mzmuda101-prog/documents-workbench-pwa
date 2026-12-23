@@ -4,6 +4,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pw from "playwright";
+import "../evaluate-reply.cjs";
 
 const SAMPLES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../docs/samples");
 let failed = 0;
