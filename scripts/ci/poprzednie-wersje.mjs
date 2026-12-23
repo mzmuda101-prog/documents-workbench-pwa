@@ -59,7 +59,8 @@ const store = (page) => page.evaluate(async () => {
 });
 const toasts = (page, hasText) => page.locator(".toast", { hasText }).count();
 // pliki na dysku (OPFS): disk.write / disk.read / disk.open
-const installDisk = (page, bytes) => page.evaluate((b) => {
+const installDisk = (page, bytes) => page.evaluate(async (b) => {
+  await ensureDocLibs(true); // JSZip dociąga się w wolnej chwili po starcie, a seed() używa go przed otwarciem pliku
   const at = async (n) => (await navigator.storage.getDirectory()).getFileHandle(n, { create: true });
   const xmlOf = async (data) => (await JSZip.loadAsync(data)).file("word/document.xml").async("string");
   window.disk = {
