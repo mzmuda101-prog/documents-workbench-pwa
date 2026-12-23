@@ -348,8 +348,16 @@ function showAppDialog({ opts, resolve }) {
   dlg.append(box);
   const leave = guardDialog(dlg, {
     title: opts.title || opts.message, close: () => finish(null),
-    changed: () => !!inputEl?.value.trim() && inputEl.value !== (opts.input.value || ""),
+    changed: () => !!inputEl && inputEl.value !== (opts.input.value || ""), // wyczyszczenie też: pusta propozycja zmiany usuwa tekst
   });
+  // Pytanie o zapis wyskakuje pod palcem: drugie stuknięcie (dwuklik) trafiało w jego przycisk i samo odpowiadało.
+  if (opts.nested && !keyboard) {
+    let early = false;
+    dlg.classList.add("is-fresh");
+    setTimeout(() => dlg.classList.remove("is-fresh"), 500);
+    dlg.addEventListener("pointerdown", () => { early = dlg.classList.contains("is-fresh"); }, true);
+    dlg.addEventListener("click", (e) => { if (early && e.detail > 0) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  }
   dlg.addEventListener("click", (e) => { if (e.target === dlg) leave(e); }); // stuknięcie w tło
   // bezpieczna akcja: przy groźnej (danger) — Anuluj; inaczej główna
   const hasDanger = actions.some((a) => a.kind === "danger");
@@ -399,35 +407,52 @@ function guardDialog(dlg, { title, close, changed }) {
       const answer = await askSaveForm(t("dlgSaveTitle", { name: title }));
       asking = false;
       if (answer === "save") { dlg.querySelector(".btn.primary, .is-primary").click(); return; }
-      if (answer !== "discard") return;
+      if (answer !== "discard" && dlg.open) return;
     }
     close();
   };
   dlg.addEventListener("cancel", leave);
+  // Android po kilku „wstecz” bez dotknięcia ekranu zamyka okno sam, mimo preventDefault. Pytanie, które już stoi,
+  // nadal pozwala zapisać; bez niego trzeba dokończyć zamknięcie, bo inaczej kolejka okien stoi.
+  dlg.addEventListener("close", () => { if (!asking && !dlg.open) close(); });
   // Esc także wtedy, gdy obsługa Esc dokumentu (keyboard.js) zablokuje domyślne „cancel” okna
   dlg.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); leave(e); } });
   return leave;
 }
+
+// Nowe okienko chce zająć miejsce otwartego (koło poleceń, skrót): zmienione najpierw pyta. true = pyta, nie otwieraj.
+const formGuards = [];
+const askOpenForm = () => formGuards.some((guard) => guard());
 
 // Okienko nad dokumentem: el() = otwarte okienko, pass(cel) = klik, który go nie dotyczy.
 function guardForm({ el, title, changed, close, pass = (_target) => false }) {
   let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
   let field = null;
   let range = null; // kursor w treści komentarza (pole input pamięta swój)
-  const remember = () => {
-    const a = document.activeElement;
+  const remember = (a = document.activeElement) => {
     field = a instanceof HTMLElement && el().contains(a) ? a : null;
     range = field?.isContentEditable && getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null;
   };
+  let asking = false;
   async function ask(viaKey) {
+    if (asking) return;
+    asking = true;
     const form = el(), back = field, caret = range;
     const answer = await askSaveForm(title(form));
+    asking = false;
     if (answer === "save") { form.querySelector(".btn.primary").click(); return; } // także gdy okienko zdążyło zniknąć: pola są w form
     if (el() !== form) return;
     if (answer === "discard") { close(viaKey); return; }
     back?.focus({ preventScroll: true });
     if (caret) { const s = getSelection(); s.removeAllRanges(); s.addRange(caret); }
   }
+  const guard = (from) => { // from = pole, z którego uciekł fokus
+    if (!el() || !changed()) return false;
+    remember(from);
+    ask(false);
+    return true;
+  };
+  formGuards.push(guard);
   document.addEventListener("click", (e) => {
     if (pressedOutside && el() && !el().contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); ask(false); } // kliknięty przycisk nie otworzy innego okienka w miejsce tego
     pressedOutside = false;
@@ -453,12 +478,13 @@ function guardForm({ el, title, changed, close, pass = (_target) => false }) {
     e.stopPropagation();
     if (changed()) { remember(); ask(true); } else close(true);
   }, true);
+  return guard;
 }
 
-// Telefon: okienko znika już przy dotknięciu, a klik przychodzi po puszczeniu palca i trafiał w to, co było pod
+// Dotyk: okienko znika już przy dotknięciu, a klik przychodzi po puszczeniu palca i trafiał w to, co było pod
 // spodem (dolny pasek, który właśnie wrócił). Takie stuknięcie tylko zamyka.
 let closingTap = false;
-function tapOnlyCloses(e) { closingTap = e.pointerType !== "mouse" && matchMedia("(max-width: 768px)").matches; }
+function tapOnlyCloses(e) { closingTap = e.pointerType !== "mouse"; }
 document.addEventListener("pointerdown", (e) => {
   closingTap = false;
   // paleta i edytor koła (moduły wspólne z Sheet) zamykają się same po dotknięciu tła

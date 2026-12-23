@@ -580,6 +580,7 @@ const composeUi = (() => {
   }
 
   function openPop(anchor, build, opts = {}) {
+    if (askOpenForm()) return;
     const same = anchor && pop?.anchor === anchor;
     const initRect = validRect(opts.rect) ? opts.rect : (anchor && validRect(anchor.getBoundingClientRect?.()) ? anchor.getBoundingClientRect() : null);
     closePop();
@@ -1029,7 +1030,7 @@ const composeUi = (() => {
   function openLinkForm(anchor) {
     if (readOnlyMode) return;
     const ctx = linkContext();
-    if (!ctx) return;
+    if (!ctx || askOpenForm()) return;
     hideLinkCard();
     closePop();
     openPop(anchor || insertBtn, (el) => {
@@ -1308,7 +1309,7 @@ const composeUi = (() => {
   function openBookmarkForm(anchor, opts = {}) {
     if (readOnlyMode) return;
     const where = bookmarkRange();
-    if (!where) return;
+    if (!where || askOpenForm()) return;
     hideLinkCard();
     closePop();
     openPop(anchor || insertBtn, (el) => {
@@ -1841,7 +1842,7 @@ const composeUi = (() => {
   // okno „Sortuj…” (Word: Układ tabeli → Sortuj): dwa klucze, rodzaj, kierunek, wiersz nagłówka —
   // wszystko z góry ustawione na to, co rozpoznano; zmiana nagłówka przelicza nazwy i nieruszone rodzaje
   function openSortForm(prev = {}) {
-    if (readOnlyMode) return;
+    if (readOnlyMode || askOpenForm()) return;
     closePop();
     openPop(tableBtn, async (el) => {
       el.classList.add("compose-pop-form", "compose-pop-sort");
@@ -2418,11 +2419,12 @@ const composeUi = (() => {
           <label class="compose-field"><span data-k="tableColWidthCm"></span><input type="text" class="ts-colw" inputmode="decimal" autocomplete="off" data-autofocus="1"></label>
           <label class="compose-field"><span data-k="tableRowHeightCm"></span><input type="text" class="ts-rowh" inputmode="decimal" autocomplete="off"></label>
         </div>
+        <p class="compose-note mf-warn is-error" role="alert" hidden></p>
         <div class="compose-actions"><span class="compose-actions-gap"></span><button type="button" class="btn ts-cancel"></button><button type="button" class="btn primary ts-ok"></button></div>`;
       el.querySelector(".compose-cap").textContent = t("tableSizeTitle");
       el.querySelectorAll("[data-k]").forEach((s) => { s.textContent = t(s.dataset.k); });
-      el.querySelector(".ts-colw").value = cmText(curColTw);
-      el.querySelector(".ts-rowh").value = curRowTw ? cmText(curRowTw) : "";
+      el.querySelector(".ts-colw").defaultValue = cmText(curColTw);
+      el.querySelector(".ts-rowh").defaultValue = curRowTw ? cmText(curRowTw) : "";
       el.querySelector(".ts-rowh").placeholder = t("tableRowHeightAuto");
       el.querySelector(".ts-cancel").textContent = t("linkCancel");
       el.querySelector(".ts-cancel").addEventListener("click", () => closePop());
@@ -2432,6 +2434,16 @@ const composeUi = (() => {
         const wCm = parseNum(el.querySelector(".ts-colw").value);
         const hStr = el.querySelector(".ts-rowh").value.trim();
         const hCm = hStr ? parseNum(hStr) : NaN;
+        // wartość wczytana z pliku może być spoza zakresu, więc sprawdzamy tylko zmienioną
+        const bad = [[".ts-colw", "tableColWidthBad", wCm >= 0.4 && wCm <= 30], [".ts-rowh", "tableRowHeightBad", !hStr || (hCm >= 0.2 && hCm <= 30)]]
+          .find(([sel, , good]) => !good && el.querySelector(sel).value !== el.querySelector(sel).defaultValue);
+        if (bad) {
+          const warn = el.querySelector(".mf-warn");
+          warn.hidden = false;
+          warn.textContent = t(bad[1]);
+          el.querySelector(bad[0]).focus();
+          return;
+        }
         closePop();
         if (Number.isFinite(wCm) && wCm >= 0.4 && wCm <= 30 && widths.length) {
           const next = widths.slice();
@@ -5306,7 +5318,7 @@ const composeUi = (() => {
     if (readOnlyMode) return;
     const editing = !!opts.editId;
     const ctx = opts.replyTo || editing ? null : selectionInParagraph();
-    if (!opts.replyTo && !editing && !ctx) return;
+    if ((!opts.replyTo && !editing && !ctx) || askOpenForm()) return;
     hideCommentCard();
     closePop();
     const capKey = editing ? "commentEditTitle" : opts.replyTo ? "commentReply" : "insertComment";
@@ -5704,6 +5716,7 @@ const composeUi = (() => {
     try { await mergeInlineEditsIntoBytes(); st = await readHeaderFooterState(originalFileBytes, paraIndex); } catch (err) { log(`Nagłówek: ${err.message || err}`, "error"); return; }
     if (serial !== dwbDocSerial) return; // w trakcie czytania otwarto inny plik
     if (opts.pageNumber && !st.footer.number) { st.footer.number = "n"; st.footer.numAlign = "center"; }
+    if (askOpenForm()) return;
     hideImageCard();
     closePop();
     let fieldIn = null; // klik w {{pole}} w nagłówku strony: okienko otwiera się z tym polem zaznaczonym

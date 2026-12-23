@@ -11,12 +11,12 @@ const WHATS_NEW = [
     pl: [
       "Tabulatory, marginesy, obramowanie, czcionka, odstępy, równania i pozostałe okienka z polami nie wyrzucają już wpisanych ustawień po kliknięciu obok ani po Esc. Aplikacja pyta, czy je zapisać. Okienko bez zmian zamyka się od razu.",
       "To samo dotyczy pól formularza w dokumencie i okien z jednym polem, na przykład nazwy nowego stylu.",
-      "Na telefonie stuknięcie obok okienka albo menu tylko je zamyka i nie uruchamia już przycisku z dolnego paska.",
+      "Na telefonie i iPadzie stuknięcie obok okienka albo menu tylko je zamyka i nie uruchamia już tego, co jest pod palcem.",
     ],
     en: [
       "Tabs, margins, borders, font, spacing, equations and the other windows with fields no longer throw away your settings when you click next to them or press Esc. The app asks whether to save them. A window without changes closes right away.",
       "The same goes for form fields in the document and for windows with a single field, such as the name of a new style.",
-      "On a phone, tapping next to a window or menu only closes it and no longer triggers a button on the bottom bar.",
+      "On a phone or iPad, tapping next to a window or menu only closes it and no longer triggers whatever is under your finger.",
     ],
   },
   {

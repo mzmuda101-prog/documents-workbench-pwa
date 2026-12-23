@@ -979,6 +979,7 @@ function closeFormPop() {
 }
 
 function openFormPop(f, anchorRect) {
+  if (askOpenForm()) return;
   closeFormPop();
   const pop = document.createElement("div");
   pop.className = "ff-pop";
@@ -1123,10 +1124,11 @@ document.addEventListener("DOMContentLoaded", () => {
   docCanvasEl?.addEventListener("click", onFormDocClick);
   docCanvasEl?.addEventListener("keydown", onFormDocKeydown);
   const changed = () => formState(formUi.pop) !== formUi.start;
-  guardForm({ el: () => formUi.pop, title: (pop) => t("dlgSaveTitle", { name: pop.getAttribute("aria-label") }), changed, close: closeFormPop });
+  const leave = guardForm({ el: () => formUi.pop, title: (pop) => t("dlgSaveTitle", { name: pop.getAttribute("aria-label") }), changed, close: closeFormPop });
   // fokus poszedł gdzie indziej (np. Wstaw → Pole tekstowe przy otwartym okienku): okienko znika —
-  // inaczej zostawało pod spodem i zjadało Esc pisaniu w polu tekstowym (edytor nie kończył się)
-  document.addEventListener("focusin", (e) => { if (formUi.pop && !formUi.pop.contains(e.target) && !e.target.closest?.(".app-dialog")) closeFormPop(); }, true);
+  // inaczej zostawało pod spodem i zjadało Esc pisaniu w polu tekstowym (edytor nie kończył się).
+  // Wpisany tekst (F6, Ctrl/⌘+F, Tab za okienko) najpierw pyta.
+  document.addEventListener("focusin", (e) => { if (formUi.pop && !formUi.pop.contains(e.target) && !e.target.closest?.(".app-dialog") && !leave(e.relatedTarget)) closeFormPop(); }, true);
   // Edycja ↔ Czytanie przerysowuje dokument — okienko zostawało przy starym polu (test chaos)
   if (typeof readModeEl !== "undefined") readModeEl?.addEventListener("change", () => closeFormPop());
   docViewportEl?.addEventListener("scroll", () => { if (formUi.pop && !formUi.pop.contains(document.activeElement) && !changed()) closeFormPop(); }, { passive: true });
