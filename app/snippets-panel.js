@@ -221,7 +221,7 @@ wireSnippetsPanel();
 snExportBtn?.addEventListener("click", () => {
   const data = buildSnippetsExport();
   if (!data.items.length) { toast(t("snippetsEmpty"), "info"); return; }
-  downloadJsonFile(data, "snippety-documents-workbench.json");
+  downloadJsonFile(data, "gotowe-teksty-documents-workbench.json");
   toast(t("snExported", { count: data.items.length }), "success");
 });
 

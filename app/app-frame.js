@@ -402,8 +402,25 @@ const appFrame = (() => {
   // Telefon: ↑ ↓ tylko przy wpisanej frazie — puste pole szukania dostaje ich miejsce.
   const docToolbarEl = document.getElementById("docToolbar");
   const syncHasQuery = () => docToolbarEl?.classList.toggle("has-query", !!searchQueryEl?.value.trim());
+  // „Znajdź” w panelu to drugie okienko na to samo pole: fraza, wyniki i Enter idą przez pole na pasku.
+  const frFindEl = /** @type {HTMLInputElement | null} */ (document.getElementById("frFind"));
+  frFindEl?.addEventListener("input", () => {
+    if (!searchQueryEl) return;
+    searchQueryEl.value = frFindEl.value;
+    searchQueryEl.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  frFindEl?.addEventListener("keydown", (e) => {
+    if ((e.key !== "Enter" && e.key !== "F3") || e.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    searchQueryEl?.dispatchEvent(new KeyboardEvent("keydown", { key: e.key, shiftKey: e.shiftKey, bubbles: true, cancelable: true }));
+  });
   searchQueryEl?.addEventListener("input", () => {
-    if (!searchQueryEl.value.trim() && searchPosEl) searchPosEl.textContent = "";
+    if (frFindEl && frFindEl.value !== searchQueryEl.value) frFindEl.value = searchQueryEl.value;
+    if (!searchQueryEl.value.trim()) {
+      if (searchPosEl) searchPosEl.textContent = "";
+      document.getElementById("frStatus")?.replaceChildren(); // „Brak trafień” nie dotyczy pustego pola
+    }
     syncHasQuery();
   });
   syncHasQuery();
@@ -543,7 +560,7 @@ const appFrame = (() => {
   let finderSnapshot = null; // Map<details, open> sprzed szukania
   function sectionText(det) {
     if (det._dwbFindText) return det._dwbFindText;
-    const parts = [det.textContent];
+    const parts = [det.textContent, det.dataset.find || ""]; // data-find: dawna nazwa panelu
     det.querySelectorAll("[placeholder],[aria-label]").forEach((el) => {
       parts.push(el.getAttribute("placeholder") || "", el.getAttribute("aria-label") || "");
     });

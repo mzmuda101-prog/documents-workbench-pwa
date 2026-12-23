@@ -3516,7 +3516,9 @@ section.docx.dwb-gapped { min-height: var(--dwb-sec-min) !important; }
 .spell-count { font-weight: 400; color: var(--muted); text-decoration: none; font-variant-numeric: tabular-nums; }
 .spell-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .spell-actions .btn { min-height: 32px; padding: 4px 10px; font-size: 0.85rem; }
-.spell-suggestion { font-weight: 600; }
+/* podpowiedź poprawia tekst, „Pomiń” i „Do słownika” nie: mają się różnić na pierwszy rzut oka */
+.spell-actions .spell-suggestion { border-color: var(--accent-border); background: var(--accent-light); color: var(--accent); font-weight: 600; }
+.spell-actions :is(.spell-ignore, .spell-add) { border-color: transparent; background: none; box-shadow: none; color: var(--ink-2); font-weight: 500; }
 
 /* ── Opis zmian (compare-describe.js) ── */
 .compare-describe { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--field, var(--surface)); }
@@ -4485,6 +4487,14 @@ body.rb-reading .rb-act .hero-save:not(.is-dirty) { display: none; }
   .rb-act .hero-save { padding: 0 10px; }
   .rb-act .doc-search { width: 186px; }
   .rb-act .doc-search:focus-within { width: 224px; }
+}
+/* iPad w pionie: puste szukanie to sama lupa, miejsce idzie na karty. Pole leży pod nią niewidoczne, więc stuknięcie
+   i ⌘F trafiają w nie wprost i je rozwijają. Wpisana fraza trzyma pole, licznik i strzałki na wierzchu. */
+@media (pointer: coarse) and (orientation: portrait) {
+  .rb-act:has(.doc-search input:placeholder-shown) .doc-search-nav { display: none; }
+  .rb-act .doc-search:not(:focus-within):has(input:placeholder-shown) { position: relative; justify-content: center; width: 38px; padding: 0; }
+  .rb-act .doc-search:not(:focus-within):has(input:placeholder-shown) .doc-search-pos { display: none; }
+  .rb-act .doc-search:not(:focus-within) input:placeholder-shown { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
 }
 /* tryb skupienia: tylko dokument — rząd poleceń znika, rząd 1 (karty, Zapisz, ⋯) zostaje */
 :root.focus-mode body.rb-on .rb-r2 { display: none; }
