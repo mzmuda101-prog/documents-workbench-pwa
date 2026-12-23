@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.19",
+    pl: [
+      "To, co jeszcze trwa w jednym dokumencie, nie wejdzie już do drugiego. Dotyczy to na przykład spisu treści, wstawiania zdjęcia, zamiany wszystkich, korekty, asystenta i zapisu, gdy w tym czasie otworzysz inny plik.",
+      "Jeśli przez zmianę pliku coś się nie dokończyło, zobaczysz krótki dymek. Wróć wtedy do tamtego dokumentu i zrób to jeszcze raz.",
+      "Listy poprawek i zmian z poprzedniego dokumentu znikają po otwarciu następnego, więc nie da się ich zastosować w złym pliku.",
+    ],
+    en: [
+      "Work still running in one document no longer ends up in another. This covers, for example, the table of contents, inserting a photo, Replace all, proofreading, the assistant and saving, when you open another file in the meantime.",
+      "If something was not finished because the file changed, you will see a short message. Go back to that document and do it again.",
+      "Lists of corrections and changes from the previous document disappear when you open the next one, so they cannot be applied to the wrong file.",
+    ],
+  },
+  {
     v: "v1.02.18",
     pl: [
       "Panel „Znajdź i zamień” ma pole „Znajdź” obok „Zamień na”. To ta sama fraza co w polu Szukaj na pasku: zmianę w jednym miejscu od razu widać w drugim.",
