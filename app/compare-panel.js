@@ -70,11 +70,12 @@ async function runDocumentComparison() {
   compareRunBtn.disabled = true; compareSetStatus(t("compareWorking"));
   try {
     // Include local, unsaved edits without mutating app state or the original package.
+    const name = currentFileName;
     const source = await buildDocumentForSave();
     const refBytes = new Uint8Array(await file.arrayBuffer());
     const [current, reference] = await Promise.all([dwbCompareParagraphs(source), dwbCompareParagraphs(refBytes)]);
     const result = dwbCompareAlign(current, reference);
-    compareLast = { current, reference, result, source, refBytes, refName: file.name };
+    compareLast = { current, reference, result, source, refBytes, name, refName: file.name };
     renderCompareLast();
   } catch (err) {
     compareSetStatus(t("compareFailed"));
@@ -194,7 +195,7 @@ async function createRedlineDocument() {
     let author = "";
     try { author = localStorage.getItem("dwb.authorName") || ""; } catch (_) {}
     const { bytes, stats, untracked } = await dwbRedline(older, newer, { author: author || t("compareRedlineAuthor") });
-    const base = (newerIsCurrent ? currentFileName : compareLast.refName || "dokument").replace(/\.docx$/i, "");
+    const base = ((newerIsCurrent ? compareLast.name : compareLast.refName) || "dokument").replace(/\.docx$/i, "");
     const name = `${base} (${t("compareRedlineSuffix")}).docx`;
     const ok = await openDocumentFiles([{ file: new File([bytes], name, { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), fresh: true }]);
     if (ok && untracked) dwbTrack.warnUntracked(untracked); // coś nie wróci po „Odrzuć” — człowiek ma to wiedzieć

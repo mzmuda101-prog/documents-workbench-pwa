@@ -103,7 +103,8 @@ function renderSnippetList() {
   renderRows();
 }
 
-async function runSnippetScan() {
+// manual: człowiek kliknął „Skanuj”, więc przerwany skan daje dymek
+async function runSnippetScan(manual = false) {
   if (!originalFileBytes) {
     toast(t("noFileToSave"), "error");
     return;
@@ -111,9 +112,9 @@ async function runSnippetScan() {
   // tekst wpisany w podglądzie (np. właśnie wstawione !nazwa) musi być w pliku, zanim go przeczytamy
   const serial = dwbDocSerial;
   if (typeof mergeInlineEditsIntoBytes === "function") await mergeInlineEditsIntoBytes();
-  if (docMoved(serial, false)) return;
+  if (docMoved(serial, manual)) return;
   const scan = await scanSnippetTriggers(originalFileBytes);
-  if (docMoved(serial, false)) return;
+  if (docMoved(serial, manual)) return;
   snippetScan = scan;
   syncSnippetStatus();
 }
@@ -211,7 +212,8 @@ function syncSnippetExpandModeSelect() {
 
 function wireSnippetsPanel() {
   snSaveBtn?.addEventListener("click", saveSnippetFromForm);
-  snScanBtn?.addEventListener("click", runSnippetScan);
+  document.addEventListener("dwb:doc-replaced", () => { snippetScan = null; syncSnippetStatus(); }); // skróty z poprzedniego dokumentu
+  snScanBtn?.addEventListener("click", () => runSnippetScan(true));
   snExpandBtn?.addEventListener("click", expandSnippetsInDocument);
   snInsertBtn?.addEventListener("click", () => insertSnippetAtCaret());
   snInsertTriggerBtn?.addEventListener("click", insertSnippetTriggerAtCaret);

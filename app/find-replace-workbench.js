@@ -327,7 +327,13 @@ async function replaceFrAll() {
 }
 
 function wireFindReplaceWorkbench() {
-  document.addEventListener("dwb:doc-replaced", () => { frMatches = []; frActiveIndex = -1; frOtherCount = 0; }); // miejsca z poprzedniego dokumentu
+  document.addEventListener("dwb:doc-replaced", () => { // miejsca z poprzedniego dokumentu
+    frMatches = []; frActiveIndex = -1; frOtherCount = 0;
+    clearFrHighlights();
+    frPreviewEl?.replaceChildren();
+    syncFrStatus();
+    if (frStatusEl) frStatusEl.textContent = ""; // nowy plik jeszcze nieprzeszukany, więc nie „Brak trafień”
+  });
   frScanBtn?.addEventListener("click", () => {
     if (!buildFrEdit().find) toast(t("frErrNoFind"), "warning");
     runFindReplaceScan(); // także bez frazy: czyści stare trafienia

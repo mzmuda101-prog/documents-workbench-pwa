@@ -96,11 +96,11 @@ const dwbTrack = (() => {
     await ensureChangedAuthor();
     if (docMoved(serial)) return 0;
     const baseline = state.baseline;
-    state.baking = snapshot(); // Cofnij po wyłączeniu wraca do Sugerowania z tym samym plikiem „przed”
+    const mine = state.baking = snapshot(); // Cofnij po wyłączeniu wraca do Sugerowania z tym samym plikiem „przed”
     state.on = false; // na czas wpisywania — zapis nie liczy różnicy drugi raz
     let n = 0;
     try { n = await applyDocumentEdit({ op: "redline", baseline, author: author(), trackOn: keepOn, patch }); }
-    catch (e) { if (serial === dwbDocSerial) { state.on = true; sync(); } throw e; } finally { if (serial === dwbDocSerial) state.baking = null; }
+    catch (e) { if (serial === dwbDocSerial) { state.on = true; sync(); } throw e; } finally { if (state.baking === mine) state.baking = null; }
     if (docMoved(serial)) return 0; // stan śledzenia należy już do nowego dokumentu
     state.baseline = null;
     state.baseKeys = null;
@@ -402,6 +402,9 @@ const dwbTrack = (() => {
   function snapshot() { return state.on && state.baseline ? { baseline: state.baseline, author: state.author } : state.baking; }
 
   function init() {
+    document.addEventListener("dwb:doc-replaced", () => { // śledzenie poprzedniego dokumentu (karta ma już swoją kopię)
+      state.on = false; state.baseline = null; state.baseKeys = null; state.baking = null;
+    });
     toggleEl()?.addEventListener("change", (e) => { if (/** @type {HTMLInputElement} */ (e.target).checked !== state.on) toggle(); });
     showBtn()?.addEventListener("click", () => bake({ keepOn: true }));
     statusEl()?.addEventListener("click", () => {

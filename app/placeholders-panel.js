@@ -82,9 +82,9 @@ async function runPlaceholderScan() {
   // tekst wpisany w podglądzie (np. właśnie wstawione {{pole}}) musi być w pliku, zanim go przeczytamy
   const serial = dwbDocSerial;
   if (typeof mergeInlineEditsIntoBytes === "function") await mergeInlineEditsIntoBytes();
-  if (docMoved(serial, false)) return;
+  if (docMoved(serial)) return;
   const scan = await scanPlaceholders(originalFileBytes);
-  if (docMoved(serial, false)) return;
+  if (docMoved(serial)) return;
   placeholderScan = scan;
   syncPlaceholderStatus();
   renderPlaceholderForm();
@@ -192,11 +192,13 @@ function exportPlaceholderValues() {
 
 // Wartości z pliku trafiają do pól formularza (nie do dokumentu) — resztę robi „Wypełnij”.
 async function importPlaceholderValues() {
+  const serial = dwbDocSerial;
   const data = await pickJsonFile(phImportFile);
-  if (data === null) return;
+  if (data === null || docMoved(serial)) return;
   const values = data && data.type === "placeholder-values" && typeof data.values === "object" ? data.values : null;
   if (!values) { toast(t("importBadFile"), "error"); return; }
   if (!placeholderScan && originalFileBytes) await runPlaceholderScan();
+  if (docMoved(serial)) return;
   let filled = 0;
   /** @type {NodeListOf<HTMLInputElement> | undefined} */ (phFormEl?.querySelectorAll("input[data-ph-name]"))?.forEach((input) => {
     const v = values[input.dataset.phName];
@@ -213,6 +215,7 @@ function wirePlaceholdersPanel() {
   phClearBtn?.addEventListener("click", clearPlaceholderPanel);
   phInsertBtn?.addEventListener("click", insertPlaceholderAtCaret);
   if (phFillBtn) phFillBtn.disabled = true;
+  document.addEventListener("dwb:doc-replaced", clearPlaceholderPanel); // pola i wpisane wartości poprzedniego dokumentu
   document.addEventListener("dwb:dirty", queuePlaceholderRefresh);
   phFormEl?.addEventListener("focusout", () => { if (phStale) queuePlaceholderRefresh(); });
   if (phScanBtn) new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) refreshPlaceholderScan(); }).observe(phScanBtn);
