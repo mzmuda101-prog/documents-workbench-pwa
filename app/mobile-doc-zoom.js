@@ -353,9 +353,11 @@ function applyMobileReflowLayout(host) {
     // Linie cieńsze niż piksel (0,25 pt z PDF = 0,33 px) WebKit na telefonie gubił — wiersze bez
     // ramek (testerzy AI 2026-11-27). Jak Word na telefonie: linia co najmniej 1 px.
     table.querySelectorAll(":scope > tbody > tr > td, :scope > tbody > tr > th, :scope > tr > td, :scope > tr > th").forEach((c) => {
+      const cs = getComputedStyle(c); // także linie ze stylu tabeli, nie tylko wpisane w komórkę
       for (const s of ["Top", "Right", "Bottom", "Left"]) {
-        const w = c.style[`border${s}Width`], st = c.style[`border${s}Style`];
-        if (w && st && st !== "none" && st !== "hidden" && /(pt|px)$/.test(w) && toPx(w) > 0 && toPx(w) < 1) c.style[`border${s}Width`] = "1px";
+        const st = cs[`border${s}Style`];
+        // obliczone 0 to też cienka linia: WebKit zaokrągla 0,25 pt do zera; pomijamy tylko zero z pliku
+        if (st !== "none" && st !== "hidden" && parseFloat(cs[`border${s}Width`]) < 1 && parseFloat(c.style[`border${s}Width`]) !== 0) c.style[`border${s}Width`] = "1px";
       }
     });
     if (keepTables) {

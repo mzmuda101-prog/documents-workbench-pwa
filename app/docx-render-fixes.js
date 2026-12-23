@@ -797,7 +797,20 @@ function addCellMarginsToRowMinimum(host) {
   return n;
 }
 
-function addTableBorderHeights(host) {
+// Ekran 3x (iPhone): WebKit rysuje 0,5 pt jako 1/3 px i na pomniejszonej kartce linia znika — tu
+// 0,68 px (= 2/3 px, prawdziwe 0,5 pt). Tylko ekran; wydruk ma osobny render, a plik zapisuje się z XML.
+function thickenHairlines(table) {
+  const thin = [];
+  for (const tr of table.rows) for (const td of tr.cells) {
+    const cs = getComputedStyle(td);
+    for (const s of ["Top", "Right", "Bottom", "Left"]) {
+      const w = parseFloat(cs[`border${s}Width`]);
+      if (w > 0 && w < 0.5) thin.push([td, `border${s}Width`]);
+    }
+  }
+  thin.forEach(([td, prop]) => { td.style[prop] = "0.68px"; });
+}
+function addTableBorderHeights(host, screen) {
   if (!host) return 0;
   const rules = [];
   host.querySelectorAll("style").forEach((el) => {
@@ -819,10 +832,12 @@ function addTableBorderHeights(host) {
   host.querySelectorAll("section.docx table").forEach((table) => {
     if (getComputedStyle(table).borderCollapse !== "collapse") return;
     const rows = [...table.rows];
+    const extras = rows.map((tr, i) => Math.max(0, ...[...tr.cells].map((td) => declared(td, "bottom")), ...(rows[i + 1] ? [...rows[i + 1].cells].map((td) => declared(td, "top")) : [])));
+    if (screen && window.devicePixelRatio > 2) thickenHairlines(table); // po odczycie grubości z pliku: wysokość wiersza zostaje
     rows.forEach((tr, i) => {
       const cells = [...tr.cells];
       if (!cells.length) return;
-      let extra = Math.max(0, ...cells.map((td) => declared(td, "bottom")), ...(rows[i + 1] ? [...rows[i + 1].cells].map((td) => declared(td, "top")) : []));
+      const extra = extras[i];
       // górna linia tabeli NIE dochodzi do pierwszego wiersza (wyrocznia 2026-10-25: pierwszy wiersz
       // z minimum 17 pt tej samej wysokości co kolejne, linia–linia)
       if (!(extra > 0.05)) return;
