@@ -432,6 +432,12 @@ function guardForm({ el, title, changed, close, pass = (_target) => false }) {
     if (pressedOutside && el() && !el().contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); ask(false); } // kliknięty przycisk nie otworzy innego okienka w miejsce tego
     pressedOutside = false;
   }, true);
+  document.addEventListener("touchstart", (e) => { // suwak zmienia wartość już na dotknięcie, więc pytanie nie czeka na klik
+    if (!pressedOutside || !actsOnTouch(e.target)) return;
+    e.preventDefault();
+    pressedOutside = false;
+    ask(false);
+  }, { capture: true, passive: false });
   // kursor w dokumencie zostaje: „Zapisz” wstawia tam, gdzie stał przed otwarciem okienka
   document.addEventListener("mousedown", (e) => { if (pressedOutside) e.preventDefault(); }, true);
   document.addEventListener("pointerdown", (e) => {
@@ -458,6 +464,9 @@ document.addEventListener("pointerdown", (e) => {
   // paleta i edytor koła (moduły wspólne z Sheet) zamykają się same po dotknięciu tła
   if (e.target instanceof Element && e.target.matches(".cp-backdrop, .qwe")) tapOnlyCloses(e);
 }, true);
+// suwak (np. rozmiar obrazu) i lista działają bez czekania na klik
+const actsOnTouch = (target) => target instanceof Element && target.matches("input, select");
+document.addEventListener("touchstart", (e) => { if (closingTap && actsOnTouch(e.target)) e.preventDefault(); }, { capture: true, passive: false });
 document.addEventListener("click", (e) => {
   const swallow = closingTap && e.isTrusted && e.detail > 0 && !(e.target instanceof Element && e.target.closest(".toast"));
   closingTap = false;

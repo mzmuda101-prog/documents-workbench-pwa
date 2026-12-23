@@ -435,6 +435,37 @@ async function stukniecie() {
   }
   const hits = await tapped(font);
   check("następne stuknięcie w przycisk paska działa", hits.includes("fontForm") && await page.waitForSelector(".compose-pop-font", { timeout: 4000 }).then(() => true, () => false), hits);
+  await page.keyboard.press("Escape");
+  await gone(page, ".compose-pop");
+  // suwak rozmiaru na karcie obrazu działa już na dotknięcie, nie na klik
+  await page.evaluate(async () => {
+    const c = document.createElement("canvas"); c.width = c.height = 40; c.getContext("2d").fillRect(0, 0, 40, 40);
+    const blob = await new Promise((r) => { c.toBlob(r); });
+    await composeUi.insertImageFile(new File([blob], "a.png", { type: "image/png" }), document.querySelectorAll(".docx-editable-p")[2]);
+  });
+  await page.waitForSelector(".docx-preview-host img");
+  await idle(page);
+  const SLIDER = ".image-card input[type=range]";
+  const width = () => page.evaluate(() => Math.round(document.querySelector(".docx-preview-host img").getBoundingClientRect().width));
+  for (const changed of [false, true]) {
+    const name = `stuknięcie obok w suwak obrazu, okienko ${changed ? "zmienione pyta" : "bez zmian się zamyka"}`;
+    await openAt(page, "ważne zdanie numer 5 ", async () => { await page.evaluate(() => { composeUi.showImageCard(document.querySelector(".docx-preview-host img")); return composeUi.openTabsForm(document.querySelector("#phCmd button")); }); });
+    if (changed) await page.fill(".compose-pop-form .tf-pos", "4");
+    await page.evaluate(() => { document.querySelector(".compose-pop-form").style.translate = "0 100vh"; }); // samo okienko nie zasłania suwaka
+    const spot = await page.waitForFunction((sel) => {
+      const el = document.querySelector(sel), r = el?.getBoundingClientRect();
+      const at = r && { x: r.left + r.width * 0.7, y: r.top + r.height / 2 };
+      return at && document.elementFromPoint(at.x, at.y) === el ? at : null;
+    }, SLIDER, { timeout: 6000 }).then((h) => h.jsonValue(), () => null);
+    if (!spot) { check(`${name}: suwak jest odsłonięty`, false, ""); continue; }
+    const before = await width();
+    await page.touchscreen.tap(spot.x, spot.y);
+    const good = changed ? await asked(page) : await gone(page, ".compose-pop-form");
+    await frames(page);
+    await idle(page);
+    check(`${name}, obraz bez zmian`, good && await width() === before, { good, before, after: await width() });
+    if (changed && good) await reply(page, 1);
+  }
   assertNoErrors(errors, "stuknięcie obok");
   await browser.close();
 }
