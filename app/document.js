@@ -300,6 +300,9 @@ function makeRenderBuffer() {
   b.className = `${docCanvasEl.className} dwb-render-buffer`;
   b.style.cssText = docCanvasEl.style.cssText;
   b.style.width = `${docCanvasEl.offsetWidth}px`;
+  // Widok mobilny skaluje przez CSS zoom, a WebKit nie schodzi poniżej ~9 px liter: przy 45% (dopasowanie
+  // z widoku desktopowego) tekst 14,67 px mierzył się jako 20 px i zostawał w interlinii i numerach list.
+  if (b.classList.contains("doc-reflow-mode")) b.style.setProperty("--doc-zoom", "1");
   b.setAttribute("aria-hidden", "true");
   docCanvasEl.parentElement.appendChild(b);
   return b;
