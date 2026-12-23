@@ -48,6 +48,7 @@ export function globalFingerprint(root) {
     ...listFiles(path.join(root, "lib")),
     ...listFiles(path.join(root, "docs", "samples")),
     path.join(root, "scripts", "sleep-scale.cjs"),
+    path.join(root, "scripts", "evaluate-reply.cjs"),
     path.join(root, "scripts", "test-server.py"),
   ].filter((f) => fs.existsSync(f)).sort();
   const h = crypto.createHash("sha1");

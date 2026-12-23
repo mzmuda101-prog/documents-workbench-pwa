@@ -5,6 +5,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pw from "playwright";
+import "../evaluate-reply.cjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const APP_URL = process.env.APP_URL || "http://127.0.0.1:7823/";

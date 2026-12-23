@@ -113,6 +113,7 @@ const JOBS = Math.max(1, parseInt(process.env.JOBS || 4, 10));
 // powtórka porażki — pojedynczo i z pełnymi pauzami. SLEEP_SCALE=1 wyłącza skracanie.
 const SLEEP_SCALE = process.env.SLEEP_SCALE || "0.5";
 const PRELOAD = path.join(ROOT, "scripts", "sleep-scale.cjs");
+const REPLY_PRELOAD = path.join(ROOT, "scripts", "evaluate-reply.cjs"); // też dla testów bez docx-test-helpers.js
 const NICE = 10;
 
 function serverUp() {
@@ -138,7 +139,7 @@ function runStep(step, sleepScale = SLEEP_SCALE) {
   return new Promise((resolve) => {
     const t0 = Date.now();
     // SLEEP_SCALE=1 w kroku (package.json) = test na timerach, zawsze pełne pauzy
-    const env = { ...process.env, SLEEP_SCALE: sleepScale, ...step.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ""} --require ${JSON.stringify(PRELOAD)} --require ${JSON.stringify(COV_PRELOAD)}`.trim() };
+    const env = { ...process.env, SLEEP_SCALE: sleepScale, ...step.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ""} --require ${JSON.stringify(PRELOAD)} --require ${JSON.stringify(COV_PRELOAD)} --require ${JSON.stringify(REPLY_PRELOAD)}`.trim() };
     // Chromium: zapis funkcji apki wykonanych przez test (do pomijania przy kolejnych zmianach)
     if (isChromium(step)) {
       env.TEST_COV_OUT = covFile(step);
