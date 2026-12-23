@@ -3516,7 +3516,9 @@ section.docx.dwb-gapped { min-height: var(--dwb-sec-min) !important; }
 .spell-count { font-weight: 400; color: var(--muted); text-decoration: none; font-variant-numeric: tabular-nums; }
 .spell-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .spell-actions .btn { min-height: 32px; padding: 4px 10px; font-size: 0.85rem; }
-.spell-suggestion { font-weight: 600; }
+/* podpowiedź poprawia tekst, „Pomiń” i „Do słownika” nie: mają się różnić na pierwszy rzut oka */
+.spell-actions .spell-suggestion { border-color: var(--accent-border); background: var(--accent-light); color: var(--accent); font-weight: 600; }
+.spell-actions :is(.spell-ignore, .spell-add) { border-color: transparent; background: none; box-shadow: none; color: var(--ink-2); font-weight: 500; }
 
 /* ── Opis zmian (compare-describe.js) ── */
 .compare-describe { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--field, var(--surface)); }
