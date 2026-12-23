@@ -2,6 +2,7 @@
 // Czynność jeszcze trwa, a w aplikacji jest już inny dokument (otwarty, zamknięty, nowy): nic z niej nie może trafić do
 // nowego pliku ani na jego listę Cofnij. Gdy ręczna czynność przepadła, człowiek dostaje jeden dymek.
 // ONLY=słowo — tylko pasujące czynności, ENGINE=webkit — jedna przeglądarka.
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pw from "playwright";
@@ -26,6 +27,8 @@ const ACTIONS = [
   { name: "zamień wszystkie", slow: "getDocumentXmlDom", before: `await ensureLazyFeature("find-replace"); searchQueryEl.value = "a"; document.getElementById("frReplace").value = "Q"`, run: `replaceFrAll()` },
   { name: "Korekta: popraw wszystko", slow: "extractParagraphTextsFromDocx", before: `await ensureLazyFeature("grammar"); grammarSpellEl.checked = false; await runGrammarScan(); grammarScan.hits.push({ id: "x", ruleId: "x", paraIndex: 0, fixedParagraph: "POPRAWKA" }); window.buildGrammarBatchItems = () => [{ index: 0, text: "POPRAWKA" }]`, run: `applyGrammarAll()` },
   { name: "Korekta: skan", slow: "scanDocument", before: `await ensureLazyFeature("grammar"); grammarSpellEl.checked = false`, run: `runGrammarScan()`, after: `!grammarScan` },
+  { name: "Pola: skan", slow: "scanPlaceholders", before: `await ensureLazyFeature("placeholders")`, run: `phScanBtn.click()`, after: `!placeholderScan && !phFormEl.childElementCount` },
+  { name: "Skróty: skan", slow: "scanSnippetTriggers", before: `await ensureLazyFeature("snippets-panel")`, run: `snScanBtn.click()`, after: `!snippetScan` },
   { name: "asystent AI", slow: "LocalAI.ensure", before: `focusParagraphAtOffset(0, 0); LocalAI.ensure = async () => true; LocalAI.generate = async () => "Tekst od asystenta"; await dwbRewrite.open()`, run: `document.querySelector('dialog[open] [data-mode="formal"]').click()`, after: `!document.querySelector("dialog[open]")` },
   { name: "akceptuj wszystkie zmiany", slow: "buildPatchedDocx", before: `await ensureLazyFeature("review"); await applyDocumentEdit({ op: "rewriteTracked", items: [{ index: 1, text: "Zmienione" }], author: "Test" })`, run: `rvApply({ action: "accept", ids: null })` },
   { name: "włączenie Sugerowania", slow: "getDocumentXmlDom", run: `dwbTrack.toggle()`, after: `!dwbTrack.isOn()` },
@@ -106,7 +109,7 @@ for (const engine of engines) {
       // przy „innym pliku” czynność bywa dokończona u siebie, zanim plik się otworzy — wtedy bez dymka
       let kept = false;
       if (how === "inny plik") { await js(`dwbOpenDocs.switchTo(dwbOpenDocs.list().find((d) => !d.active).id)`); kept = (await js(`__parts(originalFileBytes)`)) !== before; }
-      const tellOk = a.quiet ? told === 0 : kept || a.after?.includes("grammarScan") ? told <= 1 : told === 1;
+      const tellOk = told === (a.quiet || kept ? 0 : 1);
       check(label, same && !now.dirty && !now.undo && !now.track && extra && tellOk && !errors.length, { same, dirty: now.dirty, undo: now.undo, track: now.track, extra, told, kept, errors });
     } catch (e) { check(label, false, String(e).slice(0, 200)); }
   }
@@ -149,6 +152,55 @@ for (const engine of engines) {
       const now = await state();
       const told = await js(`__toasts.filter((x) => x === ${JSON.stringify(MOVED)}).length`);
       return [now.parts === clean["inny plik"].parts && !now.undo && !now.dirty && told === 1, { undo: now.undo, dirty: now.dirty, told }];
+    }],
+    ["Sugerowanie wyłączone, gdy następny plik już się czyta: nowy dokument nie dostaje cudzej bazy", async () => {
+      await first();
+      await js(`(async () => { await dwbTrack.start({ silent: true }); dwbTrack._state.author = "Test"; __delay("ensureDocLibs", 0); })()`);
+      await pick("sample.docx");
+      await until("window.__slow === true");
+      await js(`dwbTrack.toggle(); 0`);
+      await opened("sample.docx");
+      await page.waitForTimeout(300);
+      const base = await js(`!!dwbTrack.snapshot()`);
+      await js(`appFrame.setReadOnly(false)`);
+      await until(`!inlineLocksPending && !!document.querySelector(".docx-edit-root .docx-editable-p")`);
+      await js(`applyDocumentEdit({ op: "replace", find: "a", replace: "Q", all: true })`);
+      await js(`dwbUndo.undo()`);
+      const now = await state();
+      await js(`dwbOpenDocs.switchTo(dwbOpenDocs.list().find((d) => !d.active).id)`);
+      const old = await js(`dwbTrack.isOn()`); // stara karta odłożona z włączonym Sugerowaniem
+      return [!base && !now.track && now.parts === clean["inny plik"].parts && old, { base, track: now.track, old }];
+    }],
+    ["Sugerowanie wyłączone, gdy nowy plik już się rysuje: poprawki nie liczą się względem starego", async () => {
+      await first();
+      await js(`(async () => { await dwbTrack.start({ silent: true }); dwbTrack._state.author = "Test"; __delay("renderDocxPreview", 0); })()`);
+      await pick("sample.docx");
+      await until("window.__slow === true");
+      const base = await js(`!!dwbTrack.snapshot()`);
+      await js(`dwbTrack._state.on ? (dwbTrack.toggle(), 0) : 0`); // Ctrl+Shift+E: wyłącz
+      await opened("sample.docx");
+      await page.waitForTimeout(500);
+      const now = await state();
+      return [!base && now.parts === clean["inny plik"].parts && !now.undo && !now.track, { base, same: now.parts === clean["inny plik"].parts, undo: now.undo, track: now.track }];
+    }],
+    ["wartości pól wpisane w panelu nie wypełniają nowego dokumentu", async () => {
+      await first("sample.docx");
+      await js(`(async () => { await ensureLazyFeature("placeholders"); await runPlaceholderScan(); phFormEl.querySelector("input").value = "ACME"; })()`);
+      await page.setInputFiles("#fileInput", { name: "kopia.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: readFileSync(path.join(SAMPLES, "sample.docx")) });
+      await opened("kopia.docx");
+      const left = await js(`({ pola: phFormEl.childElementCount, przycisk: !phFillBtn.disabled, status: phStatusEl.textContent })`);
+      await js(`applyPlaceholderFill()`);
+      const now = await state();
+      return [now.parts === clean["inny plik"].parts && !now.undo && !left.pola && !left.przycisk && !left.status, { ...left, undo: now.undo }];
+    }],
+    ["lista trafień i stan skrótów znikają razem z dokumentem", async () => {
+      await first();
+      const seen = `({ trafienia: frPreviewEl.childElementCount, znajdz: frStatusEl.textContent, skroty: snStatusEl.textContent })`;
+      await js(`(async () => { await ensureLazyFeature("find-replace"); await ensureLazyFeature("snippets-panel"); searchQueryEl.value = "a"; await runFindReplaceScan(); await runSnippetScan(); document.addEventListener("dwb:doc-replaced", () => { window.__left = ${seen}; }); })()`);
+      const had = await js(seen);
+      await CHANGE["inny plik"]();
+      const left = await js(`window.__left`);
+      return [had.trafienia > 0 && !!had.znajdz && !!had.skroty && !left.trafienia && !left.znajdz && !left.skroty, { had, left }];
     }],
     ["plik, który się nie otworzył, nie blokuje zmian w bieżącym", async () => {
       await first();
