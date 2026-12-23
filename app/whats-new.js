@@ -22,7 +22,7 @@ const WHATS_NEW = [
       "The Search button in “Find and replace” tells you where to type when the field is empty.",
       "Undo and Redo on the phone's bottom bar are dimmed when there is nothing to undo or redo.",
       "On phones and iPads, small buttons and checkboxes are easier to tap, and the side panel is no longer see-through.",
-      "Opening another file right after Undo no longer replaces its content with the previous document's.",
+      "Opening another file or closing a tab right after Undo no longer damages the next document, and letters typed just before opening a file are kept.",
     ],
   },
   {
