@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pw from "playwright";
 
-const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../ci-sonda");
+const DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".");
 const HTML = `<table><thead><tr><th colspan="3">Plan tygodnia</th></tr><tr><th>Dzień</th><th>Godzina</th><th>Kwota</th></tr></thead>
   <tbody><tr><td rowspan="2">poniedziałek</td><td>8:00</td><td>100 zł</td></tr><tr><td>9:00</td><td>200 zł</td></tr>
   <tr><td>wtorek</td><td colspan="2" rowspan="2">wolne</td></tr><tr><td>środa</td></tr></tbody></table>`;
@@ -47,6 +47,8 @@ async function once(variant, n) {
     }, HTML);
     await page.waitForTimeout(1200);
     trace.poWklejeniu = await place(page);
+    trace.trzymaneDo = null;
+    page.evaluate(async () => { while (typingHeld()) await new Promise((r) => setTimeout(r, 20)); return Math.round(performance.now()); }).then((t) => { trace.trzymaneDo = t; }, () => {});
     await page.evaluate(() => { window.__ev.length = 0; });
     await page.keyboard.type("Po tabeli");
     trace.poPisaniu = await place(page);
@@ -71,7 +73,8 @@ async function once(variant, n) {
   return ok;
 }
 const sum = {};
-for (let n = 0; n < 6; n++) for (const v of ["teraz", "bez44", "bez9d", "bezobu"]) (sum[v] ||= []).push(await once(v, n) ? 1 : 0);
+const all = ["teraz", "bez44", "bez9d", "bezobu"], first = Number(process.env.SONDA || 0);
+for (let n = 0; n < 2; n++) for (const v of [...all.slice(first), ...all.slice(0, first)]) (sum[v] ||= []).push(await once(v, n) ? 1 : 0);
 console.log("PODSUMOWANIE", JSON.stringify(sum));
 await browser.close();
 process.exit(1); // zawsze czerwone: to tylko dowód
