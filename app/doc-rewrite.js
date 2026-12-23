@@ -217,7 +217,11 @@ const dwbRewrite = (() => {
     dialog.setAttribute("aria-labelledby", "rwTitle");
     dialog.dataset.docBound = "1";
     dialog.addEventListener("close", () => { abort?.abort(); abort = null; });
-    dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
+    const leave = guardDialog(dialog, {
+      title: t("rewriteTitle"), close: () => dialog.close(),
+      changed: () => !!/** @type {HTMLInputElement | null} */ (dialog.querySelector(".rw-own input"))?.value.trim(), // własne polecenie
+    });
+    dialog.addEventListener("click", (e) => { if (e.target === dialog) leave(e); });
     document.body.appendChild(dialog);
     return dialog;
   }
@@ -230,7 +234,7 @@ const dwbRewrite = (() => {
   }
   const clip = (s, n = 400) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-  function renderChooser(note = "") {
+  function renderChooser(note = "", ownText = "") {
     const d = ensureDialog();
     d.replaceChildren();
     const box = titleBox();
@@ -281,6 +285,7 @@ const dwbRewrite = (() => {
     const runOwn = () => { if (input.value.trim()) run(input.value.trim()); };
     const go = button("lai-btn is-primary", t("rewriteOwnGo"), runOwn);
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); runOwn(); } });
+    input.value = ownText;
     input.disabled = go.disabled = doc;
     own.append(input, go);
     box.append(own);
@@ -408,7 +413,7 @@ const dwbRewrite = (() => {
       return;
     }
     if (!(await LocalAI.ensure({ reason: t("rewriteAiReason") }))) {
-      renderChooser();
+      renderChooser("", mode ? "" : instruction); // własne polecenie zostaje do ponowienia
       if (!dialog.open) dialog.showModal();
       return;
     }

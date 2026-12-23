@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.02.15";
+const APP_BUILD_VERSION = "v1.02.16";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -249,6 +249,7 @@ function appDialog(opts = {}) {
     return Promise.resolve(opts.input ? (opts.input.value ?? "") : main.value);
   }
   return new Promise((resolve) => {
+    if (opts.nested) { showAppDialog({ opts, resolve }); return; } // pytanie nad otwartym oknem nie czeka, aż ono się zamknie
     appDialogQueue.push({ opts, resolve });
     if (!appDialogBusy) runNextAppDialog();
   });
@@ -258,7 +259,10 @@ function runNextAppDialog() {
   const job = appDialogQueue.shift();
   if (!job) { appDialogBusy = false; return; }
   appDialogBusy = true;
-  const { opts, resolve } = job;
+  showAppDialog(job);
+}
+
+function showAppDialog({ opts, resolve }) {
   const returnTo = document.activeElement;
   const keyboard = lastInputModality === "keyboard";
   const dlg = document.createElement("dialog");
@@ -320,7 +324,7 @@ function runNextAppDialog() {
       try { returnTo.focus({ preventScroll: true }); } catch (_) {}
     }
     resolve(value);
-    setTimeout(runNextAppDialog, 0);
+    if (!opts.nested) setTimeout(runNextAppDialog, 0);
   };
   const btns = actions.map((a) => {
     const b = document.createElement("button");
@@ -342,10 +346,19 @@ function runNextAppDialog() {
     main?.b.click();
   });
   dlg.append(box);
-  dlg.addEventListener("cancel", (e) => { e.preventDefault(); finish(null); }); // Esc
-  // Esc także wtedy, gdy obsługa Esc dokumentu (keyboard.js) zablokuje domyślne „cancel” okna
-  dlg.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(null); } });
-  dlg.addEventListener("click", (e) => { if (e.target === dlg) finish(null); }); // stuknięcie w tło
+  const leave = guardDialog(dlg, {
+    title: opts.title || opts.message, close: () => finish(null),
+    changed: () => !!inputEl && inputEl.value !== (opts.input.value || ""), // wyczyszczenie też: pusta propozycja zmiany usuwa tekst
+  });
+  // Pytanie o zapis wyskakuje pod palcem: drugie stuknięcie (dwuklik) trafiało w jego przycisk i samo odpowiadało.
+  if (opts.nested && !keyboard) {
+    let early = false;
+    dlg.classList.add("is-fresh");
+    setTimeout(() => dlg.classList.remove("is-fresh"), 500);
+    dlg.addEventListener("pointerdown", () => { early = dlg.classList.contains("is-fresh"); }, true);
+    dlg.addEventListener("click", (e) => { if (early && e.detail > 0) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  }
+  dlg.addEventListener("click", (e) => { if (e.target === dlg) leave(e); }); // stuknięcie w tło
   // bezpieczna akcja: przy groźnej (danger) — Anuluj; inaczej główna
   const hasDanger = actions.some((a) => a.kind === "danger");
   const safe = (hasDanger ? btns.find((x) => x.a.value == null) : btns.find((x) => x.a.kind === "primary")) || btns[0];
@@ -353,7 +366,7 @@ function runNextAppDialog() {
   if (keyboard && initial) initial.setAttribute("autofocus", "");
   else { dlg.tabIndex = -1; dlg.setAttribute("autofocus", ""); } // fokus na samym oknie — bez klawiatury ekranowej
   const trapTab = (e) => {
-    if (e.key !== "Tab" || !dlg.open) return;
+    if (e.key !== "Tab" || !dlg.open || [...document.querySelectorAll("dialog.app-dialog")].pop() !== dlg) return;
     const list = [...dlg.querySelectorAll("button, input")].filter((x) => !x.disabled);
     if (!list.length) return;
     const first = list[0];
@@ -368,6 +381,123 @@ function runNextAppDialog() {
   else dlg.setAttribute("open", "");
   if (keyboard && inputEl) inputEl.select();
 }
+
+// ── okienka z polami: wpisane ustawienia nie giną po kliknięciu obok, Esc ani „wstecz” ─────────
+// Bez zmian okienko zamyka się od razu; ze zmianami pyta Zapisz / Nie zapisuj / Anuluj.
+const askSaveForm = (title) => appDialog({
+  title, message: t("dlgSaveMsg"), docBound: true, nested: true,
+  actions: [
+    { label: t("save"), value: "save", kind: "primary" },
+    { label: t("dlgDontSave"), value: "discard", kind: "secondary" },
+    { label: t("dlgCancel"), value: null, kind: "secondary" },
+  ],
+});
+// wyłączone pole nie trafia do zapisu, więc nie jest zmianą
+const formState = (root) => JSON.stringify([...root.querySelectorAll("input, select, textarea, .seg .is-on, .is-current")]
+  .filter((x) => !x.disabled).map((x) => (/^(checkbox|radio)$/.test(x.type) ? x.checked : x.dataset.v ?? x.dataset.val ?? x.value)));
+
+// Okno <dialog>: Esc i „wstecz” Androida (cancel). Zwraca to samo wyjście dla kliknięcia w tło.
+function guardDialog(dlg, { title, close, changed }) {
+  let asking = false;
+  const leave = async (e) => {
+    e.preventDefault();
+    if (asking) return;
+    if (e.isTrusted && changed()) { // sztuczne „cancel” wysyła documentReplaced: tekst był dla poprzedniego dokumentu
+      asking = true;
+      const answer = await askSaveForm(t("dlgSaveTitle", { name: title }));
+      asking = false;
+      if (answer === "save") { dlg.querySelector(".btn.primary, .is-primary").click(); return; }
+      if (answer !== "discard" && dlg.open) return;
+    }
+    close();
+  };
+  dlg.addEventListener("cancel", leave);
+  // Android po kilku „wstecz” bez dotknięcia ekranu zamyka okno sam, mimo preventDefault. Pytanie, które już stoi,
+  // nadal pozwala zapisać; bez niego trzeba dokończyć zamknięcie, bo inaczej kolejka okien stoi.
+  dlg.addEventListener("close", () => { if (!asking && !dlg.open) close(); });
+  // Esc także wtedy, gdy obsługa Esc dokumentu (keyboard.js) zablokuje domyślne „cancel” okna
+  dlg.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); leave(e); } });
+  return leave;
+}
+
+// Nowe okienko chce zająć miejsce otwartego (koło poleceń, skrót): zmienione najpierw pyta. true = pyta, nie otwieraj.
+const formGuards = [];
+const askOpenForm = () => formGuards.some((guard) => guard());
+
+// Okienko nad dokumentem: el() = otwarte okienko, pass(cel) = klik, który go nie dotyczy.
+function guardForm({ el, title, changed, close, pass = (_target) => false }) {
+  let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
+  let field = null;
+  let range = null; // kursor w treści komentarza (pole input pamięta swój)
+  const remember = (a = document.activeElement) => {
+    field = a instanceof HTMLElement && el().contains(a) ? a : null;
+    range = field?.isContentEditable && getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null;
+  };
+  let asking = false;
+  async function ask(viaKey) {
+    if (asking) return;
+    asking = true;
+    const form = el(), back = field, caret = range;
+    const answer = await askSaveForm(title(form));
+    asking = false;
+    if (answer === "save") { form.querySelector(".btn.primary").click(); return; } // także gdy okienko zdążyło zniknąć: pola są w form
+    if (el() !== form) return;
+    if (answer === "discard") { close(viaKey); return; }
+    back?.focus({ preventScroll: true });
+    if (caret) { const s = getSelection(); s.removeAllRanges(); s.addRange(caret); }
+  }
+  const guard = (from) => { // from = pole, z którego uciekł fokus
+    if (!el() || !changed()) return false;
+    remember(from);
+    ask(false);
+    return true;
+  };
+  formGuards.push(guard);
+  document.addEventListener("click", (e) => {
+    if (pressedOutside && el() && !el().contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); ask(false); } // kliknięty przycisk nie otworzy innego okienka w miejsce tego
+    pressedOutside = false;
+  }, true);
+  document.addEventListener("touchstart", (e) => { // suwak zmienia wartość już na dotknięcie, więc pytanie nie czeka na klik
+    if (!pressedOutside || !actsOnTouch(e.target)) return;
+    e.preventDefault();
+    pressedOutside = false;
+    ask(false);
+  }, { capture: true, passive: false });
+  // kursor w dokumencie zostaje: „Zapisz” wstawia tam, gdzie stał przed otwarciem okienka
+  document.addEventListener("mousedown", (e) => { if (pressedOutside) e.preventDefault(); }, true);
+  document.addEventListener("pointerdown", (e) => {
+    pressedOutside = false;
+    if (!el() || el().contains(e.target) || e.target.closest?.("#cmdPaletteBackdrop, .app-dialog") || pass(e.target)) return;
+    if (changed()) { pressedOutside = true; remember(); return; }
+    tapOnlyCloses(e);
+    close(false);
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !el() || document.querySelector("#cmdPaletteBackdrop:not([hidden]), dialog.app-dialog")) return; // Esc w pytaniu zamyka pytanie, nie okienko pod nim
+    e.preventDefault();
+    e.stopPropagation();
+    if (changed()) { remember(); ask(true); } else close(true);
+  }, true);
+  return guard;
+}
+
+// Dotyk: okienko znika już przy dotknięciu, a klik przychodzi po puszczeniu palca i trafiał w to, co było pod
+// spodem (dolny pasek, który właśnie wrócił). Takie stuknięcie tylko zamyka.
+let closingTap = false;
+function tapOnlyCloses(e) { closingTap = e.pointerType !== "mouse"; }
+document.addEventListener("pointerdown", (e) => {
+  closingTap = false;
+  // paleta i edytor koła (moduły wspólne z Sheet) zamykają się same po dotknięciu tła
+  if (e.target instanceof Element && e.target.matches(".cp-backdrop, .qwe")) tapOnlyCloses(e);
+}, true);
+// suwak (np. rozmiar obrazu) i lista działają bez czekania na klik
+const actsOnTouch = (target) => target instanceof Element && target.matches("input, select");
+document.addEventListener("touchstart", (e) => { if (closingTap && actsOnTouch(e.target)) e.preventDefault(); }, { capture: true, passive: false });
+document.addEventListener("click", (e) => {
+  const swallow = closingTap && e.isTrusted && e.detail > 0 && !(e.target instanceof Element && e.target.closest(".toast"));
+  closingTap = false;
+  if (swallow) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
 
 function appConfirm(message, { title = "", ok = "", cancel = "", danger = false, docBound = false } = {}) {
   return appDialog({

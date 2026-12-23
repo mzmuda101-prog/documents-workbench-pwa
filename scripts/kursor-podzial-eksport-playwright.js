@@ -272,8 +272,9 @@ async function run() {
     return { open: !!f, text: f ? (f.value ?? f.textContent ?? "") : "" };
   });
   check("R2b: paleta z komentarza + Esc zostawia okno otwarte i zwraca fokus", cmtState.open && cmtState.text.includes("Moj komentarz!"), JSON.stringify(cmtState));
-  await page.keyboard.press("Escape");
-  await page.waitForTimeout(200);
+  await page.keyboard.press("Escape"); // w komentarzu jest tekst, więc Esc pyta o zapis
+  await page.locator("dialog.app-dialog .app-dialog-btn").nth(1).click(); // Nie zapisuj
+  await page.waitForFunction(() => !document.querySelector("dialog.app-dialog, .compose-pop-comment"));
 
   // 1l. Regresja #3: Znajdź -> Enter -> Esc stawia kursor na znalezionym trafieniu
   await placeCaretAtEndOfPara(page, 0);
