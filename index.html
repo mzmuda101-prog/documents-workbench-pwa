@@ -432,7 +432,10 @@
                 <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9" /></svg>
               </summary>
               <div class="panel-body stack">
-                <p class="hint" data-i18n="frSearchInToolbar">Szukaną frazę wpisujesz w polu „Szukaj…” przy dokumencie (Enter, ↑ ↓). Tu: zamiana i opcje.</p>
+                <label class="field">
+                  <span data-i18n="frFindLabel">Znajdź</span>
+                  <input id="frFind" type="text" autocomplete="off" enterkeyhint="search" list="frFindHistory" />
+                </label>
                 <label class="field">
                   <span data-i18n="editReplaceLabel">Zamień na</span>
                   <input id="frReplace" type="text" autocomplete="off" />
