@@ -74,6 +74,11 @@ const state = () => page.evaluate(() => ({ pole: document.querySelector(".doc-se
 page = await open(820, 1180);
 let s = await state();
 check("iPad w pionie, bez frazy: sama lupa", s.pole > 30 && s.pole < 50 && !s.strzalki, s);
+const off = await page.evaluate(() => {
+  const [b, i] = [".doc-search", ".doc-search > svg"].map((q) => /** @type {Element} */ (document.querySelector(q)).getBoundingClientRect());
+  return { x: i.x + i.width / 2 - b.x - b.width / 2, y: i.y + i.height / 2 - b.y - b.height / 2 };
+});
+check("lupa na środku przycisku", Math.abs(off.x) <= 0.5 && Math.abs(off.y) <= 0.5, off);
 await page.keyboard.press("ControlOrMeta+f");
 await page.waitForTimeout(400);
 s = await state();
