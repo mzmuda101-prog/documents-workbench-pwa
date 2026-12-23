@@ -92,17 +92,25 @@ async function pasted(browser) {
   const g = await grid(page);
   check("wklejona tabela: scalenia i kolumny jak w źródle", JSON.stringify(g) === JSON.stringify(MERGED_GRID), g);
   // kursor stoi pod tabelą: dalszy tekst nie wpada do komórki
+  const place = () => page.evaluate(() => {
+    const n = getSelection().anchorNode, a = document.activeElement;
+    return { fokus: `${a?.tagName}#${a?.id}.${a?.className}`.slice(0, 60), kursor: n && `${n.nodeName} „${n.textContent.slice(0, 20)}” w ${(n.nodeType === 1 ? n : n.parentElement).closest("td") ? "komórce" : "tekście"}`, akapity: [...document.querySelectorAll("section.docx p")].slice(-3).map((p) => p.textContent), cofnij: dwbUndo._debug().undo, zajete: dwbUndo.isBusy() || typingHeld(), plik: currentFileName };
+  });
+  const trace = { poWklejeniu: await place() };
   await page.keyboard.type("Po tabeli");
+  trace.poPisaniu = await place();
   const s = await saved(page);
+  trace.wPliku = s.text.includes("Po tabeli");
   check("zapis: pełna siatka i scalenia Worda", regular(s) && s.vMerge === 4, { ...s, bytes: 0 });
   await page.keyboard.press("ControlOrMeta+z");
+  trace.poCofnij = await place();
   await page.setInputFiles("#fileInput", { name: "scalenia.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: Buffer.from(s.bytes) });
   await page.waitForFunction(() => currentFileName === "scalenia.docx" && !!document.querySelector("section.docx table"));
   await page.waitForTimeout(800);
   const g2 = await grid(page);
   check("po ponownym otwarciu tak samo", JSON.stringify(g2) === JSON.stringify(MERGED_GRID), g2);
   const last = await page.evaluate(() => [...document.querySelectorAll("section.docx p")].filter((p) => p.textContent.trim()).pop().textContent);
-  check("tekst pisany po wklejeniu stoi pod tabelą", last === "Po tabeli", last);
+  check("tekst pisany po wklejeniu stoi pod tabelą", last === "Po tabeli", { last, ...trace, poOtwarciu: await place() });
   await page.context().close();
 
   for (const [name, html] of Object.entries(BROKEN)) {
