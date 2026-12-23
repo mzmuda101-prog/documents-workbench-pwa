@@ -10,7 +10,7 @@
 // ENGINE=webkit sprawdza ścieżkę Safari (pobranie).
 
 const pw = require("playwright");
-const { APP_URL } = require("./docx-test-helpers");
+const { APP_URL, explainLostPromise } = require("./docx-test-helpers");
 
 const ENGINE = process.env.ENGINE === "webkit" ? "webkit" : "chromium";
 const results = [];
@@ -55,6 +55,7 @@ async function run() {
   const context = await browser.newContext({ serviceWorkers: "block", acceptDownloads: true, viewport: { width: 1280, height: 900 } });
   await context.addInitScript(() => sessionStorage.setItem("introPlayed", "true"));
   const page = await context.newPage();
+  explainLostPromise(page);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.accept(d.defaultValue()));
