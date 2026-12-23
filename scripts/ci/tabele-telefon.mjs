@@ -38,6 +38,7 @@ async function paste(page, html, plain = "x") {
     (n.nodeType === 1 ? n : n.parentElement).dispatchEvent(e);
   }, [html, plain]);
   await page.waitForTimeout(1200);
+  await page.waitForFunction(() => !typingHeld()); // pierwsze wklejenie w zimnej przeglądarce trwa w CI ok. 2 s
 }
 // widoczne komórki tabeli: tekst + miejsce w siatce wyliczone ze scaleń, jak na ekranie
 const grid = (page) => page.evaluate(() => {

@@ -238,8 +238,9 @@ async function reloadFromBytesNow(bytes, opts = {}) {
   originalFileBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const shown = !!docCanvasEl?.querySelector(".docx-preview-host p");
   const anchor = opts.anchor !== undefined ? opts.anchor : shown ? captureDocScrollAnchor() : null;
+  const serial = dwbDocSerial;
   await renderCurrentDocument();
-  if (!anchor || !restoreDocScrollAnchor(anchor)) return;
+  if (serial !== dwbDocSerial || !anchor || !restoreDocScrollAnchor(anchor)) return;
   renderScrollAnchor = { anchor, until: performance.now() + 2500 };
 }
 
@@ -310,6 +311,7 @@ function makeRenderBuffer() {
 
 async function renderCurrentDocument(opts = {}) {
   if (!originalFileBytes || currentFileType !== "docx") return;
+  const serial = dwbDocSerial;
   const quiet = !opts.newFile && (quietRenderOnce || !!docCanvasEl?.querySelector(".docx-preview-host p"));
   quietRenderOnce = false;
   loadingOverlayEl.classList.toggle("loading-quiet", quiet);
@@ -331,6 +333,7 @@ async function renderCurrentDocument(opts = {}) {
       typeof readComposeStyleClasses === "function" ? readComposeStyleClasses(originalFileBytes) : new Map(),
       buffer && typeof dwbPageBreaks !== "undefined" ? dwbPageBreaks.prepare?.().catch(() => {}) : null, // (wynik pomijany)
     ]);
+    if (serial !== dwbDocSerial) return; // w trakcie otwarto inny plik: jego widoku nie ruszamy
     if (buffer) {
       // arkusze <style> po przeniesieniu budują się od nowa z TEKSTU elementu — reguły dopisane przez
       // CSSOM (insertRule: krój dokumentu na akapicie, kolejność stylów tabeli…) by przepadły
@@ -483,6 +486,7 @@ let docEditBaseBytes = null; // plik tuż przed operacją (po scaleniu pisania) 
 async function applyDocumentEditHeld(edit, xmlOpts, serial) {
   docEditBaseBytes = null;
   const res = typeof withQuietFile === "function" ? await withQuietFile(() => applyDocumentEditNow(edit, xmlOpts, serial)) : await applyDocumentEditNow(edit, xmlOpts, serial);
+  if (serial !== dwbDocSerial) return 0; // w trakcie otwarto inny plik
   if (!res.reload) {
     if (res.quiet && res.n > 0) {
       setDirtyState(true); // zmiana zapisana bez przerysowania (ekran już ją pokazuje)
@@ -510,8 +514,9 @@ async function applyDocumentEditHeld(edit, xmlOpts, serial) {
     setDirtyState(true);
     return res.n;
   }
+  if (serial !== dwbDocSerial) return 0;
   await reloadFromBytes(originalFileBytes);
-  if (res.n > 0) setDirtyState(true);
+  if (res.n > 0 && serial === dwbDocSerial) setDirtyState(true);
   return res.n;
 }
 
@@ -542,6 +547,7 @@ const PARA_APP_CLASSES = new Set(["docx-editable-p", "dwb-caret-p", "ff-para", "
 async function patchParagraphsInPlace(indices, { content = false } = {}) {
   const host = docCanvasEl?.querySelector(".docx-preview-host");
   if (!host) return false;
+  const serial = dwbDocSerial;
   const previews = collectPreviewParagraphElements(host);
   const sorted = [...new Set(indices)].sort((a, b) => a - b);
   const live = sorted.map((i) => previews[i]);
@@ -584,6 +590,7 @@ async function patchParagraphsInPlace(indices, { content = false } = {}) {
   document.body.appendChild(src);
   try {
     await renderDocxPreview(mini, src);
+    if (serial !== dwbDocSerial) return false;
     const rendered = collectPreviewParagraphElements(src.querySelector(".docx-preview-host"));
     const off = prev ? 1 : 0;
     if (rendered.length !== xps.length + off + (next ? 1 : 0)) return false;

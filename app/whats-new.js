@@ -14,7 +14,7 @@ const WHATS_NEW = [
       "Przycisk Szukaj w panelu „Znajdź i zamień” podpowiada, gdzie wpisać tekst, gdy pole jest puste.",
       "Cofnij i Ponów na dolnym pasku telefonu są wygaszone, gdy nie ma czego cofnąć ani ponowić.",
       "Na telefonie i iPadzie łatwiej trafić w małe przyciski i pola wyboru, a panel boczny nie prześwituje.",
-      "Otwarcie innego pliku zaraz po Cofnij nie podmienia już jego treści na treść poprzedniego dokumentu.",
+      "Otwarcie innego pliku albo zamknięcie karty zaraz po Cofnij nie psuje już następnego dokumentu, a litery wpisane tuż przed otwarciem pliku nie giną.",
     ],
     en: [
       "On iPhone, thin table lines are visible, and text no longer grows after switching to page view and back. The file and the printout are unchanged.",

@@ -17,8 +17,15 @@ function syncLangSwitchPill() {
 
 // Zamykanie z niezapisanymi zmianami: Zapisz / Nie zapisuj / Anuluj — jak Word (audyt D13).
 // Zwraca true, gdy dokument zamknięto.
+let closeWaits = false;
 async function requestCloseDocument() {
-  if (!originalFileBytes) return false;
+  if (!originalFileBytes || closeWaits) return false;
+  // trwające Cofnij / Ponów należy do tego dokumentu: dokończone później trafiłoby do następnej karty
+  const serial = dwbDocSerial;
+  closeWaits = true;
+  await dwbUndo.idle();
+  closeWaits = false;
+  if (serial !== dwbDocSerial) return false;
   if (hasUnsavedChanges) {
     const answer = await askSaveChanges(currentFileName);
     if (!answer) return false;
