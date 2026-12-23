@@ -45,7 +45,9 @@ async function applyEditTool() {
     toast(t(tr.err), "warning");
     return;
   }
+  const serial = dwbDocSerial;
   const count = await applyDocumentEdit(tr.edit);
+  if (docMoved(serial)) return;
   if (count > 0) toast(t("editApplied", { count }), "success");
   else toast(t("editNothing"), "info");
 }

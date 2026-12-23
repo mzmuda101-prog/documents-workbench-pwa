@@ -596,8 +596,9 @@ const dwbPaste = (() => {
     // kursor po wklejeniu: koniec ostatniego wklejonego bloku (composePastePlan — ten sam plan co zapis)
     const plan = composePastePlan(edit.blocks, offset === 0);
     pendingInlineCursor = { paraIndex: index + plan.lastParaOffset, offset: plan.lastTextLen };
+    const serial = dwbDocSerial;
     const n = await applyDocumentEdit(edit);
-    if (n > 0) offerOptions(index + plan.lastParaOffset, blocks.plainText != null ? [] : listGroups(plan, index, offset), blocks.plainText);
+    if (n > 0 && !docMoved(serial, false)) offerOptions(index + plan.lastParaOffset, blocks.plainText != null ? [] : listGroups(plan, index, offset), blocks.plainText);
   }
 
   // ── Opcje wklejania (jak w Wordzie): wklejka zostaje taka jak źródło, a gdy jej linie wyglądają
@@ -612,6 +613,7 @@ const dwbPaste = (() => {
     optsEl?.remove();
     optsEl = null;
   }
+  document.addEventListener("dwb:doc-replaced", hideListOptions); // „Zachowaj tekst” cofałoby i wklejało w nowym dokumencie
   function listGroups(plan, index, offset) {
     // akapit każdego wklejonego bloku (ten sam plan co zapis); pierwszy blok sklejony z tekstem przed
     // kursorem nie zaczyna akapitu — pomijamy
@@ -675,8 +677,10 @@ const dwbPaste = (() => {
       b.addEventListener("mousedown", (e) => e.preventDefault());
       b.addEventListener("click", async () => {
         hideListOptions();
+        const serial = dwbDocSerial;
         await dwbUndo.undo(); // kursor wraca tam, gdzie był przed wklejeniem
         await waitInlineStructuralIdle?.();
+        if (docMoved(serial)) return;
         const sel = window.getSelection();
         const node = sel?.rangeCount ? sel.getRangeAt(0).startContainer : null;
         const p = docCaretParagraph(node?.nodeType === 1 ? node : node?.parentElement);

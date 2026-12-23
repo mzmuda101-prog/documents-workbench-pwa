@@ -114,8 +114,7 @@ const dwbDocMenu = (() => {
   async function removeBlankPage(p) {
     const index = resolveParaIndex(p);
     if (index < 0) return;
-    await applyDocumentEdit({ op: "paraFormat", indices: [index], spacing: { before: 0, after: 0, line: 20, lineRule: "exact" } });
-    toast(t("blankPageRemoved"), "info");
+    if (await applyDocumentEdit({ op: "paraFormat", indices: [index], spacing: { before: 0, after: 0, line: 20, lineRule: "exact" } })) toast(t("blankPageRemoved"), "info");
   }
   function inlineFormat(cmd) { restoreRange(); if (typeof execInlineFormat === "function") execInlineFormat(cmd); }
 

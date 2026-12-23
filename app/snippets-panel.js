@@ -109,8 +109,12 @@ async function runSnippetScan() {
     return;
   }
   // tekst wpisany w podglądzie (np. właśnie wstawione !nazwa) musi być w pliku, zanim go przeczytamy
+  const serial = dwbDocSerial;
   if (typeof mergeInlineEditsIntoBytes === "function") await mergeInlineEditsIntoBytes();
-  snippetScan = await scanSnippetTriggers(originalFileBytes);
+  if (docMoved(serial, false)) return;
+  const scan = await scanSnippetTriggers(originalFileBytes);
+  if (docMoved(serial, false)) return;
+  snippetScan = scan;
   syncSnippetStatus();
 }
 
@@ -127,7 +131,9 @@ function saveSnippetFromForm() {
 
 async function expandSnippetsInDocument() {
   if (!originalFileBytes) return;
+  const serial = dwbDocSerial;
   await runSnippetScan(); // zawsze świeżo — dawniej przycisk był wyszarzony do ręcznego „Skanuj”
+  if (docMoved(serial)) return;
   const expandMap = buildSnippetExpandMap(snippetScan?.triggers || [], snippetScan?.stored || snippetsToMap(loadSnippets()));
   const keys = Object.keys(expandMap);
   if (!keys.length) {
@@ -140,6 +146,7 @@ async function expandSnippetsInDocument() {
     snippets: expandMap,
     scope: snScopeEl?.value || "all",
   });
+  if (docMoved(serial)) return;
   if (count > 0) {
     toastUndoable(t("snippetsExpanded", { count }));
     await runSnippetScan();

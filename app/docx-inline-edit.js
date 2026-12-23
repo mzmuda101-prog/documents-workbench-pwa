@@ -574,8 +574,12 @@ async function refreshInlineEditBaseline(bytes) {
     baselineParagraphRuns = [];
     return;
   }
-  baselineParagraphTexts = await extractParagraphTextsFromDocx(bytes);
-  baselineParagraphRuns = await extractParagraphRunsFromDocx(bytes);
+  const serial = dwbDocSerial;
+  const texts = await extractParagraphTextsFromDocx(bytes);
+  const runs = await extractParagraphRunsFromDocx(bytes);
+  if (serial !== dwbDocSerial) return;
+  baselineParagraphTexts = texts;
+  baselineParagraphRuns = runs;
 }
 
 // ── które akapity mogły się zmienić (paczka F) ─────────────────────────────────
@@ -1324,7 +1328,10 @@ function rememberCommentFragment(html) {
   while (dwbCommentFrags.size > 20) dwbCommentFrags.delete(dwbCommentFrags.keys().next().value);
   return id;
 }
-let dwbDocSerial = 0;
+let dwbDocSerial = 0; // numer dokumentu w aplikacji; po czekaniu sprawdza go docMoved (core.js)
+// Bieżący dokument jest już odłożony do karty, a następny dopiero się czyta (PDF: nawet minutę) — zmiana zrobiona
+// w tej przerwie przepadłaby po cichu, więc czeka (open-docs.js ustawia, applyDocumentEdit czeka).
+let dwbDocLeaving = null;
 
 // Własny fragment ze schowka po Wytnij: markerom komentarza odpowiada XML w docIslandXml,
 // więc można je bezpiecznie przenieść wyłącznie wewnątrz tego samego otwartego dokumentu.
@@ -1550,7 +1557,9 @@ function onSmartWordDblClick(e) {
 async function refreshAfterObjectPaste() {
   const p = typeof restoreDocCaret === "function" ? restoreDocCaret() : null;
   const caret = p ? { paraIndex: resolveParaIndex(p), offset: getCaretOffset(p) } : null;
+  const serial = dwbDocSerial;
   await mergeInlineEditsIntoBytes();
+  if (docMoved(serial, false)) return;
   if (caret) pendingInlineCursor = caret;
   await reloadFromBytes(originalFileBytes);
 }
@@ -1600,8 +1609,10 @@ function pasteClipParagraphs(p, clip) {
   const afterRuns = part(false);
   const index = resolveParaIndex(p);
   if (index < 0) return;
+  const serial = dwbDocSerial;
   (async () => {
     const pPrs = await clip.pPrs;
+    if (docMoved(serial)) return;
     const paras = clip.paras.map((q, i) => ({ runs: q.runs.map((r) => ({ ...r })), mark: q.mark, pPr: pPrs[i] || "" }));
     // inteligentne wklejanie (Word): całe słowa przy słowie — spacja na styku
     // (spacja w tekście miejsca wklejenia — jego formatowanie, jak w Wordzie)
@@ -1637,9 +1648,11 @@ function renumberCopiedComments(marks) {
   const refs = marks.filter((m) => m.dataset.cmKind === "ref");
   const dup = [...new Set(refs.map((m) => m.dataset.cmId))].filter((id) => host?.querySelectorAll(`span[data-cm-kind="ref"][data-cm-id="${CSS.escape(id)}"]`).length > 1);
   if (!dup.length || !originalFileBytes) return;
+  const serial = dwbDocSerial;
   (async () => {
     const zip = await loadDocxZipCached(originalFileBytes);
     const cXml = (await zip.file("word/comments.xml")?.async("string")) || "";
+    if (docMoved(serial)) return;
     let next = Math.max(lastClonedCommentId, ...[...cXml.matchAll(/<w:comment\b[^>]*\bw:id="(\d+)"/g)].map((m) => +m[1]), -1) + 1;
     const pairs = dup.map((from) => ({ from, to: String(next++) }));
     lastClonedCommentId = next - 1;
@@ -2142,12 +2155,14 @@ async function handleInlineBackspace(p, paraIndex, e) {
   const mergedRuns = extractRunsFromPreviewParagraph(prev);
   pristineParas.delete(prev);
   mirrorBaseline(paraIndex - 1, 2, mergedRuns);
+  const serial = dwbDocSerial;
   await applyInlineStructuralEdit({ op: "mergeParagraph", index: paraIndex, mergedRuns });
   // pola formularza w sklejanych akapitach: numeracja pól i akapitów przesuwa się — przerysowanie
   // z pliku (inaczej pole doklejonego akapitu znikało z podglądu, a w pliku zostawało; test pdf-fields)
-  if (fields && !inlineStructuralPending) {
+  if (fields && !inlineStructuralPending && !docMoved(serial, false)) {
     const caret = { paraIndex: paraIndex - 1, offset: getCaretOffset(prev) };
     await mergeInlineEditsIntoBytes();
+    if (docMoved(serial, false)) return;
     pendingInlineCursor = caret;
     await reloadFromBytes(originalFileBytes);
   }
@@ -2354,8 +2369,9 @@ async function withQuietFile(fn) {
 // Baza akapitów z pliku — tylko gdy od `gen` podgląd nie zmienił podziału akapitów (Enter
 // w trakcie budowy). Inaczej zostaje lustro z mirrorBaseline, a odświeży ją kolejka po sobie.
 async function refreshBaselineIfUnmoved(bytes, gen) {
+  const serial = dwbDocSerial;
   const [texts, runs] = await Promise.all([extractParagraphTextsFromDocx(bytes), extractParagraphRunsFromDocx(bytes)]);
-  if (gen !== inlineStructuralGen || inlineStructuralPending) return false;
+  if (serial !== dwbDocSerial || gen !== inlineStructuralGen || inlineStructuralPending) return false;
   baselineParagraphTexts = texts;
   baselineParagraphRuns = runs;
   return true;
@@ -2445,12 +2461,15 @@ function applyInlineStructuralEdit(edit) {
   if (shape) structuralLog.push(shape);
   inlineStructuralPending++;
   setDirtyState(true);
+  const serial = dwbDocSerial;
   // (nowy akapit przygotowuje handleInlineEnter; indeksy liczymy z kolejności w DOM)
   const job = inlineStructuralChain.then(async () => {
     try {
+      if (serial !== dwbDocSerial) return 0; // czekała w kolejce, a otwarto inny plik
       // po nieudanej operacji plik jest akapit „za” podglądem — indeksy kolejnych trafiłyby obok
       if (structuralBroken) return 0;
       const { bytes, changeCount } = await buildPatchedDocx(originalFileBytes, [edit]);
+      if (serial !== dwbDocSerial) return 0;
       if (changeCount) originalFileBytes = bytes;
       if (shape) {
         if (changeCount) structuralLog.splice(structuralLog.indexOf(shape), 1);
@@ -2459,11 +2478,13 @@ function applyInlineStructuralEdit(edit) {
       return changeCount;
     } catch (err) {
       log(`Enter/Backspace: ${err.message || err}`, "error");
-      if (shape) structuralBroken = true;
+      if (shape && serial === dwbDocSerial) structuralBroken = true;
       return 0;
     } finally {
       inlineStructuralPending--;
-      if (!inlineStructuralPending && structuralBroken) {
+      if (serial !== dwbDocSerial) {
+        if (shape && structuralLog.includes(shape)) structuralLog.splice(structuralLog.indexOf(shape), 1);
+      } else if (!inlineStructuralPending && structuralBroken) {
         await recoverStructuralDesync();
       } else if (!inlineStructuralPending) {
         structuralLog = [];
@@ -2476,7 +2497,7 @@ function applyInlineStructuralEdit(edit) {
           baselineParagraphTexts = texts;
           baselineParagraphRuns = runs;
         }
-        if (docCanvasEl && !inlineStructuralPending) {
+        if (docCanvasEl && !inlineStructuralPending && serial === dwbDocSerial) {
           documentStructure = analyzeDocumentDom(docCanvasEl);
           renderStructurePanel(documentStructure);
         }
@@ -2502,8 +2523,10 @@ async function recoverStructuralDesync() {
   if (!host || !originalFileBytes) return;
   const caretP = docCaretParagraph(document.activeElement);
   const caretIndex = caretP ? resolveParaIndex(caretP) : -1;
+  const serial = dwbDocSerial;
   await holdTypingWhile(async () => {
     const fileRuns = await extractParagraphRunsFromDocx(originalFileBytes);
+    if (serial !== dwbDocSerial) return;
     const groups = new Map(); // indeks w pliku → fragmenty z podglądu (w kolejności)
     collectPreviewParagraphElements(host).forEach((p, j) => {
       let k = j;
@@ -2521,12 +2544,14 @@ async function recoverStructuralDesync() {
     groups.forEach((runs, index) => { if (!runsEqual(runs, fileRuns[index])) items.push({ index, runs }); });
     const notes = typeof dwbNotes !== "undefined" ? dwbNotes.collectEdits() : [];
     if (items.length || notes.length) {
-      originalFileBytes = (await buildPatchedDocx(originalFileBytes, [{ op: "paragraphBatch", items: [...items, ...notes] }])).bytes;
+      const { bytes } = await buildPatchedDocx(originalFileBytes, [{ op: "paragraphBatch", items: [...items, ...notes] }]);
+      if (serial !== dwbDocSerial) return;
+      originalFileBytes = bytes;
     }
     log("Enter/Backspace: podział akapitów nie trafił do pliku — dokument odrysowany, wpisany tekst zachowany", "warning");
     toast(t("structuralRecovered"), "warning");
     await reloadFromBytes(originalFileBytes);
-    setDirtyState(true);
+    if (serial === dwbDocSerial) setDirtyState(true);
   }, caretIndex);
 }
 
@@ -2942,8 +2967,9 @@ function clearTextFormatting() {
     const cursor = { paraIndex: resolveParaIndex(caretP), offset: getCaretOffset(caretP) };
     // tylko akapity, w których jest co czyścić (styl / cechy akapitu) — inaczej przebudowa podglądu
     // bez potrzeby (zaznaczenie zostaje na tekście, jak w Wordzie)
+    const serial = dwbDocSerial;
     paragraphsWithDirectFormat(touched).then((need) => {
-      if (!need.length) return;
+      if (!need.length || docMoved(serial)) return;
       pendingInlineCursor = cursor;
       applyDocumentEdit({ op: "paraFormat", indices: need, style: "normal", clearDirect: true });
     });
@@ -3513,6 +3539,7 @@ function mergeInlineEditsIntoBytes() {
 
 // tylko pod withQuietFile (wyłączny dostęp do pliku)
 async function mergeInlineEditsIntoBytesNow() {
+  const serial = dwbDocSerial;
   const gen = inlineStructuralGen;
   const inlineEdits = collectInlineParagraphEdits();
   // te akapity trafią do pliku — ich kopia „z renderu” przestaje być stanem pliku
@@ -3522,8 +3549,10 @@ async function mergeInlineEditsIntoBytesNow() {
   }
   if (!inlineEdits.length) return 0;
   const { bytes, changeCount } = await buildPatchedDocx(originalFileBytes, [{ op: "paragraphBatch", items: inlineEdits }]);
+  if (serial !== dwbDocSerial) return 0; // w trakcie otwarto inny plik
   originalFileBytes = bytes;
   await refreshBaselineIfUnmoved(bytes, gen);
+  if (serial !== dwbDocSerial) return 0;
   if (typeof dwbNotes !== "undefined") dwbNotes.rebase();
   if (changeCount > 0) setDirtyState(true);
   return changeCount;

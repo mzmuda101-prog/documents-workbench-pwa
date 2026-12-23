@@ -150,8 +150,10 @@ const dwbUndo = (() => {
   async function group(label, fn) {
     endBurst();
     push(label);
+    const serial = dwbDocSerial;
     grouped += 1;
-    try { return await fn(); } finally { grouped -= 1; endBurst(); }
+    // w trakcie otwarto inny plik: licznik już wyzerowany (dwb:doc-replaced), a zmiany nowego pliku mają własne kroki
+    try { return await fn(); } finally { if (serial === dwbDocSerial) grouped -= 1; endBurst(); }
   }
 
   function typing() {
@@ -236,12 +238,14 @@ const dwbUndo = (() => {
     // otwarte pisanie w polu tekstowym: najpierw jego tekst do pliku (własny krok) — jak w Wordzie
     // Cofnij cofa najpierw to pisanie. Wcześniej zapis szedł po przerysowaniu (blur) do złego stanu.
     // (też zapis już w toku — klik w ↶ kończy pisanie przez blur tuż przed tym wywołaniem)
+    const serial = dwbDocSerial;
     const tbPending = typeof dwbTextbox !== "undefined" ? dwbTextbox.settle?.() : null;
     if (tbPending) await tbPending.catch(() => {});
     const imgPending = typeof composeUi !== "undefined" ? composeUi.flushImageNudge?.() : null;
     if (imgPending) await imgPending.catch(() => {});
     const tabPending = typeof dwbTabLeaders !== "undefined" ? dwbTabLeaders.flush?.() : null;
     if (tabPending) await tabPending.catch(() => {});
+    if (docMoved(serial)) return false;
     const from = direction === "undo" ? undoStack : redoStack;
     if (!originalFileBytes || !from.length) {
       toast(t(direction === "undo" ? "undoNothing" : "redoNothing"), "info");
@@ -304,14 +308,16 @@ const dwbUndo = (() => {
     burst = null;
     sync();
   }
+  document.addEventListener("dwb:doc-replaced", () => { grouped = 0; });
 
   // ── punkty zaczepienia ─────────────────────────────────────────────────────
   // Operacje z panelu: jeden krok z nazwą; brak zmian = krok znika.
   const origApplyEdit = window.applyDocumentEdit;
-  window.applyDocumentEdit = async function applyDocumentEditUndoable(edit, ...rest) {
+  window.applyDocumentEdit = async function applyDocumentEditUndoable(edit, xmlOpts, serial = dwbDocSerial) {
+    if (docMoved(serial)) return 0; // czynność z poprzedniego dokumentu: bez kroku Cofnij w nowym
     endBurst();
     const entry = push(UNDO_OP_LABEL[edit?.op || "replace"] || "undoOpEdit");
-    const n = await origApplyEdit.call(this, edit, ...rest);
+    const n = await origApplyEdit.call(this, edit, xmlOpts, serial);
     if (!(n > 0) && entry) drop(entry);
     return n;
   };

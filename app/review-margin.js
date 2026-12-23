@@ -440,7 +440,9 @@ const dwbMargin = (() => {
 
   async function revisions(action, ids) {
     if (!originalFileBytes || !ids.length) return;
+    const serial = dwbDocSerial;
     const n = await applyDocumentEdit({ op: "revisions", action, ids });
+    if (docMoved(serial)) return;
     if (n > 0) toastUndoable(t(action === "accept" ? "reviewAccepted" : "reviewRejected", { count: n }));
     else toast(t("editNothing"), "info");
     if (typeof runReviewScan === "function" && document.getElementById("panel-review")?.open) runReviewScan();

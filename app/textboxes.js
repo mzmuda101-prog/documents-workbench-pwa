@@ -708,6 +708,7 @@ const dwbTextbox = (() => {
       return { index, nth: +el.dataset.tbNth || 0 };
     };
 
+    document.addEventListener("dwb:doc-replaced", () => { pendingSelect = null; });
     async function edit(op, reselect) {
       const id = op.index != null ? op : null;
       if (!id || id.index < 0) return;

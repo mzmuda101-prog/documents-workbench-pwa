@@ -245,6 +245,7 @@ async function runFindReplaceScan(opts = {}) {
     if (edit.find && !valid.ok) toast(t(valid.err), "warning");
     return;
   }
+  const serial = dwbDocSerial;
   await ensureDocLibs(false);
   // Tekst wpisany w podglądzie, a jeszcze nie w pliku: te akapity liczymy z podglądu.
   // (Scalanie z plikiem przed każdym szukaniem kosztowało ~1 s przy dużym dokumencie;
@@ -257,9 +258,12 @@ async function runFindReplaceScan(opts = {}) {
   const snap = typeof withQuietFile === "function" ? await withQuietFile(read) : await read();
   const override = new Map(snap.pending.filter((e) => !e.note).map((e) => [e.index, previewRunsToPlainText(e.runs).replace(/[\n\u00ad]/g, "")]));
   const doc = await getDocumentXmlDom(snap.bytes);
+  if (docMoved(serial, false)) return; // po otwarciu pliku szukanie rusza od nowa samo
   const paras = docBodyParagraphs(docCanvasEl);
   frMatches = doc ? scanFindMatchesInDoc(doc, edit, edit.scope, override).map((m) => ({ ...m, el: paras[m.paraIndex] })) : [];
-  frOtherCount = edit.scope === "all" ? await countInOtherParts(originalFileBytes, edit) : 0;
+  const other = edit.scope === "all" ? await countInOtherParts(snap.bytes, edit) : 0;
+  if (docMoved(serial, false)) return;
+  frOtherCount = other;
   frRemember("find", edit.find);
   frScannedFind = edit.find;
 
@@ -284,18 +288,20 @@ async function replaceFrOne() {
   const edit = buildFrEdit();
   const valid = validateFrFind(edit);
   if (!valid.ok) { toast(t(valid.err), "warning"); return; }
+  const serial = dwbDocSerial;
   if (!frMatches.length) {
     await runFindReplaceScan();
-    if (!frMatches.length) return;
+    if (docMoved(serial) || !frMatches.length) return;
   }
   const idx = Math.max(0, frActiveIndex);
   const m = frMatches[idx];
   const count = await applyDocumentEdit(edit, { target: { paraIndex: m.paraIndex, occurrence: m.occurrence } });
+  if (docMoved(serial)) return;
   if (count > 0) {
     frRemember("replace", edit.replace);
     toast(t("frReplacedOne"), "success");
     await runFindReplaceScan();
-    if (frMatches.length) focusFrMatch(Math.min(idx, frMatches.length - 1)); // następne w kolejności
+    if (frMatches.length && !docMoved(serial, false)) focusFrMatch(Math.min(idx, frMatches.length - 1)); // następne w kolejności
   } else toast(t("editNothing"), "info");
 }
 
@@ -304,12 +310,15 @@ async function replaceFrAll() {
   const edit = buildFrEdit();
   const valid = validateFrFind(edit);
   if (!valid.ok) { toast(t(valid.err), "warning"); return; }
+  const serial = dwbDocSerial;
   if (!frMatches.length && !frOtherCount) await runFindReplaceScan();
+  if (docMoved(serial)) return;
   const other = edit.otherParts ? frOtherCount : 0;
   const hits = frMatches.length + other;
   if (!hits) { toast(t("searchNoMatches"), "info"); return; }
   // Zamień wszystkie = jeden krok Cofnij: bez pytania przed, „Cofnij” w dymku (kontrakt UX §3, audyt D14)
   const count = await applyDocumentEdit(edit);
+  if (docMoved(serial)) return;
   if (count > 0) {
     frRemember("replace", edit.replace);
     toastUndoable(t("frReplacedAll", { count }));
@@ -318,6 +327,7 @@ async function replaceFrAll() {
 }
 
 function wireFindReplaceWorkbench() {
+  document.addEventListener("dwb:doc-replaced", () => { frMatches = []; frActiveIndex = -1; frOtherCount = 0; }); // miejsca z poprzedniego dokumentu
   frScanBtn?.addEventListener("click", () => {
     if (!buildFrEdit().find) toast(t("frErrNoFind"), "warning");
     runFindReplaceScan(); // także bez frazy: czyści stare trafienia

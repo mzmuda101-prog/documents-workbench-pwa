@@ -59,7 +59,9 @@ async function loadMetadataFromDocument() {
     syncMetadataStatus();
     return;
   }
+  const serial = dwbDocSerial;
   const data = await extractCoreMetadataFromDocx(originalFileBytes);
+  if (docMoved(serial, false)) return; // starszy odczyt nie nadpisuje metadanych nowego dokumentu
   metadataBaseline = { ...data };
   fillMetadataForm(data);
   syncMetadataStatus();
@@ -75,7 +77,9 @@ async function applyMetadataEdit() {
     toast(t("editNothing"), "info");
     return;
   }
+  const serial = dwbDocSerial;
   const count = await applyDocumentEdit({ op: "coreMetadata", fields });
+  if (docMoved(serial)) return;
   if (count > 0) {
     metadataBaseline = { ...fields };
     syncMetadataStatus();
@@ -92,11 +96,14 @@ async function applyMetadataEdit() {
 async function scrubPersonalMetadata() {
   if (!originalFileBytes) { toast(t("noFileToSave"), "warning"); return; }
   // operacja jest jednym krokiem Cofnij — bez pytania przed, „Cofnij” w dymku (kontrakt UX §3)
+  const serial = dwbDocSerial;
   const count = await applyDocumentEdit({
     op: "coreMetadata",
     fields: { creator: "", lastModifiedBy: "", description: "", subject: "" },
   });
+  if (docMoved(serial)) return;
   await loadMetadataFromDocument();
+  if (docMoved(serial, false)) return;
   if (count > 0) toastUndoable(t("metadataScrubbed"));
   else toast(t("metadataScrubNothing"), "info");
 }

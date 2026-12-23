@@ -60,7 +60,9 @@ function rvJump(paraIndex) {
 // w dymku (kontrakt UX §3, audyt D14).
 async function rvApply(edit) {
   if (!originalFileBytes) return;
+  const serial = dwbDocSerial;
   const n = await applyDocumentEdit({ op: "revisions", ...edit });
+  if (docMoved(serial)) return;
   if (n > 0) toastUndoable(t(edit.action === "removeComments" ? "reviewCommentsRemoved" : edit.action === "accept" ? "reviewAccepted" : "reviewRejected", { count: n }));
   else toast(t("editNothing"), "info");
   await runReviewScan();
@@ -230,9 +232,13 @@ async function runReviewScan() {
   rvShowAll = false;
   rvShowAllComments = false;
   rvShowAllNotes = false;
-  reviewScan = originalFileBytes ? await scanDocxRevisions(originalFileBytes) : null;
+  const serial = dwbDocSerial;
+  const scan = originalFileBytes ? await scanDocxRevisions(originalFileBytes) : null;
+  if (docMoved(serial, false)) return;
+  reviewScan = scan;
   renderReviewPanel();
 }
+document.addEventListener("dwb:doc-replaced", () => { reviewScan = null; renderReviewPanel(); }); // numery zmian z poprzedniego dokumentu
 
 function rvBulk(action) {
   const author = rvAuthorEl?.value || "";

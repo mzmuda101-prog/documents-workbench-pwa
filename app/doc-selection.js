@@ -222,11 +222,13 @@ const dwbSel = (() => {
   // pustą kartkę — po zapisie rysujemy dokument od nowa (kursor i przewinięcie wracają).
   function queue(edit, rerender) {
     if (typeof dwbNotes !== "undefined" && !rerender) dwbNotes.watchRefs(); // usunięty odnośnik → przypis znika, numery dalej
+    const serial = dwbDocSerial;
     applyInlineStructuralEdit(edit).then(async () => {
-      if (!rerender || inlineStructuralPending) return;
+      if (!rerender || inlineStructuralPending || serial !== dwbDocSerial) return;
       const p = restoreDocCaret();
       const caret = p ? { paraIndex: resolveParaIndex(p), offset: getCaretOffset(p) } : null;
       await mergeInlineEditsIntoBytes();
+      if (serial !== dwbDocSerial) return;
       if (caret) pendingInlineCursor = caret;
       await reloadFromBytes(originalFileBytes);
     }).catch((err) => log(`Usuwanie zaznaczenia: ${err.message || err}`, "error"));

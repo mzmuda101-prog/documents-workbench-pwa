@@ -142,7 +142,9 @@
     const saved = window.getSelection()?.rangeCount ? window.getSelection().getRangeAt(0).cloneRange() : null;
     let values = {};
     if (fields.length) {
+      const serial = dwbDocSerial;
       values = await askSnippetFields(sn, fields);
+      if (docMoved(serial)) return false;
       if (!values) { focusDocParagraph(p); if (saved) { const s = getSelection(); s.removeAllRanges(); s.addRange(saved); } return false; }
       focusDocParagraph(p);
       if (saved) { const s = getSelection(); s.removeAllRanges(); s.addRange(saved); }
@@ -201,8 +203,7 @@
       pos += part.text.split(SNIPPET_CURSOR_MARK).join("").length;
     }
     pendingInlineCursor = { paraIndex: index, offset: cursorAt >= 0 ? cursorAt : pos };
-    await applyDocumentEdit({ op: "snippetInsert", index, offset: Math.max(0, offset - deleteLen), deleteLen, parts, style: keep, lang: currentLang, cursorMark: SNIPPET_CURSOR_MARK });
-    return true;
+    return (await applyDocumentEdit({ op: "snippetInsert", index, offset: Math.max(0, offset - deleteLen), deleteLen, parts, style: keep, lang: currentLang, cursorMark: SNIPPET_CURSOR_MARK })) > 0;
   }
 
   // ── iOS: spacja zjedzona przed „!” ─────────────────────────────────────────

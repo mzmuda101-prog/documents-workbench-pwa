@@ -800,11 +800,26 @@ function escHtml(s) {
 // z poprzedniego (wpisany tekst, numer akapitu), znikają — inaczej „Zapisz” trafiało do nowego pliku.
 function documentReplaced() {
   if (typeof dwbDocSerial !== "undefined") dwbDocSerial++;
+  if (typeof pendingInlineCursor !== "undefined") pendingInlineCursor = null; // miejsce kursora z poprzedniego dokumentu
+  // na ekranie do końca wczytywania stoi jeszcze stary widok: bez tego jego wpisany tekst wchodził do nowego pliku
+  // przy zapisie w tej chwili (zapis, szkic, otwarcie kolejnego pliku)
+  baselineParagraphTexts = [];
+  if (typeof baselineParagraphRuns !== "undefined") baselineParagraphRuns = [];
   document.querySelectorAll("dialog[data-doc-bound]").forEach((d) => {
     d.dispatchEvent(new Event("cancel", { cancelable: true })); // jak Esc
     if (/** @type {HTMLDialogElement} */ (d).open) /** @type {HTMLDialogElement} */ (d).close();
   });
   document.dispatchEvent(new CustomEvent("dwb:doc-replaced"));
+}
+
+// Czynność, która na coś czeka (plik, okienko, asystent), bierze na starcie dwbDocSerial i po każdym czekaniu, zanim
+// zmieni dokument, pyta tutaj. true = to już inny dokument, nic nie ruszać; człowiek dostaje jeden dymek.
+// tell = false: praca w tle, której nikt ręcznie nie zaczął.
+let docMovedTold = -1;
+function docMoved(serial, tell = true) {
+  if (serial === dwbDocSerial) return false;
+  if (tell && docMovedTold !== serial) { docMovedTold = serial; toast(t("docMoved"), "warning"); }
+  return true;
 }
 
 function clearDocumentState() {

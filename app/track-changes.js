@@ -67,17 +67,22 @@ const dwbTrack = (() => {
 
   async function start({ silent = false } = {}) {
     if (!originalFileBytes || state.on) return false;
+    const serial = dwbDocSerial;
     window.DwbWasm?.preload?.();
     await mergeInlineEditsIntoBytes();
+    if (docMoved(serial, !silent)) return false;
     if (pendingDocEdits?.length) {
       const { bytes } = await buildPatchedDocx(originalFileBytes, pendingDocEdits);
+      if (docMoved(serial, !silent)) return false;
       pendingDocEdits = [];
       originalFileBytes = bytes;
     }
     state.author = authorNameCached();
     state.baseline = originalFileBytes;
     state.warned = null;
-    state.baseKeys = await baselineKeys(state.baseline);
+    const keys = await baselineKeys(state.baseline);
+    if (docMoved(serial, !silent)) return false; // Sugerowanie włączone dla poprzedniego dokumentu
+    state.baseKeys = keys;
     state.on = true;
     sync();
     if (!silent) toast(state.author ? t("trackOnToast", { name: state.author }) : t("trackOnToastPlain"), "info");
@@ -87,13 +92,16 @@ const dwbTrack = (() => {
   // Poprawki do dokumentu w aplikacji (jeden krok Cofnij). keepOn — śledzenie trwa dalej od tego stanu.
   async function bake({ keepOn = false, patch = null } = {}) {
     if (!state.on || !state.baseline) return 0;
+    const serial = dwbDocSerial;
     await ensureChangedAuthor();
+    if (docMoved(serial)) return 0;
     const baseline = state.baseline;
     state.baking = snapshot(); // Cofnij po wyłączeniu wraca do Sugerowania z tym samym plikiem „przed”
     state.on = false; // na czas wpisywania — zapis nie liczy różnicy drugi raz
     let n = 0;
     try { n = await applyDocumentEdit({ op: "redline", baseline, author: author(), trackOn: keepOn, patch }); }
-    catch (e) { state.on = true; sync(); throw e; } finally { state.baking = null; }
+    catch (e) { if (serial === dwbDocSerial) { state.on = true; sync(); } throw e; } finally { if (serial === dwbDocSerial) state.baking = null; }
+    if (docMoved(serial)) return 0; // stan śledzenia należy już do nowego dokumentu
     state.baseline = null;
     state.baseKeys = null;
     if (keepOn) await start({ silent: true });
@@ -103,7 +111,9 @@ const dwbTrack = (() => {
 
   async function stop() {
     if (!state.on) return 0;
+    const serial = dwbDocSerial;
     const n = await bake({ keepOn: false });
+    if (docMoved(serial)) return 0;
     toast(n ? t("trackOffToast", { n }) : t("trackOffNone"), "info");
     return n;
   }
@@ -126,11 +136,13 @@ const dwbTrack = (() => {
     pre.selectNodeContents(p);
     pre.setEnd(range.startContainer, range.startOffset);
     const at = pre.toString().length;
+    const serial = dwbDocSerial;
     const val = await appPrompt(t("suggestMsg", { text: old.length > 80 ? `${old.slice(0, 79)}…` : old }), old, { title: t("suggestTitle"), ok: t("suggestOk") });
-    if (val == null || val === old) return false;
+    if (docMoved(serial) || val == null || val === old) return false;
     await dwbUndo.group("undoOpSuggest", async () => {
       const wasOn = state.on;
       if (!wasOn && !(await start({ silent: true }))) return;
+      if (docMoved(serial)) return;
       // po włączeniu śledzenia akapit bywa oznaczony od nowa — zakres liczony od nowa z położeń
       const q = collectPreviewParagraphElements(docCanvasEl?.querySelector(".docx-preview-host"))[index];
       const r = q && formDomRange(q, at, at + old.length);
@@ -144,6 +156,7 @@ const dwbTrack = (() => {
       onInlineParagraphInput();
       if (!wasOn) {
         await bake({ keepOn: false, patch: [index] }); // tylko ten akapit od nowa (document.js)
+        if (docMoved(serial)) return;
         toast(t("suggestDone", { name: author() }), "info");
       }
     });
@@ -154,8 +167,9 @@ const dwbTrack = (() => {
   // Do zapisu na dysk: czysty stan z aplikacji → plik z poprawkami (gdy śledzenie włączone).
   async function bytesForDisk(clean) {
     if (!state.on || !state.baseline || !clean) return clean;
+    const baseline = state.baseline;
     await ensureChangedAuthor(clean);
-    const { bytes, untracked } = await dwbRedline(state.baseline, clean, { author: author(), trackOn: true, keepRevisions: true });
+    const { bytes, untracked } = await dwbRedline(baseline, clean, { author: author(), trackOn: true, keepRevisions: true });
     if (untracked && state.warned !== state.baseline) { state.warned = state.baseline; warnUntracked(untracked); }
     return bytes;
   }
@@ -182,9 +196,12 @@ const dwbTrack = (() => {
   async function mirrorRevisions(edit, before) {
     if (!state.on || !state.baseline || edit?.op !== "revisions") return;
     // nic jeszcze nie zmienione: po decyzji to dalej ten sam plik (inaczej wyglądał na zmieniony i pytał o imię)
+    const serial = dwbDocSerial;
     const bytes = state.baseline === before ? originalFileBytes : (await buildPatchedDocx(state.baseline, [edit])).bytes;
+    if (serial !== dwbDocSerial) return;
     state.baseline = bytes;
-    state.baseKeys = await baselineKeys(bytes);
+    const keys = await baselineKeys(bytes);
+    if (state.baseline === bytes) state.baseKeys = keys;
   }
 
   // ── „Proste znaczniki”: pasek przy zmienionych akapitach ──────────────────
@@ -254,8 +271,9 @@ const dwbTrack = (() => {
   }
   async function paintMarks() {
     if (!state.on || !state.baseKeys) return;
+    const serial = dwbDocSerial;
     const [was, now] = await Promise.all([looks(state.baseline), looks(originalFileBytes)]);
-    if (!state.on || !state.baseKeys) return;
+    if (!state.on || !state.baseKeys || serial !== dwbDocSerial) return;
     const host = docCanvasEl?.querySelector(".docx-preview-host");
     const paras = host ? collectPreviewParagraphElements(host) : [];
     if (!window.DwbWasm?.isReady?.() && (paras.length + 1) * (state.baseKeys.length + 1) > 6_000_000) return; // bardzo długi dokument — bez pasków (gdy brak WASM)
@@ -351,15 +369,15 @@ const dwbTrack = (() => {
     if (restore?.baseline) return resume(restore);
     sync();
     if (!originalFileBytes) return;
+    const serial = dwbDocSerial;
     try {
       const zip = await JSZip.loadAsync(originalFileBytes);
       const f = zip.file("word/settings.xml");
       const s = f ? new DOMParser().parseFromString(await f.async("string"), "application/xml") : null;
       const el = /** @type {Element | undefined} */ (s && Array.from(s.documentElement.childNodes).find((n) => n.nodeType === 1 && /** @type {Element} */ (n).localName === "trackRevisions"));
       const val = el && (el.getAttributeNS(W_NS, "val") || el.getAttribute("w:val") || "");
-      if (el && !/^(0|false|off)$/i.test(val)) {
-        await start({ silent: true });
-        toast(t("trackAutoOn"), "info");
+      if (el && !/^(0|false|off)$/i.test(val) && serial === dwbDocSerial) {
+        if (await start({ silent: true })) toast(t("trackAutoOn"), "info");
       }
     } catch (_) {}
   }

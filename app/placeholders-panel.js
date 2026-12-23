@@ -80,8 +80,12 @@ async function runPlaceholderScan() {
     return;
   }
   // tekst wpisany w podglądzie (np. właśnie wstawione {{pole}}) musi być w pliku, zanim go przeczytamy
+  const serial = dwbDocSerial;
   if (typeof mergeInlineEditsIntoBytes === "function") await mergeInlineEditsIntoBytes();
-  placeholderScan = await scanPlaceholders(originalFileBytes);
+  if (docMoved(serial, false)) return;
+  const scan = await scanPlaceholders(originalFileBytes);
+  if (docMoved(serial, false)) return;
+  placeholderScan = scan;
   syncPlaceholderStatus();
   renderPlaceholderForm();
   if (phFillBtn) phFillBtn.disabled = !placeholderScan.fields.length;
@@ -142,7 +146,9 @@ async function applyPlaceholderFill() {
   // jeden krok Cofnij — bez pytania przed, „Cofnij” w dymku (kontrakt UX §3)
   const scope = phScopeEl?.value || "all";
   const left = placeholderScan.fields.filter((f) => f.blocked && values[f.name]).map((f) => `{{${f.name}}}`).join(", ");
+  const serial = dwbDocSerial;
   const count = await applyDocumentEdit({ op: "placeholderFill", values, scope, otherParts: scope === "all" });
+  if (docMoved(serial)) return;
   if (count > 0) {
     toastUndoable(t("placeholdersApplied", { count }) + (left ? `. ${t("placeholdersLeft", { list: left })}` : ""));
     await runPlaceholderScan();
