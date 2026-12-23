@@ -2367,6 +2367,7 @@ async function refreshBaselineIfUnmoved(bytes, gen) {
 // i Enter wciśnięte w tym czasie trafiały do starego widoku i znikały (szybkie „Enter Enter * …”,
 // „* punkt” → „pu”; przy dużym pliku przerysowanie trwa sekundy). Teraz są trzymane i po
 // przerysowaniu dopisane zwykłą drogą pisania (format miejsca, autokorekta, Enter, Backspace).
+let heldTypingDone = Promise.resolve(); // spełniona, gdy trzymane znaki są już w dokumencie
 let heldTyping = null; // null = nie trzymamy; inaczej znaki oraz "\n" / "\b" / "\t"
 const HELD_KEYS = { Enter: "\n", Backspace: "\b", Tab: "\t" };
 // w dokumencie albo na <body> — WebKit na czas przerysowania zdejmuje fokus z tekstu
@@ -2417,6 +2418,8 @@ function replayHeldTyping(keys) {
 async function holdTypingWhile(fn, paraIndex) {
   if (heldTyping) return fn(); // już trzymamy (zagnieżdżone) — klawisze dopisze zewnętrzne wywołanie
   heldTyping = [];
+  let done = () => {};
+  heldTypingDone = new Promise((r) => { done = () => r(undefined); });
   try {
     const r = await fn();
     await waitDocReady();
@@ -2424,12 +2427,14 @@ async function holdTypingWhile(fn, paraIndex) {
   } finally {
     const keys = heldTyping;
     heldTyping = null;
-    if (keys.length) {
-      // WebKit stawia kursor po przerysowaniu o chwilę później — bez tego pierwsza litera ginęła
-      const at = docCaretParagraph(document.activeElement);
-      if (paraIndex >= 0 && (!at || resolveParaIndex(at) !== paraIndex)) focusParagraphAtOffset(paraIndex, 0);
-      replayHeldTyping(keys);
-    }
+    try {
+      if (keys.length) {
+        // WebKit stawia kursor po przerysowaniu o chwilę później — bez tego pierwsza litera ginęła
+        const at = docCaretParagraph(document.activeElement);
+        if (paraIndex >= 0 && (!at || resolveParaIndex(at) !== paraIndex)) focusParagraphAtOffset(paraIndex, 0);
+        replayHeldTyping(keys);
+      }
+    } finally { done(); }
   }
 }
 

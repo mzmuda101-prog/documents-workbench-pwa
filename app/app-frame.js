@@ -869,8 +869,21 @@ const appFrame = (() => {
   }
   function syncIslandQuery() {
     islandEl?.classList.toggle("has-query", !!searchQueryEl?.value.trim());
+    fitIslandQuery();
+  }
+  // Fraza ma mieć co najmniej 60 px: gdy brakuje miejsca (320 px, długi licznik, widoczne Zapisz), chowa się klucz i lupa.
+  function fitIslandQuery() {
+    if (!islandEl || !searchQueryEl) return;
+    islandEl.classList.remove("is-tight");
+    if (!islandEl.classList.contains("has-query") || !searchQueryEl.offsetWidth) return;
+    islandEl.classList.toggle("is-tight", searchQueryEl.clientWidth - 20 < 60); // 20 px: krzyżyk w polu
   }
   searchQueryEl?.addEventListener("input", syncIslandQuery);
+  window.addEventListener("resize", fitIslandQuery);
+  if (searchPosEl) new MutationObserver(fitIslandQuery).observe(searchPosEl, { childList: true, characterData: true, subtree: true });
+  { const save = document.getElementById("phIslandSave"); if (save) new MutationObserver(fitIslandQuery).observe(save, { attributes: true, attributeFilter: ["class"] }); }
+  // strzałki trafień nie zabierają fokusu z pola: klawiatura i rozwinięte pole zostają (dotyk)
+  for (const id of ["frPrevBtn", "frNextBtn"]) document.getElementById(id)?.addEventListener("mousedown", (e) => { if (tbFloat) e.preventDefault(); });
   function measureToolbar() {
     const h = tbFloat && toolbarEl ? toolbarEl.offsetHeight : 0;
     if (h === tbH) return;

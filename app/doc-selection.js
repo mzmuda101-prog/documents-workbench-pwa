@@ -685,6 +685,12 @@ const dwbSel = (() => {
     return expanded;
   }
 
+  // Pogrubione na ekranie linie tabel nie idą do schowka: znacznik znika na czas kopiowania (także zwykłego, w Czytaniu).
+  for (const ev of ["copy", "cut"]) document.addEventListener(ev, () => {
+    const cells = [.../** @type {NodeListOf<HTMLElement>} */ (docCanvasEl?.querySelectorAll("[data-dwb-hair]") || [])].map((td) => /** @type {const} */ ([td, td.dataset.dwbHair]));
+    cells.forEach(([td]) => { delete td.dataset.dwbHair; });
+    if (cells.length) setTimeout(() => cells.forEach(([td, v]) => { td.dataset.dwbHair = v; }), 0);
+  }, true);
   docCanvasEl?.addEventListener("cut", onCut);
   docCanvasEl?.addEventListener("copy", onCopy);
   docCanvasEl?.addEventListener("compositionstart", () => { if (!readOnlyMode) collapseForInsert(); });

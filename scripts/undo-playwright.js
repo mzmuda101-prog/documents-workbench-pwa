@@ -14,7 +14,7 @@
 //   - nowy dokument = pusta historia.
 
 const pw = require("playwright");
-const { APP_URL } = require("./docx-test-helpers");
+const { APP_URL, explainLostPromise } = require("./docx-test-helpers");
 
 const ENGINE = process.env.ENGINE === "webkit" ? "webkit" : "chromium";
 const MOD = "Control"; // Playwright: Control działa w obu silnikach (skrót łapie ctrlKey || metaKey)
@@ -47,6 +47,7 @@ async function run() {
   const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
   await context.addInitScript(() => sessionStorage.setItem("introPlayed", "true"));
   const page = await context.newPage();
+  explainLostPromise(page);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`${APP_URL}?sample=headings-sample`, { waitUntil: "load" });

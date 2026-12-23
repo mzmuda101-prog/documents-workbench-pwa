@@ -797,32 +797,57 @@ function addCellMarginsToRowMinimum(host) {
   return n;
 }
 
-function addTableBorderHeights(host) {
-  if (!host) return 0;
+// Cienkie linie tabel na ekranie telefonu: WebKit rysuje 0,5 pt jako 1/3 px, a 0,25 pt jako 0. Komórka dostaje tylko
+// znacznik boków, grubość daje app.css — styl komórki zostaje z grubością z pliku (kopiowanie zdejmuje znacznik: doc-selection.js).
+const HAIR_SIDES = { t: "Top", r: "Right", b: "Bottom", l: "Left" };
+function tableBorderRules(host) {
   const rules = [];
   host.querySelectorAll("style").forEach((el) => {
     let list;
     try { list = el.sheet?.cssRules; } catch (_) { list = null; }
-    for (const r of list || []) if (r.type === 1 && /\btd\b/.test(r.selectorText) && (r.style.borderTopWidth || r.style.borderBottomWidth)) rules.push(r);
+    for (const r of list || []) if (r.type === 1 && /\btd\b/.test(r.selectorText) && Object.values(HAIR_SIDES).some((s) => r.style[`border${s}Width`])) rules.push(r);
   });
-  // grubość linii z deklaracji: styl komórki, inaczej ostatnia pasująca reguła
+  return rules;
+}
+// grubość linii z deklaracji: styl komórki, inaczej ostatnia pasująca reguła
+function declaredBorderWidth(td, prop, rules) {
+  if (td.style[prop]) return td.style[prop];
+  for (let i = rules.length - 1; i >= 0; i--) if (rules[i].style[prop] && td.matches(rules[i].selectorText)) return rules[i].style[prop];
+  return "";
+}
+function markTableHairlines(table, rules, below) {
+  const marks = [];
+  for (const tr of table.rows) for (const td of tr.cells) {
+    const cs = getComputedStyle(td);
+    const sides = Object.keys(HAIR_SIDES).filter((k) => {
+      const s = HAIR_SIDES[k], st = cs[`border${s}Style`];
+      if (st === "none" || st === "hidden" || !(parseFloat(cs[`border${s}Width`]) < below)) return false;
+      return parseFloat(declaredBorderWidth(td, `border${s}Width`, rules)) > 0; // zero z pliku zostaje zerem
+    });
+    if (sides.length) marks.push([td, sides.join(" ")]);
+  }
+  marks.forEach(([td, v]) => { td.dataset.dwbHair = v; });
+}
+function addTableBorderHeights(host, screen) {
+  if (!host) return 0;
+  const rules = tableBorderRules(host);
   const declared = (td, side) => {
     const prop = side === "top" ? "borderTopWidth" : "borderBottomWidth";
     const styleProp = side === "top" ? "borderTopStyle" : "borderBottomStyle";
     const cs = getComputedStyle(td);
     if (cs[styleProp] === "none" || cs[styleProp] === "hidden" || !parseFloat(cs[prop])) return 0;
-    let v = td.style[prop];
-    if (!v) for (let i = rules.length - 1; i >= 0; i--) if (rules[i].style[prop] && td.matches(rules[i].selectorText)) { v = rules[i].style[prop]; break; }
-    return cssLengthPx(v) ?? parseFloat(cs[prop]);
+    return cssLengthPx(declaredBorderWidth(td, prop, rules)) ?? parseFloat(cs[prop]);
   };
   let n = 0;
   host.querySelectorAll("section.docx table").forEach((table) => {
     if (getComputedStyle(table).borderCollapse !== "collapse") return;
+    if (screen && window.devicePixelRatio > 2) markTableHairlines(table, rules, 0.5);
     const rows = [...table.rows];
+    const extras = rows.map((tr, i) => Math.max(0, ...[...tr.cells].map((td) => declared(td, "bottom")), ...(rows[i + 1] ? [...rows[i + 1].cells].map((td) => declared(td, "top")) : [])));
     rows.forEach((tr, i) => {
       const cells = [...tr.cells];
       if (!cells.length) return;
-      let extra = Math.max(0, ...cells.map((td) => declared(td, "bottom")), ...(rows[i + 1] ? [...rows[i + 1].cells].map((td) => declared(td, "top")) : []));
+      const extra = extras[i];
       // górna linia tabeli NIE dochodzi do pierwszego wiersza (wyrocznia 2026-10-25: pierwszy wiersz
       // z minimum 17 pt tej samej wysokości co kolejne, linia–linia)
       if (!(extra > 0.05)) return;

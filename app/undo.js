@@ -165,9 +165,12 @@ const dwbUndo = (() => {
     }
   }
 
+  // → false: w trakcie otwarto inny dokument, a stan był dla poprzedniego (dawniej zastępował treść nowego pliku)
   async function restore(state) {
+    const serial = dwbDocSerial;
     if (typeof waitInlineStructuralIdle === "function") await waitInlineStructuralIdle();
     const bytes = await state.bytesP;
+    if (serial !== dwbDocSerial) return false;
     // krok bez zapamiętanego kursora (zmiana z panelu): zostaje tam, gdzie jest — inaczej litery
     // wpisane w trakcie nie miałyby dokąd wrócić
     const caret = state.caret || currentCaret();
@@ -176,18 +179,20 @@ const dwbUndo = (() => {
     if (bytes === originalFileBytes && typeof restoreInlineParagraphs === "function" && restoreInlineParagraphs(state.inline)) {
       if (caret && !readOnlyMode) focusParagraphAtOffset(caret.paraIndex, caret.offset);
       if (!restoreDocScrollAnchor(state.anchor) && docViewportEl) docViewportEl.scrollTop = state.scrollTop;
-      return;
+      return true;
     }
     let target = bytes;
     if (state.inline.length) {
       target = (await buildPatchedDocx(bytes, [{ op: "paragraphBatch", items: state.inline }])).bytes;
     }
+    if (serial !== dwbDocSerial) return false;
     pendingDocEdits = [];
     // syncInlineEditMode (po odświeżeniu bazy) ustawi kursor tam, gdzie był
     if (caret && !readOnlyMode) pendingInlineCursor = caret;
     // operacja zmieniła tylko treść kilku akapitów (wyrównanie, Akceptuj, link…) — tylko je od nowa
     const current = originalFileBytes;
     let idx = typeof changedParagraphIndices === "function" ? await changedParagraphIndices(current, target).catch(() => null) : null;
+    if (serial !== dwbDocSerial) return false;
     // akapity z pisaniem jeszcze nie w pliku — na ekranie inne niż w pliku: też od nowa (pełny render by je wyrównał)
     // (pisanie w przypisach ma własną numerację — wtedy pełny render)
     if (idx && typeof collectBodyParagraphEdits === "function") {
@@ -196,13 +201,17 @@ const dwbUndo = (() => {
     }
     if (idx?.length && idx.length <= 50) {
       originalFileBytes = target;
-      if (await patchParagraphsInPlace(idx, { content: true }).catch(() => false)) {
+      const patched = await patchParagraphsInPlace(idx, { content: true }).catch(() => false);
+      if (serial !== dwbDocSerial) return false;
+      if (patched) {
         if (!restoreDocScrollAnchor(state.anchor) && docViewportEl) docViewportEl.scrollTop = state.scrollTop;
-        return;
+        return true;
       }
     }
     await reloadFromBytes(target, { anchor: state.anchor });
+    if (serial !== dwbDocSerial) return false;
     if (!state.anchor && docViewportEl) docViewportEl.scrollTop = state.scrollTop;
+    return true;
   }
 
   function changesSinceSave() {
@@ -215,6 +224,12 @@ const dwbUndo = (() => {
     if (busy) return busy;
     busy = holdTypingWhile(() => stepNow(direction), -1).finally(() => { busy = null; sync(); });
     return busy;
+  }
+
+  // Przed podmianą dokumentu: Cofnij / Ponów skończone (też nieudane), a litery wpisane w trakcie
+  // przerysowania już w tekście. Inaczej weszłyby do następnego pliku albo przepadły.
+  async function idle() {
+    while (busy || typingHeld()) await Promise.all([Promise.resolve(busy).catch(() => {}), heldTypingDone]);
   }
 
   async function stepNow(direction) {
@@ -243,7 +258,9 @@ const dwbUndo = (() => {
     try {
       // nakładka „Cofam…” tylko gdy trwa dłużej (szybka ścieżka nie powinna mrugać)
       const slowTimer = setTimeout(() => setLoading(true, t(direction === "undo" ? "undoWorking" : "redoWorking")), 150);
-      try { await restore(entry.state); } finally { clearTimeout(slowTimer); }
+      let done;
+      try { done = await restore(entry.state); } finally { clearTimeout(slowTimer); }
+      if (!done) return false;
       // Wyłączenie Sugerowania to krok „redline”: Cofnij włącza je z powrotem, Ponów wyłącza. Krok sprzed
       // włączenia nie wyłącza go — cofnięta wtedy zmiana jest po prostu kolejną propozycją.
       if (typeof dwbTrack !== "undefined" && (entry.state.track || entry.label === UNDO_OP_LABEL.redline)) dwbTrack.resume(entry.state.track).catch(() => {});
@@ -420,5 +437,5 @@ const dwbUndo = (() => {
   sync();
   // breakTyping: koniec bieżącego kroku „Pisanie” — to samo, co przerwa dłuższa niż
   // UNDO_TYPING_PAUSE_MS (testy rozdzielają kroki bez czekania 1,5 s; dla użytkownika bez zmian)
-  return { record, group, isBusy: () => !!busy, undo: () => step("undo"), redo: () => step("redo"), clear, changesSinceSave, sync, breakTyping: endBurst, canUndo: () => undoStack.length > 0, top: () => undoStack[undoStack.length - 1] || null, canRedo: () => redoStack.length > 0, _debug: () => ({ undo: undoStack.map((e) => e.label), redo: redoStack.map((e) => e.label), savedPos }) };
+  return { record, group, isBusy: () => !!busy, idle, undo: () => step("undo"), redo: () => step("redo"), clear, changesSinceSave, sync, breakTyping: endBurst, canUndo: () => undoStack.length > 0, top: () => undoStack[undoStack.length - 1] || null, canRedo: () => redoStack.length > 0, _debug: () => ({ undo: undoStack.map((e) => e.label), redo: redoStack.map((e) => e.label), savedPos }) };
 })();

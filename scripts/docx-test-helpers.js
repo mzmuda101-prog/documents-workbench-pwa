@@ -14,11 +14,30 @@ function fixtureExists(filePath) {
 }
 
 // opts.engine: "webkit" (domyślnie Chromium); opts.context: dodatkowe ustawienia, np. { hasTouch: true, isMobile: true }
+// „Execution context was destroyed, most likely because of a navigation” Playwright pisze też wtedy, gdy strona się NIE
+// przeładowała, a przeglądarka posprzątała z pamięci obietnicę, której nic już nie skończy (czyli czynność apki utknęła).
+// Błąd ma mówić, który to przypadek i w którym kroku.
+function explainLostPromise(page) {
+  const evaluate = page.evaluate.bind(page);
+  let loads = 0;
+  page.on("framenavigated", (f) => { if (f === page.mainFrame()) loads++; });
+  page.evaluate = (fn, arg) => {
+    const before = loads;
+    return evaluate(fn, arg).catch(async (e) => {
+      if (!/Execution context was destroyed/.test(e.message)) throw e;
+      await new Promise((r) => setTimeout(r, 1000)); // wiadomość o przeładowaniu przychodzi po błędzie
+      e.message += ` (${loads > before ? `strona przeładowana: ${page.url()}` : "bez przeładowania: porzucona obietnica"}; krok: ${String(fn).slice(0, 200)})`;
+      throw e;
+    });
+  };
+}
+
 async function createTestPage(viewport = { width: 1280, height: 900 }, opts = {}) {
   const browser = await pw[opts.engine || "chromium"].launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: "block", viewport, ...opts.context });
   await context.addInitScript(() => sessionStorage.setItem("introPlayed", "true"));
   const page = await context.newPage();
+  explainLostPromise(page);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
@@ -67,6 +86,7 @@ module.exports = {
   BUILTIN_SAMPLE,
   fixtureExists,
   createTestPage,
+  explainLostPromise,
   bootApp,
   waitDocReady,
   loadDocxFile,

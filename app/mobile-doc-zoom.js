@@ -348,16 +348,12 @@ function applyMobileReflowLayout(host) {
     sec.style.paddingBottom = "16px";
   });
 
+  const borderRules = tableBorderRules(host);
   host.querySelectorAll("table").forEach((table) => {
     table.classList.toggle("dwb-table-keep", keepTables);
-    // Linie cieńsze niż piksel (0,25 pt z PDF = 0,33 px) WebKit na telefonie gubił — wiersze bez
-    // ramek (testerzy AI 2026-11-27). Jak Word na telefonie: linia co najmniej 1 px.
-    table.querySelectorAll(":scope > tbody > tr > td, :scope > tbody > tr > th, :scope > tr > td, :scope > tr > th").forEach((c) => {
-      for (const s of ["Top", "Right", "Bottom", "Left"]) {
-        const w = c.style[`border${s}Width`], st = c.style[`border${s}Style`];
-        if (w && st && st !== "none" && st !== "hidden" && /(pt|px)$/.test(w) && toPx(w) > 0 && toPx(w) < 1) c.style[`border${s}Width`] = "1px";
-      }
-    });
+    // Linie cieńsze niż piksel WebKit na telefonie gubił — wiersze bez ramek (testerzy AI 2026-11-27).
+    // Jak Word na telefonie: linia co najmniej 1 px.
+    markTableHairlines(table, borderRules, 1);
     if (keepTables) {
       // tylko zewnętrzna tabela przewija się w bok (zagnieżdżona jedzie razem z nią)
       if (!table.parentElement?.closest("table")) fadeKeptTable(table);

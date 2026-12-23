@@ -152,7 +152,7 @@ async function renderDocxPreview(bytes, container, opts = {}) {
   if (!mobileReflow) {
     applyMergedCellFirstLine(wrapper); // scalenie w pionie: 1. wiersz ≥ pierwsza linijka (Word)
     addCellMarginsToRowMinimum(wrapper); // marginesy komórek ponad minimum wysokości wiersza (Word)
-    addTableBorderHeights(wrapper); // linie tabeli ponad wysokość wiersza (Word)
+    addTableBorderHeights(wrapper, !opts.pages); // linie tabeli ponad wysokość wiersza (Word)
     applyLegacyTableIndent(wrapper, await docxCompatMode(bytes)); // wcięcie tabeli do tekstu komórki w starszym trybie zgodności (Word)
     applySectionStartSpacing(wrapper); // odstęp „przed” na początku sekcji minus „po” z poprzedniej strony (Word)
     positionAnchoredDrawings(wrapper); // logotypy / zdjęcia z oblewaniem — miejsce jak w Wordzie (po układzie akapitów)
