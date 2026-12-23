@@ -14,6 +14,7 @@ const WHATS_NEW = [
       "Przycisk Szukaj w panelu „Znajdź i zamień” podpowiada, gdzie wpisać tekst, gdy pole jest puste.",
       "Cofnij i Ponów na dolnym pasku telefonu są wygaszone, gdy nie ma czego cofnąć ani ponowić.",
       "Na telefonie i iPadzie łatwiej trafić w małe przyciski i pola wyboru, a panel boczny nie prześwituje.",
+      "Otwarcie innego pliku zaraz po Cofnij nie podmienia już jego treści na treść poprzedniego dokumentu.",
     ],
     en: [
       "On iPhone, thin table lines are visible, and text no longer grows after switching to page view and back. The file and the printout are unchanged.",
@@ -21,6 +22,7 @@ const WHATS_NEW = [
       "The Search button in “Find and replace” tells you where to type when the field is empty.",
       "Undo and Redo on the phone's bottom bar are dimmed when there is nothing to undo or redo.",
       "On phones and iPads, small buttons and checkboxes are easier to tap, and the side panel is no longer see-through.",
+      "Opening another file right after Undo no longer replaces its content with the previous document's.",
     ],
   },
   {
