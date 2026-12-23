@@ -543,7 +543,7 @@ const appFrame = (() => {
   let finderSnapshot = null; // Map<details, open> sprzed szukania
   function sectionText(det) {
     if (det._dwbFindText) return det._dwbFindText;
-    const parts = [det.textContent];
+    const parts = [det.textContent, det.dataset.find || ""]; // data-find: dawna nazwa panelu
     det.querySelectorAll("[placeholder],[aria-label]").forEach((el) => {
       parts.push(el.getAttribute("placeholder") || "", el.getAttribute("aria-label") || "");
     });

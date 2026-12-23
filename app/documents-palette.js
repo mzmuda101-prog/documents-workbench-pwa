@@ -267,7 +267,7 @@ const dwbCommandPalette = (() => {
         icon: IC.spark,
         disabled: needsDoc,
         disabledReason: needDocMsg,
-        keywords: ["szukaj po znaczeniu", "semantyczne", "sens", "ai szukanie", "semantic search", "meaning"],
+        keywords: ["szukaj po znaczeniu", "semantyczne", "znajdz sens", "sens", "ai szukanie", "semantic search", "meaning"],
         run: openPanel("panel-semantic-search"),
       },
       {
@@ -460,7 +460,7 @@ const dwbCommandPalette = (() => {
         icon: IC.code,
         disabled: needsDocx,
         disabledReason: needDocxMsg,
-        keywords: ["pola szablonu", "zmienne", "nawiasy", "wypelnij pola", "placeholders", "template tokens"],
+        keywords: ["pola szablonu", "zmienne", "nawiasy", "wypelnij pola", "placeholdery", "placeholders", "template tokens"],
         run: openPanel("panel-placeholders"),
       },
       {
@@ -470,7 +470,7 @@ const dwbCommandPalette = (() => {
         icon: IC.code,
         disabled: needsDocx,
         disabledReason: needDocxMsg,
-        keywords: ["snippety", "fragmenty", "gotowe teksty", "klauzule", "wstawki", "snippets", "reusable text"],
+        keywords: ["snippety", "snippet", "fragmenty", "gotowe teksty", "klauzule", "wstawki", "snippets", "reusable text"],
         run: openPanel("panel-snippets"),
       },
       {
