@@ -1557,6 +1557,7 @@ details.panel > summary .panel-title { flex: 1; }
 }
 .doc-search:focus-within { border-color: var(--border-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 .doc-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; outline: none; }
+[data-theme="dark"] .doc-search input::-webkit-search-cancel-button { filter: invert(1); } /* systemowy krzyżyk jest ciemny */
 .doc-search input:placeholder-shown::-webkit-search-cancel-button { display: none; } /* niewidoczny krzyżyk ucinał podpowiedź na 320 px */
 .doc-search-pos { flex: none; font-size: 12px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .doc-search-pos.is-empty { color: var(--warning); }
@@ -1874,9 +1875,10 @@ body.tb-float .doc-viewport {
 .doc-island .doc-search { height: 40px; border-radius: 20px; }
 .doc-island .tb-btn { border-radius: 50%; }
 @media (max-width: 480px) { .doc-island:not(.has-query) .doc-search-nav { display: none; } }
-/* pisanie frazy: pole dostaje miejsce przycisków; Zapisz zostaje, gdy jest co zapisać */
-.doc-island.is-searching :is(#panelToggle, #phIslandView, #phIslandMode, #phIslandSave:not(.is-dirty)) { display: none !important; }
-@media (max-width: 360px) { .doc-island:not(.is-searching) :is(.doc-search-nav, .doc-search > svg) { display: none; } } /* miejsce na całe „Szukaj…” */
+/* wpisana fraza: pole dostaje miejsce przycisków, wracają po jej wyczyszczeniu; Zapisz zostaje, gdy jest co zapisać */
+.doc-island.has-query :is(#phIslandView, #phIslandMode, #phIslandSave:not(.is-dirty)) { display: none !important; }
+.doc-island.is-tight :is(#panelToggle, .doc-search > svg) { display: none !important; }
+@media (max-width: 360px) { .doc-island:not(.has-query) .doc-search > svg { display: none; } } /* miejsce na całe „Szukaj…” */
 /* dotyk: bez rozmytych cieni nad przewijaną treścią (iPhone, Sheet 2026-09-24) */
 @media (pointer: coarse) {
   .doc-island-main, .doc-island-status > * { box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent); }
@@ -5478,6 +5480,6 @@ body .cp-backdrop {
   .ph-mode::after { inset: -4px 0; }
   /* bez rozmycia tło musi być pełne: panel na iPadzie krył w 52%, edytor koła w 94%
      (edytor tu, bo quick-wheel.css jest wspólny z Sheet) */
-  .sidebar { background: var(--bg); }
+  .sidebar, body.rb-on #toolsPanel { background: var(--bg); }
   html .qwe-box { background: var(--glass-sheen, none), var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }

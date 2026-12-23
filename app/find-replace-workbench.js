@@ -319,8 +319,8 @@ async function replaceFrAll() {
 
 function wireFindReplaceWorkbench() {
   frScanBtn?.addEventListener("click", () => {
-    if (!searchQueryEl?.value.trim()) { toast(t("editErrNoFind"), "warning"); return; }
-    runFindReplaceScan();
+    if (!buildFrEdit().find) toast(t("frErrNoFind"), "warning");
+    runFindReplaceScan(); // także bez frazy: czyści stare trafienia
   });
   frPrevBtn?.addEventListener("click", () => stepFrMatch(-1));
   frNextBtn?.addEventListener("click", () => stepFrMatch(1));

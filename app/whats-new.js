@@ -10,14 +10,14 @@ const WHATS_NEW = [
     v: "v1.02.17",
     pl: [
       "Na iPhonie widać cienkie linie tabel, a tekst nie rośnie już po przejściu na widok kartek i z powrotem. Plik i wydruk się nie zmieniły.",
-      "Szukanie na telefonie: podczas pisania pole zajmuje prawie całą szerokość, więc widać całą frazę. Zapisz zostaje na wierzchu, gdy są niezapisane zmiany.",
+      "Szukanie na telefonie: widać wpisaną frazę, liczbę trafień i strzałki, także po Enter. Widok i Tryb wracają na pasek po wyczyszczeniu frazy krzyżykiem. Zapisz zostaje na wierzchu, gdy są niezapisane zmiany.",
       "Przycisk Szukaj w panelu „Znajdź i zamień” podpowiada, gdzie wpisać tekst, gdy pole jest puste.",
       "Cofnij i Ponów na dolnym pasku telefonu są wygaszone, gdy nie ma czego cofnąć ani ponowić.",
       "Na telefonie i iPadzie łatwiej trafić w małe przyciski i pola wyboru, a panel boczny nie prześwituje.",
     ],
     en: [
       "On iPhone, thin table lines are visible, and text no longer grows after switching to page view and back. The file and the printout are unchanged.",
-      "Searching on a phone: while you type, the field takes almost the full width, so you can see the whole phrase. Save stays visible when there are unsaved changes.",
+      "Searching on a phone: you can see the phrase, the number of matches and the arrows, also after pressing Enter. View and Mode return to the bar once you clear the phrase with the cross. Save stays visible when there are unsaved changes.",
       "The Search button in “Find and replace” tells you where to type when the field is empty.",
       "Undo and Redo on the phone's bottom bar are dimmed when there is nothing to undo or redo.",
       "On phones and iPads, small buttons and checkboxes are easier to tap, and the side panel is no longer see-through.",
