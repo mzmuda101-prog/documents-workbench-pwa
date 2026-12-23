@@ -547,9 +547,9 @@ const composeUi = (() => {
     } else {
       room = Math.min(maxAvail, Math.max(120, up ? above : below));
       top = up
-        ? Math.max(minTop, Math.floor(r.top - 6 - Math.min(need, room)))
+        ? Math.max(minTop, Math.floor(Math.min(r.top - 6, viewH - 8) - Math.min(need, room)))
         : Math.max(minTop, Math.floor(r.bottom + 6));
-      if (top + room > viewH - 8) {
+      if (!up && top + room > viewH - 8) { // nad przyciskiem dół okienka stoi już przy nim: cała wysokość „room” zrzucała je na górę ekranu
         const overflow = top + room - (viewH - 8);
         top = Math.max(minTop, top - overflow);
         room = Math.max(120, Math.floor(viewH - top - 8));
