@@ -201,11 +201,12 @@ const dwbUndo = (() => {
     }
     if (idx?.length && idx.length <= 50) {
       originalFileBytes = target;
-      if (await patchParagraphsInPlace(idx, { content: true }).catch(() => false)) {
+      const patched = await patchParagraphsInPlace(idx, { content: true }).catch(() => false);
+      if (serial !== dwbDocSerial) return false;
+      if (patched) {
         if (!restoreDocScrollAnchor(state.anchor) && docViewportEl) docViewportEl.scrollTop = state.scrollTop;
         return true;
       }
-      if (serial !== dwbDocSerial) return false;
     }
     await reloadFromBytes(target, { anchor: state.anchor });
     if (serial !== dwbDocSerial) return false;
@@ -223,6 +224,12 @@ const dwbUndo = (() => {
     if (busy) return busy;
     busy = holdTypingWhile(() => stepNow(direction), -1).finally(() => { busy = null; sync(); });
     return busy;
+  }
+
+  // Przed podmianą dokumentu: Cofnij / Ponów skończone (też nieudane), a litery wpisane w trakcie
+  // przerysowania już w tekście. Inaczej weszłyby do następnego pliku albo przepadły.
+  async function idle() {
+    while (busy || typingHeld()) await Promise.all([Promise.resolve(busy).catch(() => {}), heldTypingDone]);
   }
 
   async function stepNow(direction) {
@@ -430,5 +437,5 @@ const dwbUndo = (() => {
   sync();
   // breakTyping: koniec bieżącego kroku „Pisanie” — to samo, co przerwa dłuższa niż
   // UNDO_TYPING_PAUSE_MS (testy rozdzielają kroki bez czekania 1,5 s; dla użytkownika bez zmian)
-  return { record, group, isBusy: () => !!busy, idle: () => busy || Promise.resolve(), undo: () => step("undo"), redo: () => step("redo"), clear, changesSinceSave, sync, breakTyping: endBurst, canUndo: () => undoStack.length > 0, top: () => undoStack[undoStack.length - 1] || null, canRedo: () => redoStack.length > 0, _debug: () => ({ undo: undoStack.map((e) => e.label), redo: redoStack.map((e) => e.label), savedPos }) };
+  return { record, group, isBusy: () => !!busy, idle, undo: () => step("undo"), redo: () => step("redo"), clear, changesSinceSave, sync, breakTyping: endBurst, canUndo: () => undoStack.length > 0, top: () => undoStack[undoStack.length - 1] || null, canRedo: () => redoStack.length > 0, _debug: () => ({ undo: undoStack.map((e) => e.label), redo: redoStack.map((e) => e.label), savedPos }) };
 })();

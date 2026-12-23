@@ -74,10 +74,12 @@ const selectTable = (/** @type {import("playwright").Page} */ p) => p.evaluate((
   getSelection()?.removeAllRanges(); getSelection()?.addRange(r);
 });
 // znaczniki pogrubienia: w chwili kopiowania (ma nie być żadnego) i zaraz po nim (mają wrócić)
-const marksOnCopy = async (/** @type {import("playwright").Page} */ p) => {
+// real: klawisze; bez niego samo zdarzenie, bo WebKit na Linuksie nie wysyła go w Czytaniu po Ctrl+C
+const marksOnCopy = async (/** @type {import("playwright").Page} */ p, real = false) => {
   await selectTable(p);
   await p.evaluate(() => addEventListener("copy", () => Object.assign(window, { __marks: document.querySelectorAll("[data-dwb-hair]").length }), { once: true }));
-  await p.keyboard.press("ControlOrMeta+c");
+  if (real) await p.keyboard.press("ControlOrMeta+c");
+  else await p.evaluate(() => getSelection()?.anchorNode?.parentElement?.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true })));
   await p.waitForFunction(() => /** @type {any} */ (window).__marks != null && document.querySelector("[data-dwb-hair]"), null, { timeout: 3000 }).catch(() => {});
   return p.evaluate(() => { const during = /** @type {any} */ (window).__marks; delete /** @type {any} */ (window).__marks; return { during, after: document.querySelectorAll("[data-dwb-hair]").length }; });
 };
@@ -85,7 +87,7 @@ const marksOnCopy = async (/** @type {import("playwright").Page} */ p) => {
 const copied = async (/** @type {import("playwright").Page} */ p) => {
   // Chromium nie gubi cienkich linii i sam ich nie znaczy: znaczniki nadaje ta sama funkcja apki, z wyższym progiem
   await p.evaluate(() => document.querySelectorAll("section.docx table").forEach((t) => /** @type {any} */ (window).eval("markTableHairlines")(t, /** @type {any} */ (window).eval("tableBorderRules")(document.querySelector(".docx-preview-host")), 2)));
-  const marks = await marksOnCopy(p);
+  const marks = await marksOnCopy(p, true);
   await p.evaluate(() => {
     const d = document.createElement("div");
     d.contentEditable = "true"; d.id = "schowek"; d.textContent = "x";
