@@ -552,6 +552,7 @@ details.panel[open] > summary { border-bottom: 1px solid var(--border-subtle); }
 .stack-tight { gap: 8px; }
 .stack-divider { padding-top: 6px; border-top: 1px solid var(--border-subtle); margin-top: 2px; }
 
+::placeholder { color: var(--muted); opacity: 1; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
 .field input, .field select, .field textarea, .doc-ask-row input {
   padding: 9px 11px; border-radius: var(--r-sm); border: 1px solid var(--border);
@@ -593,7 +594,7 @@ details.panel[open] > summary { border-bottom: 1px solid var(--border-subtle); }
 .file-name {
   display: flex; align-items: flex-start; gap: 8px; font-size: 12px; color: var(--ink-2);
   padding: 8px 10px; border-radius: var(--r-sm); background: var(--field); border: 1px solid var(--border-subtle);
-  word-break: break-all; line-height: 1.4;
+  overflow-wrap: anywhere; line-height: 1.4;
 }
 .file-name svg { flex-shrink: 0; color: var(--accent); margin-top: 1px; }
 .hidden { display: none !important; }
@@ -1556,6 +1557,7 @@ details.panel > summary .panel-title { flex: 1; }
 }
 .doc-search:focus-within { border-color: var(--border-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 .doc-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 13.5px; outline: none; }
+.doc-search input:placeholder-shown::-webkit-search-cancel-button { display: none; } /* niewidoczny krzyżyk ucinał podpowiedź na 320 px */
 .doc-search-pos { flex: none; font-size: 12px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .doc-search-pos.is-empty { color: var(--warning); }
 .doc-search-nav { display: flex; gap: 4px; flex: none; }
@@ -1872,6 +1874,9 @@ body.tb-float .doc-viewport {
 .doc-island .doc-search { height: 40px; border-radius: 20px; }
 .doc-island .tb-btn { border-radius: 50%; }
 @media (max-width: 480px) { .doc-island:not(.has-query) .doc-search-nav { display: none; } }
+/* pisanie frazy: pole dostaje miejsce przycisków; Zapisz zostaje, gdy jest co zapisać */
+.doc-island.is-searching :is(#panelToggle, #phIslandView, #phIslandMode, #phIslandSave:not(.is-dirty)) { display: none !important; }
+@media (max-width: 360px) { .doc-island:not(.is-searching) :is(.doc-search-nav, .doc-search > svg) { display: none; } } /* miejsce na całe „Szukaj…” */
 /* dotyk: bez rozmytych cieni nad przewijaną treścią (iPhone, Sheet 2026-09-24) */
 @media (pointer: coarse) {
   .doc-island-main, .doc-island-status > * { box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 10%, transparent); }
@@ -1913,8 +1918,8 @@ body.kb-open .doc-island:not(:focus-within) > * { pointer-events: none; }
 /* Telefon: panel od dołu z prawie pełnym tłem — między kartami prześwitywał tekst dokumentu. */
 @media (max-width: 768px) {
   html.is-mobile .sidebar { background: var(--bg); }
-  /* pływający „Schowaj panel” nie może leżeć na ostatniej sekcji */
-  html.is-mobile .sidebar > .sidebar-scroll { padding-bottom: 84px; }
+  /* lista kończy się nad pływającym „Schowaj panel” (44 px), więc nigdy pod nim nie leży */
+  html.is-mobile .sidebar > .sidebar-scroll { margin-bottom: 50px; padding-bottom: 12px; }
 }
 
 /* =====================================================================
@@ -4740,7 +4745,7 @@ body.rb-show-tabs.rb-peek:not(.rb-reading).has-document .rb-r2 {
 /* Dotyk: większe cele (jak w makiecie: rząd kart 48 px, polecenia 52 px, przyciski 40 px) */
 body.rb-touch .rb-r1, body.rb-touch .rb-r1 > .rb-strip { height: 48px; }
 body.rb-touch .rb-file, body.rb-touch .rb-mode, body.rb-touch .rb-edit, body.rb-touch .rb-act .hero-save { min-height: 38px; height: 38px; }
-body.rb-touch .rb-act .tb-btn { min-height: 38px; height: 38px; min-width: 38px; }
+body.rb-touch .rb-act :is(.tb-btn, .cp-trigger) { min-height: 38px; height: 38px; min-width: 38px; }
 body.rb-touch .rb-act .doc-search { height: 36px; }
 body.rb-touch .bs-opts .seg-btn, body.rb-touch .bs-opts .theme-seg button, body.rb-touch .bs-opts .lang-button { min-height: 40px; }
 body.rb-touch:not(.rb-classic) .rb-r2, body.rb-touch:not(.rb-classic) .rb-r2 > .rb-strip { height: 52px; }
@@ -4989,17 +4994,22 @@ body.tb-float.ph-bar-on .doc-viewport {
   min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; border: 0; border-radius: 10px;
   background: var(--panel, var(--field)); color: var(--ink); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
 }
+:is(.ph-ic, .ph-item)[aria-disabled="true"] { opacity: .38; cursor: default; }
+@media (max-width: 360px) { .ph-item { gap: 8px; padding-inline: 8px; font-size: 13px; } }
 .ph-item svg { flex: none; color: var(--accent); }
 .ph-item span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.22; overflow-wrap: break-word; }
 .ph-tsw, .ph-ic, .ph-hidekb, .ph-chip, .ph-item, .ph-done { transition: transform var(--press), background 100ms ease, filter 100ms ease; }
 :is(.ph-tsw, .ph-ic, .ph-hidekb, .ph-chip, .ph-item, .ph-done):active { filter: brightness(0.88); }
 :is(.ph-ic, .ph-hidekb, .ph-done):active { background-color: color-mix(in srgb, var(--ink) 10%, transparent); }
 [data-theme="dark"] :is(.ph-tsw, .ph-ic, .ph-hidekb, .ph-chip, .ph-item, .ph-done):active { filter: brightness(1.25); }
-@media (prefers-reduced-motion: no-preference) { :is(.ph-tsw, .ph-ic, .ph-hidekb, .ph-chip, .ph-item, .ph-done):active { transform: scale(0.97); } }
+@media (prefers-reduced-motion: no-preference) { :is(.ph-tsw, .ph-ic, .ph-hidekb, .ph-chip, .ph-item, .ph-done):active:not([aria-disabled="true"]) { transform: scale(0.97); } }
 @media print { .ph-cmd { display: none !important; } }
 
 /* Telefon — wyspa: Szukaj · Zapisz · klucz · tryb (prośba Mateusza 2026-11-17). Skupienie jest w karcie
    Widok; na wyspie zostaje tylko jako wyjście, gdy jest włączone. Pełny ekran — w menu ⋯. */
+/* ikona w <span> stała na linii tekstu, kilka pikseli nad środkiem przycisku */
+.ph-view-ico svg, .ph-mode-ico svg, .hero-logo svg { display: block; }
+.doc-island #panelToggle svg { width: 18px; height: 18px; }
 .ph-isl { display: none; }
 body.tb-float .doc-island .ph-isl { display: inline-flex; align-items: center; justify-content: center; position: relative; }
 :root:not(.focus-mode) body.tb-float .doc-island #focusModeBtn { display: none; }
@@ -5439,4 +5449,25 @@ body .cp-backdrop {
 }
 @media (min-width: 769px) {
   .cp-menu-item { display: none; }
+}
+
+/* ── Dotyk: cele ok. 40 px bez rozpychania układu ──
+   ::after powiększa samo pole dotyku; wartości dobrane tak, żeby sąsiednie pola się stykały, a nie nakładały. */
+@media (pointer: coarse) {
+  .field select { min-height: 40px; height: 40px; } /* WebKit przy systemowej liście pomija min-height */
+  .field.checkbox { position: relative; isolation: isolate; min-height: 34px; }
+  .field.checkbox::after { content: ""; position: absolute; inset: -3px 0; z-index: -1; }
+  .field.checkbox input[type="checkbox"] { flex: none; width: 20px; height: 20px; }
+  .spell-actions .btn { min-height: 40px; }
+  .lang-switch { overflow: visible; }
+  .newdoc-close, .app-menu-btn, .ph-mode, .theme-seg button, .seg-btn { position: relative; }
+  :is(.newdoc-close, .app-menu-btn, .ph-mode, .theme-seg button, .seg-btn, .lang-button)::after { content: ""; position: absolute; inset: -6px 0; }
+  .lang-button::after { inset: -7px 0; }
+  .newdoc-close::after { inset: -5px; }
+  .app-menu-btn::after { inset: -5px -5px -5px -1px; } /* z lewej tuż obok stoi przycisk trybu */
+  .ph-mode::after { inset: -4px 0; }
+  /* bez rozmycia tło musi być pełne: panel na iPadzie krył w 52%, edytor koła w 94%
+     (edytor tu, bo quick-wheel.css jest wspólny z Sheet) */
+  .sidebar { background: var(--bg); }
+  html .qwe-box { background: var(--glass-sheen, none), var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }

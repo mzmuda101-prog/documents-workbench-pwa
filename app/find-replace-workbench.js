@@ -318,7 +318,10 @@ async function replaceFrAll() {
 }
 
 function wireFindReplaceWorkbench() {
-  frScanBtn?.addEventListener("click", () => runFindReplaceScan());
+  frScanBtn?.addEventListener("click", () => {
+    if (!searchQueryEl?.value.trim()) { toast(t("editErrNoFind"), "warning"); return; }
+    runFindReplaceScan();
+  });
   frPrevBtn?.addEventListener("click", () => stepFrMatch(-1));
   frNextBtn?.addEventListener("click", () => stepFrMatch(1));
   frReplaceOneBtn?.addEventListener("click", () => replaceFrOne());

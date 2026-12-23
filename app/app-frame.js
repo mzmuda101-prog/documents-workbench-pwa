@@ -869,8 +869,11 @@ const appFrame = (() => {
   }
   function syncIslandQuery() {
     islandEl?.classList.toggle("has-query", !!searchQueryEl?.value.trim());
+    islandEl?.classList.toggle("is-searching", !!searchQueryEl?.value.trim() && document.activeElement === searchQueryEl);
   }
-  searchQueryEl?.addEventListener("input", syncIslandQuery);
+  for (const ev of ["input", "focus", "blur"]) searchQueryEl?.addEventListener(ev, syncIslandQuery);
+  // strzałki trafień nie zabierają fokusu z pola: klawiatura i rozwinięte pole zostają (dotyk)
+  for (const id of ["frPrevBtn", "frNextBtn"]) document.getElementById(id)?.addEventListener("mousedown", (e) => { if (tbFloat) e.preventDefault(); });
   function measureToolbar() {
     const h = tbFloat && toolbarEl ? toolbarEl.offsetHeight : 0;
     if (h === tbH) return;

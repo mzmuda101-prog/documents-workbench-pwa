@@ -235,6 +235,8 @@ const dwbPhoneBar = (() => {
       b.setAttribute("aria-pressed", String(on));
     });
     bar.querySelectorAll('[data-act="suggest"]').forEach((b) => b.setAttribute("aria-pressed", String(mode() === "suggest")));
+    // aria-disabled zamiast disabled: przycisk nie gubi fokusu ani kursora w dokumencie
+    for (const id of ["undoBtn", "redoBtn"]) bar.querySelectorAll(`[data-act="click:#${id}"]`).forEach((b) => b.setAttribute("aria-disabled", String(!!$(id)?.disabled)));
   }
 
   // arkusz w miejscu klawiatury: zaznaczenie zostaje (zapamiętane), klawiatura się chowa
@@ -258,8 +260,9 @@ const dwbPhoneBar = (() => {
   function showChip(c) {
     if (!c) return;
     const r = chips.getBoundingClientRect(), b = c.getBoundingClientRect();
-    if (b.right > r.right) chips.scrollLeft += b.right - r.right + 8;
-    else if (b.left < r.left) chips.scrollLeft -= r.left - b.left + 8;
+    const fade = 40; // mgła na brzegu rzędu (36 px) nie może przykryć wybranej karty
+    if (b.right > r.right - fade) chips.scrollLeft += b.right - r.right + fade;
+    else if (b.left < r.left + fade) chips.scrollLeft -= r.left - b.left + fade;
   }
   function restoreSel() {
     if (!savedRange) return;
@@ -302,6 +305,7 @@ const dwbPhoneBar = (() => {
     if (b === done) { openSheet(false); return; }
     if (b === hideKb) { $("docDismissBtn")?.click(); placeSoon(); return; } // to samo co „Gotowe” (touch.js)
     if (b.classList.contains("ph-chip")) { tab = b.dataset.tab; render(); body.scrollTop = 0; return; }
+    if (b.getAttribute("aria-disabled") === "true") return;
     if (b.dataset.act) runCmd(b.dataset.act, b);
   });
 
@@ -352,6 +356,7 @@ const dwbPhoneBar = (() => {
   let sq = 0;
   document.addEventListener("selectionchange", () => { if (bar.hidden) return; cancelAnimationFrame(sq); sq = requestAnimationFrame(syncPressed); });
   document.addEventListener("dwb:track", syncPressed);
+  for (const id of ["undoBtn", "redoBtn"]) if ($(id)) new MutationObserver(syncPressed).observe($(id), { attributes: true, attributeFilter: ["disabled"] });
 
   // ── wyspa szukania: ustawienie (domyślnie jak dotąd; wyłączona = jak w makiecie) ────────────
   const ISLAND_KEY = "dwb-ph-island-v1";
