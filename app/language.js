@@ -1090,7 +1090,7 @@ const I18N = {
     helpSnItem2: "Gotowy tekst może zawierać {{pola}} — najpierw go rozwiń, potem wypełnij pola",
     helpSnItem3: "Zapisz własny tekst w panelu, użyj „Wstaw !nazwę” lub wpisz ją ręcznie",
     helpSnItem4: "Tryb ręczny: Skanuj → Rozwiń w dokumencie · Tryb auto: po !nazwa + spacja/interpunkcja",
-    helpSnItem5: "Dynamiczne tokeny w treści: {date} {time} {datetime} {day} (jak Raycast)",
+    helpSnItem5: "Pola, które wypełniają się same: {date} {time} {datetime} {day} (jak Raycast)",
     fmtFontSizeLabel: "Rozmiar czcionki",
     fmtFontSizeInherit: "Jak w akapicie",
     selPartialTable: "Zaznaczenie obejmuje część tabeli i tekst obok niej — zaznacz całą tabelę albo tylko tekst poza nią.",
