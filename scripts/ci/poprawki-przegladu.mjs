@@ -32,34 +32,81 @@ await page.tap("#phIslandView");
 await page.waitForTimeout(1500);
 check("Widok desktopowy i z powrotem: te same rozmiary akapitów", (await sizes()) === before, "");
 
-// linie tabeli ze stylu (0,5 pt), w obu widokach
+// linie tabeli ze stylu w obu widokach: 0,5 pt, 0,25 pt, linia wyłączona, brak linii
 await page.evaluate(async () => {
   const cell = "<w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc>";
-  const line = (/** @type {string} */ s) => `<w:${s} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`;
+  const line = (/** @type {string} */ s, /** @type {number} */ sz) => `<w:${s} w:val="${sz ? "single" : "nil"}" w:sz="${sz}" w:space="0" w:color="000000"/>`;
+  const kinds = [4, 2, 0, -1]; // 0: linie wyłączone (nil), -1: tabela bez stylu
   const zip = new (/** @type {any} */ (window).JSZip)();
   const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
   zip.file("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>');
   zip.file("_rels/.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
   zip.file("word/_rels/document.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
-  zip.file("word/styles.xml", `<w:styles ${W}><w:style w:type="table" w:styleId="Siatka"><w:name w:val="Table Grid"/><w:tblPr><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map(line).join("")}</w:tblBorders></w:tblPr></w:style></w:styles>`);
-  zip.file("word/document.xml", `<w:document ${W}><w:body><w:tbl><w:tblPr><w:tblStyle w:val="Siatka"/><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr>${cell}${cell}</w:tr><w:tr>${cell}${cell}</w:tr></w:tbl><w:p/><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+  zip.file("word/styles.xml", `<w:styles ${W}>${kinds.filter((k) => k >= 0).map((k) => `<w:style w:type="table" w:styleId="S${k}"><w:name w:val="S${k}"/><w:tblPr><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map((x) => line(x, k)).join("")}</w:tblBorders></w:tblPr></w:style>`).join("")}</w:styles>`);
+  zip.file("word/document.xml", `<w:document ${W}><w:body>${kinds.map((k) => `<w:p><w:r><w:t>akapit</w:t></w:r></w:p><w:tbl><w:tblPr>${k >= 0 ? `<w:tblStyle w:val="S${k}"/>` : ""}<w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr>${cell}${cell}</w:tr><w:tr>${cell}${cell}</w:tr></w:tbl>`).join("")}<w:p/><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`);
   const dt = new DataTransfer();
   dt.items.add(new File([await zip.generateAsync({ type: "blob" })], "linie.docx"));
   const input = /** @type {HTMLInputElement} */ (document.getElementById("fileInput"));
   input.files = dt.files;
   input.dispatchEvent(new Event("change", { bubbles: true }));
 });
-await page.waitForFunction(() => document.querySelectorAll("section.docx td").length === 4);
+await page.waitForFunction(() => document.querySelectorAll("section.docx td").length === 16);
 await page.waitForTimeout(800);
-const thinnest = () => page.evaluate(() => Math.min(...[...document.querySelectorAll("section.docx td")].flatMap((td) => { const s = getComputedStyle(td); return [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].map(parseFloat); })));
-let w = await thinnest();
-check("Widok mobilny: linie tabeli co najmniej 1 px", w >= 1, w);
-await page.tap("#phIslandView");
-await page.waitForTimeout(1200);
-w = await thinnest();
-check("kartki na telefonie: linie tabeli co najmniej 2/3 px", w > 0.6, w);
+// [najcieńsza, najgrubsza] linia każdej tabeli
+const widths = () => page.evaluate(() => [...document.querySelectorAll("section.docx table")].map((t) => {
+  const w = [...t.querySelectorAll("td")].flatMap((td) => { const s = getComputedStyle(td); return [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].map(parseFloat); });
+  return [Math.min(...w), Math.max(...w)];
+}));
+// prawdziwy schowek: Kopiuj całą tabelę i odczyt przy wklejaniu do pola poza dokumentem
+const copied = async () => {
+  await page.evaluate(() => {
+    const t = /** @type {Element} */ (document.querySelector("section.docx table")), p = t.querySelectorAll("p"), r = document.createRange();
+    /** @type {HTMLElement | null} */ (t.closest("[contenteditable=true]"))?.focus();
+    r.setStart(/** @type {Node} */ (t.previousElementSibling), 0);
+    r.setEnd(p[p.length - 1], p[p.length - 1].childNodes.length);
+    getSelection()?.removeAllRanges(); getSelection()?.addRange(r);
+  });
+  await page.keyboard.press("ControlOrMeta+c");
+  await page.waitForTimeout(100);
+  const marks = await page.locator("[data-dwb-hair]").count();
+  await page.evaluate(() => {
+    const d = document.createElement("div");
+    d.contentEditable = "true"; d.id = "schowek"; d.textContent = "x";
+    d.addEventListener("paste", (e) => { e.preventDefault(); e.stopPropagation(); Object.assign(window, { __html: e.clipboardData?.getData("text/html") }); });
+    document.body.append(d); d.focus(); getSelection()?.selectAllChildren(d);
+  });
+  await page.keyboard.press("ControlOrMeta+v");
+  await page.waitForTimeout(100);
+  const html = await page.evaluate(() => { document.getElementById("schowek")?.remove(); return String(/** @type {any} */ (window).__html || ""); });
+  return { marks, table: /<td/.test(html), bad: html.match(/border[^;"]*: ?(1px|0\.68px|0\.6\d+px)[^;"]*|dwb-hair/)?.[0] || "", pt: /0\.50?pt/.test(html) };
+};
+const setMode = async (/** @type {string} */ name) => { await page.tap("#phIslandMode"); await page.getByText(name, { exact: true }).last().tap(); await page.waitForTimeout(900); };
+for (const [view, min] of /** @type {const} */ ([["Widok mobilny", 1], ["kartki na telefonie", 0.6]])) {
+  if (min < 1) { await page.tap("#phIslandView"); await page.waitForTimeout(1200); }
+  const w = await widths();
+  check(`${view}: widać linie 0,5 i 0,25 pt`, w[0][0] >= min && w[1][0] >= min, w);
+  check(`${view}: linie wyłączone i ich brak dalej niewidoczne`, w[2][1] === 0 && w[3][1] === 0, w);
+  const read = await copied();
+  check(`${view}, Czytanie: schowek bez grubości ekranowej`, read.table && !read.bad && read.marks > 0, read);
+  await setMode("Edycja");
+  const edit = await copied();
+  check(`${view}, Edycja: w schowku 0,5 pt z pliku`, edit.table && !edit.bad && edit.pt && edit.marks > 0, edit);
+  await setMode("Czytanie");
+}
 await page.tap("#phIslandView");
 await page.waitForTimeout(1000);
+
+// zadeklarowane zero nie dostaje znacznika pogrubienia (docx-preview podnosi sz=0 z pliku do 0,25 pt, stąd własna tabela)
+const zero = await page.evaluate(() => {
+  const host = /** @type {Element} */ (document.querySelector(".docx-preview-host")), t = document.createElement("table");
+  t.innerHTML = '<tr><td style="border: 0pt solid">a</td><td style="border: 0.25pt solid">b</td></tr>';
+  host.append(t);
+  /** @type {any} */ (window).eval("markTableHairlines")(t, [], 1);
+  const r = [...t.querySelectorAll("td")].map((td) => td.dataset.dwbHair || "");
+  t.remove();
+  return r;
+});
+check("zadeklarowane zero zostaje zerem", zero[0] === "" && zero[1] === "t r b l", zero);
 
 // ikony na środku przycisków
 const off = await page.evaluate(() => ["#phIslandView", "#phIslandMode", "#panelToggle"].map((s) => {
@@ -80,17 +127,31 @@ check("Znajdź bez tekstu: komunikat, gdzie wpisać", /wpisz tekst/.test(msg || 
 await page.tap(".sidebar-handle");
 await page.waitForTimeout(500);
 
-// szukanie: pole dostaje miejsce, po skończeniu przyciski wracają
-const field = () => page.evaluate(() => document.getElementById("searchQuery")?.getBoundingClientRect().width || 0);
-await page.tap("#searchQuery");
-await page.keyboard.type("umowa");
-check("szukanie: pole mieści frazę, inne przyciski schowane", (await field()) > 110 && !(await visible("#phIslandMode")) && !(await visible("#phIslandSave")), await field());
-await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).blur());
-check("po zamknięciu klawiatury przyciski wracają", (await visible("#phIslandMode")) && (await visible("#phIslandSave")), "");
-await page.tap("#searchQuery");
-await page.fill("#searchQuery", "");
-check("po wyczyszczeniu pola przyciski wracają", (await visible("#phIslandMode")) && (await visible("#phIslandSave")), "");
-await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).blur());
+// wpisana fraza: widać ją, licznik i strzałki, także po Enter; po wyczyszczeniu przyciski wracają
+const search = () => page.evaluate(() => {
+  const v = (/** @type {string} */ q) => !!document.querySelector(q)?.getClientRects().length;
+  const f = /** @type {HTMLInputElement} */ (document.getElementById("searchQuery"));
+  return { fraza: f.clientWidth - 20, licznik: document.getElementById("searchPos")?.textContent, strzalki: v("#frPrevBtn") && v("#frNextBtn"), narzedzia: v("#panelToggle"), widok: v("#phIslandView"), tryb: v("#phIslandMode"), zapisz: v("#phIslandSave"), nakladka: document.documentElement.scrollWidth > innerWidth };
+});
+const find = async () => { await page.tap("#searchQuery"); await page.keyboard.type("akapit"); await page.keyboard.press("Enter"); await page.waitForTimeout(900); return search(); };
+const clear = async () => { await page.fill("#searchQuery", ""); await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).blur()); return search(); };
+let f = await find();
+check("390 px po Enter: fraza, licznik, strzałki i Narzędzia; bez Widoku i Trybu", f.fraza >= 60 && f.licznik === "1 / 4" && f.strzalki && f.narzedzia && !f.widok && !f.tryb, f);
+f = await clear();
+check("po wyczyszczeniu frazy przyciski wracają", f.narzedzia && f.widok && f.tryb && f.zapisz, f);
+
+// „Szukaj” bez frazy czyści też stare trafienia
+await find();
+await page.tap("#panelToggle");
+await page.waitForTimeout(500);
+await page.evaluate(() => { const q = /** @type {HTMLInputElement} */ (document.getElementById("searchQuery")); q.value = ""; q.dispatchEvent(new Event("input", { bubbles: true })); });
+await page.locator("#frScanBtn").tap();
+await page.waitForTimeout(400);
+const left = await page.evaluate(() => ({ hl: document.querySelectorAll(".search-hit").length, css: /** @type {any} */ (CSS).highlights?.has("dwb-find"), n: document.getElementById("searchPos")?.textContent }));
+check("„Szukaj” bez frazy: stare trafienia znikają", !left.hl && !left.css && !left.n, left);
+await page.tap(".sidebar-handle");
+await page.waitForTimeout(500);
+await clear();
 
 // Edycja: Cofnij/Ponów wygaszone, dopóki nie ma czego cofnąć; Zapisz widoczne przy szukaniu
 await page.tap("#phIslandMode");
@@ -105,10 +166,14 @@ await page.waitForTimeout(1200);
 check("Cofnij wygaszone na starcie, aktywne po zmianie", st === "true" && (await undoState()) === "false", [st, await undoState()]);
 await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).blur());
 await page.waitForTimeout(600);
-await page.tap("#searchQuery");
-await page.keyboard.type("a");
-check("niezapisane zmiany: Zapisz widoczne także przy szukaniu", (await visible("#phIslandSave")) && !(await visible("#phIslandMode")), "");
-await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).blur());
+f = await find();
+check("390 px, niezapisane zmiany: Zapisz widoczne, fraza dalej czytelna", f.zapisz && f.fraza >= 60 && f.strzalki, f);
+await page.setViewportSize({ width: 320, height: 640 });
+await page.waitForTimeout(500);
+f = await search();
+check("320 px, niezapisane zmiany: Zapisz i strzałki widoczne, Narzędzia schowane", f.zapisz && f.strzalki && !f.narzedzia && f.fraza >= 45 && !f.nakladka, f);
+await page.setViewportSize({ width: 390, height: 844 });
+await clear();
 
 // pola dotyku: 40 px wokół środka trafia w ten sam przycisk
 await page.tap("#appMenuBtn");
@@ -118,6 +183,16 @@ const bad = await page.evaluate(() => [...document.querySelectorAll(".app-menu .
   return ![-18, 0, 18].every((d) => b.contains(document.elementFromPoint(x, y + d)));
 }).map((b) => b.textContent));
 check("menu: język i motyw mają pole dotyku ok. 40 px", !bad.length, bad);
+
+// iPad: przypięty panel bez prześwitu
+const tablet = await browser.newContext({ serviceWorkers: "block", locale: "pl-PL", viewport: { width: 1180, height: 820 }, screen: { width: 1180, height: 820 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+await tablet.addInitScript(() => sessionStorage.setItem("introPlayed", "true"));
+const ipad = await tablet.newPage();
+await ipad.goto(APP_URL, { waitUntil: "load" });
+await ipad.setInputFiles("#fileInput", path.join(ROOT, "docs/samples/headings-sample.docx"));
+await ipad.waitForSelector("section.docx p");
+const panelBg = await ipad.evaluate(() => { document.documentElement.classList.add("sidebar-docked", "sidebar-open"); return getComputedStyle(/** @type {Element} */ (document.getElementById("toolsPanel"))).backgroundColor; });
+check("iPad: przypięty panel ma pełne tło", /^rgb\(/.test(panelBg), panelBg);
 
 await browser.close();
 if (failed) { console.log(`${failed} FAIL`); process.exit(1); }
