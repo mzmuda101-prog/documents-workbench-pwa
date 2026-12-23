@@ -2515,6 +2515,13 @@ section.docx p { min-height: 1lh; }
 .doc-canvas.doc-reflow-mode .docx table.docx_dwblayout > colgroup { display: none; }
 /* Linia tabeli 0,5 pt: przeglądarka liczy ją w pikselach ekranu (Chrome 1 px, Safari 2× 0,5 px), Word
    0,67 px — różnica zdjęta albo dołożona do wysokości wiersza (addTableBorderHeights w docx-render-fixes.js) */
+/* cienkie linie tabel na telefonie (docx-render-fixes.js markTableHairlines): 1 px w Widoku mobilnym, 2/3 px na kartkach */
+.doc-canvas { --dwb-hair: .68px; }
+.doc-canvas.doc-reflow-mode { --dwb-hair: 1px; }
+[data-dwb-hair~="t"] { border-top-width: var(--dwb-hair) !important; }
+[data-dwb-hair~="r"] { border-right-width: var(--dwb-hair) !important; }
+[data-dwb-hair~="b"] { border-bottom-width: var(--dwb-hair) !important; }
+[data-dwb-hair~="l"] { border-left-width: var(--dwb-hair) !important; }
 section.docx td[style*="--dwb-row-over"]::after { content: ""; display: block; margin-top: min(var(--dwb-row-over), 0px); height: max(var(--dwb-row-over), 0px); }
 /* Odstęp automatyczny (łatka 29) zdjęty na brzegach komórki tabeli, jak w Wordzie (applyCellAutospacing) */
 section.docx :is(td, th) > p[data-dwb-as-first] { margin-top: 0 !important; }
