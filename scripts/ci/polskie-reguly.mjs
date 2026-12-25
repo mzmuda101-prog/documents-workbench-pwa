@@ -34,6 +34,9 @@ const WRONG = [
   ["Umowa wygasa jeżeli strona nie zapłaci.", "Umowa wygasa, jeżeli strona nie zapłaci."],
   ["Poszedł chociaż nie chciał.", "Poszedł, chociaż nie chciał."],
   ["Kupił dom choć był drogi.", "Kupił dom, choć był drogi."],
+  ["Napisz to, a jeśli wiesz że nie zdążysz, zadzwoń.", "Napisz to, a jeśli wiesz, że nie zdążysz, zadzwoń."],
+  ["Twierdzi, że klient który zapłacił, dostał rabat.", "Twierdzi, że klient, który zapłacił, dostał rabat."],
+  ["Padało. Człowiek który stał obok, miał parasol.", "Padało. Człowiek, który stał obok, miał parasol."],
   ["To jest człowiek który mi pomógł.", "To jest człowiek, który mi pomógł."],
   ["Osoba która podpisała umowę odpowiada za szkody.", "Osoba, która podpisała umowę odpowiada za szkody."],
   ["Dokumenty które wysłałem są ważne.", "Dokumenty, które wysłałem są ważne."],
@@ -145,6 +148,51 @@ Szczególnie jeśli pada deszcz, jedź wolniej.
 To właśnie że milczał, było najgorsze.
 Dostawa nastąpi w środę albo w czwartek.
 Spotkał się z wszystkimi i ze wszystkimi rozmawiał.
+Cieszę się, tym bardziej że zdążyłeś.
+Sprawa jest pilna, tym bardziej iż termin mija jutro.
+Zgadzam się, pod warunkiem że zapłacisz z góry.
+Przyjmuję ofertę, z zastrzeżeniem że cena się nie zmieni.
+Podał, że wyjeżdża, a ponadto że sprzedaje dom.
+Dodał, że zapłacił, a dodatkowo że ma potwierdzenie.
+Chodzi o jedno, a mianowicie że nikt nie odpisał.
+Napisz to jasno, tak aby każdy zrozumiał.
+Ustaw stół pod oknem, tak żeby było jaśniej.
+Tak aby nikt nie słyszał, szepnął jej do ucha.
+Nie dość że się spóźnił, to jeszcze zapomniał dokumentów.
+Mało że nie zapłacił, to jeszcze ma pretensje.
+Umowa trwa rok, przy czym jeśli strony milczą, przedłuża się.
+Opłata wynosi 100 zł, przy czym jeżeli termin minie, rośnie.
+Wniosek składa się osobiście, przy czym aby go złożyć, trzeba mieć dowód.
+Prace trwają, przy czym żeby je skończyć, potrzeba tygodnia.
+Lokal jest wolny, przy czym ponieważ trwa remont, wejście jest z podwórza.
+Zwrot jest możliwy, przy czym gdyż to słowo jest książkowe, lepiej go unikać.
+Był tak zmęczony, prawie że zasnął.
+Potknął się, omal że nie upadł.
+Dokument, w oparciu o treść którego wydano decyzję, zaginął.
+Umowa, na podstawie i w granicach której działamy, wygasła.
+Twierdzi, że umowa, na podstawie i w granicach której działamy, wygasła.
+Osoba (w tym spadkobierca, prawa i obowiązki której przeszły na dzieci) musi podpisać.
+Obojętnie który termin wybierzesz, pasuje.
+Wszystko jedno który z nich przyjdzie.
+Postaraj się choć nie spóźnić.
+Mógłby choć nie przerywać.
+Warto chociaż jeszcze raz sprawdzić.
+Daj mi choć jeszcze minutę.
+Zrobił chociaż jeszcze jedno zdjęcie.
+Kupił choć już dwa bilety.
+Prosił, żebym chociaż nie krzyczał.
+Niech chociaż jest cicho.
+Ona chociaż wie, czego chce.
+Mój brat chociaż jest uczciwy.
+Weź chociaż może dwa.
+Jesteś aby pewien?
+Masz aby klucze przy sobie?
+Zapomniał, że miał aby sprawdzić drzwi?
+Umowa wygasa zwykle jeśli nikt jej nie przedłuży.
+Oś z stanowi pionowy kierunek układu.
+Punkt o współrzędnej z wskazuje wysokość.
+Zmienna z spełnia ten warunek.
+Napisz do mnie w WhatsApp.
 Najemca zwróci lokal w stanie niepogorszonym.`.split("\n");
 const alarms = RIGHT.flatMap((s) => scan(s).map((h) => `„${h.before}” → „${h.after}” w: ${s}`));
 check(`${RIGHT.length} poprawnych zdań`, !alarms.length, `\n  ${alarms.join("\n  ")}`);
