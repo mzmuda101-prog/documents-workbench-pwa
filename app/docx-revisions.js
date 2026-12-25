@@ -484,9 +484,9 @@ function applyRevisionsToDoc(doc, mode, ids) {
 
 function removeCommentMarkersFromDoc(doc, ids) {
   const pick = (el) => !ids || ids.has(revAttr(el, "id"));
-  let count = 0;
+  let count = 0, changed = false; // sam zakres bez odnośnika (skasowała go przyjęta poprawka) to zmiana w pliku, ale nie kolejny komentarz
   ["commentRangeStart", "commentRangeEnd"].forEach((tag) => {
-    revKids(doc.documentElement, tag).forEach((el) => { if (pick(el)) el.parentNode.removeChild(el); });
+    revKids(doc.documentElement, tag).forEach((el) => { if (pick(el)) { el.parentNode.removeChild(el); changed = true; } });
   });
   revKids(doc.documentElement, "commentReference").forEach((el) => {
     if (!pick(el)) return;
@@ -495,7 +495,7 @@ function removeCommentMarkersFromDoc(doc, ids) {
     el.parentNode.removeChild(el);
     if (run?.localName === "r" && !revChildren(run).some((c) => c.localName !== "rPr")) run.parentNode.removeChild(run);
   });
-  return count;
+  return { count, changed: changed || count > 0 };
 }
 
 // Wołane z buildPatchedDocx: edit = { op: "revisions", action: "accept"|"reject"|"removeComments", ids?: string[] }
@@ -508,9 +508,11 @@ async function applyRevisionsInZip(zip, documentXml, edit) {
   for (const name of names) {
     const xml = name === "word/document.xml" ? documentXml : await zip.file(name).async("string");
     const doc = new DOMParser().parseFromString(xml, "application/xml");
-    const n = edit.action === "removeComments" ? removeCommentMarkersFromDoc(doc, ids) : applyRevisionsToDoc(doc, edit.action, ids);
-    if (!n) continue;
-    total += n;
+    let count, changed;
+    if (edit.action === "removeComments") ({ count, changed } = removeCommentMarkersFromDoc(doc, ids));
+    else changed = (count = applyRevisionsToDoc(doc, edit.action, ids)) > 0;
+    if (!changed) continue;
+    total += count;
     const out = new XMLSerializer().serializeToString(doc);
     if (name === "word/document.xml") outXml = out;
     else zip.file(name, out);

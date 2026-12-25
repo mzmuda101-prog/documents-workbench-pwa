@@ -207,7 +207,39 @@ async function ensureWriteAccess() {
 
 let overwriteConfirmedFor = null; // „Nadpisać oryginalny plik?” — raz na plik, nie przy każdym zapisie
 
-async function saveDocument() {
+// Pisanie do wskazanego pliku; przeglądarka podmienia plik dopiero przy close(), więc przerwany zapis nic nie psuje
+async function writeToHandle(handle, disk, serial) {
+  const writable = await handle.createWritable();
+  try {
+    if (docMoved(serial)) { await writable.abort?.().catch(() => {}); return false; }
+    await writable.write(disk);
+    await writable.close();
+  } catch (writeErr) {
+    await writable.abort?.().catch(() => {});
+    throw writeErr;
+  }
+  return true;
+}
+
+// Strażnik znalazł wadę albo stratę, której w pliku nie było: oryginał zostaje, człowiek decyduje
+async function askStoppedSave(found, serial) {
+  const answer = await appDialog({
+    title: t("guardTitle"),
+    message: `${found.what.join(" ")}\n\n${t("guardMsg")}`,
+    docBound: true,
+    actions: [
+      { label: t("guardSaveCopy"), value: "copy", kind: "primary" },
+      { label: t("guardSaveAnyway"), value: "anyway", kind: "secondary" },
+      { label: t("dlgCancel"), value: null, kind: "secondary" },
+    ],
+  });
+  if (!answer || docMoved(serial)) return;
+  if (answer === "copy") await saveDocumentAs({ copy: true });
+  else await saveDocument({ force: true });
+}
+
+// force — „Zapisz mimo to” po ostrzeżeniu strażnika
+async function saveDocument({ force = false } = {}) {
   if (!originalFileBytes) {
     toast(t("noFileToSave"), "warning");
     return;
@@ -236,55 +268,54 @@ async function saveDocument() {
     overwriteConfirmedFor = handle;
   }
   setLoading(true, t("savingFile"));
+  let found = null;
   try {
     const before = await dwbVersions.beforeOverwrite(handle);
     const name = handle.name || currentFileName;
-    let disk, doc;
-    const ok = await withSavedFile(async (bytes) => {
-      const writable = await handle.createWritable();
-      try {
-        // śledzenie zmian: na dysk plik z poprawkami, w aplikacji zostaje czysty stan (dalej śledzimy)
-        disk = typeof dwbTrack !== "undefined" ? await dwbTrack.bytesForDisk(bytes) : bytes;
-        if (docMoved(serial)) { await writable.abort?.().catch(() => {}); return false; }
-        doc = dwbVersions.snapshot();
-        await writable.write(disk);
-        await writable.close();
-      } catch (writeErr) {
-        await writable.abort?.().catch(() => {});
-        throw writeErr;
-      }
-      return true;
-    }, serial);
-    if (!ok) return;
+    const res = await withSavedFile((disk) => writeToHandle(handle, disk, serial), serial, force ? "skip" : "stop");
+    found = res.ok ? null : res.found;
+    if (!res.ok) return;
     toast(t("saveDone"), "success");
-    if (disk) dwbVersions.saved(disk, { name, handle, before, doc });
+    dwbVersions.saved(res.disk, { name, handle, before, doc: res.doc });
     if (serial !== dwbDocSerial) return; // plik zapisany, ale na wierzchu jest już inny dokument
-    document.dispatchEvent(new CustomEvent("dwb:saved")); // strażnik spójności (self-check.js)
     if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
   } catch (e) {
     log(String(e.message || e), "error");
     toast(t("saveFailed"), "error", { details: e?.message });
   } finally {
     setLoading(false);
+    if (found && !docMoved(serial)) await askStoppedSave(found, serial); // po zwolnieniu pliku: „kopia” zapisuje od nowa
   }
 }
 
-// Zapis pod wyłącznym dostępem do pliku (withQuietFile): budowa → write(bytes) → stan po zapisie.
+// Zapis pod wyłącznym dostępem do pliku (withQuietFile): budowa → strażnik → write(disk) → stan po zapisie.
 // Enter/Backspace w trakcie widać od razu, a jego przebudowa czeka i liczy już na zapisanym pliku
 // (dawniej budowała obok na starym, a zapis nadpisywał jej wynik — podgląd i plik rozjeżdżały się).
 // „Zapisano” gasi „Zapisz” tylko, gdy od zbudowania pliku nic się nie zmieniło — tekst wpisany
 // w trakcie zapisu dalej czeka (dawniej znikało ostrzeżenie przy zamykaniu, a szkic był kasowany).
 // write zwraca false = nic nie zapisano (np. Anuluj w pytaniu o nazwę). serial — dokument, który zapisujemy:
 // gdy w trakcie otwarto inny, do pliku nie trafia nic z nowego, a stan nowego (bajty, „zapisane”) zostaje.
-async function withSavedFile(write, serial = dwbDocSerial) {
-  let ok = false;
+// disk — bajty na dysk: przy śledzeniu zmian z poprawkami, w aplikacji zostaje czysty stan (dalej śledzimy).
+// Strażnik (dwbGuard) sprawdza je PRZED zapisem; guard: "stop" = znalezisko wstrzymuje zapis, "warn" = tylko wraca
+// w found (nowy plik niczego nie nadpisuje), "skip" = człowiek już wie i chce zapisać.
+async function withSavedFile(write, serial, guard) {
+  /** @type {{ ok: boolean, found: { what: string[] } | null, disk: any, doc: any }} */
+  const res = { ok: false, found: null, disk: null, doc: null };
   await withQuietFile(async () => {
     if (docMoved(serial)) return;
     const gen = inlineStructuralGen;
+    const shot = dwbGuard.shot(); // ta sama chwila, w której budowa zbiera zmiany z ekranu
     const bytes = await buildDocumentForSaveNow();
-    if (docMoved(serial) || !bytes || !(await write(bytes))) return;
-    ok = true;
+    if (docMoved(serial) || !bytes) return;
+    res.disk = typeof dwbTrack !== "undefined" ? await dwbTrack.bytesForDisk(bytes) : bytes;
+    if (docMoved(serial)) return;
+    if (guard !== "skip") res.found = await dwbGuard.check(res.disk, bytes, shot);
+    if (docMoved(serial) || (res.found && guard === "stop")) return;
+    res.doc = dwbVersions.snapshot();
+    if (!(await write(res.disk))) return;
+    res.ok = true;
     if (serial !== dwbDocSerial) return;
+    dwbGuard.saved(res.disk, bytes);
     pendingDocEdits = [];
     originalFileBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     await refreshBaselineIfUnmoved(originalFileBytes, gen);
@@ -293,10 +324,24 @@ async function withSavedFile(write, serial = dwbDocSerial) {
     const changedSince = gen !== inlineStructuralGen || collectInlineParagraphEdits().length > 0;
     setDirtyState(changedSince);
   });
-  return ok;
+  return res;
 }
 
-async function saveDocumentAs() {
+// Czy w oknie „Zapisz jako kopię” wskazano sam oryginał. Przeglądarka czyści istniejący plik już przy wyborze, więc jego
+// treść sprzed okna (kept) wraca na miejsce. Fałsz także wtedy, gdy nie ma czego oddać: lepiej zapisać pracę niż zostawić pusty plik.
+async function pickedOriginal(original, handle, kept) {
+  try {
+    if (!original || !(await original.isSameEntry(handle))) return false;
+    if ((await handle.getFile()).size) return true;
+    return !!kept && await writeToHandle(handle, kept, dwbDocSerial);
+  } catch (e) {
+    log(String(e?.message || e), "error");
+    return false;
+  }
+}
+
+// copy — „Zapisz jako kopię” po ostrzeżeniu strażnika: nazwa na pewno inna niż oryginału, ostrzeżenie już było
+async function saveDocumentAs({ copy = false } = {}) {
   if (!originalFileBytes) {
     toast(t("noFileToSave"), "warning");
     return;
@@ -314,17 +359,23 @@ async function saveDocumentAs() {
   const base = (currentFileName || "document.docx").replace(/\.docx$/i, "");
   // „_edited” tylko przy pliku z dysku (żeby nie nadpisać oryginału) i bez dublowania;
   // dokument nowy / z PDF-a / ze zdjęcia nie ma oryginału — sama nazwa
-  const suggested = currentFileFresh || /_edited$/i.test(base) ? `${base}.docx` : `${base}_edited.docx`;
+  const suggested = copy ? `${base}${t("guardCopySuffix")}.docx` : currentFileFresh || /_edited$/i.test(base) ? `${base}.docx` : `${base}_edited.docx`;
   // Budowa pliku PO oknie wyboru: na dużym dokumencie trwa sekundy, a showSaveFilePicker
   // wymaga świeżego gestu użytkownika — inaczej SecurityError i ciche przejście na prompt().
   const failed = (e) => {
     log(String(e?.message || e), "error");
     toast(t("saveFailed"), "error", { details: e?.message });
   };
-  const forDisk = (bytes) => (typeof dwbTrack !== "undefined" ? dwbTrack.bytesForDisk(bytes) : bytes); // z poprawkami przy śledzeniu
+  // Nowy plik niczego nie nadpisuje, więc strażnik nie wstrzymuje zapisu, tylko mówi, co jest nie tak
+  const done = (msg, found) => {
+    if (found && !copy) toast(t("guardSavedWarn", { what: found.what.join(" ") }), "warning");
+    else toast(msg, "success");
+  };
 
   if (window.showSaveFilePicker) {
     let handle;
+    const original = copy ? fileHandle : null;
+    const kept = original ? await original.getFile().then((f) => f.arrayBuffer()).then((b) => new Uint8Array(b)).catch(() => null) : null;
     try {
       handle = await window.showSaveFilePicker({
         suggestedName: suggested,
@@ -337,43 +388,33 @@ async function saveDocumentAs() {
       if (e && e.name === "AbortError") return;
       handle = null; // brak gestu użytkownika itp. — niżej pobranie
     }
+    if (handle && await pickedOriginal(original, handle, kept)) {
+      if (docMoved(serial)) return;
+      const again = await appConfirm(t("guardPickedOriginal"), { title: t("guardTitle"), ok: t("guardPickOther"), docBound: true });
+      if (again && !docMoved(serial)) await saveDocumentAs({ copy: true });
+      return;
+    }
     if (docMoved(serial)) return; // w oknie wyboru wskazano plik dla poprzedniego dokumentu
     if (handle) {
-      let size = 0;
-      let disk, doc;
+      let res = null;
       const before = await dwbVersions.beforeOverwrite(handle); // Chrome czyści istniejący plik już w oknie wyboru, wtedy null
       try {
-        const ok = await withSavedFile(async (bytes) => {
-          const writable = await handle.createWritable();
-          try {
-            disk = await forDisk(bytes);
-            if (docMoved(serial)) { await writable.abort?.().catch(() => {}); return false; }
-            doc = dwbVersions.snapshot();
-            await writable.write(disk);
-            await writable.close();
-          } catch (writeErr) {
-            await writable.abort?.().catch(() => {});
-            throw writeErr;
-          }
-          size = bytes.byteLength;
-          return true;
-        }, serial);
-        if (!ok) return;
+        res = await withSavedFile((disk) => writeToHandle(handle, disk, serial), serial, "warn");
+        if (!res.ok) return;
       } catch (e) {
         // zapis przez okno wyboru nie wyszedł (np. wadliwe File System Access) — ratunek: pobranie
         log(String(e?.message || e), "error");
-        size = -1;
+        res = null;
       }
-      if (size >= 0) dwbVersions.saved(disk, { name: handle.name || suggested, handle, before, saveAs: true, doc });
-      if (serial !== dwbDocSerial) { if (size > 0) toast(t("saveDone"), "success"); else docMoved(serial); return; } // uchwyt i nazwa nie dla nowego dokumentu
-      if (size >= 0) {
+      if (res) dwbVersions.saved(res.disk, { name: handle.name || suggested, handle, before, saveAs: true, doc: res.doc });
+      if (serial !== dwbDocSerial) { if (res) done(t("saveDone"), res.found); else docMoved(serial); return; } // uchwyt i nazwa nie dla nowego dokumentu
+      if (res) {
         fileHandle = handle;
         overwriteConfirmedFor = handle; // sam wybrał ten plik w oknie zapisu — kolejne „Zapisz” bez pytania
         currentFileName = handle.name || suggested;
         currentFileFresh = false; // jest już na dysku
-        setFileUi(currentFileName, size);
-        toast(t("saveDone"), "success");
-        document.dispatchEvent(new CustomEvent("dwb:saved")); // strażnik spójności (self-check.js)
+        setFileUi(currentFileName, res.disk.byteLength);
+        done(t("saveDone"), res.found);
         if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
         return;
       }
@@ -385,27 +426,24 @@ async function saveDocumentAs() {
   const nameRaw = ((await appPrompt(t("saveAsPrompt"), suggested, { title: t("saveAsTitle"), ok: t("saveAsOk") })) || "").trim();
   if (docMoved(serial) || !nameRaw) return;
   const name = nameRaw.toLowerCase().endsWith(".docx") ? nameRaw : `${nameRaw}.docx`;
-  let disk, doc;
+  let res;
   try {
-    const ok = await withSavedFile(async (bytes) => {
-      disk = await forDisk(bytes);
-      if (docMoved(serial)) return false;
-      doc = dwbVersions.snapshot();
+    res = await withSavedFile(async (disk) => {
       await downloadBytes(disk, name);
       return true;
-    }, serial);
-    if (!ok) return;
+    }, serial, "warn");
+    if (!res.ok) return;
   } catch (e) {
     failed(e);
     return;
   }
-  dwbVersions.saved(disk, { name, saveAs: true, doc });
-  if (serial !== dwbDocSerial) { toast(t("saveDownloaded", { name }), "success"); return; }
+  dwbVersions.saved(res.disk, { name, saveAs: true, doc: res.doc });
+  if (serial !== dwbDocSerial) { done(t("saveDownloaded", { name }), res.found); return; }
+  fileHandle = null; // „Zapisz” ma dotyczyć pobranego pliku, a nie wracać do oryginału
   currentFileName = name;
   currentFileFresh = false;
   // pobranie: przeglądarka (Safari/iPhone) jeszcze pyta „Pobrać?” — nie mówimy „zapisano”
-  toast(t("saveDownloaded", { name }), "success");
-  document.dispatchEvent(new CustomEvent("dwb:saved"));
+  done(t("saveDownloaded", { name }), res.found);
   if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
 }
 

@@ -7,6 +7,23 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.20",
+    pl: [
+      "Zanim „Zapisz” nadpisze Twój plik, aplikacja go sprawdza. Gdyby przez zmiany miało z niego zniknąć coś, czego nie usuwasz, tekst byłby inny niż na ekranie albo Word mógłby go nie otworzyć, zapis się zatrzyma, a oryginał zostanie nietknięty. Jednym przyciskiem zapiszesz wtedy pracę jako kopię.",
+      "Gdy powstaje nowy plik („Zapisz jako”, a także zwykły zapis na iPhonie, iPadzie i w Safari), aplikacja go zapisuje i dopiero wtedy ostrzega. O wadach, które plik miał już przy otwarciu, nie przypomina.",
+      "Plik zabezpieczony hasłem dostaje jasny komunikat i podpowiedź, jak zdjąć hasło w Wordzie. Dotąd aplikacja pisała, że może być uszkodzony.",
+      "Korekta znajduje brakujące przecinki, na przykład przed „że”, „który” i „ponieważ”, oraz podpowiada „we” i „ze”, na przykład „we wtorek” i „ze szkoły”.",
+      "Po przyjęciu zmiany, która usuwa tekst z komentarzem, w pliku nie zostają już resztki tego komentarza.",
+    ],
+    en: [
+      "The app checks your file before “Save” overwrites it. If your changes would make something you did not remove disappear, if the text would differ from the screen, or if Word might not open the file, saving stops and the original stays untouched. One button then saves your work as a copy.",
+      "When a new file is created (“Save as”, and every save on iPhone, iPad and in Safari), the app saves it first and then warns you. It does not mention faults the file already had when you opened it.",
+      "A password-protected file now gets a clear message and a hint on how to remove the password in Word. Until now the app said it might be damaged.",
+      "Proofreading for Polish finds missing commas, for example before “że”, “który” and “ponieważ”, and suggests “we” and “ze”, as in “we wtorek” and “ze szkoły”.",
+      "After you accept a change that deletes text with a comment, no leftovers of that comment stay in the file.",
+    ],
+  },
+  {
     v: "v1.02.19",
     pl: [
       "To, co jeszcze trwa w jednym dokumencie, nie wejdzie już do drugiego. Dotyczy to na przykład spisu treści, wstawiania zdjęcia, zamiany wszystkich, korekty, asystenta i zapisu, gdy w tym czasie otworzysz inny plik.",

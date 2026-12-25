@@ -73,6 +73,8 @@ async function runDocumentComparison() {
     const name = currentFileName;
     const source = await buildDocumentForSave();
     const refBytes = new Uint8Array(await file.arrayBuffer());
+    const notDocx = notDocxReason(refBytes);
+    if (notDocx) { compareSetStatus(t(notDocx)); return; }
     const [current, reference] = await Promise.all([dwbCompareParagraphs(source), dwbCompareParagraphs(refBytes)]);
     const result = dwbCompareAlign(current, reference);
     compareLast = { current, reference, result, source, refBytes, name, refName: file.name };

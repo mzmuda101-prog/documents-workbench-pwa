@@ -42,6 +42,79 @@ function isAddressLike(text, pos) {
   return text[pos] === "." && ADDRESS_TLDS.test(text.slice(pos + 1));
 }
 
+// ── przecinek przed „że, który, jeśli…” i „we / ze” ────────────────────────────
+// Lepiej przeoczyć rzadki przypadek niż zgłosić poprawne zdanie, więc każda wątpliwość = cisza.
+const wordSet = (words) => new Set(words.split(/\s+/).filter(Boolean));
+// przed spójnikiem albo słowem, które się z nim łączy, przecinka nie ma („i że”, „chyba że”, „nawet jeśli”, „tym bardziej że”)
+const NO_COMMA_AFTER = wordSet(`i a oraz lub albo bądź ani ni czy ale lecz jednak jednakże jednakowoż natomiast zaś więc zatem toteż czyli bo że iż niż jak jako
+ co gdy kiedy skoro zanim nim ponieważ gdyż aby żeby jeśli jeżeli choć chociaż mimo pomimo chyba dlatego tylko tyle zwłaszcza szczególnie głównie jedynie wyłącznie
+ przynajmniej nawet nie raczej właśnie także też również tudzież zamiast no potem następnie wówczas wtedy otóż stąd wszystkim ewentualnie względnie zarówno
+ równocześnie jednocześnie zarazem w szczególności dopiero byle może ino bardziej mniej warunkiem zastrzeżeniem ponadto nadto dodatkowo mianowicie dość mało
+ czym prawie omal niemal zważywszy częściowo części innymi przykład przeważnie zwykle zazwyczaj zawsze najczęściej częściej akurat oczywiście zresztą przecież wszak`);
+const NO_COMMA_KTORY = wordSet(`bez dla do ku między mimo na nad o obok od około oprócz po pod poniżej powyżej poza podczas przeciw przeciwko przed przez przy spod spomiędzy
+ spośród sprzed u w we wbrew wedle według wobec wokół wskutek wśród wzdłuż z za ze znad zza dzięki naprzeciw naprzeciwko wewnątrz zewnątrz blisko koło niedaleko
+ powodu podstawie pomocą pośrednictwem czasie trakcie ciągu ramach granicach wyniku skutek względu względem zakresie przypadku przypadkach celu mocy rzecz temat skutkiem razie
+ udziałem pomocy miejsce miejscu pobliżu środku końcu początku czele imieniu sprawie treść treści zdanie zdaniem siedziba siedzibie właściciel stosunku związku zgodnie wraz razem
+ to mało rzadko lada obojętne obojętnie nieważne niezależnie jedno wiadomo jest są był była było byli były`);
+const COMMA_OPENERS = "że|iż|ponieważ|gdyż|aby|żeby|jeśli|jeżeli|chociaż|choć|któr(?:y|a|e|ego|ej|emu|ą|ym|ymi|ych|zy)";
+// Po przecinku, nawiasie albo myślniku „który” może stać w głębi wtrącenia („umowa, na podstawie i w granicach której…”).
+// Przecinka brakuje na pewno tylko w zdaniu, które samo zaczyna się spójnikiem („…, że klient który zapłacił”).
+const INNER_CLAUSE = /^[ \u00A0]*(?:że|iż|bo|ponieważ|gdyż|jeśli|jeżeli|aby|żeby|gdy|kiedy|a|ale|lecz|więc)(?!\p{L})/u;
+// „choć trochę”, „chociaż jeszcze raz” to partykuła („przynajmniej”). Spójnik poznajemy po czasowniku w czasie przeszłym
+// przed nim („kupił dom choć…”) i formie osobowej zaraz po nim; bezokolicznik („choć nie przerywać”) to nie zdanie.
+const PAST = "\\p{L}+(?:ł|ła|ło|li|ły|łem|łam|łeś|łaś|liśmy|łyśmy)";
+const HAS_PAST = new RegExp(`(?<!\\p{L})${PAST}(?!\\p{L})`, "u");
+const CLAUSE_START = new RegExp(`^(?:(?:nie|już|jeszcze)[ \\u00A0]+)?(?:był\\p{L}*|jest|są|ma|mają|miał\\p{L}*|nikt|wszyscy|wszystko|wiedział\\p{L}*|wie|mógł|mogł\\p{L}*|można)(?!\\p{L})|^nie[ \\u00A0]+${PAST}(?!\\p{L})`, "u");
+const NOT_CONJ = wordSet("ja ty on ona ono my wy oni one tu tam ten ta to ci te niech niechaj niechby gdyby oby");
+
+function commaBeforeClause(text) {
+  const hits = [];
+  const re = new RegExp(`(?<![\\p{L}\\p{N}.\\-/])(\\p{L}+)([ \\u00A0]+)(${COMMA_OPENERS})(?=[ \\u00A0]+[„"]?[\\p{L}\\p{N}])`, "gu");
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const [, prevRaw, gap, word] = m;
+    const start = m.index + prevRaw.length;
+    re.lastIndex = start + 1; // spójnik może być poprzednim słowem następnego
+    const prev = prevRaw.toLowerCase();
+    if (NO_COMMA_AFTER.has(prev)) continue;
+    const before = text.slice(0, m.index);
+    const after = text.slice(start + gap.length + word.length);
+    const sentence = text.slice(0, start).split(/[.!?…][ \u00A0]+/).pop() || "";
+    const clause = sentence.split(/[,;:()–—]| - /).pop() || "";
+    // „, tak że”, „, tak aby” to jeden spójnik; „zrób to tak, aby” — dwa człony
+    if (prev === "tak" && (/^(że|iż)$/.test(word) || !clause.slice(0, -3).trim())) continue;
+    if (prev === "tym" && (/(?<!\p{L})z[ \u00A0]+$/iu.test(before) || !/^(że|iż|któr)/.test(word))) continue; // „z tym że”
+    if (word.startsWith("któr") && (NO_COMMA_KTORY.has(prev) || (clause !== sentence && !INNER_CLAUSE.test(clause)))) continue;
+    if (word === "aby" && /^[^.!…]*\?/.test(after)) continue; // „czy to aby na pewno?”, „jesteś aby pewien?”
+    if (word === "aby" && /(?<!\p{L})czy(?!\p{L})/iu.test(clause)) continue;
+    if (word.startsWith("cho") && (NOT_CONJ.has(prev) || !HAS_PAST.test(clause) || !CLAUSE_START.test(after.trimStart()))) continue;
+    hits.push({ start, end: start + gap.length + word.length, before: gap + word, after: `,${gap}${word}` });
+  }
+  return hits;
+}
+
+const CONS = "bcćdfghjklłmnńprsśtwzźż";
+const WE_BEFORE = new RegExp(`^(?:w[${CONS}]|francj|frankfur|florenc|frombor|lwow|lwów|mnie$)`, "u");
+const ZE_BEFORE = new RegExp(`^(?:sz[${CONS}]|s(?!z|h[aeiouy]|ci|ms)[${CONS}]|[zśźż][${CONS}]|w[sz](?!z)[${CONS}]|lwow|lwów|mną$|mnie$)`, "u");
+
+// po takim słowie pojedyncza litera to raczej nazwa niż przyimek
+const AXIS_NAME = /(?<!\p{L})(?:o[śs]|osi|osią|współrzędn\p{L}*|zmienn\p{L}*|parametr\p{L}*|liter\p{L}*|symbol\p{L}*|niewiadom\p{L}*|punkt\p{L}*|wektor\p{L}*)[ \u00A0]+$/iu;
+
+function weZe(text) {
+  const hits = [];
+  const re = /(?<![\p{L}\p{N}.\-/])([wzWZ])(?=[ \u00A0]+(\p{L}{3,}))/gu;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const [, letter, next] = m;
+    if (/^\p{Lu}{2}|^Sch|^[Ww]h|[qvx]/u.test(next) || !/[aeiouyąęó]/i.test(next)) continue; // skróty i obce słowa
+    if (AXIS_NAME.test(text.slice(0, m.index))) continue; // „oś z wskazuje”, „o współrzędnej z spełniającej”
+    if (/[WZ]/.test(letter) && !/(^|[.!?…]["”)]?\s+)["„(]?$/u.test(text.slice(0, m.index))) continue; // „witamina Z”, „100 W”
+    if (!(/w/i.test(letter) ? WE_BEFORE : ZE_BEFORE).test(next.toLowerCase())) continue;
+    hits.push({ start: m.index, end: m.index + 1, before: letter, after: `${letter}e` });
+  }
+  return hits;
+}
+
 const GRAMMAR_RULES = [
   {
     id: "double-space",
@@ -174,6 +247,18 @@ const GRAMMAR_RULES = [
     fixAll(text) {
       return text.replace(/(?<![\p{L}\p{N}_])([\p{L}]+(?:['’\-][\p{L}]+)*)[ \t]+\1(?![\p{L}\p{N}_])/giu, "$1");
     },
+  },
+  {
+    id: "comma-pl",
+    langs: ["pl"],
+    scan: commaBeforeClause,
+    fixAll: (text) => commaBeforeClause(text).reduceRight(applyHitToParagraph, text),
+  },
+  {
+    id: "we-ze-pl",
+    langs: ["pl"],
+    scan: weZe,
+    fixAll: (text) => weZe(text).reduceRight(applyHitToParagraph, text),
   },
   {
     id: "nbsp-pl",

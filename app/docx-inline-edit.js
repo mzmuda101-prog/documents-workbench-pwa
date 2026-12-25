@@ -2374,7 +2374,19 @@ async function refreshBaselineIfUnmoved(bytes, gen) {
   if (serial !== dwbDocSerial || gen !== inlineStructuralGen || inlineStructuralPending) return false;
   baselineParagraphTexts = texts;
   baselineParagraphRuns = runs;
+  dropDeadCommentMarks(runs);
   return true;
+}
+
+// Skasowany tekst z komentarzem: plik gubi cały komentarz, a WebKit zostawia na ekranie znacznik początku (zaznaczenie
+// zaczyna się za nim). Bez sprzątnięcia ekran różni się od pliku i „Zapisz” świeci się bez końca.
+function dropDeadCommentMarks(runs) {
+  const marks = /** @type {HTMLElement[]} */ ([...(docCanvasEl?.querySelectorAll("[data-cm-kind='start'], [data-cm-kind='end'], [data-cm-kind='ref']") || [])]);
+  const alive = new Set(marks.filter((m) => m.dataset.cmKind === "ref").map((m) => m.dataset.cmId));
+  const dead = marks.filter((m) => !alive.has(m.dataset.cmId));
+  if (!dead.length) return;
+  const inFile = JSON.stringify(runs);
+  dead.forEach((m) => { if (!inFile.includes(JSON.stringify(docIslandXml.get(m.dataset.cm) || "").slice(1, -1))) m.remove(); });
 }
 
 // ── klawisze w trakcie przerysowania ─────────────────────────────────────────

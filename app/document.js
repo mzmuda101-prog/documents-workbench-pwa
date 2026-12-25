@@ -55,6 +55,21 @@ const MAX_DOCX_UNCOMPRESSED_BYTES = 300 * 1024 * 1024;
 const MAX_DOCX_COMPRESSION_RATIO = 120;
 const MAX_DOCX_ZIP_ENTRIES = 20000;
 
+// „.docx”, który nie jest paczką ZIP, tylko starym pojemnikiem OLE: Word tak zapisuje plik z hasłem
+// (strumienie EncryptionInfo + EncryptedPackage), a stary .doc ma tam strumień WordDocument. Zwraca klucz komunikatu albo null.
+function notDocxReason(bytes) {
+  if (![0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((b, i) => bytes[i] === b)) return null;
+  const names = new Set();
+  // wpisy katalogu OLE: co 128 bajtów, nazwa UTF-16 (do 64 bajtów, wielkość liter bez znaczenia), za nią jej długość
+  // razem z zerem na końcu i rodzaj wpisu (2 = strumień)
+  for (let at = 512; at + 128 <= bytes.length; at += 128) {
+    const len = bytes[at + 64] | (bytes[at + 65] << 8);
+    if (bytes[at + 66] === 2 && len >= 4 && len <= 64) names.add(String.fromCharCode(...bytes.subarray(at, at + len - 2).filter((_, i) => i % 2 === 0)).toLowerCase());
+  }
+  if (names.has("encryptioninfo") && names.has("encryptedpackage")) return "docxPassword";
+  return names.has("worddocument") ? "docOldFormat" : null;
+}
+
 async function checkDocxZipSafety(bytes) {
   if (!bytes) return;
   await window.DwbWasm?.ready?.();
@@ -150,6 +165,8 @@ async function ingestFileCore(file, options = {}) {
 
     const buf = await file.arrayBuffer();
     const incomingBytes = new Uint8Array(buf);
+    const notDocx = notDocxReason(incomingBytes);
+    if (notDocx) { toast(t(notDocx), "warning"); return false; }
     await checkDocxZipSafety(incomingBytes);
     window.dwbPdfViewer?.cleanup?.();
     // zepsute nazwy krojów ze starszych wersji (naprawa w pamięci; trafi do pliku przy zapisie) — przed podmianą, żeby
