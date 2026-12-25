@@ -172,6 +172,8 @@ const dwbNotes = (() => {
     });
   }
 
+  document.addEventListener("dwb:doc-replaced", () => { notes = new Map(); }); // wpisane przypisy należały do poprzedniego dokumentu
+
   // ── 1) przed oznaczaniem akapitów: pliki, numery, treść dymków ─────────────
   async function prepare(bytes) {
     notes = new Map();
@@ -444,10 +446,12 @@ const dwbNotes = (() => {
   function watchRefs() {
     clearTimeout(refTimer);
     if (readOnlyMode || !refCount || bodyRefCount() >= refCount) return;
+    const serial = dwbDocSerial;
     refTimer = setTimeout(async () => {
-      if (bodyRefCount() >= refCount) return;
+      if (serial !== dwbDocSerial || bodyRefCount() >= refCount) return;
       const p = typeof restoreDocCaret === "function" ? restoreDocCaret() : null;
       await mergeInlineEditsIntoBytes();
+      if (serial !== dwbDocSerial) return;
       const caret = p?.isConnected ? { paraIndex: resolveParaIndex(p), offset: getCaretOffset(p) } : null;
       if (caret && caret.paraIndex >= 0) pendingInlineCursor = caret;
       await reloadFromBytes(originalFileBytes);

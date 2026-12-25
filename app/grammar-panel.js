@@ -151,17 +151,21 @@ async function fillSpellingSuggestions(scan) {
 
 async function applySpellingFix(entry, suggestion) {
   if (!originalFileBytes) return;
+  const serial = dwbDocSerial;
   if (typeof mergeInlineEditsIntoBytes === "function" && (await mergeInlineEditsIntoBytes()) > 0) {
+    if (docMoved(serial)) return;
     toast(t("grammarRescanned"), "info"); // tekst zmienił się od skanu — miejsca wyrazów są nieaktualne
     await runGrammarScan();
     return;
   }
   const texts = await extractParagraphTextsFromDocx(originalFileBytes);
+  if (docMoved(serial)) return;
   // tylko miejsca, gdzie dalej stoi ten sam wyraz (ochrona przed przesunięciem tekstu)
   const live = entry.occurrences.filter((o) => texts[o.paraIndex]?.slice(o.start, o.end) === entry.word);
   const items = dwbSpell.replaceIn(texts, live, suggestion);
   if (!items.length) { toast(t("editNothing"), "info"); return; }
   const count = await applyDocumentEdit({ op: "paragraphBatch", items });
+  if (docMoved(serial)) return;
   if (count > 0) toast(t("spellReplaced", { word: entry.word, fix: dwbSpell.matchCase(entry.word, suggestion), n: live.length }), "success");
   await runGrammarScan();
 }
@@ -264,12 +268,14 @@ async function runGrammarScan() {
     toast(t("noFileToSave"), "warning");
     return;
   }
+  const serial = dwbDocSerial;
   grammarActiveHitId = null;
   grammarShowAllSpell = false;
   grammarShowAllRules.clear();
   // tekst wpisany w podglądzie musi być w pliku — inaczej „Popraw” liczyłoby poprawkę ze
   // starej wersji akapitu i nadpisało nią świeżo dopisany tekst
   if (typeof mergeInlineEditsIntoBytes === "function") await mergeInlineEditsIntoBytes();
+  if (docMoved(serial)) return;
   const scan = await scanDocument(originalFileBytes, grammarScanOpts());
   if (grammarSpellEl?.checked && typeof dwbSpell !== "undefined") {
     try {
@@ -281,6 +287,7 @@ async function runGrammarScan() {
       if (typeof log === "function") log(`Ortografia: ${err.message || err}`, "error");
     }
   }
+  if (docMoved(serial)) return; // wyniki są z poprzedniego dokumentu — „Popraw” wpisałoby jego akapity do nowego
   grammarScan = scan;
   renderGrammarSuggestions();
   syncGrammarStatus();
@@ -295,7 +302,9 @@ async function runGrammarScan() {
 
 async function applyGrammarOne(hit) {
   if (!originalFileBytes || !hit) return;
+  const serial = dwbDocSerial;
   if (typeof mergeInlineEditsIntoBytes === "function" && (await mergeInlineEditsIntoBytes()) > 0) {
+    if (docMoved(serial)) return;
     toast(t("grammarRescanned"), "info"); // akapit zmienił się od skanu — nie nadpisujemy go starą wersją
     await runGrammarScan();
     return;
@@ -303,7 +312,8 @@ async function applyGrammarOne(hit) {
   const count = await applyDocumentEdit({
     op: "paragraphBatch",
     items: [{ index: hit.paraIndex, text: hit.fixedParagraph }],
-  });
+  }, {}, serial);
+  if (docMoved(serial)) return;
   if (count > 0) {
     toast(t("grammarAppliedOne"), "success");
     await runGrammarScan();
@@ -316,12 +326,15 @@ async function applyGrammarBatch(filterRuleId = null) {
     return;
   }
   const opts = grammarScanOpts();
+  const serial = dwbDocSerial;
   await ensureDocLibs(false);
   if (typeof mergeInlineEditsIntoBytes === "function" && (await mergeInlineEditsIntoBytes()) > 0) {
+    if (docMoved(serial)) return;
     await runGrammarScan(); // coś dopisano od skanu — poprawki od nowa, na aktualnym tekście
-    if (!grammarScan?.hits?.length) return;
+    if (docMoved(serial) || !grammarScan?.hits?.length) return;
   }
   const texts = await extractParagraphTextsFromDocx(originalFileBytes);
+  if (docMoved(serial)) return;
   const hits = filterRuleId
     ? grammarScan.hits.filter((h) => h.ruleId === filterRuleId)
     : grammarScan.hits;
@@ -336,6 +349,7 @@ async function applyGrammarBatch(filterRuleId = null) {
   }
   // jeden krok Cofnij — bez pytania przed, „Cofnij” w dymku (kontrakt UX §3)
   const count = await applyDocumentEdit({ op: "paragraphBatch", items });
+  if (docMoved(serial)) return;
   if (count > 0) toastUndoable(t("editApplied", { count }));
   else toast(t("editNothing"), "info");
   await runGrammarScan();
@@ -350,6 +364,7 @@ async function applyGrammarAll() {
 }
 
 function wireGrammarPanel() {
+  document.addEventListener("dwb:doc-replaced", clearGrammarState); // poprawki liczone z poprzedniego dokumentu
   if (grammarScanBtn) grammarScanBtn.addEventListener("click", () => runGrammarScan());
   if (grammarApplyAllBtn) grammarApplyAllBtn.addEventListener("click", () => applyGrammarAll());
   if (grammarClearBtn) grammarClearBtn.addEventListener("click", () => clearGrammarState());

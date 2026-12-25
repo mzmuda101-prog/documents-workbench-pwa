@@ -144,10 +144,12 @@ async function applyStructureQuickEdit() {
     return;
   }
   const newText = structureQuickEditTextEl?.value ?? "";
+  const serial = dwbDocSerial;
   const count = await applyDocumentEdit({
     op: "paragraphBatch",
     items: [{ index: item.paraIndex, text: newText }],
   });
+  if (docMoved(serial)) return;
   if (count > 0) {
     toast(t("editApplied", { count }), "success");
     structureSelectionId = item.id;

@@ -101,10 +101,14 @@ const dwbDrafts = (() => {
     timer = 0;
     if (!originalFileBytes || currentFileType !== "docx" || !hasUnsavedChanges) return;
     const id = sessionId;
+    const serial = dwbDocSerial; // szkic jest dokumentu, który był na wierzchu na starcie: treść i nazwa z tej samej chwili
     const { bytes, data, track } = await collect();
-    if (!bytes) return;
+    if (!bytes || serial !== dwbDocSerial) return;
     if (!stamp && fileHandle) {
-      try { const f = await dwbVersions.within(fileHandle.getFile()); stamp = { size: f.size, lastModified: f.lastModified }; } catch (_) { /* brak zgody — bez odcisku */ }
+      let own = null;
+      try { const f = await dwbVersions.within(fileHandle.getFile()); own = { size: f.size, lastModified: f.lastModified }; } catch (_) { /* brak zgody — bez odcisku */ }
+      if (serial !== dwbDocSerial) return;
+      stamp = own;
     }
     const rec = {
       id, fileName: currentFileName || "dokument.docx", savedAt: Date.now(), data, stamp,

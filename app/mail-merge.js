@@ -115,6 +115,7 @@ async function mmLoadFile(file) {
 
 // Pola dokumentu ↔ kolumny danych
 async function mmMatch() {
+  if (!originalFileBytes) return { names: [], map: {}, missing: [] };
   if (typeof mergeInlineEditsIntoBytes === "function") await mergeInlineEditsIntoBytes();
   const scan = await scanPlaceholders(originalFileBytes);
   const names = scan.fields.map((f) => f.name);
@@ -183,10 +184,13 @@ function mmSafeName(s) {
 
 async function mmRun() {
   if (!mailMergeData || !originalFileBytes) return;
+  const serial = dwbDocSerial;
   const { map, missing } = await mmMatch();
+  if (docMoved(serial)) return;
   if (!Object.keys(map).length) { toast(t("mmNoMatch"), "error"); return; }
-  if (missing.length && !(await appConfirm(t("mmMissingConfirm", { list: missing.map((n) => `{{${n}}}`).join(", ") }), { title: t("mmMissingTitle"), ok: t("mmMissingOk"), docBound: true }))) return;
+  if (missing.length && !(await appConfirm(t("mmMissingConfirm", { list: missing.map((n) => `{{${n}}}`).join(", ") }), { title: t("mmMissingTitle"), ok: t("mmMissingOk"), docBound: true }))) { docMoved(serial); return; }
   const base = await buildDocumentForSave();
+  if (docMoved(serial)) return; // listy z danych i pól poprzedniego dokumentu
   const zip = new JSZip();
   const nameCol = mmNameColEl?.value === "" || mmNameColEl == null ? -1 : Number(mmNameColEl.value);
   const stem = mmSafeName(String(currentFileName || "dokument").replace(/\.docx?$/i, "")) || "dokument";
@@ -221,8 +225,10 @@ async function mmRun() {
 async function mmPreviewRow() {
   if (!mailMergeData) return;
   const idx = Math.min(Math.max(1, parseInt(mmRowEl?.value, 10) || 1), mailMergeData.rows.length) - 1;
+  const serial = dwbDocSerial;
   const { map } = await mmMatch();
-  if (typeof runPlaceholderScan === "function") await runPlaceholderScan();
+  if (!docMoved(serial) && typeof runPlaceholderScan === "function") await runPlaceholderScan();
+  if (docMoved(serial)) return;
   const values = mmValuesForRow(mailMergeData.rows[idx], map);
   let filled = 0;
   document.querySelectorAll("#phForm input[data-ph-name]").forEach((input) => {

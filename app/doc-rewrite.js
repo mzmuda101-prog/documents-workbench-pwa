@@ -72,9 +72,11 @@ const dwbRewrite = (() => {
     const locked = pieces.filter((x) => x.p.dataset.lock && STRIP(x.p.textContent).trim());
     if (pieces.length === 1 && locked.length === 1) return { error: "rewriteLocked" };
     // indeksy z podglądu PRZED scaleniem edycji (tak jak przy jednym akapicie)
+    const serial = dwbDocSerial;
     const usable = pieces.filter((x) => !x.p.dataset.lock).map((x) => ({ ...x, paraIndex: resolveParaIndex(x.p), list: lowerOk(x.p) })).filter((x) => x.paraIndex >= 0);
     await mergeInlineEditsIntoBytes();
-    const texts = await extractParagraphTextsFromDocx(originalFileBytes);
+    const texts = originalFileBytes ? await extractParagraphTextsFromDocx(originalFileBytes) : [];
+    if (docMoved(serial)) return { moved: true };
     const items = [];
     let fallback = false;
     for (const x of usable) {
@@ -93,7 +95,7 @@ const dwbRewrite = (() => {
     else if (p && !items.length) note = t(locked.length ? "rewriteSkipped" : "rewriteEmpty", { n: locked.length });
     // bez kursora (albo nic do przepisania) okno otwiera się na „Cały dokument” — tam działa „Popraw błędy”
     const hadSel = pieces.some((x) => x.text.trim());
-    return { scope: items.length ? "sel" : "doc", selItems: items, items, skipped: locked.length, note, hadSel };
+    return { scope: items.length ? "sel" : "doc", selItems: items, items, skipped: locked.length, note, hadSel, serial };
   }
 
   // Punkt listy albo komórka tabeli: mała litera na początku jest tam poprawna („pasek nad dokumentem”).
@@ -391,9 +393,11 @@ const dwbRewrite = (() => {
   }
 
   async function run(instruction, mode = "") {
+    const { serial } = target; // okno i propozycje dotyczą dokumentu, w którym je otwarto
     if (target.scope === "doc") {
       if (mode !== "fix") return;
       const got = await documentItems();
+      if (docMoved(serial)) return;
       target.items = got.items;
       target.skipped = got.skipped;
     }
@@ -406,13 +410,16 @@ const dwbRewrite = (() => {
       if (!dialog.open) dialog.showModal();
       renderResult();
       const fixed = await offlineFixMany(target.items.map((it) => it.original), { lists: target.items.map((it) => !!it.list) });
+      if (docMoved(serial)) return;
       results.forEach((r, k) => { r.suggestion = fixed[k]; r.done = true; });
       state.busy = false;
       if (results.length === 1 && !changed(results[0])) results[0].warn = t("rewriteDictNothing");
       if (dialog.open) renderResult();
       return;
     }
-    if (!(await LocalAI.ensure({ reason: t("rewriteAiReason") }))) {
+    const ready = await LocalAI.ensure({ reason: t("rewriteAiReason") }); // pobieranie modelu trwa minuty
+    if (docMoved(serial)) return;
+    if (!ready) {
       renderChooser("", mode ? "" : instruction); // własne polecenie zostaje do ponowienia
       if (!dialog.open) dialog.showModal();
       return;
@@ -455,6 +462,7 @@ const dwbRewrite = (() => {
         r.done = true;
       }
     }
+    if (docMoved(serial)) return;
     state.busy = false;
     if (dialog.open) renderResult();
   }
@@ -462,10 +470,12 @@ const dwbRewrite = (() => {
   async function applySuggestion(tracked) {
     const picked = chosen();
     if (!target || !picked.length) return;
+    const { serial } = target;
     dialog.close();
     // tekst akapitów nie mógł się zmienić w międzyczasie (okno modalne), ale plik — sprawdzamy
     await mergeInlineEditsIntoBytes();
-    const texts = await extractParagraphTextsFromDocx(originalFileBytes);
+    const texts = originalFileBytes ? await extractParagraphTextsFromDocx(originalFileBytes) : [];
+    if (docMoved(serial)) return;
     if (picked.some((r) => texts[r.item.paraIndex] !== r.item.paraText)) { toast(t("rewriteChanged"), "warning"); return; }
     const items = picked.map(({ item, suggestion }) => ({
       index: item.paraIndex,
@@ -473,7 +483,7 @@ const dwbRewrite = (() => {
     }));
     const n = await applyDocumentEdit(tracked
       ? { op: "rewriteTracked", items, author: AUTHOR() }
-      : { op: "paragraphBatch", items });
+      : { op: "paragraphBatch", items }, {}, serial);
     if (n <= 0) return;
     if (items.length > 1) toast(t(tracked ? "rewriteDoneTrackedMany" : "rewriteDoneMany", { n: items.length }), "success");
     else toast(t(tracked ? "rewriteDoneTracked" : "rewriteDone"), "success");
@@ -481,6 +491,7 @@ const dwbRewrite = (() => {
 
   async function open() {
     const got = await captureTarget();
+    if (got.moved) return;
     if (got.error) { toast(t(got.error), "info"); return; }
     target = got;
     results = [];

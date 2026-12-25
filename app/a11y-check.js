@@ -181,6 +181,7 @@ function a11yJump(item) {
 }
 
 async function a11yFix(item) {
+  const serial = dwbDocSerial;
   if (item.fix === "title") {
     const panel = /** @type {HTMLDetailsElement | null} */ (document.getElementById("panel-metadata"));
     // wstążka: Metadane mieszkają na ekranie Plik → Informacje (backstage.js)
@@ -210,6 +211,7 @@ async function a11yFix(item) {
     // zostaje OSTATNI z ciągu — może nieść znacznik końca sekcji (w:sectPr)
     await applyDocumentEdit({ op: "deleteRange", from: item.from, to: item.to, keep: "last", mergedRuns: [] });
   }
+  if (docMoved(serial)) return;
   await renderA11y(); // po poprawce lista od nowa
 }
 
@@ -217,8 +219,9 @@ async function renderA11y() {
   if (!a11yResultsEl) return;
   a11yResultsEl.replaceChildren();
   a11yStatusEl.textContent = t("a11yWorking");
+  const serial = dwbDocSerial;
   const found = await runA11yCheck();
-  if (!found) return;
+  if (!found || docMoved(serial, false)) return;
   const total = Object.values(found).reduce((s, list) => s + list.length, 0);
   a11yStatusEl.textContent = total ? t("a11yFound", { n: total }) : t("a11yNone");
   A11Y_RULES.forEach(([rule, level]) => {
@@ -268,3 +271,5 @@ async function renderA11y() {
 }
 
 a11yScanBtn?.addEventListener("click", () => renderA11y());
+// lista wskazuje akapity poprzedniego dokumentu — „Usuń puste” skasowałoby inne w nowym
+document.addEventListener("dwb:doc-replaced", () => { a11yResultsEl?.replaceChildren(); if (a11yStatusEl) a11yStatusEl.textContent = ""; });

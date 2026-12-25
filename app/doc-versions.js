@@ -95,8 +95,8 @@ const dwbVersions = (() => {
     } catch (_) { return null; }
   }
   // saveAs: „Zapisz jako”, cel może być innym, już znanym dokumentem
-  function saved(bytes, { name, handle = null, before = null, saveAs = false }) {
-    const st = state; // zapis dotyczy tej karty, nawet gdy zaraz ktoś przełączy na inną
+  // doc: snapshot() z chwili zapisu na dysk — dokument mógł się od tego czasu zamknąć albo ustąpić innemu
+  function saved(bytes, { name, handle = null, before = null, saveAs = false, doc: st = state }) {
     const at = Date.now();
     return enqueue(() => store(st, new Uint8Array(bytes), { name, handle, before, saveAs, at })).catch((e) => {
       log(`Poprzednie wersje: ${e?.message || e}`, "warn");
@@ -363,7 +363,8 @@ const dwbVersions = (() => {
     if (found && !st.id) st.id = found.id;
   }
   document.addEventListener("dwb:store-ready", renderIfOpen);
-  document.addEventListener("dwb:doc-cleared", () => { state = {}; renderIfOpen(); });
+  document.addEventListener("dwb:doc-replaced", () => { state = {}; }); // zapis w trakcie wczytywania nie dopisuje się do poprzedniego
+  document.addEventListener("dwb:doc-cleared", renderIfOpen);
   document.addEventListener("dwb:lang", renderIfOpen);
   document.getElementById("panel-versions")?.addEventListener("toggle", renderIfOpen);
 

@@ -216,31 +216,37 @@ async function saveDocument() {
     downloadBlob(new Blob([originalFileBytes], { type: "application/pdf" }), currentFileName || "dokument.pdf");
     return;
   }
+  const serial = dwbDocSerial;
   const tbText = typeof dwbTextbox !== "undefined" ? dwbTextbox.settle?.() : null; // pisanie w polu tekstowym — do pliku
   if (tbText) await tbText.catch(() => {});
   const imgNudgePending = typeof composeUi !== "undefined" ? composeUi.flushImageNudge?.() : null;
   if (imgNudgePending) await imgNudgePending.catch(() => {});
+  if (docMoved(serial)) return; // „Zapisz” dotyczyło poprzedniego dokumentu
   // Uprawnienie PRZED budowaniem pliku: requestPermission wymaga świeżego kliknięcia,
   // a przy dużym dokumencie budowanie trwa — przeglądarka odrzuciłaby pytanie.
   const handle = await ensureWriteAccess();
+  if (docMoved(serial)) return;
   if (!handle) {
     await saveDocumentAs();
     return;
   }
   if (overwriteConfirmedFor !== handle) {
     const ok = await appConfirm(t("saveInPlaceWarn", { name: handle.name || currentFileName || "" }), { title: t("saveInPlaceTitle"), ok: t("saveInPlaceOk"), docBound: true });
-    if (!ok) return;
+    if (docMoved(serial) || !ok) return;
     overwriteConfirmedFor = handle;
   }
   setLoading(true, t("savingFile"));
   try {
     const before = await dwbVersions.beforeOverwrite(handle);
-    let disk;
-    await withSavedFile(async (bytes) => {
+    const name = handle.name || currentFileName;
+    let disk, doc;
+    const ok = await withSavedFile(async (bytes) => {
       const writable = await handle.createWritable();
       try {
         // śledzenie zmian: na dysk plik z poprawkami, w aplikacji zostaje czysty stan (dalej śledzimy)
         disk = typeof dwbTrack !== "undefined" ? await dwbTrack.bytesForDisk(bytes) : bytes;
+        if (docMoved(serial)) { await writable.abort?.().catch(() => {}); return false; }
+        doc = dwbVersions.snapshot();
         await writable.write(disk);
         await writable.close();
       } catch (writeErr) {
@@ -248,9 +254,11 @@ async function saveDocument() {
         throw writeErr;
       }
       return true;
-    });
+    }, serial);
+    if (!ok) return;
     toast(t("saveDone"), "success");
-    if (disk) dwbVersions.saved(disk, { name: handle.name || currentFileName, handle, before });
+    if (disk) dwbVersions.saved(disk, { name, handle, before, doc });
+    if (serial !== dwbDocSerial) return; // plik zapisany, ale na wierzchu jest już inny dokument
     document.dispatchEvent(new CustomEvent("dwb:saved")); // strażnik spójności (self-check.js)
     if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
   } catch (e) {
@@ -266,17 +274,21 @@ async function saveDocument() {
 // (dawniej budowała obok na starym, a zapis nadpisywał jej wynik — podgląd i plik rozjeżdżały się).
 // „Zapisano” gasi „Zapisz” tylko, gdy od zbudowania pliku nic się nie zmieniło — tekst wpisany
 // w trakcie zapisu dalej czeka (dawniej znikało ostrzeżenie przy zamykaniu, a szkic był kasowany).
-// write zwraca false = nic nie zapisano (np. Anuluj w pytaniu o nazwę).
-async function withSavedFile(write) {
+// write zwraca false = nic nie zapisano (np. Anuluj w pytaniu o nazwę). serial — dokument, który zapisujemy:
+// gdy w trakcie otwarto inny, do pliku nie trafia nic z nowego, a stan nowego (bajty, „zapisane”) zostaje.
+async function withSavedFile(write, serial = dwbDocSerial) {
   let ok = false;
   await withQuietFile(async () => {
+    if (docMoved(serial)) return;
     const gen = inlineStructuralGen;
     const bytes = await buildDocumentForSaveNow();
-    if (!bytes || !(await write(bytes))) return;
+    if (docMoved(serial) || !bytes || !(await write(bytes))) return;
     ok = true;
+    if (serial !== dwbDocSerial) return;
     pendingDocEdits = [];
     originalFileBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     await refreshBaselineIfUnmoved(originalFileBytes, gen);
+    if (serial !== dwbDocSerial) return;
     if (typeof dwbNotes !== "undefined") dwbNotes.rebase();
     const changedSince = gen !== inlineStructuralGen || collectInlineParagraphEdits().length > 0;
     setDirtyState(changedSince);
@@ -293,10 +305,12 @@ async function saveDocumentAs() {
     downloadBlob(new Blob([originalFileBytes], { type: "application/pdf" }), currentFileName || "dokument.pdf");
     return;
   }
+  const serial = dwbDocSerial;
   const tbText = typeof dwbTextbox !== "undefined" ? dwbTextbox.settle?.() : null; // pisanie w polu tekstowym — do pliku
   if (tbText) await tbText.catch(() => {});
   const imgNudgePending = typeof composeUi !== "undefined" ? composeUi.flushImageNudge?.() : null;
   if (imgNudgePending) await imgNudgePending.catch(() => {});
+  if (docMoved(serial)) return;
   const base = (currentFileName || "document.docx").replace(/\.docx$/i, "");
   // „_edited” tylko przy pliku z dysku (żeby nie nadpisać oryginału) i bez dublowania;
   // dokument nowy / z PDF-a / ze zdjęcia nie ma oryginału — sama nazwa
@@ -323,15 +337,18 @@ async function saveDocumentAs() {
       if (e && e.name === "AbortError") return;
       handle = null; // brak gestu użytkownika itp. — niżej pobranie
     }
+    if (docMoved(serial)) return; // w oknie wyboru wskazano plik dla poprzedniego dokumentu
     if (handle) {
       let size = 0;
-      let disk;
+      let disk, doc;
       const before = await dwbVersions.beforeOverwrite(handle); // Chrome czyści istniejący plik już w oknie wyboru, wtedy null
       try {
         const ok = await withSavedFile(async (bytes) => {
           const writable = await handle.createWritable();
           try {
             disk = await forDisk(bytes);
+            if (docMoved(serial)) { await writable.abort?.().catch(() => {}); return false; }
+            doc = dwbVersions.snapshot();
             await writable.write(disk);
             await writable.close();
           } catch (writeErr) {
@@ -340,13 +357,15 @@ async function saveDocumentAs() {
           }
           size = bytes.byteLength;
           return true;
-        });
+        }, serial);
         if (!ok) return;
       } catch (e) {
         // zapis przez okno wyboru nie wyszedł (np. wadliwe File System Access) — ratunek: pobranie
         log(String(e?.message || e), "error");
         size = -1;
       }
+      if (size >= 0) dwbVersions.saved(disk, { name: handle.name || suggested, handle, before, saveAs: true, doc });
+      if (serial !== dwbDocSerial) { if (size > 0) toast(t("saveDone"), "success"); else docMoved(serial); return; } // uchwyt i nazwa nie dla nowego dokumentu
       if (size >= 0) {
         fileHandle = handle;
         overwriteConfirmedFor = handle; // sam wybrał ten plik w oknie zapisu — kolejne „Zapisz” bez pytania
@@ -354,7 +373,6 @@ async function saveDocumentAs() {
         currentFileFresh = false; // jest już na dysku
         setFileUi(currentFileName, size);
         toast(t("saveDone"), "success");
-        dwbVersions.saved(disk, { name: currentFileName, handle, before, saveAs: true });
         document.dispatchEvent(new CustomEvent("dwb:saved")); // strażnik spójności (self-check.js)
         if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
         return;
@@ -365,25 +383,28 @@ async function saveDocumentAs() {
   // Bez okna zapisu (Safari, iPhone): nazwa we własnym okienku PRZED budową pliku — systemowy
   // prompt() na iOS przykrywał klawiaturę i wyglądał obco (audyt D15).
   const nameRaw = ((await appPrompt(t("saveAsPrompt"), suggested, { title: t("saveAsTitle"), ok: t("saveAsOk") })) || "").trim();
-  if (!nameRaw) return;
+  if (docMoved(serial) || !nameRaw) return;
   const name = nameRaw.toLowerCase().endsWith(".docx") ? nameRaw : `${nameRaw}.docx`;
-  let disk;
+  let disk, doc;
   try {
     const ok = await withSavedFile(async (bytes) => {
       disk = await forDisk(bytes);
+      if (docMoved(serial)) return false;
+      doc = dwbVersions.snapshot();
       await downloadBytes(disk, name);
       return true;
-    });
+    }, serial);
     if (!ok) return;
   } catch (e) {
     failed(e);
     return;
   }
+  dwbVersions.saved(disk, { name, saveAs: true, doc });
+  if (serial !== dwbDocSerial) { toast(t("saveDownloaded", { name }), "success"); return; }
   currentFileName = name;
   currentFileFresh = false;
   // pobranie: przeglądarka (Safari/iPhone) jeszcze pyta „Pobrać?” — nie mówimy „zapisano”
   toast(t("saveDownloaded", { name }), "success");
-  dwbVersions.saved(disk, { name, saveAs: true });
   document.dispatchEvent(new CustomEvent("dwb:saved"));
   if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
 }

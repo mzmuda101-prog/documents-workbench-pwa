@@ -126,6 +126,7 @@ function syncSelectionStats() {
 }
 
 stRefreshBtn?.addEventListener("click", renderDocumentStats);
+document.addEventListener("dwb:doc-replaced", () => [stGridEl, stTopEl, stLongEl].forEach((el) => el?.replaceChildren())); // liczby z poprzedniego dokumentu
 // „input” z opóźnieniem, nie „change”: change odpala się przy utracie fokusu — czyli w chwili
 // dotknięcia wiersza listy, który wtedy rysuje się od nowa pod palcem i kliknięcie przepada.
 let stLimitTimer = 0;

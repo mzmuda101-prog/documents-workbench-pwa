@@ -69,13 +69,16 @@ const composeUi = (() => {
   }
 
   // Zmiana w pliku + przerysowanie; kursor wraca, miejsce na ekranie trzyma reloadFromBytes.
-  async function runFileEdit(edit, caret) {
+  // serial: dokument, w którym czynność się zaczęła (podaje go ten, kto wcześniej na coś czekał). Zwraca liczbę zmian.
+  async function runFileEdit(edit, caret, serial = dwbDocSerial) {
+    if (docMoved(serial)) return 0;
     if (caret) pendingInlineCursor = caret;
     try {
-      await applyDocumentEdit(edit);
+      return await applyDocumentEdit(edit, {}, serial);
     } catch (err) {
       log(`Wstaw/format: ${err.message || err}`, "error");
       toast(t("saveFailed"), "error", { details: err?.message });
+      return 0;
     }
   }
 
@@ -122,10 +125,12 @@ const composeUi = (() => {
   async function styleAction(act, p) {
     const index = resolveParaIndex(p);
     if (index < 0) return;
+    const serial = dwbDocSerial;
     if (act === "act:update") {
       const key = composeStyleKeyOf(p);
       const name = styleNameOf(key);
       const n = await applyDocumentEdit({ op: "styleUpdate", index }).catch(() => 0);
+      if (docMoved(serial)) return;
       if (n) toastUndoable(t("styleUpdated", { name }));
       else toast(t("styleUpdateNothing", { name }), "info");
       return;
@@ -141,8 +146,10 @@ const composeUi = (() => {
       if (!taken.has(name.toLowerCase())) break;
       toast(t("styleNewExists", { name }), "info");
     }
+    if (docMoved(serial)) return;
     pendingInlineCursor = caretState(p);
     const n = await applyDocumentEdit({ op: "styleCreate", index, name }).catch(() => 0);
+    if (docMoved(serial)) return;
     if (n) toastUndoable(t("styleCreated", { name }));
     else toast(t("styleNewExists", { name }), "info");
   }
@@ -173,8 +180,9 @@ const composeUi = (() => {
     const index = resolveParaIndex(p);
     if (index < 0) return;
     pendingInlineCursor = caretState(p);
+    const serial = dwbDocSerial;
     const n = await applyDocumentEdit({ op, index }).catch(() => 0);
-    if (!n && op === "listContinue") toast(t("listContinueNone"), "info");
+    if (!n && !docMoved(serial) && op === "listContinue") toast(t("listContinueNone"), "info");
   }
 
   async function changeListLevel(delta) {
@@ -289,7 +297,10 @@ const composeUi = (() => {
     return collectPreviewParagraphElements(docCanvasEl?.querySelector(".docx-preview-host")).length;
   }
 
-  async function insertToc() {
+  // Cały spis (dwa przebiegi) trzyma dokument: otwarcie albo zamknięcie pliku poczeka, aż skończy się u siebie (dwbUndo.idle).
+  function insertToc() { return holdTypingWhile(insertTocHeld, -1); }
+  async function insertTocHeld() {
+    const serial = dwbDocSerial;
     const has = typeof composeHasToc === "function" && composeHasToc();
     const p = has ? (activeParagraph() || lastP) : caretParagraph();
     if (!has && !p) return;
@@ -300,17 +311,20 @@ const composeUi = (() => {
     const tocFirst = has ? collectPreviewParagraphElements(docCanvasEl?.querySelector(".docx-preview-host"))
       .findIndex((q) => Array.from(q.classList).some((c) => COMPOSE_TOC_KEYS.includes(docComposeStyleClasses.get(c)))) : index;
     const base = { op: "toc", index, title: t("tocTitle"), emptyText: t("tocEmpty") };
-    await runFileEdit({ ...base, pages: await previewPages() }, null);
+    const n = await runFileEdit({ ...base, pages: await previewPages() }, null, serial);
+    if (docMoved(serial) || !n) return;
     // drugi przebieg: numery stron PO wstawieniu spisu (spis sam zajmuje miejsce) — bez nowego kroku cofania
     try {
       const pages = await previewPages();
-      if (Object.keys(pages).length) {
+      if (Object.keys(pages).length && serial === dwbDocSerial) {
         const { bytes } = await buildPatchedDocx(originalFileBytes, [{ ...base, pages }]);
+        if (docMoved(serial)) return; // te bajty są z poprzedniego dokumentu
         originalFileBytes = bytes;
         quietRenderOnce = true;
         await reloadFromBytes(bytes);
       }
     } catch (err) { log(`Spis treści: ${err.message || err}`, "error"); }
+    if (docMoved(serial)) return;
     const shift = paragraphCount() - countBefore;
     if (p && !readOnlyMode) {
       const target = { paraIndex: index >= tocFirst ? index + shift : index, offset };
@@ -1435,19 +1449,20 @@ const composeUi = (() => {
         const name = nameIn.value.trim();
         if (!BOOKMARK_RE.test(name)) { nameIn.focus(); refresh(); return; }
         closePop();
-        await runFileEdit({ op: "bookmark", action: "add", name, from: where.from, to: where.to, whole: where.whole }, where.caret);
-        toast(t("bmAdded", { name }), "success");
+        if (await runFileEdit({ op: "bookmark", action: "add", name, from: where.from, to: where.to, whole: where.whole }, where.caret)) toast(t("bmAdded", { name }), "success");
       };
       const del = async () => {
         const cur = all.find((b) => b.name === selName);
         if (!cur) return;
         if (cur.links && armedDelete !== cur.name) { armedDelete = cur.name; refresh(); return; }
         closePop();
+        const serial = dwbDocSerial;
         await runFileEdit({ op: "bookmark", action: "delete", name: cur.name }, where.caret);
         // jak w Wordzie: okienko zostaje (tu: otwiera się ponownie na odświeżonej liście, po
         // przerysowaniu dokumentu i powrocie kursora — inaczej przerysowanie je zamykało)
         await whenEditable();
         await new Promise((r) => requestAnimationFrame(r));
+        if (docMoved(serial, false)) return;
         openBookmarkForm(anchor, { sort, hidden: showHidden });
       };
       sortBtns.forEach((b) => b.addEventListener("click", () => { sort = b.dataset.sort; render(); refresh(); }));
@@ -1801,10 +1816,12 @@ const composeUi = (() => {
     if (!cell) { toast(t("tableNoCaret"), "info"); return; }
     const index = resolveParaIndex(p);
     const firstIdx = firstParaIndexIn(cell.table);
+    const serial = dwbDocSerial;
     const n = await applyDocumentEdit({ op: "table", index, action, ...extra }).catch((err) => { log(`Tabela: ${err.message || err}`, "error"); return 0; });
+    if (docMoved(serial, false)) return 0;
     if (!n && ["merge", "split", "evenCols", "sort"].includes(action)) toast(t({ merge: "tableMergeNo", split: "tableSplitNo", evenCols: "tableEvenNo", sort: "tableSortNo" }[action]), "info");
     await whenEditable();
-    if (readOnlyMode) return n;
+    if (readOnlyMode || docMoved(serial, false)) return n;
     const { ti, r, c } = cell;
     const target = { rowAbove: [r, c], rowBelow: [r + 1, c], colLeft: [r, c], colRight: [r, c + 1], delRow: [r, c], delCol: [r, c - 1], merge: [Math.min(r, extra.toR ?? r), Math.min(c, extra.toC ?? c)], split: [r, c], headerRow: [r, c], cantSplit: [r, c], shade: [r, c], borders: [r, c], evenCols: [r, c], colWidths: [r, c], rowHeight: [r, c], sort: [r, c] }[action];
     if (target) focusCell(ti, target[0], Math.max(0, target[1]));
@@ -1816,8 +1833,10 @@ const composeUi = (() => {
   async function sortInfo() {
     const p = caretParagraph();
     if (!p || !cellOf(p)) { if (p) toast(t("tableNoCaret"), "info"); return null; }
+    const serial = dwbDocSerial;
     await mergeInlineEditsIntoBytes().catch(() => {});
     const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
+    if (docMoved(serial)) return null;
     const xp = doc && collectParagraphElements(doc.documentElement, "all")[resolveParaIndex(p)];
     const cell = xp && composeCellOf(xp);
     if (!cell) return null;
@@ -1959,6 +1978,7 @@ const composeUi = (() => {
     const caretP = typeof restoreDocCaret === "function" ? restoreDocCaret() : null;
     const multi = caretP ? multiCellSelection(caretP) : null;
     await mergeInlineEditsIntoBytes().catch(() => {});
+    if (!el.isConnected) return; // okienko zamknęło się razem z dokumentem
     const { header, cantSplit } = caretP ? await rowProps(caretP) : { header: false, cantSplit: false };
     popCap(el, t("tableInsertGroup"));
     const grid = document.createElement("div");
@@ -2139,18 +2159,20 @@ const composeUi = (() => {
     const p = caretParagraph();
     const cell = cellOf(p);
     if (!cell) { toast(t("tableNoCaret"), "info"); return; }
+    const serial = dwbDocSerial;
     await applyDocumentEdit({ op: "table", index: resolveParaIndex(p), action: "textDir", dir, scope }).catch((err) => log(`Tabela: ${err.message || err}`, "error"));
     await whenEditable();
-    if (!readOnlyMode) focusCell(cell.ti, cell.r, cell.c);
+    if (!readOnlyMode && !docMoved(serial, false)) focusCell(cell.ti, cell.r, cell.c);
   }
   async function tableAlign(h, v, scope) {
     const p = caretParagraph();
     const cell = cellOf(p);
     if (!cell) { toast(t("tableNoCaret"), "info"); return; }
     const index = resolveParaIndex(p);
+    const serial = dwbDocSerial;
     await applyDocumentEdit({ op: "table", index, action: "align", h, v, scope }).catch((err) => log(`Tabela: ${err.message || err}`, "error"));
     await whenEditable();
-    if (!readOnlyMode) focusCell(cell.ti, cell.r, cell.c);
+    if (!readOnlyMode && !docMoved(serial, false)) focusCell(cell.ti, cell.r, cell.c);
   }
 
   // ── wyrównanie strony w pionie (Word: Ustawienia strony → Układ → Wyrównanie w pionie) ───
@@ -2203,13 +2225,15 @@ const composeUi = (() => {
     const r = window.getSelection()?.rangeCount ? window.getSelection().getRangeAt(0) : null; // fokus na polu formularza
     const offset = r && p.contains(r.endContainer) ? modelOffsetAt(p, r.endContainer, r.endOffset) : 0;
     let id = 1;
+    const serial = dwbDocSerial;
     try {
       await mergeInlineEditsIntoBytes();
       const zip = await loadDocxZipCached(originalFileBytes);
       id = noteNextId(await zip.file(NOTE_PART[kind])?.async("string"), kind);
     } catch (_) { /* id policzy zapis */ }
-    await runFileEdit({ op: "noteInsert", kind, index, offset, id }, { paraIndex: index, offset });
+    await runFileEdit({ op: "noteInsert", kind, index, offset, id }, { paraIndex: index, offset }, serial);
     await whenEditable();
+    if (docMoved(serial, false)) return;
     const li = host()?.querySelector(`ol.dwb-notes > li[data-dwb-note="${kind}:${id}"]`);
     const np = li && [...li.children].filter((c) => c.tagName === "P" && c.isContentEditable).pop();
     if (np) {
@@ -2247,12 +2271,14 @@ const composeUi = (() => {
   let pageSetupAfter = null;
   async function openPageSetup(anchor, after = null, only = null) {
     if (!originalFileBytes) return;
+    const serial = dwbDocSerial;
     if (readOnlyMode && typeof appFrame !== "undefined") {
       appFrame.setReadOnly(false);
       await whenEditable();
       // przełączenie trybu poprawia przewinięcie (tekst zostaje w miejscu) — zdarzenie „scroll”
       // przychodzi klatkę później i zamknęłoby świeżo otwarte okienko
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (docMoved(serial)) return;
     }
     pageSetupAnchor = anchor || (layoutBtn && !layoutBtn.closest(".hidden") ? layoutBtn : insertBtn);
     pageSetupAfter = after;
@@ -2396,8 +2422,10 @@ const composeUi = (() => {
     const p = caretParagraph();
     const cell = p && cellOf(p);
     if (!cell) { toast(t("tableNoCaret"), "info"); return; }
+    const serial = dwbDocSerial;
     await mergeInlineEditsIntoBytes().catch(() => {});
     const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
+    if (docMoved(serial)) return;
     const xp = doc && collectParagraphElements(doc.documentElement, "all")[resolveParaIndex(p)];
     const cInfo = xp && composeCellOf(xp);
     if (!cInfo) return;
@@ -2450,7 +2478,7 @@ const composeUi = (() => {
           next[colIdx] = Math.round(wCm * TW_PER_CM);
           await tableAction("colWidths", { widths: next });
         }
-        if (Number.isFinite(hCm) && hCm >= 0.2 && hCm <= 30) {
+        if (!docMoved(serial) && Number.isFinite(hCm) && hCm >= 0.2 && hCm <= 30) {
           await tableAction("rowHeight", { height: Math.round(hCm * TW_PER_CM) });
         }
       };
@@ -2477,10 +2505,13 @@ const composeUi = (() => {
       mergeParagraphDom(p, tail);
       edit = { op: "sectionBreak", index, kind, mode: "split", beforeRuns, afterRuns };
     }
+    const serial = dwbDocSerial;
     const n = await applyDocumentEdit(edit, {}).catch(() => 0);
+    if (docMoved(serial, false)) return;
     pendingInlineCursor = null;
     if (n) {
       await whenEditable();
+      if (docMoved(serial, false)) return;
       focusParagraphAtOffset(edit.mode === "before" ? index + 1 : index + 1, 0);
       toastUndoable(t("sectionBreakDone"));
     }
@@ -2555,8 +2586,10 @@ const composeUi = (() => {
     const p = caretParagraph();
     if (!p) return null;
     const indices = selectedParagraphIndices(p);
+    const serial = dwbDocSerial;
     await mergeInlineEditsIntoBytes().catch(() => {});
     const layouts = await composeParaLayoutsFromBytes(originalFileBytes, indices).catch(() => []);
+    if (docMoved(serial)) return null;
     return { p, indices, cur: layouts.find(Boolean) || { ...COMPOSE_LAYOUT_ZERO } };
   }
   function runLayout(ctx, patch) {
@@ -3096,6 +3129,7 @@ const composeUi = (() => {
     const sel = window.getSelection();
     const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
     const offset = range && p.contains(range.startContainer) ? textOffset(p, range.startContainer, range.startOffset) : getCaretOffset(p);
+    const serial = dwbDocSerial;
     await mergeInlineEditsIntoBytes().catch(() => {});
     const pages = await previewPages().catch(() => ({}));
     const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
@@ -3116,6 +3150,7 @@ const composeUi = (() => {
       });
     }
     const rawBookmarks = typeof docBookmarksFresh === "function" ? await docBookmarksFresh().catch(() => []) : [];
+    if (docMoved(serial)) return;
     const bookmarks = rawBookmarks
       .filter((b) => !b.hidden)
       .map((b) => ({ label: b.name, text: b.text || b.name, bookmark: b.name, paraIndex: b.paraIndex, page: pages[b.paraIndex] || 1 }));
@@ -3201,8 +3236,7 @@ const composeUi = (() => {
         else if (it.noteId) { edit.targetNoteId = it.noteId; edit.targetNoteKind = it.noteKind; }
         else edit.targetParaIndex = it.paraIndex;
         closePop();
-        await runFileEdit(edit, { paraIndex: index, offset: offset + displayText.length });
-        toast(t("xrefInserted"), "success");
+        if (await runFileEdit(edit, { paraIndex: index, offset: offset + displayText.length })) toast(t("xrefInserted"), "success");
       };
       okBtn.addEventListener("click", submit);
       targetSel.addEventListener("dblclick", submit);
@@ -3317,7 +3351,9 @@ const composeUi = (() => {
     const g = tableGrid(table);
     if (index < 0 || !g || !originalFileBytes || typeof composeCellOf !== "function") return;
     colHit.el.setPointerCapture?.(e.pointerId);
+    const serial = dwbDocSerial;
     const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
+    if (docMoved(serial, false)) return;
     const xp = doc ? collectParagraphElements(doc.documentElement, "all")[index] : null;
     const tbl = xp ? composeCellOf(xp)?.tbl : null;
     const widths = tbl ? composeGridWidths(tbl) : [];
@@ -3525,7 +3561,8 @@ const composeUi = (() => {
     return { bytes: new Uint8Array(await blob.arrayBuffer()), ext: png ? "png" : "jpeg", mime, width: w, height: h };
   }
 
-  async function insertImageFile(file, p) {
+  async function insertImageFile(file, p, serial = dwbDocSerial) {
+    if (docMoved(serial)) return; // okno wyboru zdjęcia było otwarte, a dokument się zmienił
     if (!file || !/^image\//.test(file.type || "")) { toast(t("imageBadType"), "warning"); return; }
     p = p || caretParagraph();
     if (!p) return;
@@ -3537,18 +3574,20 @@ const composeUi = (() => {
       toast(t("imageBadType"), "warning");
       return;
     }
+    if (docMoved(serial)) return;
     const empty = !previewRunsToPlainText(extractRunsFromPreviewParagraph(p)).trim();
     const imgIdx = empty ? index : index + 1;
-    await runFileEdit({ op: "imageInsert", index, ...img, name: (file.name || "").replace(/\.[^.]+$/, "") }, { paraIndex: imgIdx + 1, offset: 0 });
+    await runFileEdit({ op: "imageInsert", index, ...img, name: (file.name || "").replace(/\.[^.]+$/, "") }, { paraIndex: imgIdx + 1, offset: 0 }, serial);
   }
 
   function pickImage() {
     const p = caretParagraph(); // zapamiętane, zanim okno wyboru zabierze fokus
     if (!p) return;
+    const serial = dwbDocSerial;
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
-    input.addEventListener("change", () => { if (input.files?.[0]) insertImageFile(input.files[0], p); }, { once: true });
+    input.addEventListener("change", () => { if (input.files?.[0]) insertImageFile(input.files[0], p, serial); }, { once: true });
     input.click();
   }
 
@@ -3622,7 +3661,8 @@ const composeUi = (() => {
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, mime, 0.9));
     return { bytes: new Uint8Array(await blob.arrayBuffer()), ext: png ? "png" : "jpeg", mime, width: cw, height: ch, aspect: "fitted" };
   }
-  async function replaceImageWith(img, file, mode = "fill") {
+  async function replaceImageWith(img, file, mode = "fill", serial = dwbDocSerial) {
+    if (docMoved(serial)) return;
     if (!file || !/^image\//.test(file.type || "")) { toast(t("imageBadType"), "warning"); return; }
     if (!imageTarget(img) || imageTarget(img).paraIndex < 0) { toast(t("imageReplaceFailed"), "warning"); return; }
     const frame = img.offsetWidth && img.offsetHeight ? img.offsetWidth / img.offsetHeight : 0;
@@ -3635,15 +3675,18 @@ const composeUi = (() => {
     // miejsce obrazu PO dekodowaniu pliku (duże zdjęcie = chwila): Enter / przerysowanie w tym czasie
     // przesuwało numer akapitu — zamiana trafiała w inny obraz albo w nic
     if (typeof waitInlineStructuralIdle === "function") await waitInlineStructuralIdle();
+    if (docMoved(serial)) return;
     const tg = img.isConnected ? imageTarget(img) : null;
     if (!tg || tg.paraIndex < 0) { toast(t("imageReplaceFailed"), "warning"); return; }
     if (imgCard) imgCard.busy = true;
     const { aspect, ...data } = prepared;
     const n = await applyDocumentEdit({ op: "imageReplace", index: tg.paraIndex, nth: tg.nth, count: tg.count, ...data })
       .catch((err) => { log(`Obraz: ${err.message || err}`, "error"); return 0; });
+    if (docMoved(serial, false)) return;
     if (!n) { if (imgCard) imgCard.busy = false; toast(t("imageReplaceFailed"), "warning"); return; }
     lastReplace = { index: tg.paraIndex, nth: tg.nth, file, mode, aspect };
     await whenEditable();
+    if (docMoved(serial, false)) return;
     const again = typeof docImageTargets === "function" ? docImageTargets(host()).find((x) => x.paraIndex === tg.paraIndex && x.nth === tg.nth) : null;
     hideImageCard();
     if (again && !readOnlyMode) showImageCard(again.img);
@@ -3651,10 +3694,11 @@ const composeUi = (() => {
   }
   function pickReplacement(img) {
     if (!img) return;
+    const serial = dwbDocSerial;
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
-    input.addEventListener("change", () => { if (input.files?.[0]) replaceImageWith(img, input.files[0], "fill"); }, { once: true });
+    input.addEventListener("change", () => { if (input.files?.[0]) replaceImageWith(img, input.files[0], "fill", serial); }, { once: true });
     input.click();
   }
   // Plik obrazu upuszczony NA obraz w dokumencie (Edycja) = zamiana (zamiast otwarcia pliku)
@@ -4088,8 +4132,9 @@ const composeUi = (() => {
 
   async function syncQuietImageIsland(p, index, nth) {
     if (!p || !originalFileBytes || typeof docIslandXml === "undefined") return;
+    const serial = dwbDocSerial;
     const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
-    if (!doc) return;
+    if (!doc || docMoved(serial, false)) return;
     const xmlP = collectParagraphElements(doc.documentElement, "all")[index];
     if (!xmlP) return;
     const imgRuns = composeImageRuns(xmlP);
@@ -4113,6 +4158,7 @@ const composeUi = (() => {
     const which = edit.nth != null ? { nth: edit.nth, count: edit.count } : (tg && tg.paraIndex === index ? { nth: tg.nth, count: tg.count } : {});
     if (imgCard && reselect) imgCard.busy = true;
     const { _quietMeta, ...opEdit } = edit;
+    const serial = dwbDocSerial;
     const n = await applyDocumentEdit({ op: "image", index, ...which, ...opEdit }).catch((err) => { log(`Obraz: ${err.message || err}`, "error"); return 0; });
     if (opEdit.quiet) {
       if (n > 0 && img0?.isConnected) {
@@ -4127,6 +4173,7 @@ const composeUi = (() => {
     }
     if (!reselect) return n;
     await whenEditable();
+    if (docMoved(serial, false)) return n;
     const nextIndex = edit.toIndex != null ? edit.toIndex : index;
     const movedPara = edit.toIndex != null && edit.toIndex !== index;
     const imgs = docImageTargets(host()).filter((x) => x.paraIndex === nextIndex);
@@ -4498,8 +4545,10 @@ const composeUi = (() => {
 
   // „Dodaj opis” z sprawdzania ułatwień dostępu: n-ty obraz dokumentu → karta obrazu + okienko opisu
   async function openImageAlt(nth) {
+    const serial = dwbDocSerial;
     if (readOnlyMode && typeof appFrame !== "undefined") appFrame.setReadOnly(false);
     await whenEditable();
+    if (docMoved(serial)) return false;
     const img = host()?.querySelectorAll("img")[nth];
     const p = anchorParaOf(img);
     const index = p ? resolveParaIndex(p) : -1;
@@ -4513,6 +4562,7 @@ const composeUi = (() => {
       if (r0.top < vr.top + 40 || r0.bottom > vr.bottom - 40) vp.scrollTop += r0.top - vr.top - (vr.height - r0.height) / 2;
     } else img.scrollIntoView({ block: "center" });
     if (vp && vp.scrollTop !== top0) await new Promise((r) => { let t; const done = () => { clearTimeout(t); t = setTimeout(() => { vp.removeEventListener("scroll", done); r(); }, 120); }; vp.addEventListener("scroll", done, { passive: true }); done(); });
+    if (docMoved(serial)) return false;
     showImageCard(img);
     openAltForm(index, img);
     return true;
@@ -4520,10 +4570,12 @@ const composeUi = (() => {
   // ── numeracja przypisów dolnych i końcowych (w:footnotePr / w:endnotePr) ──
   async function openNotesNumberingForm(anchor) {
     if (!originalFileBytes) return;
+    const serial = dwbDocSerial;
     await mergeInlineEditsIntoBytes().catch(() => {});
     const p = activeParagraph() || lastP;
     const index = p ? resolveParaIndex(p) : 0;
     const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
+    if (docMoved(serial)) return;
     const cur = doc ? composeNotesNumbering(doc, index) : { section: 0, sections: 1, footnote: { fmt: "decimal", start: 1, restart: "continuous" }, endnote: { fmt: "lowerRoman", start: 1, restart: "continuous" } };
     openPop(anchor || insertBtn, (el) => {
       el.classList.add("compose-pop-form", "compose-pop-notesnum");
@@ -4771,9 +4823,10 @@ const composeUi = (() => {
     if (!ctx.ranges.length && !ctx.emptyIndices.length) return;
     const edit = { op: "runStyle", ranges: ctx.ranges, emptyIndices: ctx.emptyIndices };
     edit[kind] = css;
+    const serial = dwbDocSerial;
     await applyDocumentEdit(edit).catch((err) => log(`Kolor: ${err.message || err}`, "error"));
     await whenEditable();
-    if (!readOnlyMode) {
+    if (!readOnlyMode && !docMoved(serial, false)) {
       if (ctx.ranges.length) reselect(ctx.index, ctx.start, ctx.end, ctx.ranges.length > 1 ? ctx.last : null); // zaznaczenie zostaje — można dodać wyróżnienie
       else focusParagraphAtOffset(ctx.index, 0);
     }
@@ -4961,9 +5014,10 @@ const composeUi = (() => {
         return;
       }
       if (!ctx.ranges.length && !ctx.emptyIndices.length) return;
+      const serial = dwbDocSerial;
       await applyDocumentEdit({ op: "runStyle", ranges: ctx.ranges, emptyIndices: ctx.emptyIndices, font }).catch((err) => log(`Czcionka: ${err.message || err}`, "error"));
       await whenEditable();
-      if (!readOnlyMode) {
+      if (!readOnlyMode && !docMoved(serial, false)) {
         if (ctx.ranges.length) reselect(ctx.index, ctx.start, ctx.end, ctx.ranges.length > 1 ? ctx.last : null);
         else focusParagraphAtOffset(ctx.index, 0);
       }
@@ -5393,11 +5447,12 @@ const composeUi = (() => {
         const text = richPlain(rich).trim();
         const author = au.value.trim();
         if (!text) { ed.focus(); return; }
+        const serial = dwbDocSerial;
         if (editing) {
           closePop();
           await runFileEdit({ op: "commentEdit", id: opts.editId, rich }, opts.caret || null);
           await whenEditable();
-          restoreParagraphSpot(spot);
+          if (!docMoved(serial, false)) restoreParagraphSpot(spot);
           return;
         }
         if (!author) { toast(t("commentNeedAuthor"), "info"); au.focus(); return; }
@@ -5406,7 +5461,7 @@ const composeUi = (() => {
         if (opts.replyTo) {
           await runFileEdit({ op: "commentReply", id: opts.replyTo, rich, author, initials: initialsOf(author) }, opts.caret || null);
           await whenEditable();
-          restoreParagraphSpot(spot);
+          if (!docMoved(serial, false)) restoreParagraphSpot(spot);
           return;
         }
         let { start, end } = ctx;
@@ -5417,7 +5472,7 @@ const composeUi = (() => {
         }
         await runFileEdit({ op: "commentAdd", index: ctx.index, start, end, rich, author, initials: initialsOf(author) }, { paraIndex: ctx.index, offset: end });
         await whenEditable();
-        restoreParagraphSpot(spot);
+        if (!docMoved(serial, false)) restoreParagraphSpot(spot);
       };
       el.querySelector(".lf-ok").addEventListener("click", submit);
       au.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); submit(); } });
@@ -5714,7 +5769,7 @@ const composeUi = (() => {
     const paraIndex = at?.isConnected ? resolveParaIndex(at) : -1;
     const serial = dwbDocSerial;
     try { await mergeInlineEditsIntoBytes(); st = await readHeaderFooterState(originalFileBytes, paraIndex); } catch (err) { log(`Nagłówek: ${err.message || err}`, "error"); return; }
-    if (serial !== dwbDocSerial) return; // w trakcie czytania otwarto inny plik
+    if (docMoved(serial)) return; // w trakcie czytania otwarto inny plik
     if (opts.pageNumber && !st.footer.number) { st.footer.number = "n"; st.footer.numAlign = "center"; }
     if (askOpenForm()) return;
     hideImageCard();
@@ -6532,7 +6587,9 @@ const composeUi = (() => {
   async function openTabsForm(anchor) {
     const ctx = await layoutAtCaret();
     if (!ctx) return;
+    const serial = dwbDocSerial;
     const stops = await composeTabsFromBytes(originalFileBytes, ctx.indices[0]).catch(() => []);
+    if (docMoved(serial)) return;
     spacingAnchor = anchor;
     openPop(anchor, (form) => buildTabsForm(form, ctx, stops));
   }

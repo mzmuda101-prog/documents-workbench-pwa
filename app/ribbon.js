@@ -371,8 +371,10 @@ const dwbRibbon = (() => {
     const el = document.getElementById(id);
     // panel Recenzja jeszcze nieotwarty: jego moduł ładuje się leniwie (lazy-features.js), a przyciski
     // czekają na skan — przycisk bez obsługi nic nie robił (błąd od etapu 1b). Najpierw moduł i skan.
+    const serial = dwbDocSerial;
     if (typeof ensureLazyFeature === "function") await ensureLazyFeature("review");
     if (typeof runReviewScan === "function" && (el?.disabled || typeof reviewScan === "undefined" || !reviewScan)) await runReviewScan();
+    if (docMoved(serial)) return; // „Akceptuj wszystkie” było dla poprzedniego dokumentu
     if (!el || el.disabled || el.hidden) { toast(t("rbNoChanges"), "info"); return; }
     el.click();
   }
@@ -381,6 +383,7 @@ const dwbRibbon = (() => {
   // raz o zgodę, Safari pokazuje dymek „Wklej”; odmowa lub brak API = podpowiedź o skrócie.
   async function pasteFromClipboard() {
     const target = document.activeElement?.closest?.("[contenteditable='true'], .docx-edit-root") || docCanvasEl;
+    const serial = dwbDocSerial;
     let dt = null;
     try {
       dt = new DataTransfer();
@@ -399,7 +402,7 @@ const dwbRibbon = (() => {
       toast(t("rbPasteDenied"), "info");
       return;
     }
-    if (!dt.types.length) return;
+    if (docMoved(serial) || !dt.types.length) return; // pytanie o schowek czekało, a dokument się zmienił
     const ev = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
     target?.dispatchEvent(ev);
     // nikt nie obsłużył (zwykły tekst w polu) — wstaw jak przeglądarka

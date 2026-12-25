@@ -42,6 +42,11 @@ const dwbOpenDocs = (() => {
   const sameStamp = (a, b) => !!(a && b && a.name === b.name && a.size === b.size && a.lastModified === b.lastModified);
   const queue = (fn) => (job = job.then(fn, fn));
 
+  // Od odłożenia bieżącego dokumentu do podmiany (albo rezygnacji) zmiany czekają: applyDocumentEdit, document.js
+  let stay = () => {};
+  function leave() { dwbDocLeaving = new Promise((r) => { stay = () => { dwbDocLeaving = null; r(undefined); }; }); }
+  document.addEventListener("dwb:doc-replaced", () => stay());
+
   // PDF i zdjęcia nie są otwierane „w miejscu” — za każdym razem powstaje z nich nowy .docx
   const CONVERTED = new Set(["pdf", "image"]);
   const OPENABLE = new Set(["docx", "pdf", "image"]);
@@ -167,7 +172,8 @@ const dwbOpenDocs = (() => {
       const cur = active();
       if (!target || target === cur) return false;
       if (cur) await park(cur);
-      const ok = await load(target);
+      leave();
+      const ok = await load(target).finally(() => stay());
       if (!ok) {
         toast(t("docTabSwitchFailed", { name: target.name }), "error");
         if (!target.bytes) docs.splice(docs.indexOf(target), 1); // plik nie do otwarcia — bez martwej karty
@@ -452,10 +458,12 @@ const dwbOpenDocs = (() => {
         if (prev) await park(prev);
         let ok = false;
         inner++;
+        leave();
         try {
           ok = await origIngest.call(this, file, options);
         } finally {
           inner--;
+          stay();
         }
         if (ok) {
           const type = detectFileType(file?.name, file?.type);

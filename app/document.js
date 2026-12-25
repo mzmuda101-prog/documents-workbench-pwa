@@ -152,13 +152,14 @@ async function ingestFileCore(file, options = {}) {
     const incomingBytes = new Uint8Array(buf);
     await checkDocxZipSafety(incomingBytes);
     window.dwbPdfViewer?.cleanup?.();
-    originalFileBytes = incomingBytes;
+    // zepsute nazwy krojów ze starszych wersji (naprawa w pamięci; trafi do pliku przy zapisie) — przed podmianą, żeby
+    // bajty, nazwa i uchwyt pliku zmieniły się naraz („Zapisz” w tej przerwie nadpisałby poprzedni plik nowym)
+    const opened = typeof repairDocxFontNames === "function" ? await repairDocxFontNames(incomingBytes) : incomingBytes;
+    originalFileBytes = opened;
     documentReplaced();
     if (typeof reviewNoticePending !== "undefined") reviewNoticePending = true;
     if (typeof dwbClipComments !== "undefined") dwbClipComments.clear(); // schowek komentarzy dotyczył poprzedniego pliku
     if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();
-    // zepsute nazwy krojów ze starszych wersji (naprawa w pamięci; trafi do pliku przy zapisie)
-    if (typeof repairDocxFontNames === "function") originalFileBytes = await repairDocxFontNames(originalFileBytes);
     pendingDocEdits = [];
     currentFileName = file.name || "document.docx";
     currentFileFresh = !!options.fresh;
@@ -288,7 +289,9 @@ function refreshOcrMarksState() {
 }
 // Zdejmuje tylko zaznaczenia z OCR (styl „Do sprawdzenia (OCR)”), własne wyróżnienia zostają; jeden krok Cofnij.
 async function clearOcrMarks() {
+  const serial = dwbDocSerial;
   const n = await applyDocumentEdit({ op: "clearOcrMarks" });
+  if (docMoved(serial)) return 0;
   if (n) toastUndoable(t("ocrMarksCleared", { n }));
   else toast(t("ocrMarksNone"), "info");
   return n;
@@ -393,13 +396,15 @@ let relayoutJob = Promise.resolve();
 function rerenderKeepingEdits(opts = {}) {
   relayoutJob = relayoutJob.then(async () => {
     if (!originalFileBytes || currentFileType !== "docx") return;
+    const serial = dwbDocSerial;
     if (typeof mergeInlineEditsIntoBytes === "function") await mergeInlineEditsIntoBytes();
+    if (docMoved(serial, false)) return; // nowy dokument rysuje się sam, już w tym układzie
     const vp = docViewportEl;
     const ratio = vp && vp.scrollHeight > vp.clientHeight ? vp.scrollTop / (vp.scrollHeight - vp.clientHeight) : 0;
     const anchor = opts.anchor !== undefined ? opts.anchor : ratio ? captureDocScrollAnchor() : null;
     if (opts.quiet) quietRenderOnce = true; // nakładka tylko przy długim renderze
     await renderCurrentDocument();
-    if (!vp || (!ratio && !anchor)) return;
+    if (!vp || (!ratio && !anchor) || docMoved(serial, false)) return;
     // to samo miejsce w dokumencie: ten sam akapit u góry (Widok mobilny ⇄ desktopowy
     // zawija tekst inaczej, więc sama proporcja przewinięcia potrafiła odjechać o strony)
     if (!restoreDocScrollAnchor(anchor)) vp.scrollTop = ratio * Math.max(0, vp.scrollHeight - vp.clientHeight);
@@ -477,16 +482,19 @@ async function buildDocumentForSaveNow() {
 // Klawisze wciśnięte w trakcie zmiany pliku i przerysowania (np. Enter tuż po ◀ ▶ kropek, pisanie
 // zaraz po zmianie pola tekstowego) — trzymane i dopisane po przerysowaniu (holdTypingWhile).
 // Dawniej trafiały do starego widoku: akapit podzielony w pliku, a w podglądzie nie (test chaos).
-function applyDocumentEdit(edit, xmlOpts = {}) {
-  if (!originalFileBytes) return Promise.resolve(0);
-  const serial = dwbDocSerial;
-  return typeof holdTypingWhile === "function" ? holdTypingWhile(() => applyDocumentEditHeld(edit, xmlOpts, serial), -1) : applyDocumentEditHeld(edit, xmlOpts, serial);
+// serial — dokument, dla którego zaczęła się czynność; podaje go ten, kto przed tym wywołaniem na coś czekał (docMoved).
+function applyDocumentEdit(edit, xmlOpts = {}, serial = dwbDocSerial) {
+  const run = () => {
+    if (docMoved(serial) || !originalFileBytes) return 0;
+    return typeof holdTypingWhile === "function" ? holdTypingWhile(() => applyDocumentEditHeld(edit, xmlOpts, serial), -1) : applyDocumentEditHeld(edit, xmlOpts, serial);
+  };
+  return dwbDocLeaving ? dwbDocLeaving.then(run) : Promise.resolve(run());
 }
 let docEditBaseBytes = null; // plik tuż przed operacją (po scaleniu pisania) — dla łatki z różnicy
 async function applyDocumentEditHeld(edit, xmlOpts, serial) {
   docEditBaseBytes = null;
   const res = typeof withQuietFile === "function" ? await withQuietFile(() => applyDocumentEditNow(edit, xmlOpts, serial)) : await applyDocumentEditNow(edit, xmlOpts, serial);
-  if (serial !== dwbDocSerial) return 0; // w trakcie otwarto inny plik
+  if (docMoved(serial)) return 0; // w trakcie otwarto inny plik
   if (!res.reload) {
     if (res.quiet && res.n > 0) {
       setDirtyState(true); // zmiana zapisana bez przerysowania (ekran już ją pokazuje)
@@ -498,6 +506,7 @@ async function applyDocumentEditHeld(edit, xmlOpts, serial) {
     return res.n;
   }
   if (res.n > 0 && paraPatchable(edit) && await patchParagraphsInPlace(edit.indices).catch(() => false)) {
+    if (docMoved(serial)) return 0;
     setDirtyState(true);
     if (typeof pendingInlineCursor !== "undefined") pendingInlineCursor = null; // kursor nietknięty
     return res.n;
@@ -505,18 +514,21 @@ async function applyDocumentEditHeld(edit, xmlOpts, serial) {
   // Akceptuj / Odrzuć pojedynczą zmianę, „Zaproponuj zmianę” — zmienia TREŚĆ kilku akapitów: te
   // akapity od nowa (render w tle), reszta dokumentu stoi (bez mignięcia i skoku przewinięcia)
   if (res.n > 0 && res.patch?.length && await patchParagraphsInPlace(res.patch, { content: true }).catch(() => false)) {
+    if (docMoved(serial)) return 0;
     setDirtyState(true);
     return res.n;
   }
   // każda inna zmiana, która tylko PRZEPISAŁA akapity (koniec Sugerowania, Akceptuj wszystkie, link,
   // zakładka, tabulator…): te akapity od nowa, reszta stoi — gdy plik pozwala (patchFromDiff)
   if (res.n > 0 && docEditBaseBytes && await patchFromDiff(docEditBaseBytes, originalFileBytes)) {
+    if (docMoved(serial)) return 0;
     setDirtyState(true);
     return res.n;
   }
-  if (serial !== dwbDocSerial) return 0;
+  if (docMoved(serial)) return 0;
   await reloadFromBytes(originalFileBytes);
-  if (res.n > 0 && serial === dwbDocSerial) setDirtyState(true);
+  if (docMoved(serial)) return 0;
+  if (res.n > 0) setDirtyState(true);
   return res.n;
 }
 
@@ -756,15 +768,16 @@ function afterQuietDocumentEdit(edit) {
 async function applyDocumentEditNow(edit, xmlOpts, serial) {
   if (serial !== dwbDocSerial) return { n: 0, reload: false }; // czekała w kolejce, a otwarto inny plik
   if (typeof mergeInlineEditsIntoBytesNow === "function") await mergeInlineEditsIntoBytesNow();
+  const stale = { n: 0, reload: false }; // w trakcie otwarto inny plik — wynik był dla poprzedniego
+  if (serial !== dwbDocSerial) return stale;
   docEditBaseBytes = originalFileBytes;
   const normalized = edit.op ? edit : { ...edit, op: "replace" };
   // poprawki z różnicy „przed” → teraz (track-changes.js) — cały plik naraz, nie operacja na XML
   if (normalized.op === "redline") {
-    if (pendingDocEdits.length) {
-      originalFileBytes = (await buildPatchedDocx(originalFileBytes, pendingDocEdits)).bytes;
-      pendingDocEdits = [];
-    }
-    const { bytes, stats, untracked } = await dwbRedline(normalized.baseline, originalFileBytes, { author: normalized.author, trackOn: normalized.trackOn, keepRevisions: true });
+    const merged = pendingDocEdits.length ? (await buildPatchedDocx(originalFileBytes, pendingDocEdits)).bytes : originalFileBytes;
+    const { bytes, stats, untracked } = await dwbRedline(normalized.baseline, merged, { author: normalized.author, trackOn: normalized.trackOn, keepRevisions: true });
+    if (serial !== dwbDocSerial) return stale;
+    pendingDocEdits = [];
     if (untracked) dwbTrack.warnUntracked(untracked);
     originalFileBytes = bytes;
     // propozycja zmiany w jednym akapicie (track-changes.js suggest): tylko ten akapit od nowa
@@ -775,17 +788,16 @@ async function applyDocumentEditNow(edit, xmlOpts, serial) {
   // i poprawka w jednym kroku Cofnij. Przy włączonym śledzeniu zmiana idzie zwykłą drogą
   // (track-changes.js sam zrobi z niej poprawkę przy zapisie / „Pokaż poprawki”).
   if (normalized.op === "rewriteTracked") {
-    if (pendingDocEdits.length) {
-      originalFileBytes = (await buildPatchedDocx(originalFileBytes, pendingDocEdits)).bytes;
-      pendingDocEdits = [];
-    }
-    const before = originalFileBytes;
+    const before = pendingDocEdits.length ? (await buildPatchedDocx(originalFileBytes, pendingDocEdits)).bytes : originalFileBytes;
     const items = normalized.items || [{ index: normalized.index, text: normalized.text }]; // kilka akapitów naraz
     const batch = { op: "paragraphBatch", items };
     const { bytes: after, changeCount: n } = await buildPatchedDocx(before, [batch]);
-    if (!n) return { n: 0, reload: false };
     const tracking = typeof dwbTrack !== "undefined" && dwbTrack.isOn();
-    originalFileBytes = tracking ? after : (await dwbRedline(before, after, { author: normalized.author })).bytes;
+    const bytes = !n ? before : tracking ? after : (await dwbRedline(before, after, { author: normalized.author })).bytes;
+    if (serial !== dwbDocSerial) return stale;
+    pendingDocEdits = [];
+    originalFileBytes = bytes;
+    if (!n) return { n: 0, reload: false };
     return { n, reload: true };
   }
   // Akceptuj / Odrzuć wskazanych zmian w treści (nie znaków akapitu, wierszy ani przeniesień):
@@ -803,14 +815,17 @@ async function applyDocumentEditNow(edit, xmlOpts, serial) {
       if (idx.length && idx.every((i) => i >= 0)) patch = idx;
     }
   }
+  if (serial !== dwbDocSerial) return stale;
   const pendingBefore = [...pendingDocEdits];
   recordPendingEdit(normalized);
   const beforeEdit = originalFileBytes;
   const { bytes, changeCount } = await buildPatchedDocx(originalFileBytes, pendingDocEdits, xmlOpts);
-  if (serial !== dwbDocSerial) return { n: 0, reload: false }; // w trakcie otwarto inny plik — wynik był dla poprzedniego
+  if (serial !== dwbDocSerial) return stale;
   // Sugerowanie: czego nie da się zapisać jako poprawki, tego nie robimy (track-changes.js mówi dlaczego)
   // (Akceptuj / Odrzuć to decyzja o zmianach, które już są w pliku — działa zawsze)
-  if (changeCount > 0 && normalized.op !== "revisions" && typeof dwbTrack !== "undefined" && await dwbTrack.refuse(beforeEdit, bytes)) {
+  const refused = changeCount > 0 && normalized.op !== "revisions" && typeof dwbTrack !== "undefined" && await dwbTrack.refuse(beforeEdit, bytes);
+  if (serial !== dwbDocSerial) return stale;
+  if (refused) {
     pendingDocEdits = pendingBefore;
     return { n: 0, reload: false, refused: true };
   }

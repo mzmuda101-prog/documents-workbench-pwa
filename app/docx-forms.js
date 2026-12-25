@@ -863,12 +863,15 @@ function formFieldAt(p, x, y) {
 // dopiero w swojej kolejce, ze świeżego odczytu (dwa szybkie kliknięcia w ☐ = zaznacz, odznacz).
 let formFillQueue = Promise.resolve();
 function fillFormFields(values) {
+  const serial = dwbDocSerial;
   const job = formFillQueue.then(async () => {
-    if (!originalFileBytes) return 0;
+    if (docMoved(serial) || !originalFileBytes) return 0;
     await refreshFormScan();
+    if (docMoved(serial)) return 0; // klucze pól są numerami — w nowym dokumencie to inne pola
     const vals = typeof values === "function" ? values() : values;
     if (!vals) return 0;
     const light = await fillFormFieldsInPlace(vals);
+    if (docMoved(serial)) return 0;
     if (light !== null) return light;
     quietRenderOnce = true;
     const n = await applyDocumentEdit({ op: "formFill", values: vals }); // miejsce na ekranie trzyma reloadFromBytes
@@ -909,14 +912,17 @@ async function fillFormFieldsInPlace(vals) {
   if (domIdx.has(undefined)) return null;
   asUndoStep(UNDO_FORM_LABEL, () => {}); // migawka PRZED zmianą (bajty sprzed tej operacji w kolejce)
   // wpisany tekst najpierw do pliku (jak przy każdej zmianie z panelu — plik = to, co widać)
+  const serial = dwbDocSerial;
   await mergeInlineEditsIntoBytes();
+  if (serial !== dwbDocSerial) return 0;
   const n = await applyInlineStructuralEdit({ op: "formFill", values: vals });
   await waitInlineStructuralIdle();
-  if (!n) return 0;
+  if (!n || serial !== dwbDocSerial) return 0;
   const bytes = originalFileBytes;
   let after;
   try { after = { bytes, ...(await scanFormFields(bytes)) }; } catch (_) { after = null; }
   const doc = await getDocumentXmlDom(bytes).catch(() => null);
+  if (serial !== dwbDocSerial) return 0;
   if (!after || !doc || bytes !== originalFileBytes) { quietRenderOnce = true; await reloadFromBytes(originalFileBytes); return n; }
   const previews = collectPreviewParagraphElements(host);
   const changed = after.fields.filter((f) => {
@@ -1052,7 +1058,8 @@ function openFormPop(f, anchorRect) {
       e.preventDefault();
       const changed = f.kind === "date" ? input.value !== (f.value || "") : input.value !== (f.placeholder ? "" : f.kind === "combo" ? f.display : f.value);
       closeFormPop();
-      (changed ? fillFormFields({ [f.key]: input.value }) : Promise.resolve()).then(() => jumpToFormField(next.key, { open: true }));
+      const serial = dwbDocSerial;
+      (changed ? fillFormFields({ [f.key]: input.value }) : Promise.resolve()).then(() => { if (!docMoved(serial, false)) jumpToFormField(next.key, { open: true }); });
     });
     pop.append(row);
   }

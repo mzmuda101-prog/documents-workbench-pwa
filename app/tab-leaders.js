@@ -232,9 +232,10 @@ const dwbTabLeaders = (() => {
     // kursor zostaje, gdzie był (klik w kropki stawia go za nimi) — Enter / pisanie dalej działa
     const cp = docCaretParagraph(document.activeElement);
     if (cp && docCanvasEl.contains(cp) && typeof getCaretOffset === "function") pendingInlineCursor = { paraIndex: resolveParaIndex(cp), offset: getCaretOffset(cp) };
+    const serial = dwbDocSerial;
     const n = await applyDocumentEdit({ op: "tabStop", index, from, to, leader: s.stop.leader, align: s.stop.align })
       .catch((err) => { if (typeof log === "function") log(`Kropki: ${err.message || err}`, "error"); return 0; });
-    if (!n) return;
+    if (!n || docMoved(serial, false)) return;
     // po przerysowaniu: te same kropki dalej zaznaczone
     const t0 = performance.now();
     const again = () => {

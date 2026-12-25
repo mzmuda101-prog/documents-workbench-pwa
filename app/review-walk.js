@@ -163,9 +163,13 @@ const dwbWalk = (() => {
   }
 
   // ── stan ─────────────────────────────────────────────────────────────────
+  // false = w trakcie czytania otwarto inny dokument
   async function rescan() {
+    const serial = dwbDocSerial;
     const scan = originalFileBytes ? await scanDocxRevisions(originalFileBytes) : null;
+    if (docMoved(serial, false)) return false;
     units = buildUnits(scan);
+    return true;
   }
 
   function paint() {
@@ -214,11 +218,13 @@ const dwbWalk = (() => {
     const u = units[at];
     if (!u || busy) return;
     busy = true;
+    const serial = dwbDocSerial;
     bar.classList.add("is-busy");
     try {
       await applyDocumentEdit({ op: "revisions", action, ids: u.ids });
+      if (docMoved(serial)) return;
       if (typeof runReviewScan === "function") runReviewScan().catch(() => {});
-      await rescan();
+      if (!(await rescan())) return;
       if (!units.length) {
         toastUndoable(t("walkFinished"));
         stop();
@@ -235,7 +241,8 @@ const dwbWalk = (() => {
 
   async function start() {
     if (!originalFileBytes) return false;
-    await rescan();
+    const serial = dwbDocSerial;
+    if (!(await rescan())) { docMoved(serial); return false; }
     if (!units.length) { toast(t("reviewNoChanges"), "info"); return false; }
     ensureBar();
     // od zmiany przy kursorze (jak „Następna” w Wordzie), inaczej od pierwszej
@@ -265,7 +272,7 @@ const dwbWalk = (() => {
   // Cofnij / Ponów w trakcie przeglądu: lista zmian od nowa, ta sama pozycja
   document.addEventListener("dwb:undo-step", () => {
     if (!bar || bar.hidden) return;
-    setTimeout(async () => { await rescan(); if (!units.length) { stop(); return; } at = Math.min(at, units.length - 1); paint(); }, 300);
+    setTimeout(async () => { if (!(await rescan())) return; if (!units.length) { stop(); return; } at = Math.min(at, units.length - 1); paint(); }, 300);
   });
 
   return { start, stop, isOn: () => !!bar && !bar.hidden, _units: () => units, _at: () => at, _build: buildUnits };

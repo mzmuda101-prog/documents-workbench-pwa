@@ -103,14 +103,19 @@ function renderSnippetList() {
   renderRows();
 }
 
-async function runSnippetScan() {
+// manual: człowiek kliknął „Skanuj”, więc przerwany skan daje dymek
+async function runSnippetScan(manual = false) {
   if (!originalFileBytes) {
     toast(t("noFileToSave"), "error");
     return;
   }
   // tekst wpisany w podglądzie (np. właśnie wstawione !nazwa) musi być w pliku, zanim go przeczytamy
+  const serial = dwbDocSerial;
   if (typeof mergeInlineEditsIntoBytes === "function") await mergeInlineEditsIntoBytes();
-  snippetScan = await scanSnippetTriggers(originalFileBytes);
+  if (docMoved(serial, manual)) return;
+  const scan = await scanSnippetTriggers(originalFileBytes);
+  if (docMoved(serial, manual)) return;
+  snippetScan = scan;
   syncSnippetStatus();
 }
 
@@ -127,7 +132,9 @@ function saveSnippetFromForm() {
 
 async function expandSnippetsInDocument() {
   if (!originalFileBytes) return;
+  const serial = dwbDocSerial;
   await runSnippetScan(); // zawsze świeżo — dawniej przycisk był wyszarzony do ręcznego „Skanuj”
+  if (docMoved(serial)) return;
   const expandMap = buildSnippetExpandMap(snippetScan?.triggers || [], snippetScan?.stored || snippetsToMap(loadSnippets()));
   const keys = Object.keys(expandMap);
   if (!keys.length) {
@@ -140,6 +147,7 @@ async function expandSnippetsInDocument() {
     snippets: expandMap,
     scope: snScopeEl?.value || "all",
   });
+  if (docMoved(serial)) return;
   if (count > 0) {
     toastUndoable(t("snippetsExpanded", { count }));
     await runSnippetScan();
@@ -204,7 +212,8 @@ function syncSnippetExpandModeSelect() {
 
 function wireSnippetsPanel() {
   snSaveBtn?.addEventListener("click", saveSnippetFromForm);
-  snScanBtn?.addEventListener("click", runSnippetScan);
+  document.addEventListener("dwb:doc-replaced", () => { snippetScan = null; syncSnippetStatus(); }); // skróty z poprzedniego dokumentu
+  snScanBtn?.addEventListener("click", () => runSnippetScan(true));
   snExpandBtn?.addEventListener("click", expandSnippetsInDocument);
   snInsertBtn?.addEventListener("click", () => insertSnippetAtCaret());
   snInsertTriggerBtn?.addEventListener("click", insertSnippetTriggerAtCaret);
