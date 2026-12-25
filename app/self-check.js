@@ -51,7 +51,10 @@ async function dwbSelfCheck(opts = {}) {
   const problems = [];
   /** @type {Record<string, number>} ile sztuk danej wady (lista problems ma limit i skleja podobne) */
   const counts = {};
-  const add = (level, code, msg, n = 1) => { counts[code] = (counts[code] || 0) + n; if (problems.length < 60) problems.push({ level, code, msg }); };
+  const add = (level, code, msg, n = 1) => { 
+    if (problems.length < 60 || !counts[code]) problems.push({ level, code, msg }); // każdy rodzaj wady choć raz, także gdy lista jest pełna
+    counts[code] = (counts[code] || 0) + n;
+  };
   const bytes = opts.bytes || (await buildDocumentForSave());
   if (!bytes || !window.JSZip) return { problems, counts, stats: {} };
   const zip = await JSZip.loadAsync(bytes);
@@ -306,7 +309,10 @@ const dwbGuard = (() => {
   const lostSoFar = new WeakMap(); // bajty → ubytki, których nikt nie zlecił
   /** @type {Promise<any>} */
   let tracing = Promise.resolve();
-  let base = { bytes: null, res: null, gap: 0 }; // plik z otwarcia / ostatniego zapisu: jego własne wady się nie liczą
+  // Pliki z otwarcia i z ostatniego zapisu: ich własne wady się nie liczą (obu, bo Cofnij wraca też sprzed zapisu).
+  // counts — ile takich wad miały, liczone dopiero, gdy są potrzebne; gap — różnica liczby akapitów podgląd − plik z natury pliku
+  /** @type {{ files: any[], counts: Record<string, number> | null, gap: number }} */
+  let base = { files: [], counts: null, gap: 0 };
 
   async function partText(bytes, name) {
     const cached = name === "word/document.xml" ? await getCachedDocumentXmlString(bytes) : null;
@@ -339,11 +345,29 @@ const dwbGuard = (() => {
   }
   const any = (lost) => !!lost && LOSS_KINDS.some((k) => lost[k] > 0);
 
+  const addUp = (a, b) => Object.fromEntries(LOSS_KINDS.map((k) => [k, a[k] + b[k]]));
+  // Zawartość przypisów i komentarzy, które zniknęły razem z odnośnikiem. typed = człowiek pisał w tekście; inaczej liczy się
+  // tylko odnośnik skasowany wcześniej (wycięty przypis czeka w schowku i znika z pliku przy którejś następnej zmianie).
+  async function askedInNotes(before, after, typed) {
+    const refs = (xml, kind) => new Set([...xml.matchAll(new RegExp(`<w:${kind}Reference\\b[^>]*\\bw:id="(-?\\d+)"`, "g"))].map((m) => m[1]));
+    const notes = (xml, kind) => new Map([...new DOMParser().parseFromString(xml, "application/xml").getElementsByTagNameNS(SELF_CHECK_W, kind)].map((n) => [n.getAttributeNS(SELF_CHECK_W, "id"), n]));
+    const [was, now] = [await partText(before, "word/document.xml"), await partText(after, "word/document.xml")];
+    const names = (await objectsIn(before)).names;
+    let sum = noLoss();
+    for (const kind of ["footnote", "endnote", "comment"]) {
+      const part = `word/${kind}s.xml`;
+      if (!names.has(part)) continue;
+      const [had, has, left, stay] = [refs(was, kind), refs(now, kind), notes(await partText(before, part), kind), notes(await partText(after, part), kind)];
+      left.forEach((n, id) => { if (!stay.has(id) && !has.has(id) && (typed || !had.has(id))) sum = addUp(sum, countObjects(new XMLSerializer().serializeToString(n))); });
+    }
+    return sum;
+  }
   // Ile z tego ubytku zlecił człowiek: przy pisaniu — „wyspy” (obraz, pole…), które akapit miał w modelu, a w nowej treści ich nie ma
-  async function askedFor(lost, before, edits) {
+  async function askedFor(lost, before, after, edits) {
     if (!edits.every(keepsAll)) return lost;
-    const runsOf = (e) => [e.beforeRuns, e.afterRuns, e.mergedRuns, ...(e.items || []).map((it) => it.runs)].filter(Boolean).flat();
-    if (!edits.some((e) => runsOf(e).length || (e.items || []).some((it) => it.note || Array.isArray(it.runs)))) return noLoss();
+    // pusta lista też jest treścią: Enter po skasowaniu jedynego obrazu w akapicie
+    const given = (e) => [e.beforeRuns, e.afterRuns, e.mergedRuns, ...(e.items || []).map((it) => it.runs)].filter(Array.isArray);
+    if (!edits.some((e) => given(e).length || (e.items || []).some((it) => it.note))) return askedInNotes(before, after, false);
     if (edits.length > 1 || edits[0].items?.some((it) => it.note)) return lost; // numery akapitów po kilku zmianach naraz już nie pasują
     const [e] = edits;
     const doc = new DOMParser().parseFromString(await partText(before, "word/document.xml"), "application/xml");
@@ -351,8 +375,8 @@ const dwbGuard = (() => {
     const touched = e.items ? e.items.filter((it) => Array.isArray(it.runs)).map((it) => it.index) : e.op === "mergeParagraph" ? [e.index - 1, e.index] : [e.index];
     const islands = (runs) => countObjects(runs.map((r) => r.island || "").join(""));
     const had = islands(touched.flatMap((i) => (paras[i] ? extractRunsFromParagraphXml(paras[i]) : [])));
-    const has = islands(runsOf(e));
-    return Object.fromEntries(LOSS_KINDS.map((k) => [k, Math.max(0, had[k] - has[k])]));
+    const has = islands(given(e).flat());
+    return addUp(await askedInNotes(before, after, true), Object.fromEntries(LOSS_KINDS.map((k) => [k, Math.max(0, had[k] - has[k])])));
   }
   function trace(before, after, edits) {
     if (before === after || !before || !after) return;
@@ -360,7 +384,7 @@ const dwbGuard = (() => {
     tracing = tracing.then(async () => {
       const a = await objectsIn(before);
       const lost = lossBetween(a, await objectsIn(after, a));
-      const asked = any(lost) ? await askedFor(lost, before, list) : noLoss();
+      const asked = any(lost) ? await askedFor(lost, before, after, list) : noLoss();
       const old = lostSoFar.get(before) || noLoss();
       const sum = Object.fromEntries(LOSS_KINDS.map((k) => [k, old[k] + Math.max(0, lost[k] - asked[k])]));
       if (any(sum)) lostSoFar.set(after, sum);
@@ -381,13 +405,17 @@ const dwbGuard = (() => {
 
   // ── przed zapisem ──
   const TEXT_CODES = new Set(["TEXT_MISMATCH", "PARA_COUNT", "SPACE_NOT_PRESERVED"]);
-  const key = (p) => `${p.code}|${p.msg}`;
+  // Nowe = wad tego rodzaju przybyło. Opisy się nie liczą: po skasowaniu akapitu te same stare wady mają inny opis,
+  // a lista opisów jest ucinana. Różnica akapitów z natury pliku może maleć (skasowany taki akapit), byle nie rosła.
   async function fresh(res, gap) {
     if (!res.problems.length) return [];
-    base.res ||= base.bytes ? await dwbSelfCheck({ bytes: base.bytes }) : { problems: [], counts: {} };
-    const known = new Set(base.res.problems.map(key));
-    // nowa = nieznana ORAZ takich wad przybyło: po skasowaniu akapitu te same stare wady mają inny opis
-    return res.problems.filter((p) => !known.has(key(p)) && res.counts[p.code] > (base.res.counts[p.code] || 0) && !(p.code === "PARA_COUNT" && gap === base.gap));
+    if (!base.counts) {
+      const all = {};
+      for (const bytes of base.files) Object.entries((await dwbSelfCheck({ bytes })).counts).forEach(([code, n]) => { all[code] = Math.max(all[code] || 0, n); });
+      base.counts = all;
+    }
+    const old = base.counts;
+    return res.problems.filter((p) => res.counts[p.code] > (old[p.code] || 0) && !(p.code === "PARA_COUNT" && Math.abs(gap) <= Math.abs(base.gap)));
   }
   // Nowe wady i straty w pliku, który zaraz pójdzie na dysk; null = można zapisywać.
   // Awaria samego strażnika nie może zatrzymać zapisu.
@@ -415,7 +443,7 @@ const dwbGuard = (() => {
   }
   // Zapisany plik to nowy punkt odniesienia: o tym samym nie mówimy przy każdym następnym zapisie
   function saved(disk, clean) {
-    base = { bytes: disk, res: null, gap: base.gap };
+    base = { files: [...base.files.slice(0, 1), disk], counts: null, gap: base.gap };
     lostSoFar.delete(clean);
     lostSoFar.delete(disk);
   }
@@ -425,13 +453,16 @@ const dwbGuard = (() => {
     const { ok, options } = /** @type {CustomEvent} */ (e).detail || {};
     if (!ok || currentFileType !== "docx") return;
     const bytes = originalFileBytes;
-    const shot = selfCheckShot();
-    const now = { bytes, res: null, gap: 0 };
+    const shown = collectPreviewParagraphElements(docCanvasEl.querySelector(".docx-preview-host")).length;
+    const now = { files: [bytes], counts: null, gap: 0 };
     base = options?.guard?.base || now;
     if (options?.guard?.lost) lostSoFar.set(bytes, options.guard.lost);
-    // liczba akapitów w podglądzie i w pliku bywa różna z natury pliku
-    if (shot) getDocumentXmlDom(bytes).then((d) => { if (d) now.gap = shot.length - collectParagraphElements(d.documentElement, "all").length; }).catch(() => {});
-    tracing = tracing.then(() => objectsIn(bytes)).catch(() => {});
+    // w kolejce, na którą czeka zapis: różnica ma być policzona przed pierwszym sprawdzeniem
+    tracing = tracing.then(async () => {
+      const doc = await getDocumentXmlDom(bytes);
+      if (doc && shown) now.gap = shown - collectParagraphElements(doc.documentElement, "all").length;
+      await objectsIn(bytes);
+    }).catch(() => {});
   });
-  return { check, saved, snapshot, shot: selfCheckShot, _lost: (bytes) => tracing.then(() => lostSoFar.get(bytes) || null) };
+  return { check, saved, snapshot, shot: selfCheckShot, _lost: (bytes) => tracing.then(() => lostSoFar.get(bytes) || null), _gap: () => tracing.then(() => base.gap) };
 })();

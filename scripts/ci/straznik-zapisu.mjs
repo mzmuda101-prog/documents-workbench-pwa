@@ -31,8 +31,8 @@ const DAMAGED = [
 ];
 
 const SHELL = `(() => {
-  window.__seen = []; window.__answer = null;
-  window.__dwbAutoDialog = (d) => { if (d.title === t("guardTitle")) { __seen.push(d.message); return __answer; } return d.input && window.__name ? __name : true; };
+  window.__seen = []; window.__answer = null; window.__picked = 0;
+  window.__dwbAutoDialog = (d) => { if (d.message === t("guardPickedOriginal")) { __picked++; return true; } if (d.title === t("guardTitle")) { __seen.push(d.message); return typeof __answer === "function" ? __answer() : __answer; } return d.input && window.__name ? __name : true; };
   // plik na „dysku”: written = zapisane bajty, null = nikt go nie ruszył
   window.__disk = (name, bytes) => { const h = { kind: "file", name, written: null, opened: 0, queryPermission: async () => "granted", requestPermission: async () => "granted", isSameEntry: async (o) => o === h,
     getFile: async () => new File([h.written || bytes], name), createWritable: async () => { h.opened++; let b = null; return { write: async (x) => { b = x; }, close: async () => { h.written = b; }, abort: async () => {} }; } }; return h; };
@@ -49,6 +49,8 @@ const SHELL = `(() => {
   window.__type = async (text = "Dopisane ") => { focusParagraphAtOffset(0, 0); document.execCommand("insertText", false, text); };
   window.__xml = async (bytes) => (await JSZip.loadAsync(bytes)).file("word/document.xml").async("string");
   window.__enter = async () => { document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 600)); };
+  // kursor w akapicie, w którym jest pierwszy taki odnośnik
+  window.__caretBy = async (tag) => { const d = await getDocumentXmlDom(originalFileBytes); const all = collectParagraphElements(d.documentElement, "all"); focusParagraphAtOffset(all.findIndex((p) => p.getElementsByTagName("w:" + tag).length), 0); };
   // zepsuta operacja: przy następnej zmianie pliku znika coś, czego nikt nie ruszał
   window.__breakNext = (from, to) => { const o = applyEditToXml; window.applyEditToXml = function (...a) { const r = o.apply(this, a); window.applyEditToXml = o; const x = r.xml.replace(from, to); if (x === r.xml) throw new Error("przykład nic nie zepsuł"); return { ...r, xml: x }; }; };
   window.__toasts = [];
@@ -107,6 +109,10 @@ for (const engine of engines) {
     ["wstawiony obraz", "sample.docx", `focusParagraphAtOffset(0, 0); await composeUi.insertImageFile(__photo)`, (x) => x.includes("<w:drawing")],
     ["skasowany obraz", "+obraz", `await applyDocumentEdit({ op: "image", action: "delete", index: 1 })`, (x) => !x.includes("<w:drawing")],
     ["obraz skasowany klawiaturą", "+obraz", `focusParagraphAtOffset(1, 0)`, (x) => !x.includes("<w:drawing"), "Shift+ArrowRight Delete"],
+    ["Enter po skasowaniu jedynego obrazu", "+obraz", `focusParagraphAtOffset(1, 0)`, (x) => !x.includes("<w:drawing"), "Shift+ArrowRight Delete Enter"],
+    ["Backspace po skasowaniu jedynego obrazu", "+obraz", `focusParagraphAtOffset(1, 0)`, (x) => !x.includes("<w:drawing"), "Shift+ArrowRight Delete Backspace"],
+    ["skasowany tekst z przypisem, w którym jest pole", "+pole w przypisie", `__caretBy("footnoteReference")`, (x) => (x.match(/<w:footnoteReference/g) || []).length < __notes, "Home Shift+End X"],
+    ["skasowany tekst z komentarzem, w którym jest pole", "+pole w komentarzu", `__caretBy("commentReference")`, (x) => (x.match(/<w:commentReference/g) || []).length < __notes, "Home Shift+End X"],
     ["skasowany akapit z polem", "+pole", `await applyDocumentEdit({ op: "deleteRange", from: 0, to: 1, keep: "last", mergedRuns: [] })`, (x) => !x.includes("fldChar")],
     ["obraz zastąpiony wpisanym tekstem", "+obraz", `focusParagraphAtOffset(1, 0)`, (x) => !x.includes("<w:drawing") && x.includes("<w:t>B</w:t>"), "Shift+ArrowRight B"],
     ["skasowany komentarz", "review-sample.docx", `await applyDocumentEdit({ op: "revisions", action: "removeComments" })`, (x) => !x.includes("commentReference")],
@@ -120,8 +126,14 @@ for (const engine of engines) {
     ["podział akapitu z obrazem", "+obraz", `focusParagraphAtOffset(1, 0); await __enter()`, (x) => x.includes("<w:drawing")],
   ];
   const withField = sample("sample.docx", `edit("word/document.xml", (x) => x.replace("</w:p>", '${FIELD("PAGE")}</w:p>'))`);
+  let __notes = 0;
+  const IN_NOTE = (/** @type {string} */ part) => `edit("word/${part}.xml", (x) => x.replace(/(<w:${part.slice(0, -1)} (?![^>]*w:type)[\\s\\S]*?)<\\/w:p>/g, '$1${FIELD("ADDIN ZOTERO_ITEM")}</w:p>'))`;
   for (const [name, file, code, expect, key] of LEGIT) await run(`na życzenie: ${name}`, async () => {
-    await open(file === "+pole" ? withField : file === "+usunięty komentarz" ? sample("review-sample.docx", `edit("word/document.xml", (x) => x.replace(/<w:r>(?:(?!<\\/w:r>)[\\s\\S])*<w:commentReference [^>]*>(?:(?!<\\/w:r>)[\\s\\S])*<\\/w:r>/g, '<w:del w:id="950" w:author="a">$&</w:del>'))`) : sample(file === "+obraz" ? "sample.docx" : file));
+    if (/pole w (przypisie|komentarzu)/.test(file)) {
+      const [src, part, ref] = file.includes("przypisie") ? ["notes-sample.docx", "footnotes", "footnoteReference"] : ["review-sample.docx", "comments", "commentReference"];
+      await open(sample(src, IN_NOTE(part)));
+      __notes = await js(`getDocumentXmlString(originalFileBytes).then((x) => (x.match(/<w:${ref}/g) || []).length)`);
+    } else await open(file === "+pole" ? withField : file === "+usunięty komentarz" ? sample("review-sample.docx", `edit("word/document.xml", (x) => x.replace(/<w:r>(?:(?!<\\/w:r>)[\\s\\S])*<w:commentReference [^>]*>(?:(?!<\\/w:r>)[\\s\\S])*<\\/w:r>/g, '<w:del w:id="950" w:author="a">$&</w:del>'))`) : sample(file === "+obraz" ? "sample.docx" : file));
     if (file === "+obraz") {
       await js(`(async () => { focusParagraphAtOffset(0, 0); await composeUi.insertImageFile(__photo); await saveDocument(); __h.written = null; })()`);
       await ready();
@@ -131,6 +143,24 @@ for (const engine of engines) {
     const r = await save();
     clean(`na życzenie: ${name}`, r);
     check(`  skutek jest w pliku: ${name}`, expect(r.xml), r.xml.slice(r.xml.indexOf("<w:body>"), r.xml.indexOf("<w:body>") + 1500));
+  });
+
+  // ── liczba akapitów w podglądzie i w pliku różna z natury pliku ──
+  const TABLE = (/** @type {string} */ row) => `<w:tbl><w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>${row}</w:tbl>`;
+  const ROW = `<w:sdt><w:sdtContent><w:tr><w:tc><w:p><w:r><w:t>wiersz</w:t></w:r></w:p></w:tc></w:tr></w:sdtContent></w:sdt>`;
+  const BOX = `<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="wps"><w:t>x</w:t></mc:Choice><mc:Fallback><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent><w:p><w:r><w:t>a</w:t></w:r></w:p><w:p/></w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>`;
+  for (const [name, xml] of [["wiersz tabeli w kontrolce", TABLE(ROW)], ["pole tekstowe ze starego Worda", BOX]]) await run(`akapity: ${name}`, async () => {
+    await open(sample("sample.docx", `edit("word/document.xml", (x) => x.replace(/<w:sectPr/, ${JSON.stringify(xml).replaceAll("`", "")} + "<w:sectPr"))`));
+    const gap = await js(`(async () => { const d = await getDocumentXmlDom(originalFileBytes); return [await dwbGuard._gap(), collectPreviewParagraphElements(docCanvasEl.querySelector(".docx-preview-host")).length - collectParagraphElements(d.documentElement, "all").length]; })()`);
+    check(`akapity: różnica policzona przy otwarciu: ${name}`, gap[0] !== 0 && gap[0] === gap[1], gap);
+    await js(`applyDocumentEdit({ op: "replace", find: "dokument", replace: "plik", all: true })`);
+    clean(`  zapisuje się bez pytania: ${name}`, await save());
+  });
+  await run("akapity: przybył akapit, którego nie widać", async () => {
+    await open(sample("sample.docx"));
+    await js(`(() => { __type("Umowa "); __breakNext("</w:p>", "</w:p><w:p/>"); })()`);
+    const r = await save();
+    check("akapity: akapit, którego nie widać na ekranie, wstrzymuje zapis", !r.written && r.seen.length === 1, { ...r, xml: 0 });
   });
 
   // ── cicha strata: aplikacja gubi coś, czego nikt nie ruszał ──
@@ -168,6 +198,29 @@ for (const engine of engines) {
     check("strata: kopia pod nową nazwą, oryginał nietknięty", !r.written && c.copy && c.suggested === "umowa_kopia.docx" && c.name === "umowa_kopia.docx" && c.handle && !c.dirty, { ...r, xml: 0, c });
     await js(`delete window.showSaveFilePicker`);
   });
+  await run("strata: kopia wskazuje oryginał", async () => {
+    await lossy();
+    // przeglądarka czyści istniejący plik już przy wyborze; drugi wybór to inny plik
+    await js(`(async () => { __answer = "copy"; __picked = 0; window.__orig = new Uint8Array(await (await __h.getFile()).arrayBuffer()); window.__copy = __disk("umowa.docx", new Uint8Array()); let n = 0;
+      window.showSaveFilePicker = async () => { if (n++) return __copy; __h.written = new Uint8Array(); return __h; }; })()`);
+    await js(`saveDocument()`);
+    const c = await js(`(async () => { const now = new Uint8Array(await (await __h.getFile()).arrayBuffer()); return { same: now.length === __orig.length && now.every((b, i) => b === __orig[i]), asked: __picked, copy: !!__copy.written?.length, handle: fileHandle === __copy }; })()`);
+    check("strata: wskazany oryginał odzyskuje swoją treść, kopia idzie gdzie indziej (nazwa może być ta sama)", c.same && c.asked === 1 && c.copy && c.handle, c);
+    await js(`delete window.showSaveFilePicker`);
+  });
+  await run("okno zapisu zawiodło", async () => {
+    await open(sample("sample.docx"));
+    await js(`(() => { window.showSaveFilePicker = async () => { throw new DOMException("celowo", "SecurityError"); }; return __type(); })()`);
+    await Promise.all([page.waitForEvent("download"), js(`saveDocumentAs()`)]);
+    check("po pobraniu zamiast okna zapisu „Zapisz” nie wraca do oryginału", await js(`fileHandle === null && !__h.written`));
+    await js(`delete window.showSaveFilePicker`);
+  });
+  await run("strata: dokument zmienił się przy pytaniu", async () => {
+    await lossy();
+    await js(`__answer = () => { dwbDocSerial++; return "anyway"; }`);
+    const r = await save();
+    check("strata: odpowiedź po zmianie dokumentu niczego nie zapisuje", !r.written && r.seen.length === 1, { ...r, xml: 0 });
+  });
   await run("strata: kopia przez pobranie", async () => {
     await lossy();
     await js(`(() => { __answer = "copy"; window.showSaveFilePicker = undefined; })()`);
@@ -203,6 +256,29 @@ for (const engine of engines) {
     await js(`applyDocumentEdit({ op: "replace", find: "a", replace: "Q", all: true })`);
     const r = await save();
     check("nowa wada (pole bez końca) wstrzymuje zapis", !r.written && /Word mógłby nie otworzyć/.test(r.seen[0] || ""), { ...r, xml: 0 });
+  });
+  await run("nowa wada przy wielu starych", async () => {
+    await open(sample("sample.docx", `edit("word/document.xml", (x) => x.replace("</w:p>", Array.from({ length: 70 }, (_, i) => '<w:commentRangeStart w:id="' + (500 + i) + '"/>').join("") + "</w:p>"))`));
+    await js(`__type()`);
+    clean("70 starych wad nie wstrzymuje zapisu", await save());
+    await js(`(() => { __h.written = null; __breakNext("</w:pPr>", '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="999"/></w:numPr></w:pPr>'); })()`);
+    await js(`applyDocumentEdit({ op: "replace", find: "a", replace: "Q", all: true })`);
+    const r = await save();
+    check("nowa wada obok 70 starych wstrzymuje zapis", !r.written && r.seen.length === 1, { ...r, xml: 0 });
+  });
+  await run("cofnij po zapisie", async () => {
+    await open(sample("sample.docx", `edit("word/document.xml", (x) => x.replace("</w:p>", '<w:r><w:fldChar w:fldCharType="begin"/></w:r></w:p>'))`));
+    await js(`applyDocumentEdit({ op: "deleteRange", from: 0, to: 1, keep: "last", mergedRuns: [] })`);
+    clean("plik bez akapitu ze starą wadą", await save());
+    await js(`(() => { __h.written = null; dwbUndo.undo(); })()`);
+    await until(`!dwbUndo.isBusy()`);
+    const r = await save();
+    check("Cofnij przywraca starą wadę, a zapis idzie bez pytania", r.written && !r.seen.length && r.xml.includes("fldChar"), { ...r, xml: 0 });
+  });
+  await run("liczba komentarzy", async () => {
+    const n = await js(`(async () => { const count = async (b) => (await buildPatchedDocx(b, [{ op: "revisions", action: "removeComments" }])).changeCount;
+      return [await count(await ${sample("review-sample.docx")}), await count(await ${sample("review-sample.docx", `edit("word/header1.xml", (x) => x.replace("</w:p>", '<w:commentRangeStart w:id="77"/></w:p>'))`)})]; })()`);
+    check("resztka zakresu nie zawyża liczby usuniętych komentarzy", n[0] > 0 && n[0] === n[1], n);
   });
   await run("tekst inny", async () => {
     await open(sample("sample.docx"));

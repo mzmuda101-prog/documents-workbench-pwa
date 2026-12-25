@@ -60,13 +60,14 @@ const MAX_DOCX_ZIP_ENTRIES = 20000;
 function notDocxReason(bytes) {
   if (![0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((b, i) => bytes[i] === b)) return null;
   const names = new Set();
-  // wpisy katalogu OLE: co 128 bajtów, nazwa UTF-16 (do 64 bajtów), za nią jej długość razem z zerem na końcu
+  // wpisy katalogu OLE: co 128 bajtów, nazwa UTF-16 (do 64 bajtów, wielkość liter bez znaczenia), za nią jej długość
+  // razem z zerem na końcu i rodzaj wpisu (2 = strumień)
   for (let at = 512; at + 128 <= bytes.length; at += 128) {
     const len = bytes[at + 64] | (bytes[at + 65] << 8);
-    if (len >= 4 && len <= 64) names.add(String.fromCharCode(...bytes.subarray(at, at + len - 2).filter((_, i) => i % 2 === 0)));
+    if (bytes[at + 66] === 2 && len >= 4 && len <= 64) names.add(String.fromCharCode(...bytes.subarray(at, at + len - 2).filter((_, i) => i % 2 === 0)).toLowerCase());
   }
-  if (names.has("EncryptionInfo") && names.has("EncryptedPackage")) return "docxPassword";
-  return names.has("WordDocument") ? "docOldFormat" : null;
+  if (names.has("encryptioninfo") && names.has("encryptedpackage")) return "docxPassword";
+  return names.has("worddocument") ? "docOldFormat" : null;
 }
 
 async function checkDocxZipSafety(bytes) {

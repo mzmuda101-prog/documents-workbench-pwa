@@ -222,7 +222,7 @@ async function writeToHandle(handle, disk, serial) {
 }
 
 // Strażnik znalazł wadę albo stratę, której w pliku nie było: oryginał zostaje, człowiek decyduje
-async function askStoppedSave(found) {
+async function askStoppedSave(found, serial) {
   const answer = await appDialog({
     title: t("guardTitle"),
     message: `${found.what.join(" ")}\n\n${t("guardMsg")}`,
@@ -233,8 +233,9 @@ async function askStoppedSave(found) {
       { label: t("dlgCancel"), value: null, kind: "secondary" },
     ],
   });
+  if (!answer || docMoved(serial)) return;
   if (answer === "copy") await saveDocumentAs({ copy: true });
-  else if (answer === "anyway") await saveDocument({ force: true });
+  else await saveDocument({ force: true });
 }
 
 // force — „Zapisz mimo to” po ostrzeżeniu strażnika
@@ -283,7 +284,7 @@ async function saveDocument({ force = false } = {}) {
     toast(t("saveFailed"), "error", { details: e?.message });
   } finally {
     setLoading(false);
-    if (found && !docMoved(serial)) await askStoppedSave(found); // po zwolnieniu pliku: „kopia” zapisuje od nowa
+    if (found && !docMoved(serial)) await askStoppedSave(found, serial); // po zwolnieniu pliku: „kopia” zapisuje od nowa
   }
 }
 
@@ -326,6 +327,19 @@ async function withSavedFile(write, serial, guard) {
   return res;
 }
 
+// Czy w oknie „Zapisz jako kopię” wskazano sam oryginał. Przeglądarka czyści istniejący plik już przy wyborze, więc jego
+// treść sprzed okna (kept) wraca na miejsce. Fałsz także wtedy, gdy nie ma czego oddać: lepiej zapisać pracę niż zostawić pusty plik.
+async function pickedOriginal(original, handle, kept) {
+  try {
+    if (!original || !(await original.isSameEntry(handle))) return false;
+    if ((await handle.getFile()).size) return true;
+    return !!kept && await writeToHandle(handle, kept, dwbDocSerial);
+  } catch (e) {
+    log(String(e?.message || e), "error");
+    return false;
+  }
+}
+
 // copy — „Zapisz jako kopię” po ostrzeżeniu strażnika: nazwa na pewno inna niż oryginału, ostrzeżenie już było
 async function saveDocumentAs({ copy = false } = {}) {
   if (!originalFileBytes) {
@@ -360,6 +374,8 @@ async function saveDocumentAs({ copy = false } = {}) {
 
   if (window.showSaveFilePicker) {
     let handle;
+    const original = copy ? fileHandle : null;
+    const kept = original ? await original.getFile().then((f) => f.arrayBuffer()).then((b) => new Uint8Array(b)).catch(() => null) : null;
     try {
       handle = await window.showSaveFilePicker({
         suggestedName: suggested,
@@ -371,6 +387,12 @@ async function saveDocumentAs({ copy = false } = {}) {
     } catch (e) {
       if (e && e.name === "AbortError") return;
       handle = null; // brak gestu użytkownika itp. — niżej pobranie
+    }
+    if (handle && await pickedOriginal(original, handle, kept)) {
+      if (docMoved(serial)) return;
+      const again = await appConfirm(t("guardPickedOriginal"), { title: t("guardTitle"), ok: t("guardPickOther"), docBound: true });
+      if (again && !docMoved(serial)) await saveDocumentAs({ copy: true });
+      return;
     }
     if (docMoved(serial)) return; // w oknie wyboru wskazano plik dla poprzedniego dokumentu
     if (handle) {
@@ -417,7 +439,7 @@ async function saveDocumentAs({ copy = false } = {}) {
   }
   dwbVersions.saved(res.disk, { name, saveAs: true, doc: res.doc });
   if (serial !== dwbDocSerial) { done(t("saveDownloaded", { name }), res.found); return; }
-  if (copy) fileHandle = null; // „Zapisz” ma dotyczyć kopii, a nie wracać do oryginału
+  fileHandle = null; // „Zapisz” ma dotyczyć pobranego pliku, a nie wracać do oryginału
   currentFileName = name;
   currentFileFresh = false;
   // pobranie: przeglądarka (Safari/iPhone) jeszcze pyta „Pobrać?” — nie mówimy „zapisano”
