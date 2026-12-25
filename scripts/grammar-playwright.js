@@ -79,7 +79,7 @@ async function run() {
       ["Koniec zdania. nowe zdanie", "Koniec zdania. Nowe zdanie"],
       ["J. kowalski podpisał", "J. kowalski podpisał"],
       ["a) pierwszy punkt listy", "a) pierwszy punkt listy"],
-      ["To że że zostało wpisane, jest błędem.", "To że zostało wpisane, jest błędem."],
+      ["To że że zostało wpisane, jest błędem.", "To, że zostało wpisane, jest błędem."],
       ['Powiedział "tak" i "nie".', "Powiedział „tak” i „nie”."],
       ["Kupiłem jabłka i.", "Kupiłem jabłka i."], // dawna „sierota i” przestawiała słowa
       // brak spacji po interpunkcji — adresy, pliki, liczby i skróty zostają
