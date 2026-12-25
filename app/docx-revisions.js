@@ -484,9 +484,9 @@ function applyRevisionsToDoc(doc, mode, ids) {
 
 function removeCommentMarkersFromDoc(doc, ids) {
   const pick = (el) => !ids || ids.has(revAttr(el, "id"));
-  let count = 0;
+  let count = 0, ranges = false; // sam zakres bez odnośnika (skasowała go przyjęta poprawka) to też zmiana — inaczej zostałby w pliku
   ["commentRangeStart", "commentRangeEnd"].forEach((tag) => {
-    revKids(doc.documentElement, tag).forEach((el) => { if (pick(el)) el.parentNode.removeChild(el); });
+    revKids(doc.documentElement, tag).forEach((el) => { if (pick(el)) { el.parentNode.removeChild(el); ranges = true; } });
   });
   revKids(doc.documentElement, "commentReference").forEach((el) => {
     if (!pick(el)) return;
@@ -495,7 +495,7 @@ function removeCommentMarkersFromDoc(doc, ids) {
     el.parentNode.removeChild(el);
     if (run?.localName === "r" && !revChildren(run).some((c) => c.localName !== "rPr")) run.parentNode.removeChild(run);
   });
-  return count;
+  return count || (ranges ? 1 : 0);
 }
 
 // Wołane z buildPatchedDocx: edit = { op: "revisions", action: "accept"|"reject"|"removeComments", ids?: string[] }
