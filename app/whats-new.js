@@ -7,6 +7,21 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.20",
+    pl: [
+      "Przed każdym zapisem aplikacja sprawdza plik. Gdyby miało z niego zniknąć coś, czego nie usuwasz, albo gdyby Word mógł go nie otworzyć, zapis się zatrzyma, a oryginał zostanie nietknięty. Jednym przyciskiem zapiszesz wtedy pracę jako kopię.",
+      "Plik zabezpieczony hasłem dostaje jasny komunikat i podpowiedź, jak zdjąć hasło w Wordzie. Dotąd aplikacja pisała, że może być uszkodzony.",
+      "Korekta znajduje brakujące przecinki, na przykład przed „że”, „który” i „ponieważ”, oraz podpowiada „we” i „ze”, na przykład „we wtorek” i „ze szkoły”.",
+      "Po przyjęciu zmiany, która usuwa tekst z komentarzem, w pliku nie zostają już resztki tego komentarza.",
+    ],
+    en: [
+      "The app checks the file before every save. If something you did not remove were about to disappear, or if Word might not open the file, saving stops and the original stays untouched. One button then saves your work as a copy.",
+      "A password-protected file now gets a clear message and a hint on how to remove the password in Word. Until now the app said it might be damaged.",
+      "Proofreading for Polish finds missing commas, for example before “że”, “który” and “ponieważ”, and suggests “we” and “ze”, as in “we wtorek” and “ze szkoły”.",
+      "After you accept a change that deletes text with a comment, no leftovers of that comment stay in the file.",
+    ],
+  },
+  {
     v: "v1.02.19",
     pl: [
       "To, co jeszcze trwa w jednym dokumencie, nie wejdzie już do drugiego. Dotyczy to na przykład spisu treści, wstawiania zdjęcia, zamiany wszystkich, korekty, asystenta i zapisu, gdy w tym czasie otworzysz inny plik.",
