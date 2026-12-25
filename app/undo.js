@@ -308,7 +308,6 @@ const dwbUndo = (() => {
     burst = null;
     sync();
   }
-  document.addEventListener("dwb:doc-replaced", () => { grouped = 0; });
 
   // ── punkty zaczepienia ─────────────────────────────────────────────────────
   // Operacje z panelu: jeden krok z nazwą; brak zmian = krok znika.
@@ -416,8 +415,9 @@ const dwbUndo = (() => {
   // 102) sprawdzanie tuż po przerysowaniu dawało niestabilne „Execution context was destroyed”.
   // B / I / U, rozmiar itd. — zmiana w podglądzie bez zdarzenia „input”
   document.addEventListener("selectionchange", () => { if (hasUnsavedChanges) scheduleCleanCheck(); });
-  // Nowy dokument = nowa historia.
-  document.addEventListener("dwb:doc-loaded", (e) => { if (/** @type {CustomEvent} */ (e).detail?.ok) clear(); });
+  // Nowy dokument = nowa historia, od chwili podmiany. Po wczytaniu (dwb:doc-loaded) byłoby za późno: zmiana zrobiona,
+  // gdy dokument już widać, a wczytywanie się kończy, traciła swój krok i nie dało się jej cofnąć.
+  document.addEventListener("dwb:doc-replaced", () => { grouped = 0; clear(); });
   document.addEventListener("dwb:doc-cleared", () => { clear(); });
 
   undoBtn?.addEventListener("click", () => step("undo"));

@@ -1,6 +1,7 @@
 // @ts-check
 // Cofnij jeszcze trwa, a otwiera się inny plik albo dokument się zamyka: cofnięty stan nie może wejść do nowego pliku
 // ani do karty, która wchodzi na wierzch.
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pw from "playwright";
@@ -114,6 +115,18 @@ for (const engine of /** @type {const} */ (["chromium", "webkit"])) {
   await page.waitForTimeout(2500);
   const failedUndo = await js(`({ cofnij: window.__undo, plik: currentFileName, karty: dwbOpenDocs.list().length })`);
   check("nieudane Cofnij nie blokuje otwarcia pliku", failedUndo.cofnij === "blad" && failedUndo.plik === "sample.docx" && failedUndo.karty === 2, failedUndo);
+
+  // Dokument już widać, ale wczytywanie jeszcze się kończy: zmiana z tej chwili ma swój krok Cofnij
+  await js(`(() => { const o = readHeadingStyleClasses; window.readHeadingStyleClasses = async (...a) => { window.readHeadingStyleClasses = o; const r = await o(...a); await new Promise((done) => setTimeout(done, 900)); return r; }; window.__loaded = false; document.addEventListener("dwb:doc-loaded", () => { window.__loaded = true; }, { once: true }); })()`);
+  await page.setInputFiles("#fileInput", { name: "wczesna.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: readFileSync(path.join(SAMPLES, "headings-sample.docx")) });
+  await until(`currentFileName === "wczesna.docx" && !!document.querySelector("section.docx p")`);
+  const early = await js(`applyDocumentEdit({ op: "replace", find: "a", replace: "Q", all: true }).then((n) => ({ n, przed: !window.__loaded }))`);
+  await until("window.__loaded === true");
+  await js(`dwbOpenDocs._idle()`);
+  const steps = await js(`dwbUndo._debug().undo.length`);
+  await js(`dwbUndo.undo()`);
+  const undone = await text();
+  check("zmiana zrobiona pod koniec wczytywania daje się cofnąć", early.n > 0 && early.przed && steps === 1 && undone === first, { ...early, steps, undone: undone.slice(0, 80) });
   await browser.close();
 }
 console.log(failed ? `cofnij-otwarcie: PADŁO ${failed}` : "cofnij-otwarcie: OK");

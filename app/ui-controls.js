@@ -238,13 +238,15 @@ async function saveDocument() {
   setLoading(true, t("savingFile"));
   try {
     const before = await dwbVersions.beforeOverwrite(handle);
-    let disk;
+    const name = handle.name || currentFileName;
+    let disk, doc;
     const ok = await withSavedFile(async (bytes) => {
       const writable = await handle.createWritable();
       try {
         // śledzenie zmian: na dysk plik z poprawkami, w aplikacji zostaje czysty stan (dalej śledzimy)
         disk = typeof dwbTrack !== "undefined" ? await dwbTrack.bytesForDisk(bytes) : bytes;
         if (docMoved(serial)) { await writable.abort?.().catch(() => {}); return false; }
+        doc = dwbVersions.snapshot();
         await writable.write(disk);
         await writable.close();
       } catch (writeErr) {
@@ -255,8 +257,8 @@ async function saveDocument() {
     }, serial);
     if (!ok) return;
     toast(t("saveDone"), "success");
+    if (disk) dwbVersions.saved(disk, { name, handle, before, doc });
     if (serial !== dwbDocSerial) return; // plik zapisany, ale na wierzchu jest już inny dokument
-    if (disk) dwbVersions.saved(disk, { name: handle.name || currentFileName, handle, before });
     document.dispatchEvent(new CustomEvent("dwb:saved")); // strażnik spójności (self-check.js)
     if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
   } catch (e) {
@@ -338,7 +340,7 @@ async function saveDocumentAs() {
     if (docMoved(serial)) return; // w oknie wyboru wskazano plik dla poprzedniego dokumentu
     if (handle) {
       let size = 0;
-      let disk;
+      let disk, doc;
       const before = await dwbVersions.beforeOverwrite(handle); // Chrome czyści istniejący plik już w oknie wyboru, wtedy null
       try {
         const ok = await withSavedFile(async (bytes) => {
@@ -346,6 +348,7 @@ async function saveDocumentAs() {
           try {
             disk = await forDisk(bytes);
             if (docMoved(serial)) { await writable.abort?.().catch(() => {}); return false; }
+            doc = dwbVersions.snapshot();
             await writable.write(disk);
             await writable.close();
           } catch (writeErr) {
@@ -361,6 +364,7 @@ async function saveDocumentAs() {
         log(String(e?.message || e), "error");
         size = -1;
       }
+      if (size >= 0) dwbVersions.saved(disk, { name: handle.name || suggested, handle, before, saveAs: true, doc });
       if (serial !== dwbDocSerial) { if (size > 0) toast(t("saveDone"), "success"); else docMoved(serial); return; } // uchwyt i nazwa nie dla nowego dokumentu
       if (size >= 0) {
         fileHandle = handle;
@@ -369,7 +373,6 @@ async function saveDocumentAs() {
         currentFileFresh = false; // jest już na dysku
         setFileUi(currentFileName, size);
         toast(t("saveDone"), "success");
-        dwbVersions.saved(disk, { name: currentFileName, handle, before, saveAs: true });
         document.dispatchEvent(new CustomEvent("dwb:saved")); // strażnik spójności (self-check.js)
         if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
         return;
@@ -382,11 +385,12 @@ async function saveDocumentAs() {
   const nameRaw = ((await appPrompt(t("saveAsPrompt"), suggested, { title: t("saveAsTitle"), ok: t("saveAsOk") })) || "").trim();
   if (docMoved(serial) || !nameRaw) return;
   const name = nameRaw.toLowerCase().endsWith(".docx") ? nameRaw : `${nameRaw}.docx`;
-  let disk;
+  let disk, doc;
   try {
     const ok = await withSavedFile(async (bytes) => {
       disk = await forDisk(bytes);
       if (docMoved(serial)) return false;
+      doc = dwbVersions.snapshot();
       await downloadBytes(disk, name);
       return true;
     }, serial);
@@ -395,12 +399,12 @@ async function saveDocumentAs() {
     failed(e);
     return;
   }
+  dwbVersions.saved(disk, { name, saveAs: true, doc });
   if (serial !== dwbDocSerial) { toast(t("saveDownloaded", { name }), "success"); return; }
   currentFileName = name;
   currentFileFresh = false;
   // pobranie: przeglądarka (Safari/iPhone) jeszcze pyta „Pobrać?” — nie mówimy „zapisano”
   toast(t("saveDownloaded", { name }), "success");
-  dwbVersions.saved(disk, { name, saveAs: true });
   document.dispatchEvent(new CustomEvent("dwb:saved"));
   if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
 }

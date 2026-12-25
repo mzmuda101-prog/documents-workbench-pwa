@@ -231,6 +231,37 @@ for (const engine of engines) {
       const s = await js(`({ nazwa: currentFileName, uchwyt: !!fileHandle, wpisane: !!window.__wrote, dymki: __toasts.filter((x) => x === ${JSON.stringify(MOVED)}).length })`);
       return [s.nazwa !== "wybrany.docx" && !s.uchwyt && !s.wpisane && s.dymki === 1, s];
     }],
+    ["zapis skończony po zamknięciu dokumentu: „Poprzednie wersje” mają zapisany plik i ten sprzed zapisu", async () => {
+      const seen = [];
+      for (const how of ["Zapisz", "Zapisz jako", "pobranie"]) {
+        await start();
+        await first();
+        const name = `${how}.docx`;
+        // plik na dysku ma inną treść niż otwarty: tylko kopia sprzed zapisu może ją jeszcze oddać
+        await js(`(async () => {
+          const old = new Uint8Array(await (await fetch("docs/samples/sample.docx")).arrayBuffer());
+          const slowly = async () => { window.__slow = true; await new Promise((r) => setTimeout(r, 700)); window.__slow = false; };
+          const h = { name: ${JSON.stringify(name)}, kind: "file", queryPermission: async () => "granted", requestPermission: async () => "granted", getFile: async () => new File([old], ${JSON.stringify(name)}), createWritable: async () => ({ write: slowly, close: async () => {}, abort: async () => {} }) };
+          if (${how === "Zapisz"}) fileHandle = h;
+          window.showSaveFilePicker = ${how === "pobranie"} ? undefined : async () => h;
+          if (${how === "pobranie"}) { window.appPrompt = async () => ${JSON.stringify(name)}; window.downloadBytes = slowly; }
+          await applyDocumentEdit({ op: "replace", find: "a", replace: "Q", all: true });
+          window.__slow = false; window.__done = false;
+          ${how === "Zapisz" ? "saveDocument" : "saveDocumentAs"}().finally(() => { window.__done = true; });
+        })()`);
+        await until("window.__slow === true");
+        await CHANGE["nowy dokument"]();
+        await until("window.__done === true");
+        await js(`composeUi.insertTable(1, 1)`);
+        seen.push(await js(`(async () => {
+          await dwbVersions._idle();
+          const tr = (await dwbComfort.db()).transaction("versions");
+          const docs = await new Promise((ok) => { const q = tr.objectStore("versions").getAll(); q.onsuccess = () => ok(q.result); });
+          return { kopie: docs.filter((d) => d.name === ${JSON.stringify(name)}).map((d) => d.list.map((v) => v.kind).join("+")).join("|"), obcy: !!dwbVersions.snapshot().id };
+        })()`));
+      }
+      return [seen.every((s) => s.kopie === "before+save" && !s.obcy), seen];
+    }],
     ["wpisany tekst nie trafia do pliku, który się właśnie otwiera", async () => {
       await first();
       await js(`document.execCommand("insertText", false, "Dopisane")`);
