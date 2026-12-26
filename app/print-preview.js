@@ -533,7 +533,9 @@ const dwbPrint = (() => {
     overlay.querySelector(".pp-print").focus({ preventScroll: true });
   }
 
-  function print() {
+  async function print() {
+    if (!overlay) return;
+    if (dwbPass.lock() && !(await dwbPass.okPlain())) return;
     if (!overlay) return;
     if (savedTitle === null) savedTitle = document.title;
     // nie exportBaseName(): export-panel.js ładuje się leniwie, a Ctrl/⌘+P działa i bez niego

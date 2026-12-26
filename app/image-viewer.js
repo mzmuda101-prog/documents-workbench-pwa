@@ -392,6 +392,7 @@ const imageViewer = (() => {
   async function download() {
     const src = list[idx];
     if (!src) return;
+    if (dwbPass.lock() && !(await dwbPass.okPlain())) return;
     try {
       const blob = await (await fetch(src.currentSrc || src.src)).blob();
       const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg").replace(/\+.*$/, "");

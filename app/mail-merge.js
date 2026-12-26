@@ -189,6 +189,7 @@ async function mmRun() {
   if (docMoved(serial)) return;
   if (!Object.keys(map).length) { toast(t("mmNoMatch"), "error"); return; }
   if (missing.length && !(await appConfirm(t("mmMissingConfirm", { list: missing.map((n) => `{{${n}}}`).join(", ") }), { title: t("mmMissingTitle"), ok: t("mmMissingOk"), docBound: true }))) { docMoved(serial); return; }
+  if (dwbPass.lock() && !(await dwbPass.okPlain())) return;
   const base = await buildDocumentForSave();
   if (docMoved(serial)) return; // listy z danych i pól poprzedniego dokumentu
   const zip = new JSZip();

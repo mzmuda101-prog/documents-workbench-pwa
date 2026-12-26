@@ -309,10 +309,11 @@ function downloadTextFile(text, name, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-function runExport(kind) {
+async function runExport(kind) {
   if (!originalFileBytes) { toast(t("noFileToSave"), "error"); return; }
   const model = buildExportModel();
   if (!model.length) { toast(t("exportEmpty"), "info"); return; }
+  if (dwbPass.lock() && !(await dwbPass.okPlain())) return;
   const base = exportBaseName();
   if (kind === "txt") downloadTextFile(exportToTxt(model), `${base}.txt`, "text/plain");
   else if (kind === "md") downloadTextFile(exportToMarkdown(model), `${base}.md`, "text/markdown");

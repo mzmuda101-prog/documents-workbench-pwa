@@ -183,9 +183,10 @@ function insertPlaceholderAtCaret() {
   toast(t("placeholdersInserted", { token }), "success");
 }
 
-function exportPlaceholderValues() {
+async function exportPlaceholderValues() {
   const values = collectPlaceholderValues();
   if (!Object.keys(values).length) { toast(t("placeholdersEmptyValues"), "error"); return; }
+  if (dwbPass.lock() && !(await dwbPass.okPlain())) return;
   downloadJsonFile({ app: "documents-workbench", type: "placeholder-values", version: 1, values }, "wartosci-pol.json");
   toast(t("phExported", { count: Object.keys(values).length }), "success");
 }
