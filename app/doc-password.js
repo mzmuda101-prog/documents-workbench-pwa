@@ -74,13 +74,14 @@ const dwbPass = (() => {
   /** @param {Uint8Array} bytes @param {string} name @param {(message: string) => void} tell @param {{ docBound?: boolean }} [opts] @returns {Promise<{ bytes: Uint8Array<ArrayBuffer>, lock: DocLock } | null>} */
   async function unlock(bytes, name, tell, { docBound = false } = {}) {
     /** @type {Uint8Array<ArrayBuffer> | null} */
+    let password = ""; // to, które naprawdę otworzyło plik
     let zip = null;
     /** @type {any} */
     let error = null;
     // bez hasła klocek mówi, czy to w ogóle da się otworzyć: o hasło do zepsutego pliku nie pytamy
     await run("decrypt", bytes, "").catch((e) => { if (e.code !== "password-required") error = e; });
     if (!error) {
-      const password = await appDialog({
+      const answer = await appDialog({
         title: t("passTitle"),
         message: t("passMsg", { name }),
         input: { type: "password", label: t("passLabel") },
@@ -89,14 +90,14 @@ const dwbPass = (() => {
         check: async (/** @type {string} */ typed) => {
           if (!typed) return t("passEmpty");
           error = null;
-          try { zip = await run("decrypt", bytes, typed); } catch (e) {
+          try { zip = await run("decrypt", bytes, typed); password = typed; } catch (e) {
             if (/** @type {any} */ (e).code === "wrong-password") return t("passWrong");
             error = e;
           }
           return "";
         },
       });
-      if (password == null) { gaveUp = true; return null; }
+      if (answer == null) { gaveUp = true; return null; }
       if (zip) {
         await checkDocxZipSafety(zip); // przed rozpakowaniem do sprawdzenia sum
         // format z Worda 2007 nie ma własnej sumy kontrolnej: podmienione bajty widać dopiero po sumach w ZIP

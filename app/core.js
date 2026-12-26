@@ -369,17 +369,18 @@ function showAppDialog({ opts, resolve }) {
     if (secret) b.addEventListener("mousedown", (e) => e.preventDefault()); // fokus zostaje w polu, więc klawiatura ekranowa się nie chowa
     b.addEventListener("click", async () => {
       if (a.value === null || a.value === undefined) { finish(null); return; }
+      const typed = inputEl?.value; // oddajemy dokładnie to, co sprawdzone: w trakcie czekania w polu można dalej pisać
       if (opts.check) {
         if (box.getAttribute("aria-busy") === "true") return; // drugi Enter w trakcie sprawdzania
         box.setAttribute("aria-busy", "true");
         problem.textContent = "";
-        const wrong = await opts.check(inputEl.value);
+        const wrong = await opts.check(typed);
         box.removeAttribute("aria-busy");
         if (done) return; // Anuluj w trakcie sprawdzania
         inputEl.setAttribute("aria-invalid", String(!!wrong));
-        if (wrong) { problem.textContent = wrong; inputEl.focus(); inputEl.select(); return; }
+        if (wrong) { problem.textContent = wrong; inputEl.focus(); if (inputEl.value === typed) inputEl.select(); return; }
       }
-      finish(inputEl ? inputEl.value : a.value);
+      finish(inputEl ? typed : a.value);
     });
     row.append(b);
     return { a, b };
