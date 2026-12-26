@@ -1,0 +1,87 @@
+office-crypt.wasm: biblioteki w środku i ich licencje
+
+Wszystkie poniższe części są użyte bez zmian, na licencji MIT (część jest też dostępna na Apache-2.0 albo Unlicense).
+Sam klocek (rust/office-crypt w tym repozytorium) jest na licencji MIT, jak cała aplikacja.
+
+craft-offcrypto, craft-cfb, craft-xml 0.1.0 (https://github.com/storytold/craft-libs, ace3681047a9b3a65ea2d1d2b8adea68274aa0d2)
+    Copyright (c) 2026 ArtCraft Team and the craft-libs contributors
+aes 0.9.4 (https://crates.io/crates/aes)
+    Copyright (c) 2018-2024 The RustCrypto Project Developers
+    Copyright (c) 2018 Artyom Pavlov
+base64 0.23.1 (https://crates.io/crates/base64)
+    Copyright (c) 2025 Alice Maz, Marshall Pierce
+block-buffer 0.12.3 (https://crates.io/crates/block-buffer)
+    Copyright (c) 2018-2025 The RustCrypto Project Developers
+cfg-if 1.0.5 (https://crates.io/crates/cfg-if)
+    Copyright (c) 2014 Alex Crichton
+cipher 0.5.3 (https://crates.io/crates/cipher)
+    Copyright (c) 2016-2025 RustCrypto Developers
+cmov 0.5.4 (https://crates.io/crates/cmov)
+    Copyright (c) 2022-2026 The RustCrypto Project Developers
+const-oid 0.10.3 (https://crates.io/crates/const-oid)
+    Copyright (c) 2020-2026 The RustCrypto Project Developers
+cpubits 0.1.1 (https://crates.io/crates/cpubits)
+    Copyright (c) 2023-2026 The RustCrypto Project Developers
+crypto-common 0.2.2 (https://crates.io/crates/crypto-common)
+    Copyright (c) 2021-2026 RustCrypto Developers
+ctutils 0.4.9 (https://crates.io/crates/ctutils)
+    Copyright (c) 2025-2026 The RustCrypto Project Developers
+digest 0.11.3 (https://crates.io/crates/digest)
+    Copyright (c) 2017-2025 RustCrypto Developers
+    Copyright (c) 2017 Artyom Pavlov
+getrandom 0.3.4 (https://crates.io/crates/getrandom)
+    Copyright (c) 2018-2025 The rust-random Project Developers
+    Copyright (c) 2014 The Rust Project Developers
+hmac 0.13.0 (https://crates.io/crates/hmac)
+    Copyright (c) 2017 Artyom Pavlov
+hybrid-array 0.4.16 (https://crates.io/crates/hybrid-array)
+    Copyright (c) 2022-2026 The RustCrypto Project Developers
+inout 0.2.6 (https://crates.io/crates/inout)
+    Copyright (c) 2022-2025 The RustCrypto Project Developers
+    Copyright (c) 2022 Artyom Pavlov
+memchr 2.8.4 (https://crates.io/crates/memchr)
+    Copyright (c) 2015 Andrew Gallant
+quick-xml 0.41.0 (https://crates.io/crates/quick-xml)
+    Copyright (c) 2016 Johann Tuffe
+serde 1.0.230 (https://crates.io/crates/serde)
+    (bez wskazanego właściciela w pliku licencji)
+serde_core 1.0.230 (https://crates.io/crates/serde_core)
+    (bez wskazanego właściciela w pliku licencji)
+sha1 0.11.0 (https://crates.io/crates/sha1)
+    Copyright (c) 2016-2026 The RustCrypto Project Developers
+    Copyright (c) 2016 Artyom Pavlov
+    Copyright (c) 2009-2013 Mozilla Foundation
+    Copyright (c) 2006-2009 Graydon Hoare
+sha2 0.11.3 (https://crates.io/crates/sha2)
+    Copyright (c) 2016-2026 The RustCrypto Project Developers
+    Copyright (c) 2016 Artyom Pavlov
+    Copyright (c) 2009-2013 Mozilla Foundation
+    Copyright (c) 2006-2009 Graydon Hoare
+thiserror 2.0.24 (https://crates.io/crates/thiserror)
+    (bez wskazanego właściciela w pliku licencji)
+typenum 1.20.1 (https://crates.io/crates/typenum)
+    Copyright (c) 2014 Paho Lurie-Gregg
+zeroize 1.9.2 (https://crates.io/crates/zeroize)
+    Copyright (c) 2018-2026 The RustCrypto Project Developers
+Biblioteka standardowa Rusta 1.100.1 (https://github.com/rust-lang/rust, MIT albo Apache-2.0)
+    Copyright (c) The Rust Project Contributors
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

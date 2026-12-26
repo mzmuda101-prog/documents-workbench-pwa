@@ -29,6 +29,7 @@ const file = await crypt.encrypt(zip, password);          // Agile, AES-256-CBC,
 
 - `node rust/office-crypt/test.mjs` (albo `node --test …`): bez Rusta i sieci, około 4 s.
 - `node rust/office-crypt/build.mjs`: wymaga cargo z `wasm32-unknown-unknown` i `wasm-opt`. Gotowy `.wasm` jest w repo.
+- Aplikacja używa kopii w `lib/office-crypt/` (razem z `worker.mjs` i `LICENSES.txt`): po zmianie klocka skopiuj tam `office-crypt.wasm` i `office-crypt.mjs`. Że kopie są takie same, pilnuje `scripts/ci/haslo-praca.mjs`.
 
 ## Skąd to jest
 
@@ -38,5 +39,5 @@ Pliki w `fixtures/`:
 
 | Plik | Źródło | Hasło |
 |---|---|---|
-| `example_password.docx`, `example_password.xlsx`, `ecma376agile_sha1_password.xlsx` | nolze/msoffcrypto-tool `3c0e8abe`, `tests/inputs` (MIT, `LICENSE-msoffcrypto-tool.txt`) | `Password1234_` |
+| `example_password.docx`, `example_password.xlsx`, `ecma376agile_sha1_password.xlsx`, `standard_password.docx` (Standard, tam: `ecma376standard_password.docx`) | nolze/msoffcrypto-tool `3c0e8abe`, `tests/inputs` (MIT, `LICENSE-msoffcrypto-tool.txt`) | `Password1234_` |
 | `protected_agile.docx`, `protect.xlsx` (Standard) | apache/poi `6776fd3a`, `test-data/poifs` (Apache-2.0) | `VelvetSweatshop` |

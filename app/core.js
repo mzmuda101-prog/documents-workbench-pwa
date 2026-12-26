@@ -206,6 +206,7 @@ function toastUndoable(msg, type = "success") {
 // appDialog({ title, message, actions: [{ label, value, kind }], input }) → Promise<value | null>
 //   kind: primary | danger | secondary; Esc / tło / ✕ = null (Anuluj).
 //   Z polem (input: { value, placeholder, label }) — wynik to wpisany tekst (albo null).
+//   input.type "password" — zakryte pole z „Pokaż hasło”. check(tekst) → komunikat albo "": z komunikatem okno zostaje.
 // Fokus: TYLKO przy obsłudze klawiaturą trafia do pola albo na bezpieczną akcję (na iPhonie fokus
 // w polu wysunąłby klawiaturę); Tab krąży w oknie; po zamknięciu fokus wraca, skąd przyszedł.
 let lastInputModality = "pointer";
@@ -232,21 +233,22 @@ function appDialog(opts = {}) {
   if (auto) { try { window.__dwbDialogSeen?.(`${opts.title ? `${opts.title} ` : ""}${opts.message || ""}`.trim()); } catch (_) { /* test bez zbierania */ } }
   // funkcja = odpowiedź testu na konkretne okno (jak dawne podmienione window.confirm(msg)):
   // true → główna akcja, false/null → Anuluj, inna wartość → ta wartość
+  const checked = async (v) => (v != null && opts.check && (await opts.check(v)) ? null : v);
   if (typeof auto === "function") {
     const ans = auto({ title: opts.title || "", message: opts.message || "", actions: opts.actions || null, input: !!opts.input });
     if (ans === true) {
       const acts = opts.actions || [{ value: true, kind: "primary" }];
       const main = acts.find((x) => x.value === "discard") || acts.find((x) => x.kind === "primary" || x.kind === "danger") || acts[0];
-      return Promise.resolve(opts.input ? (opts.input.value ?? "") : main.value);
+      return checked(opts.input ? (opts.input.value ?? "") : main.value);
     }
-    return Promise.resolve(ans === false ? null : ans);
+    return checked(ans === false ? null : ans);
   }
   if (auto === "accept" || auto === "dismiss") {
     if (auto === "dismiss") return Promise.resolve(null);
     const acts = opts.actions || [{ value: true, kind: "primary" }];
     // niezapisana praca: dawne systemowe „OK” znaczyło „kontynuuj bez zapisywania” = Nie zapisuj
     const main = acts.find((x) => x.value === "discard") || acts.find((x) => x.kind === "primary") || acts[0];
-    return Promise.resolve(opts.input ? (opts.input.value ?? "") : main.value);
+    return checked(opts.input ? (opts.input.value ?? "") : main.value);
   }
   return new Promise((resolve) => {
     if (opts.nested) { showAppDialog({ opts, resolve }); return; } // pytanie nad otwartym oknem nie czeka, aż ono się zamknie
@@ -289,23 +291,43 @@ function showAppDialog({ opts, resolve }) {
   }
   if (opts.body) box.append(opts.body); // gotowa treść (np. lista w „Co nowego”)
   let inputEl = null;
+  const secret = opts.input?.type === "password";
+  const problem = document.createElement("p"); // odpowiedź opts.check pod polem
   if (opts.input) {
     const lab = document.createElement("label");
-    lab.className = "field app-dialog-field";
+    lab.className = `field app-dialog-field${secret ? " is-secret" : ""}`;
     if (opts.input.label) {
       const s = document.createElement("span");
       s.textContent = opts.input.label;
       lab.append(s);
     }
     inputEl = document.createElement("input");
-    inputEl.type = "text";
+    inputEl.type = secret ? "password" : "text";
     inputEl.autocomplete = "off";
-    inputEl.enterKeyHint = "done";
+    inputEl.enterKeyHint = secret ? "go" : "done";
     inputEl.value = opts.input.value || "";
     if (opts.input.placeholder) inputEl.placeholder = opts.input.placeholder;
     if (!opts.input.label && opts.title) inputEl.setAttribute("aria-labelledby", titleId);
     lab.append(inputEl);
     box.append(lab);
+    if (opts.check) {
+      problem.className = "app-dialog-problem";
+      problem.id = `${titleId}P`;
+      problem.setAttribute("role", "alert");
+      inputEl.setAttribute("aria-describedby", problem.id);
+      box.append(problem);
+    }
+    if (secret) {
+      Object.assign(inputEl, { autocapitalize: "none", spellcheck: false });
+      inputEl.setAttribute("autocorrect", "off");
+      const show = document.createElement("label");
+      show.className = "app-dialog-show";
+      const tick = document.createElement("input");
+      tick.type = "checkbox";
+      tick.addEventListener("change", () => { inputEl.type = tick.checked ? "text" : "password"; });
+      show.append(tick, t("passShow"));
+      box.append(show);
+    }
   }
   const actions = Array.isArray(opts.actions) && opts.actions.length ? opts.actions
     : [{ label: t("dlgOk"), value: true, kind: "primary" }, { label: t("dlgCancel"), value: null, kind: "secondary" }];
@@ -331,8 +353,18 @@ function showAppDialog({ opts, resolve }) {
     b.type = "button";
     b.className = `btn app-dialog-btn${a.kind === "primary" ? " primary" : a.kind === "danger" ? " danger" : ""}`;
     b.textContent = a.label;
-    b.addEventListener("click", () => {
+    b.addEventListener("click", async () => {
       if (a.value === null || a.value === undefined) { finish(null); return; }
+      if (opts.check) {
+        if (box.getAttribute("aria-busy") === "true") return; // drugi Enter w trakcie sprawdzania
+        box.setAttribute("aria-busy", "true");
+        problem.textContent = "";
+        const wrong = await opts.check(inputEl.value);
+        box.removeAttribute("aria-busy");
+        if (done) return; // Anuluj w trakcie sprawdzania
+        inputEl.toggleAttribute("aria-invalid", !!wrong);
+        if (wrong) { problem.textContent = wrong; inputEl.focus(); inputEl.select(); return; }
+      }
       finish(inputEl ? inputEl.value : a.value);
     });
     row.append(b);
@@ -348,7 +380,7 @@ function showAppDialog({ opts, resolve }) {
   dlg.append(box);
   const leave = guardDialog(dlg, {
     title: opts.title || opts.message, close: () => finish(null),
-    changed: () => !!inputEl && inputEl.value !== (opts.input.value || ""), // wyczyszczenie też: pusta propozycja zmiany usuwa tekst
+    changed: () => !!inputEl && !secret && inputEl.value !== (opts.input.value || ""), // wyczyszczenie też: pusta propozycja zmiany usuwa tekst
   });
   // Pytanie o zapis wyskakuje pod palcem: drugie stuknięcie (dwuklik) trafiało w jego przycisk i samo odpowiadało.
   if (opts.nested && !keyboard) {
@@ -358,12 +390,14 @@ function showAppDialog({ opts, resolve }) {
     dlg.addEventListener("pointerdown", () => { early = dlg.classList.contains("is-fresh"); }, true);
     dlg.addEventListener("click", (e) => { if (early && e.detail > 0) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   }
-  dlg.addEventListener("click", (e) => { if (e.target === dlg) leave(e); }); // stuknięcie w tło
+  dlg.addEventListener("click", (e) => { if (e.target === dlg && !(secret && inputEl.value)) leave(e); }); // stuknięcie w tło; wpisane hasło nie przepada
   // bezpieczna akcja: przy groźnej (danger) — Anuluj; inaczej główna
   const hasDanger = actions.some((a) => a.kind === "danger");
   const safe = (hasDanger ? btns.find((x) => x.a.value == null) : btns.find((x) => x.a.kind === "primary")) || btns[0];
   const initial = inputEl || safe?.b;
-  if (keyboard && initial) initial.setAttribute("autofocus", "");
+  // hasło na komputerze: od razu można pisać, także po kliknięciu pliku myszą
+  const focusNow = keyboard || (secret && matchMedia("(hover: hover) and (pointer: fine)").matches);
+  if (focusNow && initial) initial.setAttribute("autofocus", "");
   else { dlg.tabIndex = -1; dlg.setAttribute("autofocus", ""); } // fokus na samym oknie — bez klawiatury ekranowej
   const trapTab = (e) => {
     if (e.key !== "Tab" || !dlg.open || [...document.querySelectorAll("dialog.app-dialog")].pop() !== dlg) return;

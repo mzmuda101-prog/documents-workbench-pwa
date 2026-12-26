@@ -3713,6 +3713,12 @@ body.dwb-painting .docx-preview-host * {
 .whats-new h3:first-child { margin-top: 0; }
 .whats-new ul { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .app-dialog-field input { width: 100%; font-size: 16px; } /* 16 px — iOS nie powiększa strony przy fokusie */
+@media (pointer: coarse) { .app-dialog-field.is-secret input, .app-dialog-field.is-secret ~ .app-dialog-actions .btn { min-height: 44px; } }
+.app-dialog-problem { margin: -4px 0 0; font-size: 14px; line-height: 1.4; color: var(--danger); overflow-wrap: anywhere; }
+.app-dialog-problem:empty { display: none; }
+.app-dialog-show { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: -8px 0; font-size: 14px; color: var(--ink-2); cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: manipulation; }
+.app-dialog-show input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.app-dialog-inner[aria-busy="true"] .btn.primary { opacity: 0.6; }
 .app-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .app-dialog-actions .btn { min-height: 38px; padding: 8px 16px; }
 /* trzy przyciski (Zapisz / Nie zapisuj / Anuluj): kolejność jak w Wordzie, główny pierwszy */

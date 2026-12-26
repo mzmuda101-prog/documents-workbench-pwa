@@ -52,6 +52,7 @@ const SHELL_ASSETS = [
   `./app/docx-inline-edit.js?v=${ASSET_V}`,
   `./app/doc-notes.js?v=${ASSET_V}`,
   `./app/paste-rich.js?v=${ASSET_V}`,
+  `./app/doc-password.js?v=${ASSET_V}`,
   `./app/document.js?v=${ASSET_V}`,
   `./app/docx-render-fixes.js?v=${ASSET_V}`,
   `./app/list-numbering.js?v=${ASSET_V}`,
@@ -149,6 +150,10 @@ const SHELL_ASSETS = [
   // lekkie łatki starszego Safari + wrapper workera pdf.js (~1,5 KB): w powłoce od pierwszej sekundy
   `./app/pdfjs-polyfills.js?v=${ASSET_V}`,
   `./app/pdfjs-worker.mjs?v=${ASSET_V}`,
+  // pliki z hasłem (~90 KB po kompresji): w powłoce, bo pierwszy taki plik może się trafić bez internetu
+  `./lib/office-crypt/worker.mjs?v=${ASSET_V}`,
+  `./lib/office-crypt/office-crypt.mjs?v=${ASSET_V}`,
+  `./lib/office-crypt/office-crypt.wasm?v=${ASSET_V}`,
 ];
 
 // Ciężkie biblioteki + film intro — osobny kubełek, dogrywany PO aktywacji (niżej).
