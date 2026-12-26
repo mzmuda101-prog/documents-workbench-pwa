@@ -115,7 +115,7 @@ function guard(/** @type {string[]} */ needles) {
     }
     for (const k of await caches.keys()) {
       const c = await caches.open(k);
-      for (const r of await c.keys()) { seen++; const s = dec.decode(await (await c.match(r))?.arrayBuffer()); if (inText(r.url) || utf8.some((n) => s.includes(n))) out.push(`cache ${k} ${r.url}`); }
+      for (const r of await c.keys()) hit(`cache ${k} ${r.url}`, [r.url, await (await c.match(r))?.arrayBuffer()]);
     }
     return { out: [...out, ...(await unzip())], seen };
   };
@@ -153,6 +153,7 @@ async function session(browser, phone, check) {
       w.__h = w.__h || {};
       const h = w.__h[/** @type {string} */ (name)] = { kind: "file", name, written: null, opened: 0, queryPermission: async () => "granted", requestPermission: async () => "granted", isSameEntry: async (/** @type {any} */ o) => o === h,
         getFile: async () => new File([b], /** @type {string} */ (name)),
+        clear: () => { b = h.written = new Uint8Array(0); }, // jak Chrome po wskazaniu istniejącego pliku w oknie zapisu
         createWritable: async () => { h.opened++; let x = /** @type {any} */ (null); return { write: async (/** @type {any} */ y) => { x = y; }, close: async () => { b = new Uint8Array(x); h.written = b; }, abort: async () => {} }; } };
       void h.getFile().then((f) => w.openDocumentFiles([{ file: f, handle: h }]));
     }, /** @type {const} */ ([name, [...readFileSync(file)]]));
@@ -219,6 +220,7 @@ async function swaps(s, phone, check) {
 
   // fraza szukana w pliku z hasłem, potem zwykły plik: szukanie rusza tam samo
   await js(`ensureLazyFeature("find-replace").then(() => { searchQueryEl.value = "Frazatajna"; searchQueryEl.dispatchEvent(new Event("input", { bubbles: true })); return runFindReplaceScan(); }).then(() => true)`);
+  await page.evaluate(() => { const el = /** @type {HTMLInputElement} */ (document.getElementById("frReplace")); el.value = "Zamianatajna"; el.dispatchEvent(new Event("input", { bubbles: true })); });
   // okna i podglądy otwarte przy pliku z hasłem
   await js(`(() => { window.print = () => { window.__printed = (window.__printed || 0) + 1; }; return dwbPrint.open(); })()`);
   await js(`window.dispatchEvent(new ErrorEvent("error", { message: "blad przy ${SECRET}" }))`);
@@ -233,13 +235,45 @@ async function swaps(s, phone, check) {
   check("fraza z pliku z hasłem nie zostaje zapamiętana przy następnym pliku", !(await stored()).includes("Frazatajna"));
   await js(`(() => { searchQueryEl.value = "zwyklafraza"; searchQueryEl.dispatchEvent(new Event("input", { bubbles: true })); return runFindReplaceScan(); })()`);
   check("  a fraza ze zwykłego pliku dalej tak", (await stored()).includes("zwyklafraza"));
+  await js(`(() => { searchQueryEl.value = "dokument"; return runFindReplaceScan().then(() => replaceFrAll()).then(() => true); })()`);
+  check("tekst zamiany z pliku z hasłem nie przechodzi do następnego pliku", !(await stored()).includes("Zamianatajna") && !(await s.shown()).includes("Zamianatajna"));
+  await js(`(() => { const el = document.getElementById("frReplace"); el.value = "zwyklazamiana"; searchQueryEl.value = "przykładowy"; return runFindReplaceScan().then(() => replaceFrAll()).then(() => true); })()`);
+  check("  a tekst zamiany ze zwykłego pliku dalej jest pamiętany", (await stored()).includes("zwyklazamiana"));
   const [, later] = await s.download(`dwbBugReport.save()`);
   check("zgłoszenie przy zwykłym pliku nie ma błędów z sesji pliku z hasłem", later && !Buffer.from(later).toString().includes(SECRET));
+
+  // treść i hasło zmieniają się razem: kto słucha podmiany, nie widzi jednego pliku z hasłem drugiego
+  await s.boot();
+  await js(`window.addEventListener("dwb:doc-replaced", () => { window.__at = [dwbPass.lock()?.password ?? null, originalFileBytes?.length ?? null]; }, true)`);
+  await s.open(PLAIN);
+  await js(`document.addEventListener("dwb:doc-replaced", () => { window.__report = dwbBugReport.save(); }, { once: true })`);
+  const before = s.downloads.length;
+  await s.open(LOCKED, PASS);
+  await js(`__report.then(() => true)`);
+  for (let i = 0; i < 50 && s.downloads.length === before; i++) await page.waitForTimeout(100);
+  const report = JSON.parse(readFileSync(/** @type {string} */ (await s.downloads.at(-1)?.path())).toString());
+  check("zwykły plik, potem plik z hasłem: zgłoszenie w chwili podmiany bez treści", report.protected === true && !report.start && !report.end, Object.keys(report));
+  const together = async (/** @type {string} */ what, /** @type {string | null} */ password) => {
+    const [seen, now] = await js(`[__at, [dwbPass.lock()?.password ?? null, originalFileBytes?.length ?? null]]`);
+    check(`${what}: treść i hasło zmieniają się razem`, seen[0] === password && JSON.stringify(seen) === JSON.stringify(now), [seen, now]);
+  };
+  await together("zwykły, potem z hasłem", PASS);
+  await s.open(put("inne-haslo.docx", readFileSync(PICTURE)), PASS);
+  await together("z hasłem, potem inny z hasłem", PASS);
+  await plainOnTop();
+  await plainIsOpen();
+  await together("z hasłem, potem zwykły", null);
+  await js(`dwbOpenDocs.switchTo(dwbOpenDocs.list().find((d) => d.name === "umowa.docx").id).then(() => true)`);
+  await together("powrót na kartę z hasłem", PASS);
+  check("  zamknięcie: razem znikają", (await js(`(() => { clearDocumentState(); return JSON.stringify(__at); })()`)) === "[null,null]");
+  await js(`dwbOpenDocs._idle().then(() => true)`);
 
   // pola fragmentu i podgląd obrazu
   await s.boot();
   await s.open(PICTURE, PASS);
   await s.editable();
+  await js(`saveSnippetFieldValues({ imie: "Imietajne" })`);
+  check("wartość pola fragmentu: podpowiadana w tym dokumencie, ale nie na urządzeniu", (await js(`loadSnippetFieldValues().imie`)) === "Imietajne" && !(await stored()).includes("Imietajne"));
   await js(`(() => { focusParagraphAtOffset(0, 0); const p = document.activeElement.closest(".docx-editable-p") || document.querySelector(".docx-editable-p"); void expandSnippetAtCaret(p, { name: "proba", body: "Pan {{imie}}" }); })()`);
   await page.locator("dialog.sn-dialog[open] input").first().fill("Imietajne");
   await js(`imageViewer.open(document.querySelector(".docx-preview-host img"))`);
@@ -247,7 +281,7 @@ async function swaps(s, phone, check) {
   await plainOnTop();
   await plainIsOpen();
   check("podgląd obrazu z pliku z hasłem znika, gdy wchodzi inny plik", !(await js(`imageViewer.isOpen()`)));
-  check("okno pól fragmentu nie zapamiętuje wartości z pliku z hasłem", !(await js(`!!document.querySelector("dialog.sn-dialog[open]")`)) && !(await stored()).includes("Imietajne"));
+  check("okno pól fragmentu nie zapamiętuje wartości z pliku z hasłem", !(await js(`!!document.querySelector("dialog.sn-dialog[open]")`)) && !(await stored()).includes("Imietajne") && !(await js(`loadSnippetFieldValues().imie`)));
 
   // porównanie: plik z hasłem wchodzi, zanim zbierze się treść
   await js(`ensureLazyFeature("compare").then(() => true)`);
@@ -259,20 +293,72 @@ async function swaps(s, phone, check) {
   await until(`document.getElementById("compareRunBtn").disabled === false`);
   check("porównanie przerwane, gdy w trakcie wszedł inny plik", await js(`compareLast === null`));
 
-  // ⌘P: podgląd, drugie ⌘P drukuje z tą samą uwagą
+  // wynik porównania pliku z hasłem znika razem z dokumentem
+  await js(`void runDocumentComparison()`);
+  await until(`!!compareLast && document.getElementById("compareRunBtn").disabled === false`);
+  check("  (próba: porównanie pliku z hasłem jest w panelu)", await js(`!!compareLast.lock && !!document.getElementById("compareSummary").children.length`));
+  await plainOnTop();
+  await plainIsOpen();
+  check("porównanie: po zmianie dokumentu nie ma w pamięci hasła ani wyników", await js(`compareLast === null && !document.getElementById("compareSummary").children.length && !document.getElementById("compareResults").children.length && document.getElementById("compareDescribe").hidden && document.getElementById("compareRedlineBtn").hidden`));
+  await js(`(() => { const orig = window.dwbCompareParagraphs; window.dwbCompareParagraphs = async (...a) => { window.dwbCompareParagraphs = orig; await new Promise((r) => { window.__go2 = r; }); return orig(...a); }; })()`);
+  await js(`dwbOpenDocs.switchTo(dwbOpenDocs.list().find((d) => d.name === "umowa.docx").id).then(() => true)`);
+  await js(`void runDocumentComparison()`);
+  await until(`!!window.__go2`);
+  await plainOnTop();
+  await plainIsOpen();
+  await js(`__go2()`);
+  await until(`document.getElementById("compareRunBtn").disabled === false`);
+  check("  także gdy liczenie skończyło się już przy innym dokumencie", await js(`compareLast === null`));
+
+  // plik podmieniony, zanim okno hasła zdąży się pokazać
+  await js(`(() => { window.__post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...a) { setTimeout(() => __post.call(this, m, ...a), 1500); }; })()`);
+  await page.setInputFiles("#compareFile", LOCKED);
+  await js(`(() => { compareLast = null; void runDocumentComparison(); })()`);
+  await page.waitForTimeout(300);
+  await plainOnTop();
+  await plainIsOpen();
+  await until(`document.getElementById("compareRunBtn").disabled === false || !!document.querySelector("dialog.app-dialog[open]")`);
+  check("porównanie: bez pytania o hasło nad innym plikiem", !(await dlg.count()) && (await js(`compareLast === null`)));
+  await js(`(() => { Worker.prototype.postMessage = __post; })()`);
+
+  // ⌘P: podgląd, drugie ⌘P drukuje z tą samą uwagą; klawisze należą do pytania, a nie do podglądu pod nim
+  await s.boot();
+  await s.open(PICTURE, PASS);
   await js(`(() => { window.__printed = 0; window.print = () => { __printed++; }; document.activeElement?.blur?.(); })()`);
+  const focused = () => js(`(() => { const d = document.querySelector("dialog.app-dialog[open]"); return d?.contains(document.activeElement) ? [...d.querySelectorAll("button")].indexOf(document.activeElement) : -1; })()`);
+  /** @param {string} what @param {string} isOpen */
+  const keysBelong = async (what, isOpen) => {
+    await page.keyboard.press("Tab");
+    const one = await focused();
+    await page.keyboard.press("Tab");
+    const two = await focused();
+    // Safari pomija przyciski przy zwykłym Tabie (każde okienko aplikacji): co drugi Tab nie stoi na żadnym
+    const below = await js(`!!document.activeElement?.closest(".pp-overlay, .image-viewer")`);
+    check(`${what}: Tab chodzi po przyciskach pytania`, !below && one !== two && (phone ? Math.max(one, two) >= 0 : one >= 0 && two >= 0), [one, two, below]);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    check(`${what}: Esc zamyka pytanie, a podgląd zostaje`, !(await dlg.count()) && (await js(isOpen)), [await dlg.count(), await js(isOpen)]);
+    if (await dlg.count()) await s.cancel.click();
+  };
   await page.keyboard.press("Control+p");
   await until(`dwbPrint.isOpen()`);
   await page.keyboard.press("Control+p");
   await dlg.waitFor();
   check("⌘P: ostrzega „kopia bez hasła”, zanim coś wydrukuje", /bez hasła/.test(await dlg.innerText()) && (await js(`__printed`)) === 0);
-  await s.cancel.click();
+  await page.keyboard.press("Control+p");
+  await keysBelong("druk", `dwbPrint.isOpen()`);
+  check("  nic się nie wydrukowało", (await js(`__printed`)) === 0);
   await js(`dwbPrint.close()`);
+  await js(`imageViewer.open(document.querySelector(".docx-preview-host img"))`);
+  await js(`void document.querySelector('[data-iv="save"], [data-act="save"], [data-iv="download"], [data-act="download"]').click()`);
+  await dlg.waitFor();
+  await keysBelong("obraz", `imageViewer.isOpen()`);
+  await js(`imageViewer.close()`);
 }
 
 /** @param {S} s @param {boolean} phone @param {Check} check */
 async function saves(s, phone, check) {
-  const { page, js, field } = s;
+  const { page, js, until, field } = s;
   const { drafts, plainOnTop, plainIsOpen, slowSeal, normalSeal } = tools(s);
   // ── zapisy naraz ──────────────────────────────────────────────────────────
   await s.boot();
@@ -323,6 +409,73 @@ async function saves(s, phone, check) {
   await page.waitForTimeout(1500);
   check("„Przywróć” nie wchodzi na wierzch pliku otwartego w trakcie pytania o hasło", (await js(`currentFileName`)) === "zwykly.docx" && (await drafts()).includes("umowa.docx"), [await js(`currentFileName`), await drafts()]);
 
+  // ── znak dopisany w polu, gdy hasło jest już sprawdzane ───────────────────
+  await s.boot();
+  await js(`(() => { window.__post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...a) { setTimeout(() => __post.call(this, m, ...a), m?.op === "decrypt" && m.password ? 700 : 0); }; })()`);
+  const opening = s.openHandle(LOCKED);
+  await field.waitFor();
+  await field.fill(PASS);
+  await field.press("Enter");
+  await page.waitForTimeout(150);
+  await field.pressSequentially("x");
+  await opening;
+  await normalSeal();
+  await s.type("Dopisane ");
+  await s.save();
+  check("znak dopisany w trakcie sprawdzania: zapis dalej otwiera się wpisanym hasłem", (await opens(await s.written("umowa.docx"), PASS)).includes("Dopisane"), await opens(await s.written("umowa.docx"), PASS).then((x) => x.slice(0, 60)));
+
+  // ── zapis bez zmian nie zapełnia „Poprzednich wersji” ─────────────────────
+  const versions = () => js(`dwbVersions._idle().then(() => new Promise((r) => { const q = indexedDB.open("dwb-recent"); q.onsuccess = () => { const g = q.result.transaction("versions").objectStore("versions").getAll(); g.onsuccess = () => { q.result.close(); r(g.result.filter((d) => d.name === "wersje.docx").flatMap((d) => d.list.map((v) => v.kind))); }; }; }))`);
+  await s.openHandle(put("wersje.docx", new Uint8Array(readFileSync(LOCKED))), PASS);
+  await s.type("Wersja ");
+  for (let i = 0; i < 4; i++) await s.save();
+  check("jedna zmiana i cztery zapisy: dwie wersje, jak przy zwykłym pliku", (await versions()).join() === "before,save", await versions());
+  const onDisk = put("wersje.docx", await s.written("wersje.docx"));
+  await s.boot();
+  await s.openHandle(onDisk, PASS);
+  await s.save();
+  await s.save();
+  check("  po ponownym otwarciu zapis bez zmian też nic nie dokłada", (await versions()).join() === "before,save", await versions());
+  await s.type("Kolejna ");
+  await s.save();
+  check("  a prawdziwa zmiana dokłada", (await versions()).join() === "before,save,save", await versions());
+  const newest = await js(`new Promise((r) => { const q = indexedDB.open("dwb-recent"); q.onsuccess = () => { const t = q.result.transaction(["versions", "version-bytes"]); t.objectStore("versions").getAll().onsuccess = (e) => { const d = e.target.result.find((x) => x.name === "wersje.docx"); const all = d.list.map((v) => new Promise((ok) => { t.objectStore("version-bytes").get(v.key).onsuccess = (z) => ok([...z.target.result]); })); Promise.all(all).then((x) => { q.result.close(); r(x); }); }; }; })`);
+  const texts = await Promise.all(newest.map((/** @type {number[]} */ b) => opens(new Uint8Array(b), PASS)));
+  check("  każda kopia otwiera się hasłem i ma swoją treść", !texts[0].includes("Wersja") && texts[1].includes("Wersja") && !texts[1].includes("Kolejna") && texts[2].includes("Kolejna"), texts.map((x) => x.length));
+
+  // ── „Anuluj” w oknie hasła po zejściu karty w tło ─────────────────────────
+  await s.boot();
+  await s.openHandle(put("praca.docx", new Uint8Array(readFileSync(PLAIN))));
+  await s.type("Robota ");
+  await page.setInputFiles("#fileInput", LOCKED);
+  await field.waitFor();
+  await js(`(() => { Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); delete document.visibilityState; return dwbDrafts._flush().then(() => true); })()`);
+  await s.cancel.click();
+  await js(`dwbOpenDocs._idle().then(() => dwbDrafts._flush()).then(() => true)`);
+  check("po „Anuluj” zostaje jeden szkic poprzedniego dokumentu", (await drafts()).filter((/** @type {string} */ n) => n === "praca.docx").length === 1, await drafts());
+  await s.save();
+  await js(`dwbDrafts._flush().then(() => true)`);
+  check("  a po zapisie żaden", !(await drafts()).includes("praca.docx"), await drafts());
+
+  // ── ostatnia karta czeka na hasło: po „Anuluj” dalej ją widać ─────────────
+  await s.boot();
+  await page.setInputFiles("#fileInput", [at("docs/samples/links-sample.docx"), put("czeka.docx", readFileSync(LOCKED))]);
+  await until(`dwbOpenDocs.list().some((d) => d.name === "czeka.docx" && d.waiting) && currentFileName === "links-sample.docx"`);
+  await js(`dwbOpenDocs._idle().then(() => { clearDocumentState(); return true; })`);
+  await field.waitFor();
+  await s.cancel.click();
+  await js(`dwbOpenDocs._idle().then(() => true)`);
+  const tab = page.locator(".doc-tab-btn", { hasText: "czeka.docx" });
+  check("„Anuluj” przy ostatniej karcie: karta z hasłem jest na ekranie", await tab.isVisible());
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `czeka-${phone ? "telefon" : "komputer"}.png`) });
+  if (await tab.isVisible()) {
+    await tab.click();
+    await s.pass(PASS);
+    await s.isOpen("czeka.docx");
+    check("  stuknięcie w nią pyta o hasło i otwiera plik", (await s.shown()).includes(SECRET));
+    if (phone) check("  jeden otwarty plik na telefonie: bez paska kart, jak zwykle", !(await tab.isVisible()));
+  }
+
   // ── klocek milknie ────────────────────────────────────────────────────────
   await s.boot();
   await s.openHandle(LOCKED, PASS);
@@ -341,18 +494,20 @@ async function saves(s, phone, check) {
 async function keyboard(s, phone, check) {
   const { page, js, until, field } = s;
   // ── klawiatura ekranowa ───────────────────────────────────────────────────
-  for (const [what, w, h, seen] of /** @type {const} */ (phone ? [["iPhone", 390, 844, 400], ["iPad pionowo", 820, 1180, 760], ["iPad poziomo", 1180, 820, 390]] : [["okno 1280", 1280, 900, 900]])) {
+  for (const [what, w, h, seen, ...more] of /** @type {[string, number, number, number, number?][]} */ (phone ? [["iPhone", 390, 844, 400, 59], ["iPad pionowo", 820, 1180, 760], ["iPad poziomo", 1180, 820, 390]] : [["okno 1280", 1280, 900, 900]])) {
+    const notch = more[0] || 0; // --safe-top: pasek stanu nad oknem aplikacji z ekranu początkowego
     await page.setViewportSize({ width: w, height: h });
     await s.boot();
     await page.setInputFiles("#fileInput", LOCKED);
     await field.waitFor();
+    if (notch) await js(`document.documentElement.style.setProperty("--safe-top", "${notch}px")`);
     await js(`(() => { const vv = new EventTarget(); Object.assign(vv, { width: ${w}, height: ${seen}, offsetTop: 0, offsetLeft: 0, pageTop: 0, pageLeft: 0, scale: 1 }); const real = window.visualViewport; Object.defineProperty(window, "visualViewport", { value: vv, configurable: true }); real.dispatchEvent(new Event("resize")); vv.dispatchEvent(new Event("resize")); window.__pass = document.querySelector("dialog.app-dialog[open] input[type=password]"); })()`);
     await field.fill("zle");
     if (phone) await s.main.tap(); else await s.main.click();
     await until(`!!document.querySelector("dialog.app-dialog[open] [role=alert]")?.textContent.includes("nie pasuje")`);
     await page.waitForTimeout(300);
     const box = await js(`[...document.querySelectorAll("dialog.app-dialog[open] :is(h2, input, [role=alert], .btn)")].map((e) => { const r = e.getBoundingClientRect(); return [e.textContent || e.type, Math.round(r.top), Math.round(r.bottom), Math.round(r.height)]; })`);
-    check(`${what}: pole, komunikat i przyciski nad klawiaturą`, box.every((/** @type {any[]} */ b) => b[1] >= 0 && b[2] <= seen), box);
+    check(`${what}: pole, komunikat i przyciski nad klawiaturą`, box.every((/** @type {any[]} */ b) => b[1] >= notch && b[2] <= seen), box);
     check("  przyciski co najmniej 36 px", box.slice(-2).every((/** @type {any[]} */ b) => b[3] >= (phone ? 44 : 36)), box);
     if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `klawiatura-${what.replace(/ /g, "-")}.png`), clip: { x: 0, y: 0, width: w, height: seen } });
     await page.keyboard.type(PASS);
@@ -375,6 +530,8 @@ await Promise.all(/** @type {const} */ ([["chromium", false], ["webkit", true]])
     await s.open(put("jawny.docx", plain));
     await s.page.waitForTimeout(500);
     check("strażnik wycieków łapie zwykły plik w „Ostatnio otwierane”", (await s.js(`__leaks()`)).length > 0 && (await s.js(`__scan()`)).out.length > 0);
+    await s.page.evaluate(async (b) => { await (await caches.open("proba")).put("./jawny", new Response(new Uint8Array(b))); }, [...plain]);
+    check("  i spakowany dokument w Cache Storage", (await s.js(`__scan()`)).out.some((/** @type {string} */ o) => o.startsWith("cache proba")));
     await s.context.close();
   }
 
@@ -484,9 +641,18 @@ await Promise.all(/** @type {const} */ ([["chromium", false], ["webkit", true]])
   check("awaria szyfrowania: plik nietknięty, praca dalej niezapisana", (await js(`__h["aneks.docx"].opened === 0 && !!hasUnsavedChanges`)) && Buffer.from(await s.written("aneks.docx")).equals(Buffer.from(out)) && /nic nie zapisaliśmy/.test(await s.toasts()), await s.toasts());
   const [, none] = await s.download(`saveDocumentAs()`);
   check("  „Zapisz jako” też nic nie pobiera", none === null);
-  await js(`(() => { window.showSaveFilePicker = async () => ({ ...__h["aneks.docx"], name: "nowy.docx", isSameEntry: async () => false }); })()`);
+  check("  bez okna wyboru komunikat nie mówi o pustym pliku", !/pusty/.test(await s.toasts()), await s.toasts());
+  await s.hush();
+  // jak w Chrome: wskazanie istniejącego pliku w oknie zapisu od razu go czyści
+  await js(`(() => { window.showSaveFilePicker = async () => ({ ...__h["aneks.docx"], name: "nowy.docx", getFile: async () => new File([], "nowy.docx"), isSameEntry: async () => false }); })()`);
   const [, rescue] = await s.download(`saveDocumentAs()`);
   check("  zapis przez okno wyboru nie ratuje się pobraniem bez hasła", rescue === null && (await js(`__h["aneks.docx"].opened === 0`)));
+  check("  komunikat mówi, że wskazany plik jest teraz pusty", /nowy\.docx.*pusty.*jeszcze raz/.test(await s.toasts()) && !/nic nie zapisaliśmy/.test(await s.toasts()), await s.toasts());
+  // wskazany ten sam plik, z którego jest dokument: jego dawna treść wraca
+  await s.hush();
+  await js(`(() => { window.showSaveFilePicker = async () => { __h["aneks.docx"].clear(); return __h["aneks.docx"]; }; })()`);
+  const [, own] = await s.download(`saveDocumentAs()`);
+  check("  wskazany własny plik: dawna treść wraca, a komunikat mówi, że nic nie zapisano", own === null && Buffer.from(await s.written("aneks.docx")).equals(Buffer.from(out)) && /nic nie zapisaliśmy/.test(await s.toasts()), [(await s.written("aneks.docx")).length, await s.toasts()]);
   await js(`(() => { window.showSaveFilePicker = undefined; })()`);
   await js(`dwbDrafts.saveImmediately(); dwbDrafts._flush().then(() => true)`);
   await js(`(() => { Worker.prototype.postMessage = __post; })()`);
