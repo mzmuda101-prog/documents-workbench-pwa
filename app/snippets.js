@@ -302,5 +302,6 @@ function loadSnippetFieldValues() {
   try { return JSON.parse(localStorage.getItem(SNIPPET_FIELD_VALUES_KEY) || "{}") || {}; } catch (_) { return {}; }
 }
 function saveSnippetFieldValues(values) {
+  if (dwbPass.lock()) return; // wartości z dokumentu z hasłem nie zostają na urządzeniu
   try { localStorage.setItem(SNIPPET_FIELD_VALUES_KEY, JSON.stringify({ ...loadSnippetFieldValues(), ...values })); } catch (_) { /* prywatne okno */ }
 }

@@ -524,7 +524,7 @@ const dwbComfort = (() => {
       const type = detectFileType(file.name, file.type);
       if (type === "docx") {
         offerResume(file);
-        rememberRecent(file, options.handle);
+        if (!options.lock) rememberRecent(file, options.handle); // lock = treść już odszyfrowana; plik z hasłem z dysku zostaje na liście zaszyfrowany
       } else if (type === "pdf") rememberRecent(file, null);
     } else if (ok && options.silent) {
       resumeId = file ? `${file.name}|${file.size}` : null;

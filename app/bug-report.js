@@ -11,6 +11,7 @@
 //   - operacja z paska / menu / panelu (applyDocumentEdit) — sama operacja,
 //   - Cofnij / Ponów (każdą drogą — zdarzenie „dwb:undo-step” z undo.js), Czytanie ⇄ Edycja.
 // Plik zostaje u użytkownika (pobranie) — zawiera jego dokument; wysyła go tylko on sam.
+// Dokument z hasłem: w zgłoszeniu są tylko rodzaje działań, bez dokumentu, wpisanego tekstu i treści błędów.
 
 const dwbBugReport = (() => {
   const MAX = 400;
@@ -115,7 +116,8 @@ const dwbBugReport = (() => {
 
   async function save() {
     if (!start || !originalFileBytes) { toast(t("bugReportNoDoc"), "info"); return; }
-    const end = await buildDocumentForSave();
+    const hidden = !!dwbPass.lock();
+    const end = hidden ? null : await buildDocumentForSave();
     const report = {
       kind: "dwb-bug-report",
       version: 1,
@@ -125,15 +127,14 @@ const dwbBugReport = (() => {
       viewport: { w: window.innerWidth, h: window.innerHeight, mobile: typeof shouldUseMobileReflow === "function" ? shouldUseMobileReflow() : false },
       mode: readOnlyMode ? "read" : "edit",
       file: start.name,
-      start: b64(start.bytes),
-      end: b64(end),
-      actions: log,
-      errors: (window.__dwbErrors || []).slice(-20),
+      ...(hidden
+        ? { protected: true, actions: log.map(({ ms, a }) => ({ ms, a })), errors: (window.__dwbErrors || []).length }
+        : { start: b64(start.bytes), end: b64(end), actions: log, errors: (window.__dwbErrors || []).slice(-20) }),
     };
     const stamp = report.at.slice(0, 19).replace(/[:T]/g, "-");
     const blob = new Blob([JSON.stringify(report)], { type: "application/json" });
     downloadBlob(blob, `zgloszenie-${stamp}.dwbbug.json`);
-    toast(t("bugReportSaved", { n: log.length }), "success");
+    toast(t(hidden ? "bugReportSavedHidden" : "bugReportSaved", { n: log.length }), "success");
   }
 
   // błędy strony — do zgłoszenia (ostatnie)

@@ -59,13 +59,15 @@ const dwbVersions = (() => {
   const within = (p) => Promise.race([p, new Promise((_, reject) => { setTimeout(() => reject(new Error("brak odpowiedzi")), READ_MS); })]);
 
   // Odcisk treści: części pliku z sumami CRC. Bez dat w zipie, więc ten sam dokument zbudowany drugi raz ma ten sam odcisk.
+  // Plik z hasłem ma przy każdym zapisie inne bajty i nie da się zajrzeć do środka: odcisk całego pliku.
   async function fingerprint(bytes) {
+    if (notDocxReason(bytes) === "docxPassword") return crypto.subtle ? hex(await crypto.subtle.digest("SHA-256", bytes)) : `${bytes.length}:${bytes.slice(-64)}`;
     const zip = await window.JSZip.loadAsync(bytes);
     const parts = Object.values(zip.files).filter((f) => !f.dir).map((f) => `${f.name}:${f._data?.crc32}:${f._data?.uncompressedSize}`).sort().join("|");
     if (!crypto.subtle) return parts; // http poza localhost
-    const sum = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts));
-    return [...new Uint8Array(sum)].map((x) => x.toString(16).padStart(2, "0")).join("");
+    return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts)));
   }
+  const hex = (sum) => [...new Uint8Array(sum)].map((x) => x.toString(16).padStart(2, "0")).join("");
   async function readBase(base) {
     if (!base) return null;
     if (!base.bytes && base.file) base.bytes = new Uint8Array(await within(base.file.arrayBuffer()));
@@ -219,7 +221,7 @@ const dwbVersions = (() => {
   async function compareVersion(doc, v) {
     const file = await versionFile(v);
     // otwarta i niezmieniona starsza kopia: nowsza jest ta z listy
-    const open = hasUnsavedChanges ? null : await fingerprint(originalFileBytes);
+    const open = hasUnsavedChanges ? null : dwbPass.lock() ? state.base?.fp : await fingerprint(originalFileBytes);
     const at = doc.list.findIndex((x) => x.fp === open);
     await ensureLazyFeature("compare");
     dwbShortcuts.openToolPanel("panel-compare");

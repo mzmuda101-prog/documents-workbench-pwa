@@ -15,6 +15,8 @@
 // dokumentu / otwarciu innego (wtedy aplikacja już zapytała o porzucenie zmian) i sam po 7 dniach.
 // Każde okno ma własny szkic (id sesji). Żyjące okna odpowiadają na BroadcastChannel — ich
 // szkice nie są pokazywane do odzyskania (to nie jest zgubiona praca).
+// Dokument z hasłem (doc-password.js): plik, plik „przed” i lista zmian leżą tu zaszyfrowane tym samym hasłem,
+// jawne są tylko nazwa, czas i liczba zmian. „Przywróć” pyta o hasło; gdy szyfrowanie zawiedzie, szkicu nie ma.
 // Uchwyt pliku (Chrome/Edge) też trafia do szkicu: po odzyskaniu „Zapisz” może zapisać do
 // oryginału — chyba że plik na dysku zmienił się od czasu szkicu (wtedy zapis = kopia).
 
@@ -99,15 +101,16 @@ const dwbDrafts = (() => {
   async function writeNow() {
     clearTimeout(timer);
     timer = 0;
-    if (!originalFileBytes || currentFileType !== "docx" || !hasUnsavedChanges) return;
+    if (!originalFileBytes || currentFileType !== "docx" || !hasUnsavedChanges) return false;
     const id = sessionId;
+    const lock = dwbPass.lock();
     const serial = dwbDocSerial; // szkic jest dokumentu, który był na wierzchu na starcie: treść i nazwa z tej samej chwili
     const { bytes, data, track } = await collect();
-    if (!bytes || serial !== dwbDocSerial) return;
+    if (!bytes || serial !== dwbDocSerial) return false;
     if (!stamp && fileHandle) {
       let own = null;
       try { const f = await dwbVersions.within(fileHandle.getFile()); own = { size: f.size, lastModified: f.lastModified }; } catch (_) { /* brak zgody — bez odcisku */ }
-      if (serial !== dwbDocSerial) return;
+      if (serial !== dwbDocSerial) return false;
       stamp = own;
     }
     const rec = {
@@ -118,13 +121,22 @@ const dwbDrafts = (() => {
     };
     const base = rec.track?.same ? null : track?.baseline || null; // plik „przed” taki sam jak bieżący — zapisany raz
     const writeBytes = storedBytes !== bytes; // plik (MB) tylko gdy się zmienił; lista zmian zawsze
+    const writeBase = !!base && storedBase !== base;
+    let bytesOut = bytes;
+    let baseOut = base;
     const write = () => tx("readwrite", (s, b) => {
-      if (writeBytes) b.put(bytes, id);
+      if (writeBytes) b.put(bytesOut, id);
       if (!base) b.delete(baseKey(id));
-      else if (storedBase !== base) b.put(base, baseKey(id));
+      else if (writeBase) b.put(baseOut, baseKey(id));
       try { s.put(rec); } catch (_) { s.put({ ...rec, handle: null }); } // uchwytu nie da się zapisać (np. Safari) — bez niego
     });
     try {
+      if (lock) {
+        const secret = await dwbPass.sealData({ data, author: track?.author }, lock);
+        if (writeBytes) bytesOut = await dwbPass.seal(bytes, lock);
+        if (writeBase) baseOut = await dwbPass.seal(base, lock);
+        Object.assign(rec, { locked: true, secret, data: { changes: data.changes }, track: rec.track && { same: rec.track.same } });
+      }
       await write().catch(async (e) => {
         // brak miejsca: szkic ważniejszy niż stare kopie z „Poprzednich wersji”, jedna ponowna próba
         if (e?.name !== "QuotaExceededError" || !(await dwbVersions.freeSpace(bytes.byteLength + (base?.byteLength || 0)))) throw e;
@@ -137,9 +149,11 @@ const dwbDrafts = (() => {
         // „trwałe” miejsce: Safari / Chrome nie czyszczą wtedy danych przy braku miejsca
         navigator.storage?.persisted?.().then((p) => { if (!p) navigator.storage.persist?.(); }).catch(() => {});
       }
+      return true;
     } catch (e) {
       // tryb prywatny / brak miejsca — aplikacja działa dalej, tylko bez szkicu
       if (typeof log === "function") log(`Szkic niezapisany: ${e?.message || e}`, "warn");
+      return false;
     }
   }
 
@@ -239,13 +253,23 @@ const dwbDrafts = (() => {
     }
     // biblioteki .docx dociągają się po starcie — szybkie „Przywróć” nie może ich wyprzedzić
     if (typeof ensureDocLibs === "function" && !(await ensureDocLibs(true))) return false;
+    let lock = null;
+    if (rec.locked) {
+      const opened = await dwbPass.unlock(rec.bytes, rec.fileName, (why) => toast(why, "warning"));
+      if (!opened) { renderRecovery(); return false; } // szkic czeka dalej
+      lock = opened.lock;
+      const secret = await dwbPass.openData(rec.secret, lock);
+      rec.data = secret.data;
+      if (rec.track) Object.assign(rec.track, { author: secret.author, baseline: rec.track.same ? opened.bytes : await dwbPass.open(rec.track.baseline, lock) });
+      rec.bytes = opened.bytes;
+    }
     const edits = [...(rec.data?.pending || [])];
     if (rec.data?.inline?.length) edits.push({ op: "paragraphBatch", items: rec.data.inline });
     let bytes = rec.bytes instanceof Uint8Array ? rec.bytes : new Uint8Array(rec.bytes);
     if (edits.length) bytes = (await buildPatchedDocx(bytes, edits)).bytes;
     suspended++;
     try {
-      const ok = await ingestFile(new File([bytes], rec.fileName, { type: DOCX_MIME }), { silent: true, track: rec.track?.baseline ? rec.track : null, versions: { id: rec.versionsId }, ...(handle ? { handle } : {}) });
+      const ok = await ingestFile(new File([bytes], rec.fileName, { type: DOCX_MIME }), { silent: true, track: rec.track?.baseline ? rec.track : null, versions: { id: rec.versionsId }, lock, ...(handle ? { handle } : {}) });
       if (!ok) return false;
       // Sugerowanie trwa dalej — bez tego dokument wracał w Czytaniu, a przycisk „Edycja” kończył śledzenie
       if (rec.track?.baseline && typeof appFrame !== "undefined") appFrame.setReadOnly(false);
@@ -277,7 +301,7 @@ const dwbDrafts = (() => {
       clearTimeout(timer);
       timer = 0;
       if (saving) await saving.catch(() => {});
-      await writeNow();
+      if (!(await writeNow())) return false;
       const rec = await getRec(sessionId);
       if (!rec?.bytes) return false;
       sessionStorage.setItem(CARRY_KEY, sessionId);

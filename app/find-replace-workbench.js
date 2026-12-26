@@ -65,7 +65,7 @@ function frLoadHistory() {
 }
 function frRemember(kind, value) {
   const v = String(value || "").trim();
-  if (!v) return;
+  if (!v || dwbPass.lock()) return; // frazy z dokumentu z hasłem nie zostają na urządzeniu
   const h = frLoadHistory();
   h[kind] = [v, ...h[kind].filter((x) => x !== v)].slice(0, FR_HISTORY_MAX);
   try { localStorage.setItem(FR_HISTORY_KEY, JSON.stringify(h)); } catch (_) { /* prywatne okno */ }
