@@ -238,9 +238,10 @@ async function askStoppedSave(found, serial) {
   else await saveDocument({ force: true });
 }
 
-function saveFailed(e) {
+// emptied — nazwa pliku wskazanego w oknie zapisu, który przeglądarka zdążyła wyczyścić
+function saveFailed(e, emptied = "") {
   log(String(e?.message || e), "error");
-  if (e?.seal) toast(t("passSaveFailed"), "error");
+  if (e?.seal) toast(emptied ? t("passSaveEmptied", { name: emptied }) : t("passSaveFailed"), "error");
   else toast(t("saveFailed"), "error", { details: e?.message });
 }
 
@@ -320,8 +321,8 @@ async function withSavedFile(write, serial, guard) {
     const open = res.disk;
     res.disk = await dwbPass.seal(open, lock); // ostatni krok: dalej (dysk, pobranie, „Poprzednie wersje”) idzie już tylko plik z hasłem
     if (lock && docMoved(serial)) return;
-    res.doc = dwbVersions.snapshot();
     if (lock) res.open = open;
+    res.doc = dwbVersions.snapshot();
     if (!(await write(res.disk))) return;
     res.ok = true;
     if (serial !== dwbDocSerial) return;
@@ -380,8 +381,9 @@ async function saveDocumentAs({ copy = false } = {}) {
 
   if (window.showSaveFilePicker) {
     let handle;
-    const original = copy ? fileHandle : null;
-    const kept = original ? await original.getFile().then((f) => f.arrayBuffer()).then((b) => new Uint8Array(b)).catch(() => null) : null;
+    const own = copy || dwbPass.lock() ? fileHandle : null; // zapis z hasłem może paść już po wyczyszczeniu wskazanego pliku
+    const original = copy ? own : null;
+    const kept = own ? await own.getFile().then((f) => f.arrayBuffer()).then((b) => new Uint8Array(b)).catch(() => null) : null;
     try {
       handle = await window.showSaveFilePicker({
         suggestedName: suggested,
@@ -408,7 +410,12 @@ async function saveDocumentAs({ copy = false } = {}) {
         res = await withSavedFile((disk) => writeToHandle(handle, disk, serial), serial, "warn");
         if (!res.ok) return;
       } catch (e) {
-        if (e?.seal) { saveFailed(e); return; } // bez hasła nie ma czego ratować pobraniem
+        if (e?.seal) { // bez hasła nie ma czego ratować pobraniem
+          const empty = await handle.getFile().then((f) => !f.size).catch(() => false);
+          const back = empty && await pickedOriginal(own, handle, kept); // wskazany własny plik: wraca jego dawna treść
+          saveFailed(e, empty && !back ? handle.name || suggested : "");
+          return;
+        }
         // zapis przez okno wyboru nie wyszedł (np. wadliwe File System Access) — ratunek: pobranie
         log(String(e?.message || e), "error");
         res = null;
