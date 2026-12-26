@@ -280,7 +280,8 @@ const dwbOpenDocs = (() => {
       cur.dirty = !!hasUnsavedChanges;
     }
     // przy wstążce (dolny pasek, jak w Wordzie) karta jest zawsze, też przy jednym pliku
-    const show = docs.length > (deskMq.matches ? 0 : 1);
+    // (na telefonie także wtedy, gdy nic nie jest otwarte, a po „Anuluj” w oknie hasła czeka ostatnia karta)
+    const show = docs.length > (deskMq.matches || (!activeId && dwbPass.gaveUp()) ? 0 : 1);
     if (tabsEl.hidden === show) {
       tabsEl.hidden = !show;
       document.body.classList.toggle("has-doc-tabs", show);
