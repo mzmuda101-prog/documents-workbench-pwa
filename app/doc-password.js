@@ -25,7 +25,6 @@ const dwbPass = (() => {
   const waiting = new Map();
 
   document.addEventListener("dwb:doc-loading", () => { gaveUp = false; }); // „Anuluj” dotyczy tylko bieżącego otwierania
-  document.addEventListener("dwb:doc-replaced", () => { now = null; }); // hasło nie przechodzi na inny dokument
 
   /** @param {string} code @param {string} [message] */
   const failure = (code, message) => Object.assign(new Error(message || code), { code });
@@ -137,7 +136,7 @@ const dwbPass = (() => {
   return {
     unlock, seal, sealData, open, openData, okPlain,
     lock: () => now,
-    /** @param {DocLock | null} lock */
+    /** Tylko dla documentReplaced(): hasło zmienia się razem z treścią. @param {DocLock | null} lock */
     setLock(lock) { now = lock; },
     gaveUp: () => gaveUp,
   };

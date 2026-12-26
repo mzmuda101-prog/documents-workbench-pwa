@@ -180,9 +180,7 @@ async function ingestFileCore(file, options = {}) {
     // zepsute nazwy krojów ze starszych wersji (naprawa w pamięci; trafi do pliku przy zapisie) — przed podmianą, żeby
     // bajty, nazwa i uchwyt pliku zmieniły się naraz („Zapisz” w tej przerwie nadpisałby poprzedni plik nowym)
     const opened = typeof repairDocxFontNames === "function" ? await repairDocxFontNames(incomingBytes) : incomingBytes;
-    originalFileBytes = opened;
-    documentReplaced();
-    dwbPass.setLock(lock);
+    documentReplaced(opened, lock);
     if (typeof reviewNoticePending !== "undefined") reviewNoticePending = true;
     if (typeof dwbClipComments !== "undefined") dwbClipComments.clear(); // schowek komentarzy dotyczył poprzedniego pliku
     if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();

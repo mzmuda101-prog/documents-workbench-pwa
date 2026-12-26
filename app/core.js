@@ -848,7 +848,12 @@ function escHtml(s) {
 
 // W aplikacji jest od teraz inny dokument (otwarty, przełączony, zamknięty). Okna, które mają w sobie coś
 // z poprzedniego (wpisany tekst, numer akapitu), znikają — inaczej „Zapisz” trafiało do nowego pliku.
-function documentReplaced() {
+// bytes, lock — nowa treść i jej hasło (null = zwykły plik) wchodzą razem, przed pierwszym zdarzeniem: nikt po drodze
+// nie widzi treści jednego pliku z hasłem (albo bez hasła) drugiego.
+function documentReplaced(bytes = null, lock = null) {
+  const locked = !!dwbPass.lock();
+  originalFileBytes = bytes;
+  dwbPass.setLock(lock);
   if (typeof dwbDocSerial !== "undefined") dwbDocSerial++;
   if (typeof pendingInlineCursor !== "undefined") pendingInlineCursor = null; // miejsce kursora z poprzedniego dokumentu
   // na ekranie do końca wczytywania stoi jeszcze stary widok: bez tego jego wpisany tekst wchodził do nowego pliku
@@ -859,7 +864,7 @@ function documentReplaced() {
     d.dispatchEvent(new Event("cancel", { cancelable: true })); // jak Esc
     if (/** @type {HTMLDialogElement} */ (d).open) /** @type {HTMLDialogElement} */ (d).close();
   });
-  document.dispatchEvent(new CustomEvent("dwb:doc-replaced"));
+  document.dispatchEvent(new CustomEvent("dwb:doc-replaced", { detail: { locked } })); // locked: poprzedni miał hasło
 }
 
 // Czynność, która na coś czeka (plik, okienko, asystent), bierze na starcie dwbDocSerial i po każdym czekaniu, zanim
@@ -878,7 +883,6 @@ function clearDocumentState() {
   currentFileName = "";
   currentFileFresh = false;
   currentFileType = "";
-  originalFileBytes = null;
   documentReplaced();
   pendingDocEdits = [];
   if (typeof dwbClipComments !== "undefined") dwbClipComments.clear();

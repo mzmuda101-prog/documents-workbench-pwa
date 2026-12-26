@@ -757,8 +757,7 @@
         if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(docCanvasEl);
         docCanvasEl.replaceChildren();
       }
-      originalFileBytes = bytes;
-      documentReplaced();
+      documentReplaced(bytes);
       pendingDocEdits = [];
       if (typeof dwbClipComments !== "undefined") dwbClipComments.clear();
       if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();
