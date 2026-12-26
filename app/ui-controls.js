@@ -238,6 +238,12 @@ async function askStoppedSave(found, serial) {
   else await saveDocument({ force: true });
 }
 
+function saveFailed(e) {
+  log(String(e?.message || e), "error");
+  if (e?.seal) toast(t("passSaveFailed"), "error");
+  else toast(t("saveFailed"), "error", { details: e?.message });
+}
+
 // force — „Zapisz mimo to” po ostrzeżeniu strażnika
 async function saveDocument({ force = false } = {}) {
   if (!originalFileBytes) {
@@ -280,8 +286,7 @@ async function saveDocument({ force = false } = {}) {
     if (serial !== dwbDocSerial) return; // plik zapisany, ale na wierzchu jest już inny dokument
     if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
   } catch (e) {
-    log(String(e.message || e), "error");
-    toast(t("saveFailed"), "error", { details: e?.message });
+    saveFailed(e);
   } finally {
     setLoading(false);
     if (found && !docMoved(serial)) await askStoppedSave(found, serial); // po zwolnieniu pliku: „kopia” zapisuje od nowa
@@ -303,6 +308,7 @@ async function withSavedFile(write, serial, guard) {
   const res = { ok: false, found: null, disk: null, doc: null };
   await withQuietFile(async () => {
     if (docMoved(serial)) return;
+    const lock = dwbPass.lock();
     const gen = inlineStructuralGen;
     const shot = dwbGuard.shot(); // ta sama chwila, w której budowa zbiera zmiany z ekranu
     const bytes = await buildDocumentForSaveNow();
@@ -311,11 +317,14 @@ async function withSavedFile(write, serial, guard) {
     if (docMoved(serial)) return;
     if (guard !== "skip") res.found = await dwbGuard.check(res.disk, bytes, shot);
     if (docMoved(serial) || (res.found && guard === "stop")) return;
+    const open = res.disk;
+    res.disk = await dwbPass.seal(open, lock); // ostatni krok: dalej (dysk, pobranie, „Poprzednie wersje”) idzie już tylko plik z hasłem
+    if (lock && docMoved(serial)) return;
     res.doc = dwbVersions.snapshot();
     if (!(await write(res.disk))) return;
     res.ok = true;
     if (serial !== dwbDocSerial) return;
-    dwbGuard.saved(res.disk, bytes);
+    dwbGuard.saved(open, bytes);
     pendingDocEdits = [];
     originalFileBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     await refreshBaselineIfUnmoved(originalFileBytes, gen);
@@ -362,10 +371,6 @@ async function saveDocumentAs({ copy = false } = {}) {
   const suggested = copy ? `${base}${t("guardCopySuffix")}.docx` : currentFileFresh || /_edited$/i.test(base) ? `${base}.docx` : `${base}_edited.docx`;
   // Budowa pliku PO oknie wyboru: na dużym dokumencie trwa sekundy, a showSaveFilePicker
   // wymaga świeżego gestu użytkownika — inaczej SecurityError i ciche przejście na prompt().
-  const failed = (e) => {
-    log(String(e?.message || e), "error");
-    toast(t("saveFailed"), "error", { details: e?.message });
-  };
   // Nowy plik niczego nie nadpisuje, więc strażnik nie wstrzymuje zapisu, tylko mówi, co jest nie tak
   const done = (msg, found) => {
     if (found && !copy) toast(t("guardSavedWarn", { what: found.what.join(" ") }), "warning");
@@ -402,6 +407,7 @@ async function saveDocumentAs({ copy = false } = {}) {
         res = await withSavedFile((disk) => writeToHandle(handle, disk, serial), serial, "warn");
         if (!res.ok) return;
       } catch (e) {
+        if (e?.seal) { saveFailed(e); return; } // bez hasła nie ma czego ratować pobraniem
         // zapis przez okno wyboru nie wyszedł (np. wadliwe File System Access) — ratunek: pobranie
         log(String(e?.message || e), "error");
         res = null;
@@ -434,7 +440,7 @@ async function saveDocumentAs({ copy = false } = {}) {
     }, serial, "warn");
     if (!res.ok) return;
   } catch (e) {
-    failed(e);
+    saveFailed(e);
     return;
   }
   dwbVersions.saved(res.disk, { name, saveAs: true, doc: res.doc });
