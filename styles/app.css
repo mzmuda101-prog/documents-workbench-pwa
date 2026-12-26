@@ -3189,7 +3189,7 @@ html.iv-side .app { margin-right: var(--iv-side-app, 50vw); }
 .comment-card.is-done { border-left-color: var(--muted); }
 /* komputer (mysz): ekrany szersze niż w telefonie — karta trochę szersza (360 zamiast 320 px) */
 @media (pointer: fine) { .comment-card { width: min(calc(360px * var(--cc-z, 1)), calc(100vw - 16px)); } }
-.cc-done { padding: 6px 12px 0; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.cc-done { padding: 6px 12px 0; font-size: calc(11px * var(--cc-z, 1)); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .cc-list-wrap { position: relative; min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; }
 .cc-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 12px 4px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; }
 .cc-list:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; border-radius: 8px; }
@@ -3457,7 +3457,7 @@ section.docx.dwb-gapped { min-height: var(--dwb-sec-min) !important; }
 .doc-reflow-mode .dwb-page-gap, .doc-reflow-mode .dwb-page-gap-spacer, .doc-reflow-mode .dwb-page-gap-band { display: none; }
 @media print { .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band { display: none !important; } }
 /* karta komentarza w trybie Czytanie — bez przycisków, tylko dyskretna podpowiedź */
-.cc-ro-note { padding: 2px 12px 10px; font-size: 11.5px; color: var(--muted); }
+.cc-ro-note { padding: 2px 12px 10px; font-size: calc(11.5px * var(--cc-z, 1)); color: var(--muted); }
 
 /* A+ / A− przy rozmiarze czcionki (jak w Wordzie): zwarte, „A” mniejsze w A− */
 .font-step-btn { min-width: 30px; padding: 0 6px; font-weight: 700; font-size: 14px; }
@@ -4118,10 +4118,24 @@ body.dwb-painting .docx-preview-host * {
 .mk-ask > span:first-child { flex: 1 1 auto; min-width: 0; }
 .mk-ask-act { flex: none; display: inline-flex; gap: 2px; }
 .mk-card.is-compact .mk-avatar { display: inline-flex; }
+/* dymek pod tekstem: tekst w tej samej skali co karta komentarza (--cc-z, review-margin.js) */
+.mk-card.is-compact { font-size: calc(12.5px * var(--cc-z, 1)); }
+.mk-card.is-compact .mk-who b { font-size: calc(12px * var(--cc-z, 1)); }
+.mk-card.is-compact .mk-ask { font-size: calc(12px * var(--cc-z, 1)); flex-wrap: wrap; } /* duże litery: ✓ / ✗ pod pytaniem */
+.mk-card.is-compact .mk-ask > span:first-child { flex-basis: 8em; }
+.mk-card.is-compact .mk-ask-act { margin-left: auto; }
+.mk-card.is-compact :is(.mk-who time, .mk-live-tag) { font-size: calc(11px * var(--cc-z, 1)); }
+.mk-card.is-compact :is(.mk-more, .mk-live-foot) { font-size: calc(11.5px * var(--cc-z, 1)); }
+.mk-card.is-compact .mk-show { font-size: calc(12px * var(--cc-z, 1)); }
+.mk-card.is-compact .mk-avatar { width: calc(22px * var(--cc-z, 1)); height: calc(22px * var(--cc-z, 1)); font-size: calc(10px * var(--cc-z, 1)); }
+.mk-rows-wrap { position: relative; display: flex; flex-direction: column; }
+.mk-rows { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.mk-rows.more-b { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 34px), transparent); }
 .mk-card.is-compact::before { /* strzałka do tekstu (jak dymek w Wordzie) */
-  content: ""; position: absolute; top: -7px; left: 22px; width: 12px; height: 12px; transform: rotate(45deg);
+  content: ""; position: absolute; top: -7px; left: var(--mk-arrow, 22px); width: 12px; height: 12px; transform: rotate(45deg);
   background: var(--mk-card-bg); border-left: 1px solid var(--border-subtle); border-top: 1px solid var(--border-subtle);
 }
+.mk-card.is-compact.is-above::before { top: auto; bottom: -7px; transform: rotate(225deg); } /* dymek nad wierszem */
 
 /* Szerokość kolumn tabeli przeciąganiem krawędzi (compose-ui.js) */
 .tbl-col-hit { position: fixed; z-index: 30; width: 8px; cursor: col-resize; touch-action: none; }

@@ -347,8 +347,10 @@ const dwbMargin = (() => {
     items.forEach((it) => it.el.remove());
     items = next;
     items.forEach((it) => { it.el = card(it); inner.appendChild(it.el); });
-    const popW = Math.min(360, v.clientWidth - 24);
-    items.forEach((it) => { it.el.style.width = `${it.pop ? popW : colW}px`; it.el.style.left = `${colX}px`; it.el.classList.toggle("is-compact", !!it.pop); });
+    // dymek pod tekstem rośnie z przybliżeniem jak karta komentarza (ta sama skala --cc-z)
+    const z = composeUi.commentZoom();
+    const popW = Math.min(Math.round(360 * z), v.clientWidth - 24);
+    items.forEach((it) => { it.el.style.width = `${it.pop ? popW : colW}px`; it.el.style.left = `${colX}px`; it.el.classList.toggle("is-compact", !!it.pop); if (it.pop) it.el.style.setProperty("--cc-z", String(z)); });
     paintMarks(marks, pageR, bars);
     showing = items.length > 0;
     layer.classList.toggle("has-cards", showing);
@@ -540,8 +542,19 @@ const dwbMargin = (() => {
         el.appendChild(ask);
         tools = null;
       }
-      el.appendChild(head(author, it.kind === "live" ? "" : g.date, tools));
-      if (it.kind === "live") { const s = document.createElement("div"); s.className = "mk-live-tag"; s.textContent = t("marginLive"); el.querySelector(".mk-who").appendChild(s); }
+      // dymek pod tekstem: autor i wiersze w przewijanym pudełku (przy przybliżeniu nie mieszczą się na ekranie); ✓ / ✗ zostają na górze
+      let rows = el;
+      if (it.pop) {
+        const wrap = document.createElement("div");
+        wrap.className = "mk-rows-wrap";
+        rows = document.createElement("div");
+        rows.className = "mk-rows";
+        wrap.appendChild(rows);
+        el.appendChild(wrap);
+        composeUi.attachMoreBelow(rows, wrap);
+      }
+      rows.appendChild(head(author, it.kind === "live" ? "" : g.date, tools));
+      if (it.kind === "live") { const s = document.createElement("div"); s.className = "mk-live-tag"; s.textContent = t("marginLive"); rows.querySelector(".mk-who").appendChild(s); }
       const clip = (v) => { const s = String(v || "").replace(/\s+/g, " ").trim(); return s.length > 140 ? `${s.slice(0, 139)}…` : s; };
       units.slice(0, 8).forEach((x) => {
         const row = document.createElement("div");
@@ -571,7 +584,7 @@ const dwbMargin = (() => {
           a.append(btn("ok", "reviewAcceptOne", () => revisions("accept", x.ids), "mk-ok"), btn("no", "reviewRejectOne", () => revisions("reject", x.ids), "mk-no"));
           row.appendChild(a);
         }
-        el.appendChild(row);
+        rows.appendChild(row);
       });
       if (it.pop && ro() && it.kind === "change") { const n = document.createElement("div"); n.className = "mk-more"; n.textContent = t("marginRoNote"); el.appendChild(n); }
       if (units.length > 8) { const more = document.createElement("div"); more.className = "mk-more"; more.textContent = `+${units.length - 8}`; el.appendChild(more); }
@@ -646,12 +659,24 @@ const dwbMargin = (() => {
     if (!it) return;
     const w = it.el.offsetWidth;
     const minX = v.scrollLeft + 12, maxX = v.scrollLeft + v.clientWidth - w - 12;
-    it.el.style.left = `${Math.max(minX, Math.min(it.anchor.x - 16, maxX))}px`;
-    const line = Math.min(it.anchor.h, 28);
+    const left = Math.max(minX, Math.min(it.anchor.x - 16, maxX));
+    it.el.style.left = `${left}px`;
+    // strzałka zostaje przy zmienionym tekście także wtedy, gdy szeroki dymek dobił do krawędzi
+    it.el.style.setProperty("--mk-arrow", `${Math.round(Math.max(10, Math.min(it.anchor.x - left + 6, w - 24)))}px`);
+    const line = Math.min(it.anchor.h, 28 * composeUi.commentZoom());
     it.top = it.anchor.y + line + 8;
+    // jak karta komentarza: najwyżej część widocznej wysokości, dłuższa treść przewija się
+    const rows = it.el.querySelector(".mk-rows");
+    if (rows) {
+      rows.style.maxHeight = "";
+      const max = v.clientHeight * (matchMedia("(pointer: coarse)").matches ? 0.5 : 0.61);
+      const over = it.el.offsetHeight - max;
+      if (over > 0) rows.style.maxHeight = `${Math.round(Math.max(60 * composeUi.commentZoom(), rows.offsetHeight - over))}px`;
+    }
     it.h = it.el.offsetHeight;
     // pod wierszem; przy dolnej krawędzi widoku — nad nim
     if (it.top + it.h > v.scrollTop + v.clientHeight - 8 && it.anchor.y - it.h - 8 > v.scrollTop) it.top = it.anchor.y - it.h - 8;
+    it.el.classList.toggle("is-above", it.top < it.anchor.y);
     setCardY(it.el, it.top);
   }
   // Pionowo przez transform (GPU), nie top (układ). Pierwsze ustawienie bez przejścia: z „none”

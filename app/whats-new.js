@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.21",
+    pl: [
+      "Na telefonie dymek śledzonej zmiany rośnie i maleje razem z powiększeniem dokumentu, tak samo jak dymek komentarza. Gdy przestaje się mieścić, jego treść się przewija, a ✓ i ✗ zostają pod ręką.",
+      "Powiększa się też dopisek pod komentarzem w trybie Czytanie, a strzałka dymka zmiany wskazuje zmienione miejsce również wtedy, gdy dymek stoi nad wierszem.",
+    ],
+    en: [
+      "On a phone, the tracked-change bubble now grows and shrinks with the document zoom, just like the comment bubble. When it no longer fits, its content scrolls and ✓ and ✗ stay within reach.",
+      "The note under a comment in Reading mode scales too, and the arrow of the change bubble points at the change also when the bubble sits above the line.",
+    ],
+  },
+  {
     v: "v1.02.20",
     pl: [
       "Zanim „Zapisz” nadpisze Twój plik, aplikacja go sprawdza. Gdyby przez zmiany miało z niego zniknąć coś, czego nie usuwasz, tekst byłby inny niż na ekranie albo Word mógłby go nie otworzyć, zapis się zatrzyma, a oryginał zostanie nietknięty. Jednym przyciskiem zapiszesz wtedy pracę jako kopię.",
