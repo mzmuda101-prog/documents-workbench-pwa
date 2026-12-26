@@ -707,9 +707,8 @@ function restoreInlineParagraphs(snapshotEdits) {
 // (podgląd o akapit krótszy niż plik; test chaos: kropki → Backspace ×4 → Delete). Usuwamy taki
 // <br>, gdy go nie było w akapicie z renderu, a przed nim jest tekst.
 function dropBrowserTrailingBr(e) {
-  if (!/^delete/.test(e.inputType || "")) return;
   const p = docCaretParagraph(e.target);
-  if (!p) return;
+  if (!p || !(/^delete/.test(e.inputType || "") || (e.inputType === "insertCompositionText" && !p.textContent))) return; // też skasowane składane słowo
   let last = p.lastChild;
   for (;;) {
     while (last && ((last.nodeType === 3 && !last.data) || (last.nodeType === 1 && last.localName !== "br" && !last.textContent && !last.querySelector("br, img, svg, canvas, [contenteditable='false']")))) last = last.previousSibling;
@@ -834,7 +833,7 @@ function unwrapParaWrapKeepingCaret(p) {
   const sec = p.closest("section.docx");
   if (sec && typeof layoutSectionWraps === "function") {
     requestAnimationFrame(() => {
-      if (sec.isConnected && !window.__dwbImeComposing) layoutSectionWraps(sec);
+      if (sec.isConnected && !imeComposing()) layoutSectionWraps(sec);
     });
   }
 }
@@ -912,21 +911,6 @@ function onParagraphBeforeInput(e) {
   announceTypedChar(p, ch);
 }
 
-// Pisanie bez składania: miejsce na składane słowo niepotrzebne. Backspace z klawiatury Androida przychodzi
-// z zaznaczonym już znakiem przed kursorem, czyli z U+FEFF, a po skasowaniu Chromium stawia kursor w policzonym
-// wcześniej miejscu. Pozwalamy mu więc skończyć i dopiero potem kasujemy to, co stoi przed U+FEFF.
-function onImeSlotBeforeInput(e) {
-  if (!imeSlot || e.isComposing) return;
-  if (!/^delete/.test(e.inputType) || !window.getSelection()?.toString().includes("\uFEFF")) { closeImeSlot(); return; }
-  e.stopImmediatePropagation();
-  imeSlot = null;
-  const { target, inputType } = e;
-  setTimeout(() => {
-    const ev = new InputEvent("beforeinput", { inputType, bubbles: true, cancelable: true });
-    if (target.isConnected && target.dispatchEvent(ev)) document.execCommand("delete");
-  }, 0);
-}
-
 // Znak wstawiony przez nas (preventDefault w beforeinput) — przeglądarka nie wyśle „input”.
 // Dawniej pisanie w tekście z formatem (krój/rozmiar z pliku — większość dokumentów) omijało
 // słuchaczy „input”: autolink, autokorekta (autocorrect.js), licznik zmian, szkic.
@@ -948,92 +932,163 @@ function caretPoint() {
   return { node: r.startContainer, offset: r.startOffset, range: !r.collapsed };
 }
 
+document.addEventListener("dwb:doc-replaced", clearTypingStyle); // wybrany dla poprzedniego dokumentu
+
 function setTypingStyle(props) {
   activeTypingStyle = mergeRunStyles(currentTypingStyle() || {}, props); // z innego miejsca — porzucony
   typingStyleAt = caretPoint();
-  // Klawiatura Androida trzyma słowo przed kursorem jako składane i dopisałaby literę do niego, w starym
-  // formacie: kończymy składanie i od razu stawiamy kursor w nowym fragmencie
-  if (/Android/.test(navigator.userAgent) && (window.__dwbImeComposing || letterBeforeCaret())) {
-    endComposition();
-    openImeSlot();
-  }
 }
 
 function clearTypingStyle() {
   activeTypingStyle = null;
   typingStyleAt = null;
-  closeImeSlot();
 }
 
-// ── słowo składane przez klawiaturę (Android, klawisze martwe) ──────────────
-// Składane litery wstawia sama przeglądarka (beforeinput „insertCompositionText” nie da się zatrzymać), więc
-// omijały insertStyledTextAtCaret: pogrubienie włączone przed pisaniem gasło po pierwszej literze (Samsung,
-// 2026-12-26). Przed składaniem stawiamy więc kursor we fragmencie z właściwym formatem. Pusty fragment
-// kursora nie utrzyma: trzyma go U+FEFF (zapis i odczyt akapitu go pomijają), usuwany po złożeniu słowa.
-let imeSlot = null; // węzeł tekstu z U+FEFF
-let imeStyled = null; // { node, style }: tu trafia dalsze składanie w tym samym formacie
+// ── słowo składane przez klawiaturę (Android, klawisze martwe, japoński) ─────
+// Składane litery wstawia sama przeglądarka („insertCompositionText” nie da się zatrzymać), więc omijały
+// insertStyledTextAtCaret i pogrubienie włączone przed pisaniem gasło po pierwszej literze (Samsung, 2026-12-26).
+// Przed literą zapamiętujemy, od którego znaku akapitu obowiązuje format. W trakcie słowa litery dostają go
+// na miejscu (previewImeZone), po złożeniu słowa przechodzą zwykłą drogą pisania (finishImeZone).
+/** @typedef {{ typing: any, base: any, link: Element | null, start: number, el?: Node }} ImeZone */
+/** @type {{ p: HTMLElement, tail: number, len: number, zones: ImeZone[], previews: HTMLElement[] } | null} */
+let imeWord = null; // za słowem stoi tail znaków; zones: odcinki słowa z formatem, każdy do początku następnego
+let imeStyled = null; // odcinek z poprzedniego słowa: dalsze litery wpadają już w jego format
+let imeNode = null; // węzeł składanego słowa
 
-function letterBeforeCaret() {
-  const at = caretPoint();
-  return at?.node.nodeType === 3 && !at.range && /[\p{L}\p{N}]$/u.test(at.node.data.slice(0, at.offset));
+// Wyliczane, a nie zapamiętane: Cofnij, inny dokument i Czytanie zdejmują słowo bez „compositionend”.
+function imeComposing() {
+  return !readOnlyMode && !!imeNode?.isConnected && !!docCaretParagraph(document.activeElement)?.contains(imeNode);
 }
 
-// Samo przestawienie kursora nie kończy składania w Chromium: następna litera zastąpiłaby zaczęte słowo.
-function endComposition() {
-  const field = /** @type {HTMLElement | null} */ (document.activeElement);
+function textOffsetIn(p, node, offset) {
+  const r = document.createRange();
+  r.setStart(p, 0);
+  r.setEnd(node, Math.min(offset, node.nodeType === 3 ? node.length : node.childNodes.length));
+  return r.toString().length;
+}
+
+function imeWordValid() {
+  if (imeWord && !(imeWord.p.isConnected && imeWord.p.textContent.length === imeWord.len)) imeWord = null;
+  return !!imeWord;
+}
+
+function onImeBeforeInput(e) {
+  if (e.inputType !== "insertCompositionText" || readOnlyMode) return;
+  const p = docCaretParagraph(e.target);
   const sel = window.getSelection();
-  if (!docCaretParagraph(field) || !sel?.rangeCount) return;
-  const at = sel.getRangeAt(0).cloneRange();
-  field.blur();
-  field.focus({ preventScroll: true });
-  sel.removeAllRanges();
-  sel.addRange(at);
-  typingStyleAt = caretPoint();
-}
-
-function openImeSlot() {
-  const sel = window.getSelection?.();
-  const p = !readOnlyMode && sel?.rangeCount && sel.isCollapsed ? docCaretParagraph(document.activeElement) : null;
-  if (!p) return;
-  const typing = currentTypingStyle();
-  if (!typing && !paraRprOf(p)) return; // zwykłe pisanie: format sąsiada daje przeglądarka
-  if (typing === imeStyled?.style && sel.anchorNode === imeStyled.node && imeStyled.node.data) return; // już tu stoi
-  closeImeSlot();
-  if (!insertStyledTextAtCaret("\uFEFF", mergeRunStyles(getInheritedRunStyleAtCaret(p), typing), p, { turnOff: typing })) return;
-  let node = sel.anchorNode;
-  if (node.nodeType !== 3) node = node.childNodes[sel.anchorOffset - 1];
-  if (node?.nodeType === 1) node = node.lastChild;
-  if (node?.nodeType !== 3) return;
-  sel.collapse(node, node.length);
-  imeSlot = node;
-  imeStyled = { node, style: activeTypingStyle };
-  if (activeTypingStyle) typingStyleAt = caretPoint();
-}
-
-function closeImeSlot() {
-  const node = imeSlot;
-  imeSlot = null;
-  const at = node?.isConnected ? node.data.indexOf("\uFEFF") : -1;
-  if (at < 0) return;
-  const now = caretPoint();
-  const kept = !!activeTypingStyle && now?.node === typingStyleAt?.node && now?.offset === typingStyleAt?.offset;
-  node.deleteData(at, 1);
-  if (!node.data) { // nic nie wpisano: bez pustego fragmentu
-    let el = node;
-    while (el.parentNode.localName === "span" && el.parentNode.childNodes.length === 1) el = el.parentNode;
-    const r = document.createRange();
-    r.setStartBefore(el);
-    el.remove();
-    if (now?.node === node) window.getSelection().collapse(r.startContainer, r.startOffset);
+  const r = p && sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+  if (!r || !p.contains(r.endContainer) || !(activeTypingStyle || imeWord || paraRprOf(p))) return;
+  r.collapse(false); // zaznaczone jest całe zaczęte słowo
+  const end = textOffsetIn(p, r.endContainer, r.endOffset);
+  if (!imeWordValid() || imeWord.p !== p || end !== imeWord.len - imeWord.tail) imeWord = null;
+  const at = typingStyleAt;
+  const typing = activeTypingStyle && p.contains(at?.node) && textOffsetIn(p, at.node, at.offset) === end ? activeTypingStyle : null;
+  if (imeWord ? !typing || typing === imeWord.zones.at(-1).typing : !typing && !paraRprOf(p)) return;
+  if (!imeWord) {
+    const len = p.textContent.length;
+    imeWord = { p, tail: len - end, len, zones: [], previews: [] };
   }
-  if (kept) typingStyleAt = caretPoint();
+  const src = caretStyleSourceNode(p, r.endContainer, r.endOffset); // tekst, po którym słowo dziedziczy wygląd
+  const link = (src.nodeType === 1 ? src : src.parentElement).closest("a[href]");
+  const zone = { typing, base: getInheritedRunStyleAtCaret(p, r), link, start: end };
+  imeWord.zones.push(imeStyled?.typing === typing ? { ...zone, el: imeStyled.el } : zone);
+}
+
+function onImeInput(e) {
+  if (!/Composition/.test(e.inputType || "")) return;
+  if (imeWord?.p.isConnected) {
+    imeWord.len = imeWord.p.textContent.length;
+    const end = Math.max(0, imeWord.len - imeWord.tail);
+    imeWord.zones.forEach((z) => { z.start = Math.min(z.start, end); }); // skasowane litery słowa
+    imeWord.zones = imeWord.zones.filter((z, i, all) => i === all.length - 1 || z.start < all[i + 1].start);
+    // Safari i Firefox: składania nie da się sprawdzić testem, więc tam słowo dostaje format dopiero w całości
+    if (/Chrome\//.test(navigator.userAgent)) styleImeWord(previewImeZone);
+    if (activeTypingStyle) typingStyleAt = caretPoint();
+  }
+  const at = caretPoint();
+  imeNode = at?.node.nodeType === 1 ? at.node.childNodes[at.offset - 1] || at.node : at?.node || null;
+}
+
+function onImeEnd() {
+  if (imeWordValid()) {
+    styleImeWord(finishImeZone);
+    imeStyled = imeWord.zones.at(-1);
+    if (activeTypingStyle && imeWord.p.contains(caretPoint()?.node)) typingStyleAt = caretPoint();
+  }
+  imeWord = null;
+  imeNode = null;
+}
+
+function styleImeWord(apply) {
+  const { p, zones, previews, len, tail } = imeWord;
+  const sel = window.getSelection();
+  const away = sel?.rangeCount && !p.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null; // stuknięto już gdzie indziej
+  const caret = getCaretOffset(p);
+  let changed = false;
+  if (apply === finishImeZone) {
+    zones.forEach((z) => { if (previews.includes(z.el)) z.el = null; });
+    previews.forEach((el) => el.replaceWith(...el.childNodes));
+    changed = !!previews.length;
+  }
+  zones.forEach((zone, i) => {
+    const end = zones[i + 1]?.start ?? len - tail;
+    if (end <= zone.start) return;
+    const first = resolveTextPosition(p, zone.start + 1).node;
+    const last = resolveTextPosition(p, end).node;
+    const range = document.createRange();
+    range.setStart(first, zone.start - textOffsetIn(p, first, 0));
+    range.setEnd(last, end - textOffsetIn(p, last, 0));
+    const style = mergeRunStyles(zone.link && !zone.link.contains(first) ? {} : zone.base, zone.typing); // obok linku: bez jego wyglądu
+    if (apply(zone, range, style, !!zone.el?.contains(first) && zone.el.contains(last))) changed = true;
+  });
+  if (!changed) return;
+  if (away) { sel.removeAllRanges(); sel.addRange(away); return; }
+  const zone = zones.find((z, i) => z.start === caret && caret < (zones[i + 1]?.start ?? len - tail)); // kursor klawiatury na początku słowa
+  const at = zone ? { node: resolveTextPosition(p, caret + 1).node, offset: 0 } : resolveTextPosition(p, caret);
+  sel.collapse(at.node, at.offset);
+}
+
+// Format od pierwszej litery, bez przerywania składania. Chromium trzyma słowo w żywym zakresie DOM, więc liter
+// nie wolno skasować ani wyjąć: zakres by się zapadł, a klawiatura wpisałaby je drugi raz. splitText (także od
+// zera) zostawia początek zakresu przed literami, a fragment wstawiony tuż PRZED nimi zostawia koniec za sobą.
+function previewImeZone(zone, range, style, done) {
+  const node = range.startContainer;
+  if (done || node !== range.endContainer) return false;
+  const el = document.createElement("span");
+  el.style.cssText = runStyleToCss(style);
+  // podkreślenia rodzica nie zdejmie styl dziecka, ale do inline-block ono nie wchodzi
+  if (zone.typing?.underline === false || zone.typing?.strike === false) el.style.display = "inline-block";
+  if (!el.style.length && !zone.typing) return false;
+  imePreviewStyles.set(el, { ...style, color: style.color === "auto" ? "" : style.color, highlight: style.highlight === "none" ? "" : style.highlight, vertAlign: style.vertAlign === "baseline" ? "" : style.vertAlign });
+  const { startOffset, endOffset } = range;
+  if (node.length > endOffset) node.splitText(endOffset);
+  const letters = node.splitText(startOffset);
+  letters.before(el);
+  el.append(letters);
+  zone.el = el;
+  imeWord.previews.push(el);
+  return true;
+}
+
+// Słowo złożone: ten sam wynik co przy zwykłym pisaniu (doklejone do poprzedniego fragmentu, bez zbędnych „nie”).
+function finishImeZone(zone, range, style, done) {
+  if (done) return false;
+  const text = range.toString();
+  range.deleteContents();
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  insertStyledTextAtCaret(text, style, imeWord.p, { turnOff: zone.typing });
+  const node = resolveTextPosition(imeWord.p, zone.start + 1).node;
+  zone.el = node.parentElement.localName === "span" ? node.parentElement : node;
+  return true;
 }
 
 function onTypingStyleSelectionChange() {
-  if (imeSlot && !window.__dwbImeComposing && caretPoint()?.node !== imeSlot) closeImeSlot(); // kursor odszedł bez pisania
   if (!activeTypingStyle || !typingStyleAt) return;
   const now = caretPoint();
   if (!now || !docCanvasEl?.contains(now.node)) return; // fokus w pasku/liście — kursor w tekście ten sam
+  if (imeWordValid() && imeWord.p.contains(now.node)) return; // kursor chodzi za składanym słowem
   if (now.range || now.node !== typingStyleAt.node || now.offset !== typingStyleAt.offset) clearTypingStyle();
 }
 
@@ -1232,7 +1287,7 @@ function getCaretOffset(el) {
   const pre = range.cloneRange();
   pre.selectNodeContents(el);
   pre.setEnd(range.startContainer, range.startOffset);
-  return pre.toString().length - (imeSlot && pre.intersectsNode(imeSlot) && el.contains(imeSlot) ? 1 : 0);
+  return pre.toString().length;
 }
 
 // ── pamięć kursora w dokumencie ──────────────────────────────────────────────
@@ -3514,25 +3569,13 @@ function bindInlineEditKeyboard() {
   docCanvasEl.addEventListener("dblclick", onSmartWordDblClick);
   // input/beforeinput przychodzą do POLA edycji (pojemnik dokumentu albo akapit przypisu) — delegacja
   docCanvasEl.addEventListener("input", (e) => { if (docCaretParagraph(e.target) || e.target?.classList?.contains("docx-edit-root")) onInlineParagraphInput(); });
-  docCanvasEl.addEventListener("beforeinput", onImeSlotBeforeInput, true);
   docCanvasEl.addEventListener("beforeinput", onParagraphBeforeInput);
   docCanvasEl.addEventListener("input", dropBrowserTrailingBr);
-  // Klawiatura ekranowa zapowiada składanie klawiszem 229. Dopiero w compositionstart byłoby późno: Chromium ma
-  // już policzone miejsce kursora i po pierwszej literze stawia go przed nią (klawiatury bez 229: poprawka w „input”)
-  docCanvasEl.addEventListener("keydown", (e) => {
-    if (e.isComposing) return;
-    if (e.keyCode === 229) openImeSlot(); else closeImeSlot(); // Enter, strzałki: bez znaku pomocniczego
-  }, true);
-  docCanvasEl.addEventListener("compositionstart", () => { window.__dwbImeComposing = true; openImeSlot(); });
-  docCanvasEl.addEventListener("input", (e) => {
-    if (!e.isComposing) return;
-    const at = caretPoint();
-    if (imeSlot && at?.node === imeSlot && e.data && imeSlot.data[at.offset - 1] === "\uFEFF") window.getSelection().collapse(imeSlot, Math.min(imeSlot.length, at.offset + e.data.length));
-    if (activeTypingStyle) typingStyleAt = caretPoint(); // format idzie za składanym słowem
-  }, true);
+  docCanvasEl.addEventListener("compositionstart", () => { imeNode = caretPoint()?.node || null; });
+  docCanvasEl.addEventListener("beforeinput", onImeBeforeInput, true);
+  docCanvasEl.addEventListener("input", onImeInput, true); // przed pozostałymi: czytają już gotowy akapit
   docCanvasEl.addEventListener("compositionend", (e) => {
-    window.__dwbImeComposing = false;
-    closeImeSlot();
+    onImeEnd();
     const sec = (e.target?.nodeType === 1 ? e.target : e.target?.parentElement)?.closest?.("section.docx");
     if (sec && typeof layoutSectionWraps === "function" && !docCanvasEl.classList.contains("doc-reflow-mode")) {
       requestAnimationFrame(() => { if (sec.isConnected) layoutSectionWraps(sec); });
@@ -3573,6 +3616,7 @@ function syncInlineEditMode() {
       if (editable) el.contentEditable = "false"; else el.removeAttribute("contenteditable");
     });
   }
+  if (readOnlyMode) { onImeEnd(); clearTypingStyle(); }
   const paragraphs = collectPreviewParagraphElements(host);
   paragraphs.forEach((p, i) => {
     p.dataset.paraIndex = String(i);

@@ -892,7 +892,7 @@ html.is-mobile .dwb-page-margin-guide { display: none; }
    stoi po lewej stronie pisanych liter (Samsung, 2026-12-26). Bieżący akapit pokazuje samo tło. */
 @media (hover: none) and (pointer: coarse) {
   .doc-canvas.edit-mode .docx-edit-root:focus .docx-editable-p.dwb-caret-p,
-  .doc-canvas.edit-mode .docx-editable-p:focus { box-shadow: none; }
+  .doc-canvas.edit-mode .docx-editable-p:is(:focus, :focus-within) { box-shadow: none; }
 }
 /* list markers stay outside the text highlight band */
 .doc-canvas.edit-mode .docx-editable-p.docx-list-numbered-fixed:focus-within,
