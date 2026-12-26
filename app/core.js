@@ -362,7 +362,7 @@ function showAppDialog({ opts, resolve }) {
         const wrong = await opts.check(inputEl.value);
         box.removeAttribute("aria-busy");
         if (done) return; // Anuluj w trakcie sprawdzania
-        inputEl.toggleAttribute("aria-invalid", !!wrong);
+        inputEl.setAttribute("aria-invalid", String(!!wrong));
         if (wrong) { problem.textContent = wrong; inputEl.focus(); inputEl.select(); return; }
       }
       finish(inputEl ? inputEl.value : a.value);

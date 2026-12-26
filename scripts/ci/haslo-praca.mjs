@@ -221,6 +221,7 @@ await Promise.all(/** @type {const} */ ([["chromium", false], ["webkit", true]])
   await s.pass("Zazolc gesla 1z");
   await until(`!!document.querySelector("dialog.app-dialog[open] [role=alert]")?.textContent.includes("nie pasuje")`);
   check("złe hasło: komunikat w tym samym oknie, nic nie otwarte", await field.isVisible() && !(await js(`!!originalFileBytes`)));
+  check("  czytnik ekranu dowiaduje się, że pole jest błędne", (await field.getAttribute("aria-invalid")) === "true");
   await field.fill(PASS);
   await field.press("Enter");
   await s.isOpen("umowa.docx");
