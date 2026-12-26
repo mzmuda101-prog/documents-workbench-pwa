@@ -17,7 +17,7 @@ const dwbBugReport = (() => {
   const MAX = 400;
   const CUT = 20000; // dłuższe napisy (obraz w base64, wielka wklejka) — przycięte
   let log = [];
-  let start = null; // { bytes, name } — dokument z początku sesji (otwarcie / nowy)
+  let start = null; // { bytes, name, locked } — dokument z początku sesji (otwarcie / nowy)
   const t0 = Date.now();
 
   const host = () => docCanvasEl?.querySelector(".docx-preview-host");
@@ -109,15 +109,17 @@ const dwbBugReport = (() => {
 
   // nowy dokument (otwarcie, „Nowy”) — początek sesji
   function startSession(bytes, name) {
-    start = { bytes, name };
+    start = { bytes, name, locked: !!dwbPass.lock() };
     log = [];
     push({ a: "open", name, mode: readOnlyMode ? "read" : "edit" });
   }
 
   async function save() {
     if (!start || !originalFileBytes) { toast(t("bugReportNoDoc"), "info"); return; }
-    const hidden = !!dwbPass.lock();
+    const serial = dwbDocSerial;
+    const hidden = start.locked || !!dwbPass.lock(); // w chwili podmiany pliku start jest jeszcze z poprzedniego
     const end = hidden ? null : await buildDocumentForSave();
+    if (!hidden && docMoved(serial)) return;
     const report = {
       kind: "dwb-bug-report",
       version: 1,
@@ -139,8 +141,10 @@ const dwbBugReport = (() => {
 
   // błędy strony — do zgłoszenia (ostatnie)
   window.__dwbErrors = window.__dwbErrors || [];
-  window.addEventListener("error", (e) => { window.__dwbErrors.push(String(e.message || e.error || "").slice(0, 300)); });
-  window.addEventListener("unhandledrejection", (e) => { window.__dwbErrors.push(String(e.reason?.message || e.reason || "").slice(0, 300)); });
+  // lista przeżywa zmianę pliku, więc treść błędu z dokumentu z hasłem nie trafia do niej wcale
+  const pushError = (what) => window.__dwbErrors.push(start?.locked || dwbPass.lock() ? "(błąd przy pliku z hasłem)" : String(what || "").slice(0, 300));
+  window.addEventListener("error", (e) => { pushError(e.message || e.error); });
+  window.addEventListener("unhandledrejection", (e) => { pushError(e.reason?.message || e.reason); });
 
   document.getElementById("bugReportMenuItem")?.addEventListener("click", () => save());
   document.addEventListener("keydown", (e) => {

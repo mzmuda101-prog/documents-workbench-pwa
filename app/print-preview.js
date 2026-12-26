@@ -25,6 +25,7 @@ const dwbPrint = (() => {
   const PX_PER_MM = 96 / 25.4;
   let overlay = null;
   let building = false;
+  let locked = false; // podgląd dokumentu z hasłem: znika razem z nim, bo ostrzeżenie w print() pyta o dokument na wierzchu
   let state = null; // { zoom, fit, sheets, risky, pageStyle }
   let pdfMode = false; // otwarty z „Zapisz jako PDF” (Eksport): inny przycisk + podpowiedź do okna druku
   let savedTitle = null; // tytuł karty sprzed druku — z niego przeglądarka bierze nazwę pliku PDF
@@ -552,6 +553,8 @@ const dwbPrint = (() => {
     if (building) return;
     pdfMode = !!opts.pdf;
     building = true;
+    const serial = dwbDocSerial;
+    const lock = dwbPass.lock();
     setLoading(true, t("ppBuilding"));
     const src = document.createElement("div");
     src.className = "doc-canvas dwb-pp-src";
@@ -623,7 +626,9 @@ const dwbPrint = (() => {
       styles.forEach((st) => {
         try { const rules = st.sheet?.cssRules; if (rules) st.textContent = [...rules].map((r) => r.cssText).join("\n"); } catch (_) { /* arkusz niedostępny — zostaje tekst */ }
       });
+      if (lock && docMoved(serial)) return;
       showOverlay(styles, result);
+      locked = !!(lock || dwbPass.lock());
       // odstęp domyślnych tabulatorów (list-numbering.js) — kartki stoją poza renderem, na którym go ustawiono
       overlay?.querySelector(".pp-host")?.style.setProperty("--dwb-tab-stop", getComputedStyle(host).getPropertyValue("--dwb-tab-stop"));
     } catch (err) {
@@ -635,6 +640,8 @@ const dwbPrint = (() => {
       building = false;
     }
   }
+
+  document.addEventListener("dwb:doc-replaced", () => { if (locked) close(); });
 
   // Esc zamyka podgląd — też gdy fokus wyszedł poza okno (np. po zamknięciu okna druku)
   document.addEventListener("keydown", (e) => {

@@ -342,6 +342,8 @@ const imageViewer = (() => {
   // keepDocPlace: otwarte z linku do obrazu — dokument zostaje tam, gdzie czytasz (bez przewijania
   // do obrazu ani przy Pół ekranu, ani po zamknięciu).
   let keepDocPlace = false;
+  let locked = false; // obraz z dokumentu z hasłem: podgląd znika razem z nim, bo ostrzeżenie w download() pyta o dokument na wierzchu
+  document.addEventListener("dwb:doc-replaced", () => { if (locked) close(); });
   function open(img, opts = {}) {
     if (!img?.src) return;
     if (!ui) build();
@@ -352,6 +354,7 @@ const imageViewer = (() => {
     if (!wasOpen) returnFocus = document.activeElement;
     lastPointerInside = !wasOpen;
     keepDocPlace = !!opts.keepDocPlace;
+    locked = !!dwbPass.lock();
     ui.root.hidden = false;
     syncModeUi();
     show(startIdx);

@@ -71,14 +71,16 @@ async function runDocumentComparison() {
   try {
     // Include local, unsaved edits without mutating app state or the original package.
     const name = currentFileName;
+    const serial = dwbDocSerial;
     let lock = dwbPass.lock(); // „Dokument z poprawkami” ma treść obu plików, więc dostaje hasło
     const source = await buildDocumentForSave();
+    if (docMoved(serial)) { compareSetStatus(""); return; } // treść byłaby z innego pliku niż hasło
     let refBytes = new Uint8Array(await file.arrayBuffer());
     const notDocx = notDocxReason(refBytes);
     if (notDocx === "docxPassword") {
       compareSetStatus("");
-      const opened = await dwbPass.unlock(refBytes, file.name, compareSetStatus);
-      if (!opened) return;
+      const opened = await dwbPass.unlock(refBytes, file.name, compareSetStatus, { docBound: true });
+      if (docMoved(serial) || !opened) return;
       refBytes = opened.bytes;
       lock ||= opened.lock;
       compareSetStatus(t("compareWorking"));
