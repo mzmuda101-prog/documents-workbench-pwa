@@ -11,12 +11,12 @@ const WHATS_NEW = [
     pl: [
       "Pliki Worda z hasłem otwierają się w aplikacji: wpisujesz hasło, edytujesz i zapisujesz, a plik dalej ma to samo hasło. Działa też bez internetu.",
       "Hasła nigdzie nie zapisujemy, więc po odświeżeniu aplikacji trzeba je wpisać ponownie. Szkic niezapisanej pracy i poprzednie wersje takiego pliku też są zabezpieczone tym hasłem.",
-      "Gdy z pliku z hasłem robisz wydruk, PDF, tekst albo inną kopię, aplikacja najpierw uprzedza, że kopia będzie bez hasła.",
+      "Gdy z pliku z hasłem robisz wydruk, PDF, tekst albo inną kopię, aplikacja najpierw uprzedza, że kopia będzie bez hasła. Drukowanie z menu przeglądarki tej uwagi nie pokaże.",
     ],
     en: [
       "Password-protected Word files now open in the app: enter the password, edit and save, and the file keeps the same password. It works offline too.",
       "The password is never stored, so you enter it again after reloading the app. The draft of unsaved work and previous versions of such a file are protected with that password too.",
-      "When you print a password-protected file or save it as PDF, text or another copy, the app first warns you that the copy will have no password.",
+      "When you print a password-protected file or save it as PDF, text or another copy, the app first warns you that the copy will have no password. Printing from the browser's own menu doesn't show this warning.",
     ],
   },
   {
