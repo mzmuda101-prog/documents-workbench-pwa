@@ -282,7 +282,7 @@ async function saveDocument({ force = false } = {}) {
     found = res.ok ? null : res.found;
     if (!res.ok) return;
     toast(t("saveDone"), "success");
-    dwbVersions.saved(res.disk, { name, handle, before, doc: res.doc });
+    dwbVersions.saved(res.disk, { name, handle, before, open: res.open, doc: res.doc });
     if (serial !== dwbDocSerial) return; // plik zapisany, ale na wierzchu jest już inny dokument
     if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
   } catch (e) {
@@ -304,8 +304,8 @@ async function saveDocument({ force = false } = {}) {
 // Strażnik (dwbGuard) sprawdza je PRZED zapisem; guard: "stop" = znalezisko wstrzymuje zapis, "warn" = tylko wraca
 // w found (nowy plik niczego nie nadpisuje), "skip" = człowiek już wie i chce zapisać.
 async function withSavedFile(write, serial, guard) {
-  /** @type {{ ok: boolean, found: { what: string[] } | null, disk: any, doc: any }} */
-  const res = { ok: false, found: null, disk: null, doc: null };
+  /** @type {{ ok: boolean, found: { what: string[] } | null, disk: any, open: any, doc: any }} */
+  const res = { ok: false, found: null, disk: null, open: null, doc: null };
   await withQuietFile(async () => {
     if (docMoved(serial)) return;
     const lock = dwbPass.lock();
@@ -321,6 +321,7 @@ async function withSavedFile(write, serial, guard) {
     res.disk = await dwbPass.seal(open, lock); // ostatni krok: dalej (dysk, pobranie, „Poprzednie wersje”) idzie już tylko plik z hasłem
     if (lock && docMoved(serial)) return;
     res.doc = dwbVersions.snapshot();
+    if (lock) res.open = open;
     if (!(await write(res.disk))) return;
     res.ok = true;
     if (serial !== dwbDocSerial) return;
@@ -412,7 +413,7 @@ async function saveDocumentAs({ copy = false } = {}) {
         log(String(e?.message || e), "error");
         res = null;
       }
-      if (res) dwbVersions.saved(res.disk, { name: handle.name || suggested, handle, before, saveAs: true, doc: res.doc });
+      if (res) dwbVersions.saved(res.disk, { name: handle.name || suggested, handle, before, saveAs: true, open: res.open, doc: res.doc });
       if (serial !== dwbDocSerial) { if (res) done(t("saveDone"), res.found); else docMoved(serial); return; } // uchwyt i nazwa nie dla nowego dokumentu
       if (res) {
         fileHandle = handle;
@@ -443,7 +444,7 @@ async function saveDocumentAs({ copy = false } = {}) {
     saveFailed(e);
     return;
   }
-  dwbVersions.saved(res.disk, { name, saveAs: true, doc: res.doc });
+  dwbVersions.saved(res.disk, { name, saveAs: true, open: res.open, doc: res.doc });
   if (serial !== dwbDocSerial) { done(t("saveDownloaded", { name }), res.found); return; }
   fileHandle = null; // „Zapisz” ma dotyczyć pobranego pliku, a nie wracać do oryginału
   currentFileName = name;
