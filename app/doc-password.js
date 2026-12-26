@@ -73,12 +73,14 @@ const dwbPass = (() => {
   /** @param {Uint8Array} bytes @param {string} name @param {(message: string) => void} tell @param {{ docBound?: boolean }} [opts] @returns {Promise<{ bytes: Uint8Array<ArrayBuffer>, lock: DocLock } | null>} */
   async function unlock(bytes, name, tell, { docBound = false } = {}) {
     /** @type {Uint8Array<ArrayBuffer> | null} */
-    let password = ""; // to, które naprawdę otworzyło plik
     let zip = null;
+    let password = ""; // to, które naprawdę otworzyło plik
     /** @type {any} */
     let error = null;
+    const serial = dwbDocSerial;
     // bez hasła klocek mówi, czy to w ogóle da się otworzyć: o hasło do zepsutego pliku nie pytamy
     await run("decrypt", bytes, "").catch((e) => { if (e.code !== "password-required") error = e; });
+    if (docBound && serial !== dwbDocSerial) return null; // okna jeszcze nie było, więc nie miało co zniknąć
     if (!error) {
       const answer = await appDialog({
         title: t("passTitle"),

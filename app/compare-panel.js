@@ -86,6 +86,7 @@ async function runDocumentComparison() {
       compareSetStatus(t("compareWorking"));
     } else if (notDocx) { compareSetStatus(t(notDocx)); return; }
     const [current, reference] = await Promise.all([dwbCompareParagraphs(source), dwbCompareParagraphs(refBytes)]);
+    if (lock && docMoved(serial)) { compareSetStatus(""); return; }
     const result = dwbCompareAlign(current, reference);
     compareLast = { current, reference, result, source, refBytes, name, refName: file.name, lock };
     renderCompareLast();
@@ -218,6 +219,17 @@ async function createRedlineDocument() {
     compareSetStatus(t("compareFailed"));
   } finally { compareRedlineBtn.disabled = false; }
 }
+
+// Wynik z pliku z hasłem trzyma jego treść i hasło, więc znika razem z dokumentem
+document.addEventListener("dwb:doc-replaced", () => {
+  if (!compareLast?.lock) return;
+  compareLast = null;
+  compareDescribeText = "";
+  [compareSummaryEl, compareResultsEl, compareDescribeBodyEl, compareDescribeAiEl].forEach((el) => el?.replaceChildren());
+  if (compareDescribeEl) compareDescribeEl.hidden = true;
+  if (compareRedlineBtn) compareRedlineBtn.hidden = true;
+  compareSetStatus("");
+});
 
 compareRunBtn?.addEventListener("click", runDocumentComparison);
 compareRedlineBtn?.addEventListener("click", createRedlineDocument);
