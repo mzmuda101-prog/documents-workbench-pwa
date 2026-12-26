@@ -327,7 +327,8 @@ async function replaceFrAll() {
 }
 
 function wireFindReplaceWorkbench() {
-  document.addEventListener("dwb:doc-replaced", () => { // miejsca z poprzedniego dokumentu
+  document.addEventListener("dwb:doc-replaced", (e) => { // miejsca z poprzedniego dokumentu
+    if (/** @type {CustomEvent} */ (e).detail?.locked && frReplaceEl) frReplaceEl.value = ""; // tekst z pliku z hasłem nie trafia do podpowiedzi przy następnym
     frMatches = []; frActiveIndex = -1; frOtherCount = 0;
     clearFrHighlights();
     frPreviewEl?.replaceChildren();

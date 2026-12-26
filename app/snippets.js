@@ -298,10 +298,12 @@ function addStarterSnippets() {
 
 // Ostatnio wpisane wartości pól {{…}} w snippetach — podpowiedź przy następnym wstawieniu.
 const SNIPPET_FIELD_VALUES_KEY = "documents-workbench-snippet-fields";
+let lockedFieldValues = {}; // z dokumentu z hasłem: tylko w pamięci i tylko dopóki jest na wierzchu
+document.addEventListener("dwb:doc-replaced", () => { lockedFieldValues = {}; });
 function loadSnippetFieldValues() {
-  try { return JSON.parse(localStorage.getItem(SNIPPET_FIELD_VALUES_KEY) || "{}") || {}; } catch (_) { return {}; }
+  try { return { ...JSON.parse(localStorage.getItem(SNIPPET_FIELD_VALUES_KEY) || "{}"), ...lockedFieldValues }; } catch (_) { return { ...lockedFieldValues }; }
 }
 function saveSnippetFieldValues(values) {
-  if (dwbPass.lock()) return; // wartości z dokumentu z hasłem nie zostają na urządzeniu
+  if (dwbPass.lock()) { Object.assign(lockedFieldValues, values); return; }
   try { localStorage.setItem(SNIPPET_FIELD_VALUES_KEY, JSON.stringify({ ...loadSnippetFieldValues(), ...values })); } catch (_) { /* prywatne okno */ }
 }
