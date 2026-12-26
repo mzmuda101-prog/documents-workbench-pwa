@@ -3732,6 +3732,11 @@ body.dwb-painting .docx-preview-host * {
   .app-dialog-actions .btn, .app-dialog-actions.is-three .btn:last-child { margin-left: 0; min-height: 44px; }
 }
 
+/* okno hasła nad klawiaturą ekranową (core.js: fitAboveKeyboard); przyciski obok siebie, bo miejsca jest mało */
+.app-dialog.is-above-kb { inset: calc(var(--kb-top) + 12px) 0 auto; max-height: calc(var(--kb-room) - 24px); }
+.is-above-kb .app-dialog-actions { flex-direction: row; }
+.is-above-kb .app-dialog-actions .btn { flex: 1; }
+
 /* okno „Skróty klawiszowe” */
 .shortcuts-dialog { width: min(760px, calc(100vw - 24px)); display: flex; flex-direction: column; }
 .shortcuts-dialog:not([open]) { display: none; }

@@ -334,10 +334,23 @@ function showAppDialog({ opts, resolve }) {
   const row = document.createElement("div");
   row.className = "app-dialog-actions";
   if (actions.length > 2) row.classList.add("is-three");
+  // Klawiatura ekranowa zakrywa dół okna razem z przyciskami: okno hasła staje na górze widocznej części ekranu
+  const fitAboveKeyboard = () => {
+    const vv = window.visualViewport;
+    const covered = !!vv && (vv.scale || 1) < 1.05 && document.documentElement.clientHeight - vv.height > 120;
+    dlg.classList.toggle("is-above-kb", covered);
+    if (!covered) return;
+    dlg.style.setProperty("--kb-top", `${vv.offsetTop}px`);
+    dlg.style.setProperty("--kb-room", `${vv.height}px`);
+  };
+  const vvEvents = secret && window.visualViewport ? { target: window.visualViewport, types: ["resize", "scroll"] } : null;
+  vvEvents?.types.forEach((type) => vvEvents.target.addEventListener(type, fitAboveKeyboard));
   let done = false;
   const finish = (value) => {
     if (done) return;
     done = true;
+    vvEvents?.types.forEach((type) => vvEvents.target.removeEventListener(type, fitAboveKeyboard));
+    if (secret) inputEl.value = "";
     document.removeEventListener("keydown", trapTab, true);
     try { dlg.close(); } catch (_) {}
     dlg.remove();
@@ -353,6 +366,7 @@ function showAppDialog({ opts, resolve }) {
     b.type = "button";
     b.className = `btn app-dialog-btn${a.kind === "primary" ? " primary" : a.kind === "danger" ? " danger" : ""}`;
     b.textContent = a.label;
+    if (secret) b.addEventListener("mousedown", (e) => e.preventDefault()); // fokus zostaje w polu, więc klawiatura ekranowa się nie chowa
     b.addEventListener("click", async () => {
       if (a.value === null || a.value === undefined) { finish(null); return; }
       if (opts.check) {
@@ -414,6 +428,7 @@ function showAppDialog({ opts, resolve }) {
   if (typeof dlg.showModal === "function") dlg.showModal();
   else dlg.setAttribute("open", "");
   if (keyboard && inputEl) inputEl.select();
+  if (secret) fitAboveKeyboard(); // klawiatura mogła już stać (pisanie w dokumencie)
 }
 
 // ── okienka z polami: wpisane ustawienia nie giną po kliknięciu obok, Esc ani „wstecz” ─────────
