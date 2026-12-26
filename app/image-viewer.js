@@ -507,7 +507,7 @@ const imageViewer = (() => {
   // obrazu pod spodem, Ctrl+Z nie cofa niewidocznie zmian dokumentu).
   document.addEventListener("pointerdown", (e) => { if (isOpen()) lastPointerInside = ui.root.contains(e.target); }, true);
   window.addEventListener("keydown", (e) => {
-    if (!isOpen()) return;
+    if (!isOpen() || document.querySelector("dialog.app-dialog[open]")) return; // pytanie nad podglądem: klawisze są jego
     // Pół ekranu nie blokuje dokumentu: klawisze tylko, gdy fokus jest w podglądzie
     if (/** @type {Element | null} */ (e.target)?.closest?.(".iv-split")) return; // strzałki na uchwycie zmieniają rozmiar panelu
     if (ui.root.classList.contains("iv-half") && !ui.root.contains(document.activeElement) && !(lastPointerInside && !document.activeElement?.closest?.("input, textarea, [contenteditable]"))) return;

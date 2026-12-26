@@ -643,9 +643,12 @@ const dwbPrint = (() => {
 
   document.addEventListener("dwb:doc-replaced", () => { if (locked) close(); });
 
+  // Pytanie nad podglądem („kopia bez hasła”): klawisze są jego
+  const asking = () => !!document.querySelector("dialog.app-dialog[open]");
+
   // Esc zamyka podgląd — też gdy fokus wyszedł poza okno (np. po zamknięciu okna druku)
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !overlay || document.querySelector(".compose-pop")) return; // najpierw okienko marginesów
+    if (e.key !== "Escape" || !overlay || asking() || document.querySelector(".compose-pop")) return; // najpierw okienko marginesów
     e.preventDefault();
     e.stopPropagation();
     close();
@@ -653,7 +656,7 @@ const dwbPrint = (() => {
 
   // Tab w kółko po podglądzie; w okienku marginesów (poza podglądem) działa zwyczajnie
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Tab" || !overlay || document.querySelector(".compose-pop")) return;
+    if (e.key !== "Tab" || !overlay || asking() || document.querySelector(".compose-pop")) return;
     const at = document.activeElement;
     if (at === document.body || overlay.contains(at)) dwbTrapTab(e, overlay);
   }, true);
@@ -663,7 +666,7 @@ const dwbPrint = (() => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== "KeyP") return;
     if (!originalFileBytes) return;
     e.preventDefault();
-    if (overlay) print(); else open();
+    if (!overlay) open(); else if (!asking()) print();
   }, true);
 
   document.getElementById("printPreviewMenuItem")?.addEventListener("click", () => open());
