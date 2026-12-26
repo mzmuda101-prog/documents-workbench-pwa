@@ -30,7 +30,9 @@ const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingm
 const dwbDrafts = (() => {
   let sessionId = newDraftId();
   let timer = 0;
-  let saving = null;
+  /** @type {Promise<any>} */
+  let saving = Promise.resolve(); // zapisy i kasowanie szkicu po kolei: szyfrowanie trwa, a starszy zapis nie może skończyć po nowszym
+  const inLine = (/** @type {() => Promise<any>} */ fn) => (saving = saving.then(fn, fn));
   let storedBytes = null; // bajty, które już leżą w szkicu tej sesji
   let storedBase = null; // jw. plik „przed” z trybu Sugerowanie (track-changes.js)
   let stamp = null; // { size, lastModified } oryginału na dysku, gdy szkic powstał
@@ -160,22 +162,23 @@ const dwbDrafts = (() => {
   function save(delay = DRAFT_DEBOUNCE_MS) {
     if (suspended) return;
     clearTimeout(timer);
-    timer = setTimeout(() => { saving = writeNow().finally(() => { saving = null; }); }, delay);
+    timer = setTimeout(() => inLine(writeNow), delay);
   }
   function saveImmediately() {
     if (suspended || !hasUnsavedChanges || !originalFileBytes) return;
-    saving = writeNow().finally(() => { saving = null; });
+    inLine(writeNow);
   }
 
-  async function dropOwn() {
+  function dropOwn() {
     const id = sessionId; // karta dokumentu mogła już przejąć inny szkic (unpark) — kasujemy TEN
     clearTimeout(timer);
     timer = 0;
-    if (saving) await saving.catch(() => {});
-    if (id !== sessionId) return;
-    storedBytes = storedBase = null;
-    stamp = null;
-    await delRec(id);
+    return inLine(async () => {
+      if (id !== sessionId) return;
+      storedBytes = storedBase = null;
+      stamp = null;
+      await delRec(id);
+    });
   }
 
   // ── kilka otwartych dokumentów (open-docs.js) ──────────────────────────────
@@ -186,10 +189,10 @@ const dwbDrafts = (() => {
   async function park() {
     clearTimeout(timer);
     timer = 0;
-    if (saving) await saving.catch(() => {});
+    await saving.catch(() => {});
     let out = null;
     if (originalFileBytes && hasUnsavedChanges && currentFileType === "docx") {
-      await writeNow();
+      await inLine(writeNow);
       out = { id: sessionId, stamp };
     } else await dropOwn();
     sessionId = newDraftId();
@@ -254,9 +257,10 @@ const dwbDrafts = (() => {
     // biblioteki .docx dociągają się po starcie — szybkie „Przywróć” nie może ich wyprzedzić
     if (typeof ensureDocLibs === "function" && !(await ensureDocLibs(true))) return false;
     let lock = null;
+    const serial = dwbDocSerial;
     if (rec.locked) {
-      const opened = await dwbPass.unlock(rec.bytes, rec.fileName, (why) => toast(why, "warning"));
-      if (!opened) { renderRecovery(); return false; } // szkic czeka dalej
+      const opened = await dwbPass.unlock(rec.bytes, rec.fileName, (why) => toast(why, "warning"), { docBound: true });
+      if (!opened) { docMoved(serial); renderRecovery(); return false; } // szkic czeka dalej
       lock = opened.lock;
       const secret = await dwbPass.openData(rec.secret, lock);
       rec.data = secret.data;
@@ -267,6 +271,10 @@ const dwbDrafts = (() => {
     if (rec.data?.inline?.length) edits.push({ op: "paragraphBatch", items: rec.data.inline });
     let bytes = rec.bytes instanceof Uint8Array ? rec.bytes : new Uint8Array(rec.bytes);
     if (edits.length) bytes = (await buildPatchedDocx(bytes, edits)).bytes;
+    if (rec.locked) { // w trakcie pytania o hasło mógł wejść inny plik: szkic nie zajmuje jego miejsca, tylko czeka
+      await dwbOpenDocs._idle();
+      if (docMoved(serial)) { renderRecovery(); return false; }
+    }
     suspended++;
     try {
       const ok = await ingestFile(new File([bytes], rec.fileName, { type: DOCX_MIME }), { silent: true, track: rec.track?.baseline ? rec.track : null, versions: { id: rec.versionsId }, lock, ...(handle ? { handle } : {}) });
@@ -300,8 +308,7 @@ const dwbDrafts = (() => {
     try {
       clearTimeout(timer);
       timer = 0;
-      if (saving) await saving.catch(() => {});
-      if (!(await writeNow())) return false;
+      if (!(await inLine(writeNow))) return false;
       const rec = await getRec(sessionId);
       if (!rec?.bytes) return false;
       sessionStorage.setItem(CARRY_KEY, sessionId);
@@ -413,7 +420,7 @@ const dwbDrafts = (() => {
   return {
     init, beforeIngest, save, saveImmediately, renderRecovery, restore, recoverable, park, unpark, drop, carryOverReload,
     setHeldIds(fn) { heldIds = typeof fn === "function" ? fn : () => []; },
-    _id: () => sessionId, _flush: () => (saving || Promise.resolve()),
+    _id: () => sessionId, _flush: () => saving,
   };
 })();
 

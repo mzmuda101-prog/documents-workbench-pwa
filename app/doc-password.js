@@ -18,6 +18,9 @@ const dwbPass = (() => {
   /** @type {Worker | null} */
   let worker = null;
   let seq = 0;
+  const SILENT_S = 30; // tyle sekund bez żadnej odpowiedzi = Worker stanął
+  let silent = 0;
+  let watch = 0;
   /** @type {Map<number, { resolve: (out: Uint8Array<ArrayBuffer>) => void, reject: (e: Error) => void }>} */
   const waiting = new Map();
 
@@ -31,12 +34,20 @@ const dwbPass = (() => {
     worker = null;
     for (const job of waiting.values()) job.reject(failure("failed"));
     waiting.clear();
+    heard();
   }
+  function heard() {
+    silent = 0;
+    if (!waiting.size) { clearInterval(watch); watch = 0; }
+  }
+  // liczone tyknięciami, nie zegarem: uśpiona karta (telefon w kieszeni) nie udaje, że Worker stanął
+  const tick = () => { if (++silent >= SILENT_S) stopWorker(); };
   function startWorker() {
     const w = new Worker(`lib/office-crypt/worker.mjs?v=${encodeURIComponent(lazyAssetVersion())}`, { type: "module", name: "dwb-office-crypt" });
     w.onmessage = ({ data }) => {
       const job = waiting.get(data.id);
       waiting.delete(data.id);
+      heard();
       if (data.out) job?.resolve(data.out);
       else job?.reject(failure(data.code, data.message));
       if (data.code === "failed") stopWorker();
@@ -50,7 +61,8 @@ const dwbPass = (() => {
       const id = ++seq;
       worker ||= startWorker();
       waiting.set(id, { resolve, reject });
-      try { worker.postMessage({ id, op, bytes, password }); } catch (e) { waiting.delete(id); reject(e); }
+      watch ||= setInterval(tick, 1000);
+      try { worker.postMessage({ id, op, bytes, password }); } catch (e) { waiting.delete(id); heard(); reject(e); }
     });
   }
   const REASONS = { unsupported: "passUnsupported", damaged: "passDamaged", "not-encrypted": "passDamaged", "too-large": "passTooLarge" };
@@ -58,8 +70,9 @@ const dwbPass = (() => {
   const why = (e) => t(REASONS[e?.code] || "passFailed");
 
   // Pyta o hasło aż do skutku albo Anuluj. null = nie otwarto; powód (oprócz Anuluj) dostaje tell.
-  /** @param {Uint8Array} bytes @param {string} name @param {(message: string) => void} tell @returns {Promise<{ bytes: Uint8Array<ArrayBuffer>, lock: DocLock } | null>} */
-  async function unlock(bytes, name, tell) {
+  // docBound: pytanie dotyczy dokumentu na wierzchu i znika razem z nim.
+  /** @param {Uint8Array} bytes @param {string} name @param {(message: string) => void} tell @param {{ docBound?: boolean }} [opts] @returns {Promise<{ bytes: Uint8Array<ArrayBuffer>, lock: DocLock } | null>} */
+  async function unlock(bytes, name, tell, { docBound = false } = {}) {
     /** @type {Uint8Array<ArrayBuffer> | null} */
     let zip = null;
     /** @type {any} */
@@ -71,6 +84,7 @@ const dwbPass = (() => {
         title: t("passTitle"),
         message: t("passMsg", { name }),
         input: { type: "password", label: t("passLabel") },
+        docBound,
         actions: [{ label: t("passOpen"), value: true, kind: "primary" }, { label: t("dlgCancel"), value: null, kind: "secondary" }],
         check: async (/** @type {string} */ typed) => {
           if (!typed) return t("passEmpty");
