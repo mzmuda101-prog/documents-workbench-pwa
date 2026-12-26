@@ -9,6 +9,7 @@
 //   2. „jest kreska, a nic nie przechodzi" (serwer nie odpowiada na nawigację):
 //      apka startuje z cache po ~3 s, a nie wisi na białym ekranie,
 //   3. pełny offline: apka startuje i otwiera przykładowy .docx (biblioteki z cache),
+//      a plik z hasłem, otwarty pierwszy raz dopiero bez sieci, otwiera się i zapisuje z hasłem,
 //   4. nowa wersja sw.js → przycisk „Aktualizuj” → klik → strona wstaje pod NOWYM workerem,
 //   5. nowa wersja NIE wchodzi sama: przed klikiem przeładowanie dalej daje starą stronę (bez
 //      „po części”), po kliku nowa strona, „Aktualizuj” nie wraca, a okno „Co nowego” zostaje
@@ -19,14 +20,15 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
-const ROOT = path.join(__dirname, "..");
+const REPO = path.join(__dirname, "..");
+const ROOT = path.join(REPO, process.env.APP_DIR || ""); // APP_DIR=dist: to, co trafia na produkcję
 const PORT = 4191;
 const HOST = "pwa.localhost"; // *.localhost = bezpieczny kontekst (SW działa), ale nie „localhost" z sw.js
 const ORIGIN = `http://${HOST}:${PORT}`;
 const SEMANTIC_MODEL_CACHES = ["transformers-cache", "dwb-embeddinggemma-2-q8-v1"];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".mp4": "video/mp4", ".svg": "image/svg+xml", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".mp4": "video/mp4", ".svg": "image/svg+xml", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
 let log = [];
 let hangNavigations = false;
 let swOverride = null; // podmieniona treść sw.js (symulacja nowego wydania)
@@ -105,6 +107,15 @@ async function run() {
   await page.evaluate(() => loadSampleDocument());
   await page.waitForFunction(() => !!document.querySelector(".docx-preview-host p"), null, { timeout: 15000 }).catch(() => {});
   check("offline: przykładowy .docx się otwiera", await docRendered());
+  const locked = [...fs.readFileSync(path.join(REPO, "rust/office-crypt/fixtures/example_password.docx"))];
+  const protectedDoc = await page.evaluate(async (bytes) => {
+    window.__dwbAutoDialog = () => "Password1234_";
+    const opened = await ingestFile(new File([new Uint8Array(bytes)], "z hasłem.docx"));
+    const sealed = opened && await dwbPass.seal(originalFileBytes, dwbPass.lock());
+    window.__dwbAutoDialog = "accept";
+    return { opened, name: currentFileName, sealed: !!sealed && notDocxReason(sealed) === "docxPassword" };
+  }, locked).catch((e) => String(e));
+  check("offline: plik z hasłem otwiera się i szyfruje pierwszy raz bez sieci", protectedDoc.opened && protectedDoc.sealed, JSON.stringify(protectedDoc));
   await context.setOffline(false);
 
   // 4) Nowe wydanie: inna treść sw.js pod tym samym adresem → przycisk → klik → nowy worker
