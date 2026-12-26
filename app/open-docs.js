@@ -117,7 +117,10 @@ const dwbOpenDocs = (() => {
   }
   function unparkFailed(d) {
     // nowy plik się nie otworzył (Anuluj przy PDF, zły plik) — bieżący zostaje na wierzchu
-    if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);
+    if (typeof dwbDrafts !== "undefined") {
+      dwbDrafts.unpark(d.draft);
+      dwbDrafts.save(); // co doszło od odłożenia szkicu
+    }
     d.bytes = null;
     d.pdfRawBytes = null;
     d.draft = null;

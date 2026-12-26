@@ -144,8 +144,10 @@ const dwbDrafts = (() => {
         if (e?.name !== "QuotaExceededError" || !(await dwbVersions.freeSpace(bytes.byteLength + (base?.byteLength || 0)))) throw e;
         await write();
       });
-      storedBytes = bytes;
-      storedBase = base;
+      if (id === sessionId) {
+        storedBytes = bytes;
+        storedBase = base;
+      }
       if (!persistAsked) {
         persistAsked = true;
         // „trwałe” miejsce: Safari / Chrome nie czyszczą wtedy danych przy braku miejsca
@@ -202,6 +204,8 @@ const dwbDrafts = (() => {
   }
   function unpark(p) {
     if (!p?.id) return;
+    const between = sessionId; // numer z park(): karta mogła przez ten czas zejść w tło i zapisać szkic pod nim
+    if (between !== p.id) inLine(() => delRec(between));
     sessionId = p.id;
     storedBytes = storedBase = null;
     stamp = p.stamp || null;
