@@ -1,5 +1,6 @@
 // @ts-check
-// Plik .docx zabezpieczony hasłem: jasny komunikat, a otwarty dokument (treść, niezapisane zmiany, plik na dysku, karty) zostaje.
+// Pliki pod nazwą .docx, których nie da się otworzyć (uszkodzony plik z hasłem, stary .doc, zepsuty): jasny komunikat bez pytania
+// o hasło, a otwarty dokument (treść, niezapisane zmiany, plik na dysku, karty) zostaje. Praca z dobrym plikiem: haslo-praca.mjs.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -16,7 +17,7 @@ const ole = (/** @type {string} */ file, /** @type {[string, Buffer][]} */ strea
   writeFileSync(to, CFB.write(c, { type: "buffer" }));
   return to;
 };
-// Tak Word zapisuje plik z hasłem: pojemnik OLE, w nim opis szyfru i zaszyfrowana paczka
+// Pojemnik jak z pliku z hasłem, ale opis szyfru jest pusty: żadne hasło go nie otworzy
 const LOCKED = ole("umowa z hasłem.docx", [["/EncryptionInfo", Buffer.concat([Buffer.from([4, 0, 4, 0, 0x40, 0, 0, 0]), Buffer.from('<?xml version="1.0"?><encryption/>')])], ["/EncryptedPackage", Buffer.alloc(9000, 0x5a)]]);
 const OLD = ole("stary.docx", [["/WordDocument", Buffer.alloc(5000, 1)], ["/1Table", Buffer.alloc(5000, 2)]]);
 const BROKEN = path.join(dir, "zepsuty.docx");
@@ -27,7 +28,7 @@ for (const engine of /** @type {const} */ (["chromium", "webkit"])) {
   const check = (/** @type {string} */ name, /** @type {boolean} */ ok, /** @type {unknown} */ info = "") => { if (!ok) failed++; console.log(`${ok ? "OK  " : "FAIL"} [${engine}] ${name}${ok ? "" : ` ${JSON.stringify(info)}`}`); };
   const browser = await pw[engine].launch();
   const context = await browser.newContext({ serviceWorkers: "block", locale: "pl-PL", viewport: { width: 1280, height: 900 } });
-  await context.addInitScript(() => { sessionStorage.setItem("introPlayed", "true"); Object.assign(window, { __dwbAutoDialog: "accept" }); });
+  await context.addInitScript(() => { sessionStorage.setItem("introPlayed", "true"); Object.assign(window, { __dwbAutoDialog: "accept", __asked: [], __dwbDialogSeen: (/** @type {string} */ q) => { /** @type {any} */ (window).__asked.push(q); } }); });
   const page = await context.newPage();
   page.on("pageerror", (e) => check("bez błędów JavaScriptu", false, e.message));
   await page.goto(process.env.APP_URL || "http://127.0.0.1:7823/", { waitUntil: "load" });
@@ -42,7 +43,7 @@ for (const engine of /** @type {const} */ (["chromium", "webkit"])) {
   };
 
   const cold = await said(LOCKED);
-  check("bez otwartego dokumentu: mówi o haśle", /zabezpieczony hasłem/.test(cold) && !/uszkodzon/.test(cold) && !(await js(`!!originalFileBytes`)), cold);
+  check("bez otwartego dokumentu: mówi, że plik z hasłem jest uszkodzony, i nie pyta o hasło", /plik z hasłem jest uszkodzony/.test(cold) && !(await js(`!!originalFileBytes`)) && !(await js(`__asked.length`)), [cold, await js(`__asked`)]);
 
   await js(`(async () => {
     const b = new Uint8Array(await (await fetch("docs/samples/sample.docx")).arrayBuffer());
@@ -54,7 +55,7 @@ for (const engine of /** @type {const} */ (["chromium", "webkit"])) {
   await js(`(() => { focusParagraphAtOffset(0, 0); document.execCommand("insertText", false, "Niezapisane "); })()`);
   const state = () => js(`({ name: currentFileName, handle: fileHandle === __h, dirty: !!hasUnsavedChanges, tabs: dwbOpenDocs.list().length, text: [...document.querySelectorAll("section.docx p")].map((p) => p.textContent).join("|") })`);
   const before = await state();
-  for (const [what, file, want] of /** @type {const} */ ([["plik z hasłem", LOCKED, /zabezpieczony hasłem/], ["stary .doc pod nazwą .docx", OLD, /stary format \.doc/], ["zepsuty plik", BROKEN, /może być uszkodzony/]])) {
+  for (const [what, file, want] of /** @type {const} */ ([["plik z hasłem", LOCKED, /plik z hasłem jest uszkodzony/], ["stary .doc pod nazwą .docx", OLD, /stary format \.doc/], ["zepsuty plik", BROKEN, /może być uszkodzony/]])) {
     const msg = await said(file);
     check(`${what}: właściwy komunikat`, want.test(msg), msg);
     const after = await state();
@@ -66,9 +67,9 @@ for (const engine of /** @type {const} */ (["chromium", "webkit"])) {
   await js(`(async () => { await ensureLazyFeature("compare"); })()`).catch(() => {});
   await page.setInputFiles("#compareFile", LOCKED);
   await js(`runDocumentComparison()`);
-  check("„Porównaj” z plikiem z hasłem mówi o haśle", await js(`document.getElementById("compareStatus").textContent.includes("hasłem")`), await js(`document.getElementById("compareStatus")?.textContent`));
+  check("„Porównaj” z uszkodzonym plikiem z hasłem mówi o tym w panelu", await js(`document.getElementById("compareStatus").textContent.includes("hasłem")`), await js(`document.getElementById("compareStatus")?.textContent`));
   await js(`setLanguage("en")`);
-  check("po angielsku", /protected with a password/.test(await said(LOCKED)));
+  check("po angielsku", /password-protected file is damaged/.test(await said(LOCKED)));
   await browser.close();
 }
 rmSync(dir, { recursive: true });

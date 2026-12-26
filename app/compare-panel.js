@@ -71,13 +71,24 @@ async function runDocumentComparison() {
   try {
     // Include local, unsaved edits without mutating app state or the original package.
     const name = currentFileName;
+    const serial = dwbDocSerial;
+    let lock = dwbPass.lock(); // „Dokument z poprawkami” ma treść obu plików, więc dostaje hasło
     const source = await buildDocumentForSave();
-    const refBytes = new Uint8Array(await file.arrayBuffer());
+    if (docMoved(serial)) { compareSetStatus(""); return; } // treść byłaby z innego pliku niż hasło
+    let refBytes = new Uint8Array(await file.arrayBuffer());
     const notDocx = notDocxReason(refBytes);
-    if (notDocx) { compareSetStatus(t(notDocx)); return; }
+    if (notDocx === "docxPassword") {
+      compareSetStatus("");
+      const opened = await dwbPass.unlock(refBytes, file.name, compareSetStatus, { docBound: true });
+      if (docMoved(serial) || !opened) return;
+      refBytes = opened.bytes;
+      lock ||= opened.lock;
+      compareSetStatus(t("compareWorking"));
+    } else if (notDocx) { compareSetStatus(t(notDocx)); return; }
     const [current, reference] = await Promise.all([dwbCompareParagraphs(source), dwbCompareParagraphs(refBytes)]);
+    if (lock && docMoved(serial)) { compareSetStatus(""); return; }
     const result = dwbCompareAlign(current, reference);
-    compareLast = { current, reference, result, source, refBytes, name, refName: file.name };
+    compareLast = { current, reference, result, source, refBytes, name, refName: file.name, lock };
     renderCompareLast();
   } catch (err) {
     compareSetStatus(t("compareFailed"));
@@ -196,10 +207,11 @@ async function createRedlineDocument() {
     const newer = newerIsCurrent ? compareLast.source : compareLast.refBytes;
     let author = "";
     try { author = localStorage.getItem("dwb.authorName") || ""; } catch (_) {}
+    const { lock } = compareLast;
     const { bytes, stats, untracked } = await dwbRedline(older, newer, { author: author || t("compareRedlineAuthor") });
     const base = ((newerIsCurrent ? compareLast.name : compareLast.refName) || "dokument").replace(/\.docx$/i, "");
     const name = `${base} (${t("compareRedlineSuffix")}).docx`;
-    const ok = await openDocumentFiles([{ file: new File([bytes], name, { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), fresh: true }]);
+    const ok = await openDocumentFiles([{ file: new File([bytes], name, { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }), fresh: true, lock }]);
     if (ok && untracked) dwbTrack.warnUntracked(untracked); // coś nie wróci po „Odrzuć” — człowiek ma to wiedzieć
     compareSetStatus(ok ? t("compareRedlineDone", { n: stats.changed + stats.added + stats.removed }) : t("compareFailed"));
   } catch (err) {
@@ -207,6 +219,17 @@ async function createRedlineDocument() {
     compareSetStatus(t("compareFailed"));
   } finally { compareRedlineBtn.disabled = false; }
 }
+
+// Wynik z pliku z hasłem trzyma jego treść i hasło, więc znika razem z dokumentem
+document.addEventListener("dwb:doc-replaced", () => {
+  if (!compareLast?.lock) return;
+  compareLast = null;
+  compareDescribeText = "";
+  [compareSummaryEl, compareResultsEl, compareDescribeBodyEl, compareDescribeAiEl].forEach((el) => el?.replaceChildren());
+  if (compareDescribeEl) compareDescribeEl.hidden = true;
+  if (compareRedlineBtn) compareRedlineBtn.hidden = true;
+  compareSetStatus("");
+});
 
 compareRunBtn?.addEventListener("click", runDocumentComparison);
 compareRedlineBtn?.addEventListener("click", createRedlineDocument);

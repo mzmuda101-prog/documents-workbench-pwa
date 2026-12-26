@@ -25,6 +25,7 @@ const dwbPrint = (() => {
   const PX_PER_MM = 96 / 25.4;
   let overlay = null;
   let building = false;
+  let locked = false; // podgląd dokumentu z hasłem: znika razem z nim, bo ostrzeżenie w print() pyta o dokument na wierzchu
   let state = null; // { zoom, fit, sheets, risky, pageStyle }
   let pdfMode = false; // otwarty z „Zapisz jako PDF” (Eksport): inny przycisk + podpowiedź do okna druku
   let savedTitle = null; // tytuł karty sprzed druku — z niego przeglądarka bierze nazwę pliku PDF
@@ -533,7 +534,9 @@ const dwbPrint = (() => {
     overlay.querySelector(".pp-print").focus({ preventScroll: true });
   }
 
-  function print() {
+  async function print() {
+    if (!overlay) return;
+    if (dwbPass.lock() && !(await dwbPass.okPlain())) return;
     if (!overlay) return;
     if (savedTitle === null) savedTitle = document.title;
     // nie exportBaseName(): export-panel.js ładuje się leniwie, a Ctrl/⌘+P działa i bez niego
@@ -550,6 +553,8 @@ const dwbPrint = (() => {
     if (building) return;
     pdfMode = !!opts.pdf;
     building = true;
+    const serial = dwbDocSerial;
+    const lock = dwbPass.lock();
     setLoading(true, t("ppBuilding"));
     const src = document.createElement("div");
     src.className = "doc-canvas dwb-pp-src";
@@ -621,7 +626,9 @@ const dwbPrint = (() => {
       styles.forEach((st) => {
         try { const rules = st.sheet?.cssRules; if (rules) st.textContent = [...rules].map((r) => r.cssText).join("\n"); } catch (_) { /* arkusz niedostępny — zostaje tekst */ }
       });
+      if (lock && docMoved(serial)) return;
       showOverlay(styles, result);
+      locked = !!(lock || dwbPass.lock());
       // odstęp domyślnych tabulatorów (list-numbering.js) — kartki stoją poza renderem, na którym go ustawiono
       overlay?.querySelector(".pp-host")?.style.setProperty("--dwb-tab-stop", getComputedStyle(host).getPropertyValue("--dwb-tab-stop"));
     } catch (err) {
@@ -634,9 +641,14 @@ const dwbPrint = (() => {
     }
   }
 
+  document.addEventListener("dwb:doc-replaced", () => { if (locked) close(); });
+
+  // Pytanie nad podglądem („kopia bez hasła”): klawisze są jego
+  const asking = () => !!document.querySelector("dialog.app-dialog[open]");
+
   // Esc zamyka podgląd — też gdy fokus wyszedł poza okno (np. po zamknięciu okna druku)
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !overlay || document.querySelector(".compose-pop")) return; // najpierw okienko marginesów
+    if (e.key !== "Escape" || !overlay || asking() || document.querySelector(".compose-pop")) return; // najpierw okienko marginesów
     e.preventDefault();
     e.stopPropagation();
     close();
@@ -644,7 +656,7 @@ const dwbPrint = (() => {
 
   // Tab w kółko po podglądzie; w okienku marginesów (poza podglądem) działa zwyczajnie
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Tab" || !overlay || document.querySelector(".compose-pop")) return;
+    if (e.key !== "Tab" || !overlay || asking() || document.querySelector(".compose-pop")) return;
     const at = document.activeElement;
     if (at === document.body || overlay.contains(at)) dwbTrapTab(e, overlay);
   }, true);
@@ -654,7 +666,7 @@ const dwbPrint = (() => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.code !== "KeyP") return;
     if (!originalFileBytes) return;
     e.preventDefault();
-    if (overlay) print(); else open();
+    if (!overlay) open(); else if (!asking()) print();
   }, true);
 
   document.getElementById("printPreviewMenuItem")?.addEventListener("click", () => open());

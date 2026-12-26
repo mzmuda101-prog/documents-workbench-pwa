@@ -342,6 +342,8 @@ const imageViewer = (() => {
   // keepDocPlace: otwarte z linku do obrazu — dokument zostaje tam, gdzie czytasz (bez przewijania
   // do obrazu ani przy Pół ekranu, ani po zamknięciu).
   let keepDocPlace = false;
+  let locked = false; // obraz z dokumentu z hasłem: podgląd znika razem z nim, bo ostrzeżenie w download() pyta o dokument na wierzchu
+  document.addEventListener("dwb:doc-replaced", () => { if (locked) close(); });
   function open(img, opts = {}) {
     if (!img?.src) return;
     if (!ui) build();
@@ -352,6 +354,7 @@ const imageViewer = (() => {
     if (!wasOpen) returnFocus = document.activeElement;
     lastPointerInside = !wasOpen;
     keepDocPlace = !!opts.keepDocPlace;
+    locked = !!dwbPass.lock();
     ui.root.hidden = false;
     syncModeUi();
     show(startIdx);
@@ -392,6 +395,7 @@ const imageViewer = (() => {
   async function download() {
     const src = list[idx];
     if (!src) return;
+    if (dwbPass.lock() && !(await dwbPass.okPlain())) return;
     try {
       const blob = await (await fetch(src.currentSrc || src.src)).blob();
       const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg").replace(/\+.*$/, "");
@@ -503,7 +507,7 @@ const imageViewer = (() => {
   // obrazu pod spodem, Ctrl+Z nie cofa niewidocznie zmian dokumentu).
   document.addEventListener("pointerdown", (e) => { if (isOpen()) lastPointerInside = ui.root.contains(e.target); }, true);
   window.addEventListener("keydown", (e) => {
-    if (!isOpen()) return;
+    if (!isOpen() || document.querySelector("dialog.app-dialog[open]")) return; // pytanie nad podglądem: klawisze są jego
     // Pół ekranu nie blokuje dokumentu: klawisze tylko, gdy fokus jest w podglądzie
     if (/** @type {Element | null} */ (e.target)?.closest?.(".iv-split")) return; // strzałki na uchwycie zmieniają rozmiar panelu
     if (ui.root.classList.contains("iv-half") && !ui.root.contains(document.activeElement) && !(lastPointerInside && !document.activeElement?.closest?.("input, textarea, [contenteditable]"))) return;

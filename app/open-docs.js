@@ -106,6 +106,7 @@ const dwbOpenDocs = (() => {
     d.track = typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null; // śledzenie zmian tej karty
     d.versions = dwbVersions.snapshot(); // do którego dokumentu dokładać „Poprzednie wersje”
     d.guard = await dwbGuard.snapshot(d.bytes); // z czym porównać plik przy zapisie (self-check.js)
+    d.lock = dwbPass.lock(); // hasło tej karty: w pamięci, razem z jej treścią
     d.reading = readOnlyMode;
     d.name = currentFileName || d.name;
     d.handle = fileHandle || null;
@@ -116,7 +117,10 @@ const dwbOpenDocs = (() => {
   }
   function unparkFailed(d) {
     // nowy plik się nie otworzył (Anuluj przy PDF, zły plik) — bieżący zostaje na wierzchu
-    if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);
+    if (typeof dwbDrafts !== "undefined") {
+      dwbDrafts.unpark(d.draft);
+      dwbDrafts.save(); // co doszło od odłożenia szkicu
+    }
     d.bytes = null;
     d.pdfRawBytes = null;
     d.draft = null;
@@ -137,7 +141,7 @@ const dwbOpenDocs = (() => {
           ...(d.handle ? { handle: d.handle } : {}),
         });
       } else if (d.bytes) {
-        ok = await window.ingestFile(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, guard: d.guard, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
+        ok = await window.ingestFile(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, guard: d.guard, lock: d.lock, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
         if (ok) {
           if (d.dirty) {
             if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);
@@ -149,7 +153,7 @@ const dwbOpenDocs = (() => {
           if (d.anchor && typeof restoreDocScrollAnchor === "function") restoreDocScrollAnchor(d.anchor);
         }
       } else if (d.file) {
-        ok = await window.ingestFile(d.file, { ...(d.handle && !d.pdf ? { handle: d.handle } : {}), ...(d.fresh ? { fresh: true } : {}) });
+        ok = await window.ingestFile(d.file, { ...(d.handle && !d.pdf ? { handle: d.handle } : {}), ...(d.fresh ? { fresh: true } : {}), ...(d.lock ? { lock: d.lock } : {}) });
       }
       if (ok) {
         d.bytes = null;
@@ -175,9 +179,10 @@ const dwbOpenDocs = (() => {
       if (cur) await park(cur);
       leave();
       const ok = await load(target).finally(() => stay());
+      const waits = !ok && !!target.file && dwbPass.gaveUp(); // „Anuluj” w oknie hasła: karta czeka dalej
       if (!ok) {
-        toast(t("docTabSwitchFailed", { name: target.name }), "error");
-        if (!target.bytes) docs.splice(docs.indexOf(target), 1); // plik nie do otwarcia — bez martwej karty
+        if (!waits) toast(t("docTabSwitchFailed", { name: target.name }), "error");
+        if (!target.bytes && !waits) docs.splice(docs.indexOf(target), 1); // plik nie do otwarcia — bez martwej karty
         if (cur) await load(cur);
       }
       render();
@@ -186,7 +191,7 @@ const dwbOpenDocs = (() => {
   }
 
   // ── nowe pliki ─────────────────────────────────────────────────────────────
-  // items: [{ file, handle? }] — pierwszy otwiera się od razu, reszta czeka jako karty.
+  // items: [{ file, handle?, lock? }] — pierwszy otwiera się od razu, reszta czeka jako karty.
   async function openFiles(items) {
     const list = groupPhotos((items || []).filter((it) => it && it.file));
     if (!list.length) return false;
@@ -211,7 +216,7 @@ const dwbOpenDocs = (() => {
         break;
       }
       room--;
-      const d = { id: `t${++seq}`, name: it.file.name, handle: it.handle || null, stamp: fileStamp(it.file), file: it.file, bytes: null, dirty: false, draft: null, anchor: null, pdf: CONVERTED.has(type), fresh: !!it.fresh };
+      const d = { id: `t${++seq}`, name: it.file.name, handle: it.handle || null, stamp: fileStamp(it.file), file: it.file, bytes: null, dirty: false, draft: null, anchor: null, pdf: CONVERTED.has(type), fresh: !!it.fresh, lock: it.lock || null };
       if (!first) first = d;
       else waiting.push(d);
     }
@@ -219,7 +224,7 @@ const dwbOpenDocs = (() => {
     let ok = true;
     if (first.file && !docs.includes(first)) {
       // pierwszy nowy plik: przez zwykłe ingestFile (karta powstaje w opakowaniu niżej)
-      ok = await window.ingestFile(first.file, { ...(first.handle && !first.pdf ? { handle: first.handle } : {}), ...(first.fresh ? { fresh: true } : {}) });
+      ok = await window.ingestFile(first.file, { ...(first.handle && !first.pdf ? { handle: first.handle } : {}), ...(first.fresh ? { fresh: true } : {}), ...(first.lock ? { lock: first.lock } : {}) });
     } else if (first.id !== activeId) {
       ok = await switchTo(first.id);
     }
@@ -275,7 +280,8 @@ const dwbOpenDocs = (() => {
       cur.dirty = !!hasUnsavedChanges;
     }
     // przy wstążce (dolny pasek, jak w Wordzie) karta jest zawsze, też przy jednym pliku
-    const show = docs.length > (deskMq.matches ? 0 : 1);
+    // (na telefonie także wtedy, gdy nic nie jest otwarte, a po „Anuluj” w oknie hasła czeka ostatnia karta)
+    const show = docs.length > (deskMq.matches || (!activeId && dwbPass.gaveUp()) ? 0 : 1);
     if (tabsEl.hidden === show) {
       tabsEl.hidden = !show;
       document.body.classList.toggle("has-doc-tabs", show);
@@ -488,7 +494,7 @@ const dwbOpenDocs = (() => {
         docs.splice(i, 1);
         activeId = null;
         const next = docs[Math.max(0, i - 1)];
-        if (next) queue(() => load(next).then((ok) => { if (!ok) docs.splice(docs.indexOf(next), 1); render(); }));
+        if (next) queue(() => load(next).then((ok) => { if (!ok && !(next.file && dwbPass.gaveUp())) docs.splice(docs.indexOf(next), 1); render(); }));
       }
       render();
     });

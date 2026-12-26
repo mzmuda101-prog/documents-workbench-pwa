@@ -1024,7 +1024,7 @@ const composeUi = (() => {
     try { return JSON.parse(localStorage.getItem(RECENT_LINKS_KEY) || "[]").filter((x) => typeof x === "string"); } catch (_) { return []; }
   }
   function rememberLink(href) {
-    if (!/^https?:/i.test(href)) return;
+    if (!/^https?:/i.test(href) || dwbPass.lock()) return; // adresy z dokumentu z hasłem nie zostają na urządzeniu
     try { localStorage.setItem(RECENT_LINKS_KEY, JSON.stringify([href, ...recentLinks().filter((x) => x !== href)].slice(0, 12))); } catch (_) { /* bez pamięci */ }
   }
   const foldText = (s) => String(s || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();

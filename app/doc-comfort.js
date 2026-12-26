@@ -243,7 +243,7 @@ const dwbComfort = (() => {
   function rememberPlace() {
     clearTimeout(resumeTimer);
     resumeTimer = 0;
-    if (!resumeId || !originalFileBytes) return;
+    if (!resumeId || !originalFileBytes || dwbPass.lock()) return; // miejsce w dokumencie z hasłem nie zostaje na urządzeniu
     const a = typeof captureDocScrollAnchor === "function" ? captureDocScrollAnchor() : null;
     if (!a) return;
     const list = resumeList().filter((x) => x.id !== resumeId);
@@ -523,11 +523,12 @@ const dwbComfort = (() => {
     if (ok && !options.silent && file) {
       const type = detectFileType(file.name, file.type);
       if (type === "docx") {
-        offerResume(file);
-        rememberRecent(file, options.handle);
+        if (dwbPass.lock()) resumeId = null;
+        else offerResume(file);
+        if (!options.lock) rememberRecent(file, options.handle); // lock = treść już odszyfrowana; plik z hasłem z dysku zostaje na liście zaszyfrowany
       } else if (type === "pdf") rememberRecent(file, null);
     } else if (ok && options.silent) {
-      resumeId = file ? `${file.name}|${file.size}` : null;
+      resumeId = file && !dwbPass.lock() ? `${file.name}|${file.size}` : null;
     }
     schedulePage();
   });

@@ -56,7 +56,8 @@ const MAX_DOCX_COMPRESSION_RATIO = 120;
 const MAX_DOCX_ZIP_ENTRIES = 20000;
 
 // „.docx”, który nie jest paczką ZIP, tylko starym pojemnikiem OLE: Word tak zapisuje plik z hasłem
-// (strumienie EncryptionInfo + EncryptedPackage), a stary .doc ma tam strumień WordDocument. Zwraca klucz komunikatu albo null.
+// (strumienie EncryptionInfo + EncryptedPackage), a stary .doc ma tam strumień WordDocument. "docxPassword" = otwiera go doc-password.js,
+// "docOldFormat" = klucz komunikatu, null = nic z tych dwóch.
 function notDocxReason(bytes) {
   if (![0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1].every((b, i) => bytes[i] === b)) return null;
   const names = new Set();
@@ -164,16 +165,22 @@ async function ingestFileCore(file, options = {}) {
     if (!ok) return false;
 
     const buf = await file.arrayBuffer();
-    const incomingBytes = new Uint8Array(buf);
+    let incomingBytes = new Uint8Array(buf);
+    let lock = options.lock || null; // karta w tle i szkic: treść już odszyfrowana, hasło idzie razem z nią
     const notDocx = notDocxReason(incomingBytes);
-    if (notDocx) { toast(t(notDocx), "warning"); return false; }
+    if (notDocx === "docxPassword") {
+      setLoading(false); // pod oknem hasła ma być widać dokument, który zostaje po „Anuluj”
+      const opened = await dwbPass.unlock(incomingBytes, file.name, (why) => toast(why, "warning"));
+      if (!opened) return false;
+      ({ bytes: incomingBytes, lock } = opened);
+      setLoading(true, t("loadingFile"));
+    } else if (notDocx) { toast(t(notDocx), "warning"); return false; }
     await checkDocxZipSafety(incomingBytes);
     window.dwbPdfViewer?.cleanup?.();
     // zepsute nazwy krojów ze starszych wersji (naprawa w pamięci; trafi do pliku przy zapisie) — przed podmianą, żeby
     // bajty, nazwa i uchwyt pliku zmieniły się naraz („Zapisz” w tej przerwie nadpisałby poprzedni plik nowym)
     const opened = typeof repairDocxFontNames === "function" ? await repairDocxFontNames(incomingBytes) : incomingBytes;
-    originalFileBytes = opened;
-    documentReplaced();
+    documentReplaced(opened, lock);
     if (typeof reviewNoticePending !== "undefined") reviewNoticePending = true;
     if (typeof dwbClipComments !== "undefined") dwbClipComments.clear(); // schowek komentarzy dotyczył poprzedniego pliku
     if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();

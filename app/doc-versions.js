@@ -59,13 +59,15 @@ const dwbVersions = (() => {
   const within = (p) => Promise.race([p, new Promise((_, reject) => { setTimeout(() => reject(new Error("brak odpowiedzi")), READ_MS); })]);
 
   // Odcisk treści: części pliku z sumami CRC. Bez dat w zipie, więc ten sam dokument zbudowany drugi raz ma ten sam odcisk.
+  // Plik z hasłem ma przy każdym zapisie inne bajty i nie da się zajrzeć do środka: odcisk całego pliku.
   async function fingerprint(bytes) {
+    if (notDocxReason(bytes) === "docxPassword") return crypto.subtle ? hex(await crypto.subtle.digest("SHA-256", bytes)) : `${bytes.length}:${bytes.slice(-64)}`;
     const zip = await window.JSZip.loadAsync(bytes);
     const parts = Object.values(zip.files).filter((f) => !f.dir).map((f) => `${f.name}:${f._data?.crc32}:${f._data?.uncompressedSize}`).sort().join("|");
     if (!crypto.subtle) return parts; // http poza localhost
-    const sum = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts));
-    return [...new Uint8Array(sum)].map((x) => x.toString(16).padStart(2, "0")).join("");
+    return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts)));
   }
+  const hex = (sum) => [...new Uint8Array(sum)].map((x) => x.toString(16).padStart(2, "0")).join("");
   async function readBase(base) {
     if (!base) return null;
     if (!base.bytes && base.file) base.bytes = new Uint8Array(await within(base.file.arrayBuffer()));
@@ -95,10 +97,11 @@ const dwbVersions = (() => {
     } catch (_) { return null; }
   }
   // saveAs: „Zapisz jako”, cel może być innym, już znanym dokumentem
+  // open: treść pliku z hasłem przed zaszyfrowaniem, tylko do porównania w pamięci
   // doc: snapshot() z chwili zapisu na dysk — dokument mógł się od tego czasu zamknąć albo ustąpić innemu
-  function saved(bytes, { name, handle = null, before = null, saveAs = false, doc: st = state }) {
+  function saved(bytes, { name, handle = null, before = null, saveAs = false, open = null, doc: st = state }) {
     const at = Date.now();
-    return enqueue(() => store(st, new Uint8Array(bytes), { name, handle, before, saveAs, at })).catch((e) => {
+    return enqueue(() => store(st, new Uint8Array(bytes), { name, handle, before, saveAs, open, at })).catch((e) => {
       log(`Poprzednie wersje: ${e?.message || e}`, "warn");
       tell(e?.name === "QuotaExceededError" ? "verFailFull" : e?.name === "BlockedError" ? "verFailBlocked" : "verFailStore");
     }).then(renderIfOpen);
@@ -108,7 +111,7 @@ const dwbVersions = (() => {
     told.add(key);
     toast(t(key, { mb: limits.file / MB }), "warning");
   }
-  async function store(st, bytes, { name, handle, before, saveAs, at }) {
+  async function store(st, bytes, { name, handle, before, saveAs, open, at }) {
     const base = saveAs || !before ? await readBase(st.base).catch(() => null) : null; // plik zniknął albo nie da się go odczytać
     const old = await readBase(before).catch(() => null);
     const fp = await fingerprint(bytes);
@@ -117,8 +120,13 @@ const dwbVersions = (() => {
     const prev = old || (saveAs && found && found.id !== st.id ? null : base);
     const id = found?.id || newId();
     const tooBig = bytes.byteLength > limits.file;
+    // Plik z hasłem ma po każdym zapisie inne bajty: to, że treść jest ta sama, widać tylko przed zaszyfrowaniem.
+    // Ten odcisk zostaje w pamięci, na urządzenie nie trafia.
+    const openFp = open ? await fingerprint(open).catch(() => null) : null;
+    const was = openFp ? await readBase(st.base).catch(() => null) : null;
+    const same = !!was && (await was.openFp) === openFp && (!prev || prev.fp === was.fp);
     st.id = id;
-    st.base = tooBig ? null : { bytes, at, name, fp };
+    st.base = tooBig ? null : { bytes, at, name, fp, openFp };
     const lost = await tx("readwrite", async (s, b) => {
       const docs = await docsIn(s);
       const gone = await goneIn(s);
@@ -129,7 +137,12 @@ const dwbVersions = (() => {
         b.put(v.bytes, key);
         doc.list.push({ key, at: v.at, storedAt: at, size: v.bytes.byteLength, fp: v.fp, kind, name: v.name });
       };
-      if (prev && prev.fp !== fp && !gone.includes(prev.fp) && prev.bytes.byteLength <= limits.file && !doc.list.some((v) => v.fp === prev.fp)) add(prev, "before");
+      const last = doc.list[doc.list.length - 1];
+      if (same && !tooBig && last?.fp === was.fp) { // ta sama treść w nowym szyfrowaniu: podmiana, żeby kopia dalej pasowała do pliku na dysku
+        b.put(bytes, last.key);
+        Object.assign(last, { fp, size: bytes.byteLength });
+      }
+      if (prev && !same && prev.fp !== fp && !gone.includes(prev.fp) && prev.bytes.byteLength <= limits.file && !doc.list.some((v) => v.fp === prev.fp)) add(prev, "before");
       if (!tooBig && doc.list[doc.list.length - 1]?.fp !== fp) add({ bytes, at, name, fp }, "save");
       Object.assign(doc, { name, lastFp: fp, handle: handle || doc.handle || null });
       while (doc.list.length > limits.perDoc) b.delete(doc.list.shift().key);
@@ -219,7 +232,7 @@ const dwbVersions = (() => {
   async function compareVersion(doc, v) {
     const file = await versionFile(v);
     // otwarta i niezmieniona starsza kopia: nowsza jest ta z listy
-    const open = hasUnsavedChanges ? null : await fingerprint(originalFileBytes);
+    const open = hasUnsavedChanges ? null : dwbPass.lock() ? state.base?.fp : await fingerprint(originalFileBytes);
     const at = doc.list.findIndex((x) => x.fp === open);
     await ensureLazyFeature("compare");
     dwbShortcuts.openToolPanel("panel-compare");
@@ -348,7 +361,7 @@ const dwbVersions = (() => {
     const { file, options = {}, ok } = /** @type {CustomEvent} */ (e).detail || {};
     if (!ok || !file || detectFileType(file.name, file.type) !== "docx") return;
     // karta z tła i szkic mają treść z niezapisanymi zmianami: to nie jest wersja z dysku
-    state = options.versions || (options.fresh ? {} : { base: { file, at: file.lastModified, name: file.name } });
+    state = options.versions || (options.fresh ? {} : { base: { file, at: file.lastModified, name: file.name, openFp: dwbPass.lock() ? fingerprint(originalFileBytes).catch(() => null) : null } });
     identify(state, file.name).catch(() => {});
     renderIfOpen();
   });
@@ -356,6 +369,7 @@ const dwbVersions = (() => {
   // na iPhonie (bez uchwytu pliku) zapis trafia do tej samej historii.
   async function identify(st, name) {
     const handle = fileHandle;
+    if (st.base?.openFp) await readBase(st.base); // odcisk pliku z dysku, zanim zapis go nadpisze
     const docs = st.id ? [] : await allDocs();
     if (!docs.some((d) => d.name === name)) return;
     const base = await readBase(st.base);
