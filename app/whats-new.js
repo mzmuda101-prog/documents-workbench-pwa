@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.23",
+    pl: [
+      "Na telefonie z Androidem pogrubienie, kursywa, podkreślenie, kolor i rozmiar włączone przed pisaniem działają od pierwszej litery i zostają włączone przy kolejnych słowach oraz po wybraniu podpowiedzi z klawiatury. Dotąd na części klawiatur, na przykład Samsunga, przycisk gasł, a tekst był zwykły.",
+      "Na telefonie i tablecie zniknęła niebieska kreska przed akapitem, w którym piszesz, bo wyglądała jak kursor stojący w złym miejscu. Akapit nadal ma jasne tło.",
+    ],
+    en: [
+      "On Android phones, bold, italic, underline, color and size turned on before typing now apply from the first letter and stay on for the next words and after picking a keyboard suggestion. On some keyboards, such as Samsung's, the button used to switch off and the text stayed plain.",
+      "On phones and tablets, the blue bar in front of the paragraph you are typing in is gone, because it looked like a cursor in the wrong place. The paragraph still has a light background.",
+    ],
+  },
+  {
     v: "v1.02.22",
     pl: [
       "Pliki Worda z hasłem otwierają się w aplikacji: wpisujesz hasło, edytujesz i zapisujesz, a plik dalej ma to samo hasło. Działa też bez internetu.",
