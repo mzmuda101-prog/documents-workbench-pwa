@@ -1006,6 +1006,7 @@ function renderViewLayoutBar() {
 function bindViewLayoutChoices(host) {
   if (!host || host.dataset.bound) return;
   host.dataset.bound = "1";
+  host.addEventListener("mousedown", (e) => e.preventDefault()); // kursor zostaje w dokumencie, można pisać dalej
   host.addEventListener("click", (e) => {
     const b = e.target.closest(".view-layout-opt");
     if (!b || !host.contains(b)) return;
@@ -1083,6 +1084,7 @@ function initViewLayoutSwitch() {
   renderViewLayoutBar();
   const btn = document.getElementById("zoomNow");
   if (!btn) return;
+  btn.addEventListener("mousedown", (e) => e.preventDefault());
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
     setViewPopOpen(ensureViewPop().hidden, { focus: e.detail === 0 });

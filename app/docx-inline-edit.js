@@ -2719,7 +2719,8 @@ function dropDeadCommentMarks(runs) {
 // „* punkt” → „pu”; przy dużym pliku przerysowanie trwa sekundy). Teraz są trzymane i po
 // przerysowaniu dopisane zwykłą drogą pisania (format miejsca, autokorekta, Enter, Backspace).
 let heldTypingDone = Promise.resolve(); // spełniona, gdy trzymane znaki są już w dokumencie
-let heldTyping = null; // null = nie trzymamy; inaczej znaki oraz "\n" / "\b" / "\t"
+/** @type {(string | (() => void))[] | null} */
+let heldTyping = null; // null = nie trzymamy; inaczej znaki, "\n" / "\b" / "\t" i czynności (holdAction) w kolejności wciśnięcia
 const HELD_KEYS = { Enter: "\n", Backspace: "\b", Tab: "\t" };
 // w dokumencie albo na <body> — WebKit na czas przerysowania zdejmuje fokus z tekstu
 const heldTypingTarget = (t) => t === document.body || !!docCanvasEl?.contains(t);
@@ -2740,6 +2741,8 @@ window.addEventListener("beforeinput", (e) => {
   if (e.inputType === "insertText" && e.data) heldTyping.push(...Array.from(e.data));
 }, true);
 function typingHeld() { return !!heldTyping; }
+// czynność wciśnięta między trzymanymi literami (Cofnij / Ponów) — wykona się na swoim miejscu
+function holdAction(fn) { heldTyping?.push(fn); }
 function waitDocReady(maxMs = 5000) {
   return new Promise((resolve) => {
     const t0 = performance.now();
@@ -2753,6 +2756,9 @@ function waitDocReady(maxMs = 5000) {
 }
 function replayHeldTyping(keys) {
   keys.forEach((k) => {
+    // Cofnij albo Enter z tej listy zaczęły kolejne przerysowanie: reszta czeka na nie, w tej samej kolejności
+    if (heldTyping) { heldTyping.push(k); return; }
+    if (typeof k === "function") { k(); return; }
     const target = document.activeElement || document.body;
     if (k === "\n" || k === "\b" || k === "\t") {
       const key = k === "\n" ? "Enter" : k === "\b" ? "Backspace" : "Tab";

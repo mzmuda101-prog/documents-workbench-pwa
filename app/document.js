@@ -449,26 +449,38 @@ async function renderCurrentDocument(opts = {}) {
 let relayoutJob = Promise.resolve();
 // opts.anchor — miejsce zapamiętane wcześniej (zmiana widoku: zanim zmieni się układ)
 function rerenderKeepingEdits(opts = {}) {
-  relayoutJob = relayoutJob.then(async () => {
-    if (!originalFileBytes || currentFileType !== "docx") return;
-    const serial = dwbDocSerial;
-    if (typeof mergeInlineEditsIntoBytes === "function") await mergeInlineEditsIntoBytes();
-    if (docMoved(serial, false)) return; // nowy dokument rysuje się sam, już w tym układzie
-    const vp = docViewportEl;
-    const ratio = vp && vp.scrollHeight > vp.clientHeight ? vp.scrollTop / (vp.scrollHeight - vp.clientHeight) : 0;
-    const anchor = opts.anchor !== undefined ? opts.anchor : ratio ? captureDocScrollAnchor() : null;
-    if (opts.quiet) quietRenderOnce = true; // nakładka tylko przy długim renderze
-    await renderCurrentDocument();
-    if (!vp || (!ratio && !anchor) || docMoved(serial, false)) return;
-    // to samo miejsce w dokumencie: ten sam akapit u góry (Widok mobilny ⇄ desktopowy
-    // zawija tekst inaczej, więc sama proporcja przewinięcia potrafiła odjechać o strony)
-    if (!restoreDocScrollAnchor(anchor)) vp.scrollTop = ratio * Math.max(0, vp.scrollHeight - vp.clientHeight);
-    // świeży render nie ma jeszcze odstępów między stronami — bez nich krótki dokument (albo
-    // miejsce przy końcu) obcinał przewinięcie; page-breaks wraca do tego akapitu po ich dołożeniu
-    // (jak po reloadFromBytes; zmiana widoku gestem szczypania na krótkim dokumencie, 2026-10-05)
-    else renderScrollAnchor = { anchor, until: performance.now() + 2500 };
-  }).catch((e) => log(String(e?.message || e), "error"));
-  return relayoutJob;
+  // Litery i Cofnij z czasu przerysowania czekają na nowy widok (dawniej szły do starego i ginęły). Obietnica spełnia się
+  // już po narysowaniu, przed dopisaniem liter: na nią czeka zdjęcie starego widoku (withViewTransition).
+  return new Promise((drawn) => {
+    relayoutJob = relayoutJob
+      .then(() => dwbUndo.idle())
+      .then(() => holdTypingWhile(() => rerenderKeepingEditsNow(opts).finally(() => drawn(undefined)), -1))
+      .catch((e) => { log(String(e?.message || e), "error"); drawn(undefined); });
+  });
+}
+async function rerenderKeepingEditsNow(opts) {
+  if (!originalFileBytes || currentFileType !== "docx") return;
+  const serial = dwbDocSerial;
+  if (typeof mergeInlineEditsIntoBytes === "function") await mergeInlineEditsIntoBytes();
+  if (docMoved(serial, false)) return; // nowy dokument rysuje się sam, już w tym układzie
+  const vp = docViewportEl;
+  const ratio = vp && vp.scrollHeight > vp.clientHeight ? vp.scrollTop / (vp.scrollHeight - vp.clientHeight) : 0;
+  const anchor = opts.anchor !== undefined ? opts.anchor : ratio ? captureDocScrollAnchor() : null;
+  if (opts.quiet) quietRenderOnce = true; // nakładka tylko przy długim renderze
+  const p = docCaretParagraph(document.activeElement);
+  if (p && !readOnlyMode) {
+    pendingInlineCursor = { paraIndex: resolveParaIndex(p), offset: getCaretOffset(p) };
+    window.dwbTouch?.keepPlace();
+  }
+  await renderCurrentDocument();
+  if (!vp || (!ratio && !anchor) || docMoved(serial, false)) return;
+  // to samo miejsce w dokumencie: ten sam akapit u góry (Widok mobilny ⇄ desktopowy
+  // zawija tekst inaczej, więc sama proporcja przewinięcia potrafiła odjechać o strony)
+  if (!restoreDocScrollAnchor(anchor)) vp.scrollTop = ratio * Math.max(0, vp.scrollHeight - vp.clientHeight);
+  // świeży render nie ma jeszcze odstępów między stronami — bez nich krótki dokument (albo
+  // miejsce przy końcu) obcinał przewinięcie; page-breaks wraca do tego akapitu po ich dołożeniu
+  // (jak po reloadFromBytes; zmiana widoku gestem szczypania na krótkim dokumencie, 2026-10-05)
+  else renderScrollAnchor = { anchor, until: performance.now() + 2500 };
 }
 
 // Pierwszy akapit treści widoczny u góry obszaru dokumentu + jaka jego część jest już nad

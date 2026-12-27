@@ -334,9 +334,13 @@
       docViewportEl.scrollTop -= vpRect.top + topCover + margin - r.top + nudge;
     }
   }
+  // Kursor odtworzony po zmianie układu strony (rerenderKeepingEdits) nie przewija ani nie przybliża: widok zostaje tam,
+  // gdzie był, aż do następnej litery albo dotknięcia.
+  let placeKept = false;
+  ["pointerdown", "keydown", "beforeinput"].forEach((type) => window.addEventListener(type, () => { placeKept = false; }, true));
   let queued = false;
   function queueCheck() {
-    if (queued) return;
+    if (queued || placeKept) return;
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
@@ -352,7 +356,7 @@
   vv?.addEventListener("resize", checkSoon);
   document.addEventListener("focusin", (e) => {
     const p = docCaretParagraph(e.target);
-    if (!p) return;
+    if (!p || placeKept) return;
     if (typeof autoEditZoomOn !== "function" || autoEditZoomOn()) lockViewportScaleBriefly(350);
     if (ensureDesktopEditZoom(p, null, null)) scrollViewportToCaret(p);
     setTimeout(syncBrowserZoom, 150);
@@ -552,5 +556,5 @@
   // ale na dotyku stuknięcie w szare tło ma wyjść z pisania, więc ten klik nie idzie dalej
   docViewportEl?.addEventListener("click", (e) => { if (backdropTap(e)) e.stopPropagation(); }, true);
 
-  window.dwbTouch = { keepCaretVisible, restorePageScroll, syncKeyboard, dismissEditing, syncDismiss, syncBrowserZoom, resetBrowserZoom, restoreAutoEditZoom: restoreAutoEditZoomIfNeeded };
+  window.dwbTouch = { keepPlace: () => { placeKept = true; }, keepCaretVisible, restorePageScroll, syncKeyboard, dismissEditing, syncDismiss, syncBrowserZoom, resetBrowserZoom, restoreAutoEditZoom: restoreAutoEditZoomIfNeeded };
 })();
