@@ -66,11 +66,11 @@ export async function suite(title, body, devices = ["komputer"]) {
     const page = await context.newPage();
     /** @type {string[]} */ let errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
-    const check = (/** @type {string} */ name, /** @type {any} */ ok, /** @type {unknown} */ info = "") => { if (!ok) failed++; console.log(`${ok ? "OK  " : "FAIL"} [${engine}, ${device}] ${name}${ok ? "" : ` ${JSON.stringify(info).slice(0, 700)}`}`); };
+    const check = (/** @type {string} */ name, /** @type {any} */ ok, /** @type {unknown} */ info = "") => { if (!ok) failed++; console.log(`${ok ? "OK  " : "FAIL"} [${engine}, ${device}] ${name}${ok ? "" : ` ${JSON.stringify(info).slice(0, 1200)}`}`); };
     const js = (/** @type {string} */ code) => page.evaluate(code);
     const until = async (/** @type {string} */ code, max = 900) => { for (let i = 0; !(await js(code)); i++) { if (i > max) throw new Error(`nie doczekano: ${code}`); await page.waitForTimeout(20); } };
     const start = async () => { errors = []; await page.goto(process.env.APP_URL || "http://127.0.0.1:7823/", { waitUntil: "load" }); await js(SHELL); };
-    const idle = async () => { await js(`dwbOpenDocs._idle()`); await until(`!inlineLocksPending && !dwbUndo.isBusy() && !typingHeld() && loadingOverlayEl.classList.contains("hidden")`); };
+    const idle = async () => { await js(`dwbOpenDocs._idle()`); await js(`waitInlineStructuralIdle()`); await until(`!inlineLocksPending && !dwbUndo.isBusy() && !typingHeld() && loadingOverlayEl.classList.contains("hidden")`); };
     const pick = (/** @type {string} */ name, buffer = sample("sample.docx")) => page.setInputFiles("#fileInput", { name, mimeType: MIME, buffer });
     const ready = async (/** @type {string} */ name) => { await until(`currentFileName === ${JSON.stringify(name)}`); await idle(); };
     /** Otwarty dokument w Edycji, kursor na początku akapitu, każdy z własną nazwą. */
@@ -82,7 +82,7 @@ export async function suite(title, body, devices = ["komputer"]) {
     const tab = async (/** @type {string} */ name) => { await js(`dwbOpenDocs.switchTo(dwbOpenDocs.list().find((d) => d.name === ${JSON.stringify(name)}).id)`); await idle(); };
     const test = async (/** @type {string} */ name, /** @type {() => Promise<[any, unknown]>} */ fn) => {
       if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
-      try { await start(); const [ok, info] = await fn(); check(name, ok && !errors.length, { info, errors }); } catch (e) { check(name, false, { e: String(e).slice(0, 300), errors }); }
+      try { await start(); const [ok, info] = await fn(); check(name, ok && !errors.length, { info, errors }); } catch (e) { check(name, false, { e: String(e).slice(0, 700), errors }); }
     };
     await body({ engine, device, page, js, until, idle, pick, ready, open, edit, damaged, type, undoKey, tab, test, check });
     await browser.close();

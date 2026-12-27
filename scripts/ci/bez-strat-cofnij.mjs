@@ -27,7 +27,8 @@ await suite("bez-strat-cofnij", async ({ device, page, js, until, idle, open, ty
     ["Cofnij, litery, Cofnij, Ponów, litery", async () => { await type("Gęśl. "); await undoKey(); await undoKey(true); await type("Jaźń. "); }, "Raz. Dwa. Gęśl. Jaźń. "],
     ["Cofnij, litery, Ponów nie wskrzesza porzuconej gałęzi", async () => { await type("Gęśl. "); await undoKey(true); }, "Raz. Dwa. Gęśl. "],
   ];
-  for (const [name, more, want] of CASES) await test(`w trakcie kroku: ${name}`, async () => {
+  // iPad idzie tą samą drogą co telefon: tam tylko układ strony
+  for (const [name, more, want] of device === "iPad" ? [] : CASES) await test(`w trakcie kroku: ${name}`, async () => {
     const zero = await scene();
     await js(HOLD);
     await undoKey();

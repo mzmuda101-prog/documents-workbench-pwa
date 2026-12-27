@@ -294,7 +294,8 @@ async function saveDocument({ force = false } = {}) {
   }
 }
 
-// Zapis pod wyłącznym dostępem do pliku (withQuietFile): budowa → strażnik → write(disk) → stan po zapisie.
+// Zapis pod wyłącznym dostępem do pliku, gdy ekran = plik + wpisane litery (withSettledDocument; w trakcie Cofnij albo
+// przerysowania strażnik porównywał nowy plik ze starym widokiem i alarmował bez powodu): budowa → strażnik → write(disk) → stan po zapisie.
 // Enter/Backspace w trakcie widać od razu, a jego przebudowa czeka i liczy już na zapisanym pliku
 // (dawniej budowała obok na starym, a zapis nadpisywał jej wynik — podgląd i plik rozjeżdżały się).
 // „Zapisano” gasi „Zapisz” tylko, gdy od zbudowania pliku nic się nie zmieniło — tekst wpisany
@@ -307,7 +308,7 @@ async function saveDocument({ force = false } = {}) {
 async function withSavedFile(write, serial, guard) {
   /** @type {{ ok: boolean, found: { what: string[] } | null, disk: any, open: any, doc: any }} */
   const res = { ok: false, found: null, disk: null, open: null, doc: null };
-  await withQuietFile(async () => {
+  await withSettledDocument(async () => {
     if (docMoved(serial)) return;
     const lock = dwbPass.lock();
     const gen = inlineStructuralGen;
@@ -334,6 +335,7 @@ async function withSavedFile(write, serial, guard) {
     if (typeof dwbNotes !== "undefined") dwbNotes.rebase();
     const changedSince = gen !== inlineStructuralGen || collectInlineParagraphEdits().length > 0;
     setDirtyState(changedSince);
+    if (changedSince) dwbUndo.unsaved(originalFileBytes);
   });
   return res;
 }
