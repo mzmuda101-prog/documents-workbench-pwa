@@ -889,9 +889,17 @@ const dwbPageBreaks = (() => {
 
   // Wszystkie kartki podglądu po kolei (podgląd wydruku liczy na osobnym, niewidocznym renderze).
   async function paginate(h, opts) {
+    if (timer) { clearTimeout(timer); await compute(); }
     await ensureKeepInfo();
-    const tailOf = (sec) => new Set([...sec.querySelectorAll(":scope > ol.dwb-notes-tail > li")].map((li) => li.dataset.dwbNote));
-    const run = () => [...h.querySelectorAll(".docx-wrapper > section.docx")].map((sec) => paginateNotes(sec, { ...opts, tail: tailOf(sec) }).res).filter(Boolean);
+    const tailOf = (sec) => [...sec?.querySelectorAll(":scope > ol.dwb-notes-tail > li") || []].map((li) => li.dataset.dwbNote);
+    const sections = (root) => [...root?.querySelectorAll(".docx-wrapper > section.docx") || []];
+    // przypis, który mieści się na styk, Edycja i wydruk rozstrzygały osobno (ułamek piksela) i miały inną liczbę
+    // stron — wydruk przejmuje przypisy pod tekstem z Edycji
+    const live = sections(host()).map(tailOf);
+    const run = () => sections(h).map((sec, i) => {
+      const own = new Set([...sec.querySelectorAll(":scope > ol.dwb-notes-footnote > li[data-dwb-note]")].map((li) => li.dataset.dwbNote));
+      return paginateNotes(sec, { ...opts, tail: new Set([...tailOf(sec), ...(live[i] || [])].filter((id) => own.has(id))) }).res;
+    }).filter(Boolean);
     let res = run();
     // wydruk: wiersze tabel dzielone między strony jak w Wordzie (zmienia render — tylko na kopii)
     if (opts?.splitRows) for (let guard = 0; guard < 200 && splitRowsAtPages(res); guard++) res = run();
