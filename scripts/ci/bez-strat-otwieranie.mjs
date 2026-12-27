@@ -92,16 +92,19 @@ await suite("bez-strat-otwieranie", async ({ device, page, js, until, idle, pick
   await test("litery wpisywane bez przerwy w trakcie otwierania dużego pliku: w starym jest wszystko, co było widać", async () => {
     const big = Buffer.from(await js(`(async () => { await ensureDocLibs(); const z = await JSZip.loadAsync(await (await fetch("docs/samples/sample.docx")).arrayBuffer()); const x = await z.file("word/document.xml").async("string"); const p = x.match(/<w:p[ >][\\s\\S]*?<\\/w:p>/)[0]; z.file("word/document.xml", x.replace(p, p.repeat(1500))); const b = await z.generateAsync({ type: "uint8array" }); let s = ""; b.forEach((c) => { s += String.fromCharCode(c); }); return btoa(s); })()`), "base64");
     await open("umowa.docx");
+    const zero = await js(`__screen().split("\\n")[0]`);
+    await js(`window.__keys = ""; document.addEventListener("keydown", (e) => { if (currentFileName === "umowa.docx" && e.key.length === 1) window.__keys += e.key; }, true)`); // to, co naciśnięto jeszcze przy starym dokumencie
     await js(`document.addEventListener("dwb:doc-replaced", () => { window.__last = __screen(); }, { capture: true, once: true })`);
-    await pick("duzy.docx", big);
+    await js(`__hold("renderDocxPreview")`); // pierwsze słowa na pewno trafiają w otwieranie, także na wolnym komputerze
+    await pick("duzy.docx", big); await until(`window.__at`);
     let sent = "";
-    for (let i = 0; i < 400 && (await js(`currentFileName`)) === "umowa.docx"; i++) { const w = `s${i} `; await type(w, 5); sent += w; }
+    for (let i = 0; i < 400 && (await js(`currentFileName`)) === "umowa.docx"; i++) { const w = `s${i} `; await type(w, 5); sent += w; if (i === 2) await js(`__release()`); }
     await ready("duzy.docx");
     const seen = await js(`window.__last.split("\\n")[0]`), inNew = await js(`__screen().includes("s0 ")`);
     await tab("umowa.docx");
     const first = await js(`__screen().split("\\n")[0]`);
-    const typed = first.match(/^(s\d+ )*/)[0];
-    return [first === seen && typed.length > 0 && sent.startsWith(typed) && !inNew, { typed: typed.length, sent: sent.length, first: first.slice(-80), seen: seen.slice(-80) }];
+    const typed = await js(`window.__keys`);
+    return [first === seen && typed.length > 0 && sent.startsWith(typed) && first === typed + zero && !inNew, { typed: typed.length, sent: sent.length, first: first.slice(-80), seen: seen.slice(-80) }];
   });
   await test("dwa pliki otwarte szybko po sobie: każda karta ma swoją treść", async () => {
     const want = await before();
@@ -148,6 +151,47 @@ await suite("bez-strat-otwieranie", async ({ device, page, js, until, idle, pick
     await until(`currentFileName === "umowa.docx" && !inlineLocksPending`);
     const got = await js(`docCanvasEl.querySelector(".docx-preview-host p").textContent`);
     return [got.startsWith("Przed. Po. ") && (await js(`hasUnsavedChanges`)), got.slice(0, 60)];
+  });
+
+  await test("litery wpisane, gdy praca się składa, a składanie się nie udaje: stary dokument zostaje na ekranie", async () => {
+    await open("umowa.docx");
+    const was = await js(`__screen()`);
+    await type("Przed. ");
+    await js(`__hold("buildPatchedDocx")`);
+    await pick("nowy.docx"); await until(`window.__at`);
+    await type("OSTATNIE ");
+    await js(`(() => { __release(); const o = buildPatchedDocx; buildPatchedDocx = async (...a) => { if (JSON.stringify(a[1]).includes("OSTATNIE")) throw new Error("nie da się złożyć"); return o(...a); }; })()`);
+    await until(`__toasts.length > 1 || currentFileName === "nowy.docx"`); await page.waitForTimeout(500); await idle();
+    const s = await js(`({ plik: currentFileName, ekran: __screen(), zmiany: hasUnsavedChanges })`);
+    return [s.plik === "umowa.docx" && s.ekran === `Przed. OSTATNIE ${was}` && s.zmiany, { ...s, ekran: s.ekran.slice(0, 60) }];
+  });
+  await test("szkic zapisanego dokumentu znika, choć zaraz potem otwarto następny plik", async () => {
+    await js(`dwbDrafts.recoverable().then((l) => Promise.all(l.map((r) => dwbDrafts.drop(r))))`);
+    await open("umowa.docx");
+    await type("Raz. ");
+    // zapis szkicu jeszcze trwa (duży plik, szyfrowanie)
+    await js(`(() => { const { lock, sealData, seal } = dwbPass; let go; const gate = new Promise((r) => { go = r; }); window.__at = false; window.__release = () => go();
+      dwbPass.lock = () => ({}); dwbPass.seal = async (b) => b; dwbPass.sealData = async () => { Object.assign(dwbPass, { lock, sealData }); window.__at = true; await gate; setTimeout(() => { dwbPass.seal = seal; }, 500); return null; };
+      dwbDrafts.saveImmediately(); })()`);
+    await until(`window.__at`);
+    await js(`(async () => { await mergeInlineEditsIntoBytes(); setDirtyState(false); })()`); // „Zapisano”
+    await pick("nowy.docx"); await until(`currentFileName === "nowy.docx"`);
+    await js(`__release()`); await ready("nowy.docx"); await js(`dwbDrafts._flush()`); await page.waitForTimeout(300); await js(`dwbDrafts._flush()`);
+    const left = await js(`dwbDrafts.recoverable().then((l) => l.map((r) => r.fileName))`);
+    return [!left.length, left];
+  });
+  for (const [answer, step] of [["discard", "pytanie"], ["save", "zapis"]]) await test(`zamykanie karty, a w tym czasie (${step}) wszedł następny plik: następny zostaje otwarty`, async () => {
+    await js(`(async () => { const b = await (await fetch("docs/samples/headings-sample.docx")).arrayBuffer(); window.__h = __disk("umowa.docx", new Uint8Array(b)); await ingestFile(new File([b], "umowa.docx"), { handle: __h }); })()`);
+    await ready("umowa.docx"); await edit(); await type("Raz. ");
+    await js(`(() => { let go; const gate = new Promise((r) => { go = r; }); window.__asks = false; window.__go = go;
+      if ("${step}" === "pytanie") window.askSaveChanges = async () => { window.__asks = true; await gate; return "${answer}"; };
+      else { window.askSaveChanges = async () => "save"; const o = saveDocument; saveDocument = async (...a) => { const r = await o(...a); window.__asks = true; await gate; return r; }; } })()`);
+    await js(`(() => { window.__closed = null; requestCloseDocument().then((x) => { window.__closed = x; }); })()`);
+    await until(`window.__asks`);
+    await pick("nowy.docx"); await ready("nowy.docx");
+    await js(`__go()`); await until(`window.__closed !== null`); await idle();
+    const s = await js(`({ zamkniete: window.__closed, plik: currentFileName, karty: dwbOpenDocs.list().map((d) => d.name).join() })`);
+    return [s.plik === "nowy.docx" && !s.zamkniete && s.karty.includes("nowy.docx"), s];
   });
 
   // ── dokument wygląda na zapisany, choć nie jest ──

@@ -39,6 +39,21 @@ await suite("bez-strat-cofnij", async ({ device, page, js, until, idle, open, ty
     const s = await state();
     return [s.ekran === want + zero && s.plik === want + zero && s.zmiany, { ekran: s.ekran.slice(0, 60), plik: s.plik.slice(0, 60), want }];
   });
+  if (device === "komputer") await test("Cofnij w trakcie polecenia, które nic nie zmienia: cofa prawdziwy krok i nie zabiera Ponów", async () => {
+    await open("umowa.docx");
+    const zero = await js(`__screen()`);
+    for (const w of ["Raz. ", "Dwa. ", "Trzy. "]) { await type(w); await js(`dwbUndo.breakTyping()`); }
+    await undoKey(); await idle();
+    await js(`__hold("buildPatchedDocx", (_b, e) => e.some((x) => x.op === "replace"))`);
+    await js(`(() => { window.__n = null; applyDocumentEdit({ op: "replace", find: "nie ma takiego tekstu", replace: "x", regex: false, scope: "all" }).then((n) => { window.__n = n; }); })()`);
+    await until(`window.__at`);
+    await undoKey();
+    await js(`__release()`); await until(`window.__n !== null`); await idle();
+    const n = await js(`window.__n`), a = await state();
+    await undoKey(true); await undoKey(true); await idle();
+    const b = await state();
+    return [n === 0 && a.ekran === `Raz. ${zero}` && b.ekran === `Raz. Dwa. Trzy. ${zero}`, { n, a: a.ekran.slice(0, 40), b: b.ekran.slice(0, 40) }];
+  });
   if (device === "komputer") await test("strzałki na pasku: dwa szybkie kliknięcia Cofnij i dwa Ponów", async () => {
     const zero = await scene();
     await js(HOLD);

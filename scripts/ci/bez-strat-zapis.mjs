@@ -23,7 +23,7 @@ await suite("bez-strat-zapis", async ({ page, js, until, idle, ready, edit, type
   for (const [when, fn] of WINDOWS) for (const [what, act, want] of /** @type {[string, () => Promise<void>, string][]} */ ([
     ["litery", async () => { await type("Dwa. "); }, "Raz. Dwa. "],
     ["skasowanie tego, co właśnie się zapisuje", async () => { for (let i = 0; i < 5; i++) await page.keyboard.press("Backspace"); }, ""],
-    ["litery i Cofnij", async () => { await type("Dwa. "); await undoKey(); }, null],
+    ["litery i Cofnij", async () => { await type("Dwa. "); await undoKey(); }, "Raz. "],
   ])) await test(`${when}, a człowiek dalej pracuje: ${what}`, async () => {
     const zero = await open();
     await type("Raz. ");
@@ -32,13 +32,42 @@ await suite("bez-strat-zapis", async ({ page, js, until, idle, ready, edit, type
     await until(`window.__at`);
     await act();
     await js(`__release()`);
-    await saves(1); await idle(); await page.waitForTimeout(100);
+    await saves(1); await idle(); await page.waitForTimeout(900); // po Cofnij do zapisanej treści znacznik gaśnie po chwili
     const a = await state();
     const honest = a.zmiany === (a.dysk !== a.ekran); // „niezapisane” dokładnie wtedy, gdy na dysku jest co innego
-    if (!a.zmiany) return [!a.alarmy.length && honest && (want === null || a.ekran === want + zero), { a: short(a) }];
+    if (!a.zmiany) return [!a.alarmy.length && honest && a.ekran === want + zero, { a: short(a) }];
     await saveKey(); await saves(2); await idle();
     const b = await state();
-    return [!b.alarmy.length && honest && a.dysk === `Raz. ${zero}` && b.dysk === b.ekran && !b.zmiany && (want === null || b.ekran === want + zero), { a: short(a), b: short(b) }];
+    return [!b.alarmy.length && honest && a.dysk === `Raz. ${zero}` && b.dysk === b.ekran && !b.zmiany && b.ekran === want + zero, { a: short(a), b: short(b) }];
+  });
+  for (const [when, fn] of WINDOWS) await test(`${when}, człowiek dopisuje, a po zapisie robi Cofnij: znika tylko to, czego nie ma na dysku`, async () => {
+    const zero = await open();
+    await type("Raz. ");
+    await js(`__hold(${JSON.stringify(fn)})`);
+    await saveKey(); await until(`window.__at`);
+    await type("Dwa. ");
+    await js(`__release()`); await saves(1); await idle(); await page.waitForTimeout(100);
+    await undoKey(); await idle(); await page.waitForTimeout(900);
+    const a = await state();
+    await undoKey(true); await idle();
+    const b = await state();
+    return [a.dysk === `Raz. ${zero}` && a.ekran === a.dysk && !a.zmiany && b.ekran === `Raz. Dwa. ${zero}` && b.zmiany, { a: short(a), b: short(b) }];
+  });
+  await test("PDF zamieniony na Word: wpisanie i skasowanie litery albo Cofnij nie robi z niego zapisanego", async () => {
+    const dirty = async () => { await page.waitForTimeout(900); return js(`hasUnsavedChanges`); };
+    await js(`(async () => {
+      const body = "BT /F1 14 Tf 72 700 Td (Umowa najmu lokalu) Tj ET", parts = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>", "<</Length " + body.length + ">>\\nstream\\n" + body + "\\nendstream", "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"];
+      let out = "%PDF-1.4\\n"; const at = parts.map((p, i) => { const k = out.length; out += (i + 1) + " 0 obj\\n" + p + "\\nendobj\\n"; return k; });
+      const x = out.length; out += "xref\\n0 6\\n0000000000 65535 f \\n" + at.map((k) => String(k).padStart(10, "0") + " 00000 n \\n").join("") + "trailer<</Size 6/Root 1 0 R>>\\nstartxref\\n" + x + "\\n%%EOF";
+      ingestFile(new File([out], "umowa.pdf", { type: "application/pdf" }), { pdfMode: "convert" });
+    })()`);
+    await ready("umowa.docx"); await edit();
+    const zero = await js(`__screen()`), start = await dirty();
+    await type("x"); await page.keyboard.press("Backspace");
+    const a = await dirty();
+    await js(`dwbUndo.breakTyping()`); await type("y"); await undoKey(); await idle(); await undoKey(); await idle();
+    const b = await dirty();
+    return [zero.includes("Umowa najmu") && start && a && b, { zero, start, a, b }];
   });
   await test("zapis w chwili, gdy zmiana jest już w pliku, a ekran dopiero się przerysowuje", async () => {
     await open();

@@ -117,11 +117,14 @@ const dwbOpenDocs = (() => {
   async function handOver(replace) {
     const d = leaving;
     if (!originalFileBytes || currentFileType === "pdf") { if (d && d === active()) park(d); replace(); return; }
-    for (let done = false; !done;) {
+    for (let done = false, tries = 1; !done; tries++) {
       if (typeof dwbTextbox !== "undefined") await dwbTextbox.settle?.()?.catch?.(() => {}); // pisanie w polu tekstowym należy do tej karty
       await withSettledDocument(async () => {
         await mergeInlineEditsIntoBytesNow(); // błąd składania pliku ma wyjść teraz, gdy dokument jest jeszcze na ekranie
         if (inlineStructuralPending || typingHeld() || dwbUndo.isBusy()) return; // Enter albo Cofnij w trakcie składania: jeszcze raz
+        // litery z czasu składania też. shortcut: do 5 prób, bo pisanie bez przerwy w dużym pliku nie dałoby się otworzyć następnemu;
+        // ostatnie litery składa wtedy park() w tle
+        if (tries < 5 && collectInlineParagraphEdits().length) return;
         done = true;
         if (d && d === active() && originalFileBytes) park(d);
         replace();

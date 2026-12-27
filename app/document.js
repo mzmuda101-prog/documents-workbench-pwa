@@ -198,6 +198,7 @@ async function ingestFileCore(file, options = {}) {
       shown = renderCurrentDocument({ newFile: true, drawn });
     });
     await shown;
+    if (drawn && drawn.view !== drawnFor()) await rerenderKeepingEdits({ quiet: true }); // w trakcie otwierania zmieniono układ albo szerokość okna
     if (typeof dwbBugReport !== "undefined") dwbBugReport.startSession(originalFileBytes, currentFileName); // „Zgłoś błąd”: początek sesji
     // śledzenie zmian: stan z karty (open-docs) albo z ustawień pliku (Word ze śledzeniem).
     // Bez await: wczytanie nie może się wydłużać — kursor dla nowego dokumentu (createNew) jest
@@ -349,12 +350,15 @@ const drawInto = (bytes, el) => Promise.all([
 
 // Otwierany plik rysuje się obok, zanim zastąpi dokument z ekranu: gdy się nie narysuje, poprzedni zostaje nietknięty,
 // a do chwili podmiany można w nim dalej pisać. null = na ekranie nie ma dokumentu Worda, nowy rysuje się na miejscu.
+// Od czego zależy ułożenie rysunku: układ strony, a w Widoku mobilnym także szerokość.
+const drawnFor = () => (shouldUseMobileReflow() ? `mobilny ${docCanvasEl.offsetWidth}` : "strony");
 async function drawAside(bytes) {
   if (currentFileType !== "docx" || !docCanvasEl?.querySelector(".docx-preview-host")) return null;
   setLoading(true, t("renderingDoc"));
   const buffer = makeRenderBuffer();
+  const view = drawnFor();
   try {
-    return { buffer, parts: await drawInto(bytes, buffer) };
+    return { buffer, view, parts: await drawInto(bytes, buffer) };
   } catch (e) {
     dropRenderBuffer(buffer);
     throw e;
@@ -391,6 +395,7 @@ async function renderCurrentDocument(opts = {}) {
       buffer && typeof dwbPageBreaks !== "undefined" ? dwbPageBreaks.prepare?.().catch(() => {}) : null, // (wynik pomijany)
     ]))[0];
     if (serial !== dwbDocSerial) return; // w trakcie otwarto inny plik: jego widoku nie ruszamy
+    if (typingHeld()) finishComposition();
     if (buffer) {
       // arkusze <style> po przeniesieniu budują się od nowa z TEKSTU elementu — reguły dopisane przez
       // CSSOM (insertRule: krój dokumentu na akapicie, kolejność stylów tabeli…) by przepadły
@@ -467,9 +472,9 @@ async function rerenderKeepingEditsNow(opts) {
   const ratio = vp && vp.scrollHeight > vp.clientHeight ? vp.scrollTop / (vp.scrollHeight - vp.clientHeight) : 0;
   const anchor = opts.anchor !== undefined ? opts.anchor : ratio ? captureDocScrollAnchor() : null;
   if (opts.quiet) quietRenderOnce = true; // nakładka tylko przy długim renderze
-  const p = docCaretParagraph(document.activeElement);
-  if (p && !readOnlyMode) {
-    pendingInlineCursor = { paraIndex: resolveParaIndex(p), offset: getCaretOffset(p) };
+  const caret = caretPlace();
+  if (caret && !readOnlyMode) {
+    pendingInlineCursor = caret;
     window.dwbTouch?.keepPlace();
   }
   await renderCurrentDocument();
@@ -670,6 +675,7 @@ async function patchParagraphsInPlace(indices, { content = false } = {}) {
     const rendered = collectPreviewParagraphElements(src.querySelector(".docx-preview-host"));
     const off = prev ? 1 : 0;
     if (rendered.length !== xps.length + off + (next ? 1 : 0)) return false;
+    if (typingHeld()) finishComposition();
     live.forEach((p, k) => {
       copyParagraphLook(p, rendered[off + k]);
       if (content) {

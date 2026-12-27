@@ -28,10 +28,10 @@ async function requestCloseDocument() {
   if (serial !== dwbDocSerial) return false;
   if (hasUnsavedChanges) {
     const answer = await askSaveChanges(currentFileName);
-    if (!answer) return false;
+    if (!answer || docMoved(serial)) return false; // w trakcie pytania na wierzch wszedł inny plik: ten zostaje, a pytany czeka na swojej karcie
     if (answer === "save") {
       await saveDocument();
-      if (hasUnsavedChanges) return false; // zapis anulowany / nieudany — dokument zostaje
+      if (docMoved(serial) || hasUnsavedChanges) return false; // zapis anulowany / nieudany — dokument zostaje
     }
   }
   clearDocumentState();
@@ -313,6 +313,7 @@ async function withSavedFile(write, serial, guard) {
     const lock = dwbPass.lock();
     const gen = inlineStructuralGen;
     const shot = dwbGuard.shot(); // ta sama chwila, w której budowa zbiera zmiany z ekranu
+    dwbUndo.breakTyping(); // dopisane w trakcie zapisu to osobny krok: Cofnij zabierze tylko to, czego nie ma na dysku
     forgetPristine(collectInlineParagraphEdits());
     const bytes = await buildDocumentForSaveNow();
     if (docMoved(serial) || !bytes) return;

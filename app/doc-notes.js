@@ -571,7 +571,7 @@ const dwbNotes = (() => {
     docCanvasEl?.addEventListener("dblclick", onDblClick);
   });
 
-  return { watchRefs, prepare, numberRender, stampRefs, refLabelLengths, setupList, sync, collectEdits, rebase, keydown, hasEditable: () => [...notes.values()].some((n) => !n.lock && !n.extra) };
+  return { paras: (key) => noteParas(notes.get(key)?.li), watchRefs, prepare, numberRender, stampRefs, refLabelLengths, setupList, sync, collectEdits, rebase, keydown, hasEditable: () => [...notes.values()].some((n) => !n.lock && !n.extra) };
 })();
 
 // ── zapis: zmiany przypisów do footnotes.xml / endnotes.xml (buildPatchedDocx) ──

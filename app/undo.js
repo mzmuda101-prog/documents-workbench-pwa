@@ -89,19 +89,13 @@ const dwbUndo = (() => {
     return size > 20 * 1024 * 1024 ? 10 : size > 5 * 1024 * 1024 ? 25 : 60;
   }
 
-  function currentCaret() {
-    const p = docCaretParagraph(document.activeElement);
-    if (!p || !docCanvasEl?.contains(p)) return null;
-    return { paraIndex: resolveParaIndex(p), offset: getCaretOffset(p) };
-  }
-
   function captureState() {
     const tail = typeof waitInlineStructuralIdle === "function" ? waitInlineStructuralIdle() : Promise.resolve();
     return {
       bytesP: tail.then(() => originalFileBytes),
       inline: typeof collectInlineParagraphEdits === "function" ? collectInlineParagraphEdits() : [],
       track: typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null, // Sugerowanie: plik „przed” z tej samej chwili
-      caret: currentCaret(),
+      caret: caretPlace(),
       scrollTop: docViewportEl?.scrollTop || 0,
       anchor: typeof captureDocScrollAnchor === "function" ? captureDocScrollAnchor() : null, // akapit u góry (scrollTop zależy od odstępów stron)
     };
@@ -176,11 +170,11 @@ const dwbUndo = (() => {
     if (serial !== dwbDocSerial) return false;
     // krok bez zapamiętanego kursora (zmiana z panelu): zostaje tam, gdzie jest — inaczej litery
     // wpisane w trakcie nie miałyby dokąd wrócić
-    const caret = state.caret || currentCaret();
+    const caret = state.caret || caretPlace();
     // Szybka ścieżka (paczka F): plik ten sam, zmieniło się tylko pisanie → podmieniamy
     // treść akapitów zamiast rysować cały dokument (przy ~300 stronach 5 s → ułamek).
     if (bytes === originalFileBytes && typeof restoreInlineParagraphs === "function" && restoreInlineParagraphs(state.inline)) {
-      if (caret && !readOnlyMode) focusParagraphAtOffset(caret.paraIndex, caret.offset);
+      if (caret && !readOnlyMode) focusParagraphAtOffset(caret.paraIndex, caret.offset, caret.note);
       if (!restoreDocScrollAnchor(state.anchor) && docViewportEl) docViewportEl.scrollTop = state.scrollTop;
       return true;
     }
@@ -225,7 +219,7 @@ const dwbUndo = (() => {
   // własny krok. Dawniej trafiały do akapitu, który zaraz był podmieniany, i ginęły.
   // Kolejne Cofnij / Ponów staje w tej samej kolejce co litery: dawniej wciśnięte w trakcie kroku przepadało.
   function step(direction) {
-    if (typingHeld()) return new Promise((resolve) => { holdAction(() => resolve(step(direction))); });
+    if (typingHeld()) return new Promise((resolve) => { holdAction(() => resolve(step(direction)), () => resolve(false)); });
     running = direction;
     const mine = holdTypingWhile(() => stepNow(direction), -1).finally(() => { if (busy === mine) { busy = null; running = ""; } sync(); });
     busy = mine;
@@ -319,18 +313,21 @@ const dwbUndo = (() => {
 
   // Ekranu nie ma na dysku w żadnym zapamiętanym kroku (karta albo szkic z niezapisaną pracą, litery dopisane w trakcie
   // zapisu): Cofnij do końca nie może ogłosić „zapisane”. onDisk — bajty z dysku, jeśli je znamy.
-  function unsaved(onDisk = null) { savedPos = -1; cleanBytes = onDisk; sync(); }
+  function unsaved(onDisk = null) { endBurst(); savedPos = -1; cleanBytes = onDisk; sync(); }
 
   // ── punkty zaczepienia ─────────────────────────────────────────────────────
   // Operacje z panelu: jeden krok z nazwą; brak zmian = krok znika.
   const origApplyEdit = window.applyDocumentEdit;
   window.applyDocumentEdit = async function applyDocumentEditUndoable(edit, xmlOpts, serial = dwbDocSerial) {
     if (docMoved(serial)) return 0; // czynność z poprzedniego dokumentu: bez kroku Cofnij w nowym
-    endBurst();
-    const entry = push(UNDO_OP_LABEL[edit?.op || "replace"] || "undoOpEdit");
-    const n = await origApplyEdit.call(this, edit, xmlOpts, serial);
-    if (!(n > 0) && entry) drop(entry);
-    return n;
+    // pusty krok znika, zanim ruszą trzymane klawisze: Cofnij wciśnięte w trakcie cofałoby jego i gubiło „Ponów”
+    return holdTypingWhile(async () => {
+      endBurst();
+      const entry = push(UNDO_OP_LABEL[edit?.op || "replace"] || "undoOpEdit");
+      const n = await origApplyEdit.call(this, edit, xmlOpts, serial);
+      if (!(n > 0) && entry) drop(entry);
+      return n;
+    }, -1);
   };
   // Formatowanie zaznaczenia: osobny krok. Bez zaznaczenia (format dla dalszego pisania) nic
   // się w dokumencie nie zmienia — kroku nie ma (dawniej pusty krok „Formatowanie”).

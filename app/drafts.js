@@ -185,9 +185,7 @@ const dwbDrafts = (() => {
     clearTimeout(timer);
     timer = 0;
     return inLine(async () => {
-      if (id !== sessionId) return;
-      storedBytes = storedBase = null;
-      stamp = null;
+      if (id === sessionId) { storedBytes = storedBase = null; stamp = null; }
       await delRec(id);
     });
   }

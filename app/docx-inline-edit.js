@@ -676,6 +676,7 @@ function collectBodyParagraphEdits() {
 // akapit, który w migawce był jak w pliku → dokładna kopia z renderu (albo baza).
 // Zwraca false, gdy szybka ścieżka nie ma sensu (wtedy undo rysuje od nowa).
 function restoreInlineParagraphs(snapshotEdits) {
+  if (typingHeld()) finishComposition();
   const host = docCanvasEl?.querySelector(".docx-preview-host");
   if (!host || !inlineDirtyValid || inlineStructuralPending) return false;
   const previews = collectPreviewParagraphElements(host);
@@ -1454,6 +1455,13 @@ function getCaretOffset(el) {
   return pre.toString().length;
 }
 
+// Miejsce kursora do odtworzenia po przerysowaniu. Akapit przypisu nie ma numeru w treści: klucz przypisu i kolejność w nim.
+function caretPlace(p = docCaretParagraph(document.activeElement)) {
+  if (!p || !docCanvasEl?.contains(p)) return null;
+  const note = p.dataset.noteKey;
+  return { paraIndex: note ? dwbNotes.paras(note).indexOf(p) : resolveParaIndex(p), offset: getCaretOffset(p), note };
+}
+
 // ── pamięć kursora w dokumencie ──────────────────────────────────────────────
 // Przyciski i pola w panelu („Wstaw placeholder”, „Wstaw treść” snippetu, rozmiar czcionki)
 // zabierają fokus — w chwili kliknięcia activeElement to już pole/przycisk, a na iPhonie
@@ -2024,9 +2032,9 @@ function insertLineBreakAtCaret(p) {
   return true;
 }
 
-function focusParagraphAtOffset(paraIndex, offset) {
+function focusParagraphAtOffset(paraIndex, offset, note) {
   const host = docCanvasEl?.querySelector(".docx-preview-host");
-  const el = collectPreviewParagraphElements(host)[paraIndex];
+  const el = (note ? dwbNotes.paras(note) : collectPreviewParagraphElements(host))[paraIndex];
   if (!el) return;
   focusDocParagraph(el);
   const range = document.createRange();
@@ -2665,6 +2673,7 @@ async function withQuietFile(fn) {
   }
   let release;
   inlineStructuralChain = new Promise((r) => { release = r; });
+  if (typingHeld()) finishComposition(); // fn zbierze zmiany z ekranu: połowa składanego słowa nie może trafić i do pliku, i do kolejki
   try {
     return await fn();
   } finally {
@@ -2678,10 +2687,10 @@ async function withQuietFile(fn) {
 async function withSettledDocument(fn) {
   for (;;) {
     await dwbUndo.idle();
-    if (inlineLocksPending || rendering) await waitDocReady();
+    await waitDocReady();
     let ran = false;
     const r = await withQuietFile(async () => {
-      if (typingHeld() || dwbUndo.isBusy()) return undefined;
+      if (typingHeld() || dwbUndo.isBusy() || inlineLocksPending || rendering) return undefined;
       ran = true;
       return fn();
     });
@@ -2719,62 +2728,190 @@ function dropDeadCommentMarks(runs) {
 // „* punkt” → „pu”; przy dużym pliku przerysowanie trwa sekundy). Teraz są trzymane i po
 // przerysowaniu dopisane zwykłą drogą pisania (format miejsca, autokorekta, Enter, Backspace).
 let heldTypingDone = Promise.resolve(); // spełniona, gdy trzymane znaki są już w dokumencie
-/** @type {(string | (() => void))[] | null} */
-let heldTyping = null; // null = nie trzymamy; inaczej znaki, "\n" / "\b" / "\t" i czynności (holdAction) w kolejności wciśnięcia
-const HELD_KEYS = { Enter: "\n", Backspace: "\b", Tab: "\t" };
+/** @type {(string | { run: () => void, cancel?: () => void })[] | null} */
+let heldTyping = null; // null = nie trzymamy; inaczej znaki, klawisze (HELD_KEYS) i czynności (holdAction) w kolejności wciśnięcia
+const HELD_KEYS = { Enter: "\n", Backspace: "\b", Tab: "\t", Delete: "\x7f" };
+const SOFT_ENTER = "\v";
 // w dokumencie albo na <body> — WebKit na czas przerysowania zdejmuje fokus z tekstu
 const heldTypingTarget = (t) => t === document.body || !!docCanvasEl?.contains(t);
+const typingTarget = () => document.activeElement || document.body;
+function typingHeld() { return !!heldTyping; }
+// czynność między trzymanymi literami (Cofnij, wklejenie…) — wykona się na swoim miejscu; cancel: gdy dokumentu już nie ma
+function holdAction(run, cancel) { heldTyping?.push({ run, cancel }); }
+// Klawisz trzymany, gdy w starym widoku jest zaznaczenie: kasowanie dotyczy zaznaczenia, a po przerysowaniu go nie ma.
+const heldSelection = () => { const s = window.getSelection(); return s?.rangeCount && !s.isCollapsed && docCanvasEl?.contains(s.anchorNode) ? s.getRangeAt(0) : null; };
+function holdDelete(key) {
+  const range = heldSelection();
+  if (range) holdInRange(range, () => pressHeldKey(key)); else heldTyping.push(key);
+}
 function holdKeyEvent(e) { // true = klawisz zatrzymany do dopisania po przerysowaniu
   if (!heldTyping || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || !heldTypingTarget(e.target)) return false;
-  const k = e.key.length === 1 ? e.key : HELD_KEYS[e.key];
+  const k = e.key.length === 1 ? e.key : e.key === "Enter" && e.shiftKey ? SOFT_ENTER : HELD_KEYS[e.key];
   if (!k || (e.key === "Tab" && e.shiftKey)) return false;
   e.preventDefault();
   e.stopImmediatePropagation();
-  heldTyping.push(k);
+  if (k === "\b" || k === "\x7f") holdDelete(k); else heldTyping.push(k);
   return true;
 }
 window.addEventListener("keydown", holdKeyEvent, true);
+// Klawiatura ekranowa, autokorekta, dyktowanie i menu przeglądarki nie wysyłają klawiszy, tylko zamiar zmiany.
 window.addEventListener("beforeinput", (e) => {
-  if (!heldTyping || e.isComposing || !heldTypingTarget(e.target)) return;
+  if (!heldTyping || e.isComposing || /Composition/.test(e.inputType || "") || !heldTypingTarget(e.target)) return; // składane litery: niżej
   e.preventDefault();
   e.stopImmediatePropagation();
-  if (e.inputType === "insertText" && e.data) heldTyping.push(...Array.from(e.data));
+  const type = e.inputType || "";
+  const text = e.data ?? e.dataTransfer?.getData("text/plain") ?? "";
+  const back = !type.endsWith("Forward");
+  if (type === "insertParagraph") heldTyping.push("\n");
+  else if (type === "insertLineBreak") heldTyping.push(SOFT_ENTER);
+  else if (type === "historyUndo") dwbUndo.undo();
+  else if (type === "historyRedo") dwbUndo.redo();
+  else if (/^deleteContent/.test(type)) holdDelete(back ? "\b" : "\x7f");
+  else if (/^delete(Word|SoftLine|HardLine)/.test(type)) holdAction(() => {
+    window.getSelection().modify("extend", back ? "backward" : "forward", type.includes("Word") ? "word" : "lineboundary");
+    pressHeldKey(back ? "\b" : "\x7f");
+  });
+  else if (type === "insertReplacementText" && text) {
+    const t = e.getTargetRanges?.()[0];
+    const range = document.createRange();
+    if (t) { range.setStart(t.startContainer, t.startOffset); range.setEnd(t.endContainer, t.endOffset); }
+    if (range.collapsed) { heldTyping.push(...text); return; }
+    holdInRange(range, () => typingTarget().dispatchEvent(new InputEvent("beforeinput", { inputType: type, data: text, bubbles: true, cancelable: true })), { keepCaret: true });
+  } else if ((!type || type.startsWith("insert")) && type !== "insertFromDrop" && text) heldTyping.push(...text);
 }, true);
-function typingHeld() { return !!heldTyping; }
-// czynność wciśnięta między trzymanymi literami (Cofnij / Ponów) — wykona się na swoim miejscu
-function holdAction(fn) { heldTyping?.push(fn); }
-function waitDocReady(maxMs = 5000) {
+// Wklejanie: schowek jest dostępny tylko w trakcie zdarzenia, więc jego treść czeka w kolejce razem z literami.
+window.addEventListener("paste", (e) => {
+  if (!heldTyping || !heldTypingTarget(e.target)) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const from = e.clipboardData, data = new DataTransfer();
+  for (const type of from?.types || []) if (type !== "Files") data.setData(type, from.getData(type));
+  for (const file of from?.files || []) data.items.add(file);
+  const lost = () => tellLostTyping([data.getData("text/plain")]);
+  const paste = () => { if (docCaretParagraph(document.activeElement)) sendClipboard("paste", data); else lost(); };
+  const range = heldSelection();
+  if (range) holdInRange(range, paste, { missing: paste, cancel: lost }); else holdAction(paste, lost);
+}, true);
+const sendClipboard = (type, clipboardData) => typingTarget().dispatchEvent(new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true }));
+
+// run na tym samym fragmencie co `range` ze starego widoku. Litery wpisane wcześniej mogły go przesunąć; gdy nie ma tam już
+// tego samego tekstu, czynności nie robimy (chyba że podano missing): lepiej zostawić słowo, niż skasować inne.
+// keepCaret: kursor zostaje, gdzie był. cancel: jak w holdAction.
+/** @param {Range} range @param {() => void} run @param {{ keepCaret?: boolean, missing?: () => void, cancel?: () => void }} [opts] */
+function holdInRange(range, run, { keepCaret = false, missing, cancel } = {}) {
+  const place = (node, offset) => {
+    const p = (node.nodeType === 1 ? node : node.parentElement).closest(".docx-editable-p");
+    if (!p) return null;
+    const r = document.createRange();
+    r.setStart(p, 0);
+    r.setEnd(node, offset);
+    return { ...caretPlace(p), offset: r.toString().length, length: p.textContent.length };
+  };
+  const from = place(range.startContainer, range.startOffset), to = place(range.endContainer, range.endOffset), text = range.toString();
+  if (heldSelection()) window.getSelection().collapseToEnd(); // następny klawisz dotyczy już kursora
+  if (!from || !to) { if (missing) holdAction(missing, cancel); return; }
+  holdAction(() => {
+    const sel = window.getSelection();
+    const caret = caretPlace();
+    const focus = (at, shift) => { focusParagraphAtOffset(at.paraIndex, at.offset + shift, at.note); return sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null; };
+    const grown = (docCaretParagraph(document.activeElement)?.textContent.length || 0) - from.length;
+    for (const shift of new Set([0, grown])) {
+      const a = focus(from, shift), b = focus(to, shift);
+      if (!a || !b) continue;
+      a.setEnd(b.startContainer, b.startOffset);
+      if (a.toString() !== text) continue;
+      sel.removeAllRanges();
+      sel.addRange(a);
+      const p = docCaretParagraph(document.activeElement), before = p?.textContent.length || 0;
+      run();
+      if (keepCaret && caret && p) focusParagraphAtOffset(caret.paraIndex, caret.offset + p.textContent.length - before, caret.note);
+      return;
+    }
+    if (caret) focusParagraphAtOffset(caret.paraIndex, caret.offset, caret.note);
+    missing?.();
+  }, cancel);
+}
+
+// ── składane litery (klawiatura Androida, znaki z akcentem, pismo chińskie) ──
+// Przeglądarka wpisuje je do dokumentu sama i nie da się jej zatrzymać. Złożone w trakcie przerysowania wyjmujemy ze starego
+// widoku i dokładamy do kolejki.
+/** @type {{ text: string, held: boolean } | null} */
+let composition = null;
+window.addEventListener("compositionstart", (e) => { composition = docCanvasEl?.contains(e.target) ? { text: "", held: typingHeld() } : null; }, true);
+window.addEventListener("compositionupdate", (e) => { if (composition) composition.text = e.data || ""; }, true);
+window.addEventListener("compositionend", (e) => { if (composition) composition.text = e.data || ""; endComposition(); }, true);
+function endComposition() {
+  const word = composition;
+  composition = null;
+  if (!word?.held || !word.text || !heldTyping) return; // zaczęte przed trzymaniem: jest w dokumencie i trafi do pliku
+  const p = docCaretParagraph(document.activeElement);
+  const end = p ? getCaretOffset(p) : 0;
+  const a = end >= word.text.length ? resolveTextPosition(p, end - word.text.length) : null, b = a && resolveTextPosition(p, end);
+  if (b) {
+    const r = document.createRange();
+    r.setStart(a.node, a.offset);
+    r.setEnd(b.node, b.offset);
+    if (r.toString() === word.text) r.deleteContents();
+  }
+  heldTyping.push(...word.text);
+}
+// Widok zaraz się podmieni albo zmiany z ekranu idą do pliku: zaczęte słowo kończy się tu, a jego dalszy ciąg klawiatura
+// zaczyna od nowa. Chromium zamyka składanie dopiero po zdjęciu fokusu; samo przestawienie zaznaczenia go nie kończy.
+function finishComposition() {
+  if (!composition) return;
+  const sel = window.getSelection();
+  const range = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+  const el = /** @type {HTMLElement | null} */ (document.activeElement);
+  el?.blur();
+  el?.focus({ preventScroll: true });
+  if (range) { sel.removeAllRanges(); sel.addRange(range); }
+  if (composition) endComposition(); // przeglądarka nie powiedziała o końcu: bierzemy to, co widać
+}
+
+function waitDocReady() {
   return new Promise((resolve) => {
-    const t0 = performance.now();
     const tick = () => {
       // nie po nakładce „Wczytywanie…”: ta należy też do otwieranego obok pliku i do zapisu; nie requestAnimationFrame:
-      // stoi w trakcie przejścia między układami strony (withViewTransition) i w karcie w tle
-      if ((!inlineLocksPending && !rendering) || performance.now() - t0 > maxMs) resolve(); else setTimeout(tick, 16);
+      // stoi w trakcie przejścia między układami strony (withViewTransition) i w karcie w tle. Bez limitu czasu: po 5 s duży
+      // plik na telefonie bywał jeszcze niegotowy i litery ginęły, a oba znaczniki zawsze schodzą (finally), także po błędzie.
+      if (!inlineLocksPending && !rendering) resolve(undefined); else setTimeout(tick, 16);
     };
     tick();
   });
 }
+function pressHeldKey(k) {
+  const key = k === SOFT_ENTER ? "Enter" : Object.keys(HELD_KEYS).find((x) => HELD_KEYS[x] === k);
+  const ev = new KeyboardEvent("keydown", { key, code: key, shiftKey: k === SOFT_ENTER, bubbles: true, cancelable: true });
+  if (!typingTarget().dispatchEvent(ev)) return;
+  if (k === "\b") document.execCommand("delete", false);
+  if (k === "\x7f") document.execCommand("forwardDelete", false);
+}
 function replayHeldTyping(keys) {
+  const lost = [];
   keys.forEach((k) => {
     // Cofnij albo Enter z tej listy zaczęły kolejne przerysowanie: reszta czeka na nie, w tej samej kolejności
     if (heldTyping) { heldTyping.push(k); return; }
-    if (typeof k === "function") { k(); return; }
-    const target = document.activeElement || document.body;
-    if (k === "\n" || k === "\b" || k === "\t") {
-      const key = k === "\n" ? "Enter" : k === "\b" ? "Backspace" : "Tab";
-      const ev = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true });
-      if (target.dispatchEvent(ev) && key === "Backspace") document.execCommand("delete", false);
-    } else {
-      // Chromium przy execCommand nie wysyła „beforeinput” (WebKit tak) — bez niego dopisane litery
-      // nie miały kroku Cofnij ani formatu miejsca
-      const ev = new InputEvent("beforeinput", { inputType: "insertText", data: k, bubbles: true, cancelable: true });
-      if (target.dispatchEvent(ev)) document.execCommand("insertText", false, k);
-    }
+    if (typeof k !== "string") { k.run(); return; }
+    if (!readOnlyMode && !docCaretParagraph(document.activeElement)) { lost.push(k); return; }
+    if (k === SOFT_ENTER || Object.values(HELD_KEYS).includes(k)) { pressHeldKey(k); return; }
+    // Chromium przy execCommand nie wysyła „beforeinput” (WebKit tak) — bez niego dopisane litery
+    // nie miały kroku Cofnij ani formatu miejsca
+    const ev = new InputEvent("beforeinput", { inputType: "insertText", data: k, bubbles: true, cancelable: true });
+    if (typingTarget().dispatchEvent(ev)) document.execCommand("insertText", false, k);
   });
+  tellLostTyping(lost);
+}
+// Liter nie ma gdzie dopisać (dokument zamknięty, akapit zablokowany): człowiek ma je zobaczyć, a nie stracić po cichu.
+function tellLostTyping(keys) {
+  const text = keys.filter((k) => typeof k === "string" && !/[\b\x7f]/.test(k)).join("").trim();
+  if (text) toast(t("heldTypingLost", { text: text.length > 200 ? `${text.slice(0, 200)}…` : text }), "warning");
 }
 // fn — operacja z przerysowaniem; paraIndex — akapit, w którym ma stać kursor przed dopisaniem
 async function holdTypingWhile(fn, paraIndex) {
   if (heldTyping) return fn(); // już trzymamy (zagnieżdżone) — klawisze dopisze zewnętrzne wywołanie
+  finishComposition();
+  const serial = dwbDocSerial;
+  const was = caretPlace();
   heldTyping = [];
   let done = () => {};
   heldTypingDone = new Promise((r) => { done = () => r(undefined); });
@@ -2783,13 +2920,18 @@ async function holdTypingWhile(fn, paraIndex) {
     await waitDocReady();
     return r;
   } finally {
+    finishComposition();
     const keys = heldTyping;
     heldTyping = null;
     try {
-      if (keys.length) {
+      if (keys.length && serial !== dwbDocSerial) { // na wierzchu jest już inny dokument: nic z tej kolejki do niego nie należy
+        keys.forEach((k) => { if (typeof k !== "string") k.cancel?.(); });
+        tellLostTyping(keys);
+      } else if (keys.length) {
         // WebKit stawia kursor po przerysowaniu o chwilę później — bez tego pierwsza litera ginęła
         const at = docCaretParagraph(document.activeElement);
         if (paraIndex >= 0 && (!at || resolveParaIndex(at) !== paraIndex)) focusParagraphAtOffset(paraIndex, 0);
+        else if (!at && was) focusParagraphAtOffset(was.paraIndex, was.offset, was.note);
         replayHeldTyping(keys);
       }
     } finally { done(); }
@@ -3859,7 +4001,7 @@ function syncInlineEditMode() {
   docCanvasEl?.classList.toggle("read-only", readOnlyMode);
   syncFormatToolbar();
   if (pendingInlineCursor) {
-    focusParagraphAtOffset(pendingInlineCursor.paraIndex, pendingInlineCursor.offset);
+    focusParagraphAtOffset(pendingInlineCursor.paraIndex, pendingInlineCursor.offset, pendingInlineCursor.note);
     pendingInlineCursor = null;
   }
 }

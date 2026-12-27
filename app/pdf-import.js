@@ -909,6 +909,7 @@
       if (ok) {
         // nowy plik, którego nie ma jeszcze na dysku — „Zapisz” zapyta o miejsce
         setDirtyState(true);
+        dwbUndo.unsaved(); // skasowana litera albo Cofnij nie robi z niego zapisanego
         const r = res.report;
         const parts = [`${r.pages} ${plural(r.pages, "strona", "strony", "stron", "page", "pages")}`];
         if (r.tables) parts.push(`${r.tables} ${plural(r.tables, "tabela", "tabele", "tabel", "table", "tables")}`);
