@@ -94,6 +94,9 @@ async function edgeCase(browser, name) {
   await openPrint(page);
   const pr = await printState(page);
   const inPrint = faults(tokens, pr, await noteFacts(page, true));
+  // kreska nad przypisami pod tekstem: 5 pt nad pierwszym przypisem, w oknie swojej kartki
+  const cutLine = await page.evaluate(() => { const li = document.querySelector(".pp-clip li.dwb-tail-first:not(.pp-dup)"); return li ? li.closest(".pp-clip").getBoundingClientRect().top - (li.getBoundingClientRect().top + parseFloat(getComputedStyle(li, "::before").top)) : 0; });
+  check(`${name}: kreska nad przypisami nie jest ucięta`, cutLine < 0.5, cutLine);
   check(`${name}: Edycja`, !inEdit.length, inEdit.join("; "));
   check(`${name}: podgląd wydruku, tyle samo stron`, !inPrint.length && pr.pages === ed.pages && (!pages || pr.pages === pages), `${inPrint.join("; ")} strony ${ed.pages} / ${pr.pages}`);
   if (ENGINE === "chromium") {

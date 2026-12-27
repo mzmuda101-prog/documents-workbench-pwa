@@ -639,6 +639,8 @@ const dwbPageBreaks = (() => {
       sec.querySelectorAll(":scope > ol").forEach((ol) => {
         if (ol.classList.contains("dwb-notes-footnote") && !ol.classList.contains("dwb-notes-tail") && noteH) return;
         const olUnits = lineUnits(ol, secRect.top, scale);
+        // kreska nad przypisami pod tekstem należy do pierwszej linijki — na nowej stronie nie może zostać ucięta
+        if (olUnits.length && ol.classList.contains("dwb-notes-tail")) olUnits[0].top -= parseFloat(getComputedStyle(ol).paddingTop) || 0;
         if (gaps.length) olUnits.forEach((x) => { const d = x.top - unshiftY(x.top); x.top -= d; x.bottom -= d; });
         u.push(...olUnits);
       });
