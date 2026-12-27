@@ -725,7 +725,9 @@ const dwbPageBreaks = (() => {
         // tabela idzie dalej na nowej stronie, a ma wiersze „Powtórz jako wiersz nagłówka”
         // (łatka 14): Word rysuje je u góry strony — miejsce na nie odejmujemy od strony
         const header = u[b].row && u[b - 1]?.row ? repeatedHeader(u[b].el, u[b - 1].el, secRect.top, scale) : null;
-        out.cuts.push({ y, top: u[b].top, h: u[b].bottom - u[b].top, block, line, el: u[b].el, header });
+        // góra linijki nad dołem poprzedniej (uniesiony numer przypisu, czcionka wyższa niż wiersz) — print-preview.js: cutEdges
+        const over = prevBottom - u[b].top > 1 && ![u[b], u[b - 1]].some((x) => x.row);
+        out.cuts.push({ y, top: u[b].top, h: u[b].bottom - u[b].top, block, line, el: u[b].el, header, prev: over ? u[b - 1].el : null, prevBottom });
         if (noteH) { out.pageNotes.push(notesOf(first, b)); pageNotes = new Set(); pageNoteH = 0; }
         first = b;
         limit = u[b].top + nextBodyH - (header?.h || 0);

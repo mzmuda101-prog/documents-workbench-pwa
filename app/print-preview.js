@@ -157,6 +157,18 @@ const dwbPrint = (() => {
     });
   }
 
+  // Granica stron, przy której linijki nachodzą na siebie: { start: początek następnej strony, end: koniec poprzedniej,
+  // before, after: bloki, które mają być tylko na swojej stronie }. Cięcie po górze następnej linijki ucinało spód
+  // ostatniej (przypisy: numer u góry linijki wystaje nad dół poprzedniego przypisu).
+  function cutEdges(cut, blocks) {
+    if (!cut.prev) return { start: cut.top, end: cut.top };
+    const before = blocks.find((b) => b.el.contains(cut.prev));
+    const after = blocks.find((b) => b.el.contains(cut.el));
+    if (before && after && before !== after && before.box.bottom <= after.box.top + 1) return { start: cut.top, end: Math.ceil(cut.prevBottom), before, after };
+    const mid = (cut.top + cut.prevBottom) / 2; // ten sam akapit: w połowie zakładki, tam nie ma już liter
+    return { start: mid, end: mid };
+  }
+
   function buildSheets(host, sections, evenOdd = false) {
     const zone = UNPRINTABLE_MM * PX_PER_MM;
     const plan = [];
@@ -176,7 +188,8 @@ const dwbPrint = (() => {
       const footOl = S.pageNotes ? sec.querySelector(":scope > ol.dwb-notes-footnote") : null;
       sec.querySelectorAll(":scope > ol").forEach((ol, oi) => { if (ol !== footOl) [...ol.children].forEach((el) => blocks.push({ el, holder: oi, box: rel(el, base) })); });
       const cs = getComputedStyle(sec);
-      const starts = [S.contentTop, ...S.cuts.map((c) => c.top)];
+      const edges = S.cuts.map((c) => cutEdges(c, blocks));
+      const starts = [S.contentTop, ...edges.map((e) => e.start)];
       // powtarzane wiersze nagłówka tabeli (page-breaks.js: cut.header) — miejsce tabeli zmierzone teraz
       const heads = [null, ...S.cuts.map((c) => c.header && { ...c.header, box: rel(c.header.table, base) })];
       // pola tekstowe (textboxes.js) — osobne warstwy w sekcji, nie bloki treści; jak w Wordzie stoją
@@ -248,6 +261,7 @@ const dwbPrint = (() => {
         headerV, footerV,
         ols: [...sec.querySelectorAll(":scope > ol")],
         starts,
+        edges,
         pad: { l: parseFloat(cs.paddingLeft) || 0, r: parseFloat(cs.paddingRight) || 0 },
       });
     });
@@ -281,7 +295,7 @@ const dwbPrint = (() => {
         clip.style.top = `${top + headH}px`;
         // w dół do pełnego piksela: blok następnej strony zaczyna się często w ułamku piksela — jego
         // górny skrawek (zdjęcie, linia tabeli) prześwitywał szarą kreską u dołu kartki
-        clip.style.height = `${Math.max(0, (we === Infinity ? S.pageH - top - headH : Math.floor(we - ws)))}px`;
+        clip.style.height = `${Math.max(0, (we === Infinity ? S.pageH - top - headH : Math.floor(P.edges[j].end - ws)))}px`;
         const shift = document.createElement("div");
         shift.className = "pp-shift";
         shift.style.top = `${-ws}px`;
@@ -293,6 +307,7 @@ const dwbPrint = (() => {
         let near = false;
         P.blocks.forEach((b) => {
           if (b.box.bottom <= ws || b.box.top >= we || !b.box.height) return;
+          if (b === P.edges[j]?.after || b === P.edges[j - 1]?.before) return;
           let el;
           if (!moved.has(b.el)) { el = b.el; moved.add(b.el); } else { el = b.el.cloneNode(true); el.classList.add("pp-dup"); }
           placeAbs(el, b.box);
