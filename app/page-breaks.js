@@ -32,7 +32,9 @@ const dwbPageBreaks = (() => {
   const GAP_KEY = "dwb-page-gaps-v1";
   const GAP = 22; // przerwa między kartkami — jak między kartkami z jawnym podziałem
   // odstępy stron w kartce: między blokami, między wierszami tabeli (dwb-gap-row) i przed listą końcowych
-  const GAP_SEL = ":scope > article > .dwb-page-gap, :scope > article > table .dwb-page-gap, :scope > .dwb-page-gap";
+  const GAP_SEL = ":scope > article > .dwb-page-gap, :scope > article > table .dwb-page-gap, :scope > .dwb-page-gap, :scope > ol.dwb-notes-tail .dwb-page-gap";
+  // macierzysta lista przypisów dolnych kartki (bez list stron i bez listy pod tekstem)
+  const FOOT_HOME = ":scope > ol.dwb-notes-footnote:not(.dwb-page-notes):not(.dwb-notes-tail)";
   const box = document.getElementById("showPageBreaks");
   const gapBox = document.getElementById("hideWhiteSpace");
   let timer = 0;
@@ -56,19 +58,62 @@ const dwbPageBreaks = (() => {
 
   // Żywe <li> przypisów dolnych wracają do macierzystego <ol> zanim usuniemy pojemniki stron
   // (.dwb-page-notes) — inaczej clear() usunęłoby edytowalne przypisy z DOM.
-  function restoreFootnotes(h = host()) {
+  // keepTail: lista pod tekstem (arrangeTail) zostaje — compute() już ją ułożyło.
+  function restoreFootnotes(h = host(), keepTail = false) {
     if (!h) return;
     h.querySelectorAll("section.docx").forEach((sec) => {
-      const home = sec.querySelector(":scope > ol.dwb-notes-footnote:not(.dwb-page-notes)");
-      const extras = [...sec.querySelectorAll(":scope > ol.dwb-page-notes")];
-      if (home && extras.length) {
-        const items = [...home.querySelectorAll(":scope > li"), ...extras.flatMap((ol) => [...ol.querySelectorAll(":scope > li")])];
-        items.sort((a, b) => (Number(a.dataset.dwbNoteOrder) || 0) - (Number(b.dataset.dwbNoteOrder) || 0));
-        items.forEach((li) => home.appendChild(li));
-      }
+      const home = sec.querySelector(FOOT_HOME);
+      const extras = [...sec.querySelectorAll(`:scope > ol.dwb-page-notes${keepTail ? "" : ", :scope > ol.dwb-notes-tail"}`)];
+      if (home && extras.length) putNotes(home, [...home.children, ...extras.flatMap((ol) => [...ol.children])]);
       extras.forEach((ol) => ol.remove());
+      if (!keepTail) sec.classList.remove("dwb-has-tail");
       home?.classList.remove("dwb-notes-paged");
+      home?.style.removeProperty("width");
     });
+  }
+  function putNotes(ol, items) {
+    items.sort((a, b) => (Number(a.dataset.dwbNoteOrder) || 0) - (Number(b.dataset.dwbNoteOrder) || 0));
+    items.forEach((li) => ol.appendChild(li));
+  }
+  // Przypisy, które nie zmieszczą się na dole żadnej strony (dłuższe niż strona, wiersz tabeli z wieloma
+  // przypisami), stoją pod tekstem kartki i płyną przez kolejne strony jak zwykła treść. Dawniej nie
+  // trafiały na żadną stronę: znikały z wydruku i PDF, a w Edycji bywały ukryte.
+  // shortcut: przypis idzie pod tekst w całości; Word dzieli go między strony od miejsca odnośnika.
+  // hide — Edycja: macierzysta lista znika z przepływu już do pomiaru. true = coś się przesunęło.
+  function arrangeTail(sec, ids, hide) {
+    let tail = sec.querySelector(":scope > ol.dwb-notes-tail");
+    const old = tail ? [...tail.children] : [];
+    if (old.length === ids.size && old.every((li) => ids.has(li.dataset.dwbNote))) return false;
+    const home = sec.querySelector(FOOT_HOME);
+    if (!home) return false;
+    if (hide) {
+      const cs = getComputedStyle(sec);
+      home.style.width = `${sec.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)}px`;
+      home.classList.add("dwb-notes-paged");
+    }
+    putNotes(home, [...home.children, ...old.filter((li) => !ids.has(li.dataset.dwbNote))]);
+    if (ids.size && !tail) {
+      tail = document.createElement("ol");
+      tail.className = "dwb-notes dwb-notes-footnote dwb-notes-tail";
+      if (sec.closest(".docx-edit-root")) tail.contentEditable = "false";
+      home.after(tail);
+    }
+    if (ids.size) {
+      const items = [...sec.querySelectorAll(":scope > ol.dwb-notes-footnote > li[data-dwb-note]")].filter((li) => ids.has(li.dataset.dwbNote));
+      putNotes(tail, items);
+      [...tail.children].forEach((li, i) => li.classList.toggle("dwb-tail-first", i === 0));
+    } else tail?.remove();
+    sec.classList.toggle("dwb-has-tail", ids.size > 0);
+    return true;
+  }
+  // WebKit nie podaje prostokąta samego kursora — wtedy ostatni wiersz przed nim
+  function caretTop(r, p) {
+    const own = r.getBoundingClientRect();
+    if (own.height) return own.top;
+    const before = document.createRange();
+    before.setStart(p, 0);
+    before.setEnd(r.startContainer, r.startOffset);
+    return ([...before.getClientRects()].pop() || p.getBoundingClientRect()).top;
   }
   function captureNoteCaret(h) {
     const sel = window.getSelection?.();
@@ -77,7 +122,7 @@ const dwbPageBreaks = (() => {
     const el = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
     const p = el?.closest?.("ol.dwb-notes-footnote p[data-note-key]");
     if (!p || !h?.contains(p)) return null;
-    return { p, startContainer: r.startContainer, startOffset: r.startOffset, endContainer: r.endContainer, endOffset: r.endOffset };
+    return { p, top: caretTop(r, p), startContainer: r.startContainer, startOffset: r.startOffset, endContainer: r.endContainer, endOffset: r.endOffset };
   }
   function restoreNoteCaret(saved) {
     if (!saved?.p?.isConnected) return;
@@ -92,8 +137,8 @@ const dwbPageBreaks = (() => {
     } catch (_) { /* zakres nieaktualny — zostaje fokus na przypisie */ }
   }
 
-  function clear(h = host()) {
-    restoreFootnotes(h);
+  function clear(h = host(), keepTail = false) {
+    restoreFootnotes(h, keepTail);
     h?.querySelectorAll(".dwb-page-break, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-page-margin-guide, .dwb-page-repeat, .dwb-page-hf").forEach((el) => el.remove());
     h?.querySelectorAll("section[data-dwb-hf-sig]").forEach((sec) => delete sec.dataset.dwbHfSig);
     h?.querySelectorAll("section.dwb-gapped").forEach((sec) => { sec.classList.remove("dwb-gapped"); sec.style.removeProperty("--dwb-sec-min"); });
@@ -188,7 +233,7 @@ const dwbPageBreaks = (() => {
   // to zwykłe bloki (flex, grid, tabela, overflow ≠ visible to osobny kontekst — taki akapit
   // przeszedłby pod pas w całości, więc granica idzie przed nim jak dawniej).
   function canSplit(el) {
-    for (let x = el; x && x.tagName !== "ARTICLE"; x = x.parentElement) {
+    for (let x = el; x && !x.matches("article, ol.dwb-notes-tail"); x = x.parentElement) {
       const cs = getComputedStyle(x);
       if (!/^(block|list-item)$/.test(cs.display) || cs.overflow !== "visible" || cs.cssFloat !== "none" || /^(absolute|fixed)$/.test(cs.position)) return false;
     }
@@ -403,8 +448,9 @@ const dwbPageBreaks = (() => {
   // (print-preview.js — tam też z przypisami pod treścią: includeNotes).
   // Najwyższy element w <article> zawierający el (akapit albo cała tabela).
   // (kartka może mieć kilka <article> — sekcje ciągłe na jednej stronie; liczy się ten, w którym jest el)
+  // Przypis pod tekstem (arrangeTail): najwyższy element w jego <li>.
   function topBlock(el) {
-    const article = el.closest("article");
+    const article = el.closest("article, ol.dwb-notes-tail > li");
     let b = el;
     while (b && b.parentElement !== article) b = b.parentElement;
     return b;
@@ -491,7 +537,7 @@ const dwbPageBreaks = (() => {
     // marginesie, pod kopią nagłówka (testerzy AI 2026-11-27). Lustro bottomZone dla stopki.
     const topZone = Math.max(padT, contentTop);
     const nextBodyH = pageH - topZone - bottomZone;
-    const out = { sec, pageW, pageH, padT, padB, padL, padR, bodyH, bottomZone, topZone, contentTop, cuts: [], end: contentTop };
+    const out = { sec, pageW, pageH, padT, padB, padL, padR, bodyH, bottomZone, topZone, contentTop, cuts: [], end: contentTop, tail: new Set() };
     if (!(bodyH > 40) || !(nextBodyH > 40)) return out;
     const u = articles.flatMap((a) => lineUnits(a, secRect.top, scale));
     // Położenia BEZ obecnych odstępów między stronami (każdy przesuwa dalszą treść o data-shift) —
@@ -504,16 +550,19 @@ const dwbPageBreaks = (() => {
     // Każda linijka zna przypisy, do których ma odnośnik; mieści się na stronie tylko razem z nimi
     // (i kreską nad przypisami przy pierwszym na stronie) — inaczej idzie na następną stronę.
     // Wynik: out.pageNotes[i] = przypisy strony i. Przypisy końcowe — dalej na końcu sekcji.
-    let footOl = null, noteH = null, sepH = 0;
+    let footOl = null, noteH = null, sepH = 0, inTail = new Set();
+    const toTail = (x) => { x.notes.forEach((id) => out.tail.add(id)); x.notes = []; };
     if (includeNotes) {
-      footOl = sec.querySelector(":scope > ol.dwb-notes-footnote:not(.dwb-page-notes)");
+      footOl = sec.querySelector(FOOT_HOME);
       const footItems = [...sec.querySelectorAll(":scope > ol.dwb-notes-footnote > li[data-dwb-note]")];
       if (footOl && footItems.length) {
         noteH = new Map();
         footItems.forEach((li, idx) => {
           if (li.dataset.dwbNoteOrder == null) li.dataset.dwbNoteOrder = String(idx);
           const lcs = getComputedStyle(li);
-          noteH.set(li.dataset.dwbNote, li.getBoundingClientRect().height / scale + (parseFloat(lcs.marginTop) || 0) + (parseFloat(lcs.marginBottom) || 0));
+          let inner = 0; // odstępy stron wewnątrz przypisu pod tekstem — to nie jego wysokość
+          li.querySelectorAll(".dwb-page-gap").forEach((g) => { inner += gapDisplacement(g); });
+          noteH.set(li.dataset.dwbNote, li.getBoundingClientRect().height / scale - inner + (parseFloat(lcs.marginTop) || 0) + (parseFloat(lcs.marginBottom) || 0));
         });
         const ocs = getComputedStyle(footOl);
         sepH = parseFloat(footOl.dataset.dwbSepH) || ((parseFloat(ocs.marginTop) || 0) + (parseFloat(ocs.paddingTop) || 0));
@@ -526,9 +575,17 @@ const dwbPageBreaks = (() => {
         u.forEach((x) => {
           x.notes = refs.filter((r) => !used.has(r) && x.el.contains(r.el) && (x.row || (r.y >= x.top - 1 && r.y <= x.bottom + 1))).map((r) => { used.add(r); return r.id; });
         });
+        // Linijka razem ze swoimi przypisami nie zmieści się nawet na pustej stronie → przypisy pod tekst.
+        // Już tam stojące wracają dopiero z zapasem (inaczej przeskakiwałyby o ułamek piksela w kółko).
+        inTail = new Set([...sec.querySelectorAll(":scope > ol.dwb-notes-tail > li")].map((li) => li.dataset.dwbNote));
+        u.forEach((x) => {
+          if (!x.notes.length) return;
+          const need = x.bottom - x.top + sepH + x.notes.reduce((n, id) => n + noteH.get(id), 0);
+          if (need > nextBodyH - (x.notes.some((id) => inTail.has(id)) ? 2 * STICKY : 0)) toTail(x);
+        });
       }
       sec.querySelectorAll(":scope > ol").forEach((ol) => {
-        if (ol.classList.contains("dwb-notes-footnote") && noteH) return;
+        if (ol.classList.contains("dwb-notes-footnote") && !ol.classList.contains("dwb-notes-tail") && noteH) return;
         const olUnits = lineUnits(ol, secRect.top, scale);
         if (gaps.length) olUnits.forEach((x) => { const d = x.top - unshiftY(x.top); x.top -= d; x.bottom -= d; });
         u.push(...olUnits);
@@ -568,7 +625,10 @@ const dwbPageBreaks = (() => {
         let block = null;
         let line = 0; // > 0: granica w środku akapitu, przed jego wierszem nr line
         if (blockBreaks) {
-          if (!u[b].el.closest("article")) {
+          const tail = u[b].el.closest("ol.dwb-notes-tail");
+          if (tail && u[b - 1].el.closest("ol") !== tail) {
+            block = tail; // przypisy pod tekstem zaczynają nową stronę — razem z kreską nad nimi
+          } else if (!tail && !u[b].el.closest("article")) {
             // przypis końcowy (<ol> poza <article>): odstęp strony przed całą listą, gdy zaczyna nową stronę
             const ol = u[b].el.closest("ol");
             if (ol && u[b].i === 0 && !u.slice(first, b).some((x) => x.el.closest("ol") === ol)) block = ol;
@@ -608,6 +668,9 @@ const dwbPageBreaks = (() => {
         first = b;
         limit = u[b].top + nextBodyH - (header?.h || 0);
         k = b - 1; // od nowej strony sprawdzamy jeszcze raz
+      } else if (extra && u[k].bottom <= limit + 0.5) {
+        toTail(u[k]); // sama linijka się mieści, z przypisami nie (np. pod powtórzonym nagłówkiem tabeli)
+        k--;
       } else {
         // jedna rzecz wyższa niż strona (duży obraz, wysoki wiersz) — granica w środku niej
         let firstCut = true;
@@ -621,7 +684,14 @@ const dwbPageBreaks = (() => {
         first = k + 1;
       }
     }
-    if (noteH) out.pageNotes.push(notesOf(first, u.length));
+    if (noteH) {
+      out.pageNotes.push(notesOf(first, u.length));
+      // odnośnik poza linijkami treści (np. w polu tekstowym): przypis też nie może zniknąć
+      if (out.cuts.length || inTail.size) {
+        const placed = new Set(out.pageNotes.flat());
+        noteH.forEach((_, id) => { if (!placed.has(id) && !out.tail.has(id)) out.tail.add(id); });
+      }
+    }
     out.end = u.length ? Math.max(...u.map((x) => x.bottom)) : contentTop;
     return out;
   }
@@ -755,8 +825,13 @@ const dwbPageBreaks = (() => {
     await ensureKeepInfo();
     const run = () => [...h.querySelectorAll(".docx-wrapper > section.docx")].map((sec) => paginateSection(sec, opts)).filter(Boolean);
     let res = run();
+    // przypisy bez miejsca na dole stron → pod tekst; tylko dokładamy, więc to się zawsze kończy
+    const settle = () => {
+      while (opts?.includeNotes && res.map((S) => arrangeTail(S.sec, new Set([...S.sec.querySelectorAll(":scope > ol.dwb-notes-tail > li")].map((li) => li.dataset.dwbNote).concat([...S.tail])), false)).some(Boolean)) res = run();
+    };
+    settle();
     // wydruk: wiersze tabel dzielone między strony jak w Wordzie (zmienia render — tylko na kopii)
-    if (opts?.splitRows) for (let guard = 0; guard < 200 && splitRowsAtPages(res); guard++) res = run();
+    if (opts?.splitRows) for (let guard = 0; guard < 200 && splitRowsAtPages(res); guard++) { res = run(); settle(); }
     return res;
   }
 
@@ -776,8 +851,16 @@ const dwbPageBreaks = (() => {
     const gaps = gapsOn();
     const plan = [];
     const decided = new WeakMap();
+    const noteCaret = captureNoteCaret(h); // przed przenoszeniem przypisów
+    let tailMoved = false;
     h.querySelectorAll(".docx-wrapper > section.docx").forEach((sec) => {
-      const res = paginateSection(sec, { includeNotes: gaps, blockBreaks: gaps, decided });
+      if (!gaps && arrangeTail(sec, new Set(), false)) tailMoved = true;
+      let res = paginateSection(sec, { includeNotes: gaps, blockBreaks: gaps, decided });
+      // po pierwszym przejściu tylko dokładamy — układ zawsze się ustala
+      for (let ids = res?.tail; res && gaps && arrangeTail(sec, ids, true); ids = new Set([...ids, ...res.tail])) {
+        tailMoved = true;
+        res = paginateSection(sec, { includeNotes: gaps, blockBreaks: gaps, decided });
+      }
       if (res) plan.push(res);
     });
     lastFit = decided;
@@ -870,13 +953,12 @@ const dwbPageBreaks = (() => {
           && Math.abs(parseFloat(noteEls[i].style.top) - Math.round((pnp.bottomY - noteEls[i].offsetHeight) * 10) / 10) < 1)
         && (sec.style.getPropertyValue("--dwb-sec-min") || "") === (minH ? `${minH}px` : "");
     }) && h.querySelectorAll(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-page-break, .dwb-page-margin-guide, .dwb-page-repeat:not(.dwb-page-hf)").length === want.reduce((n, w) => n + w.items.reduce((m, x) => m + (x.kind === "gap" ? (x.line ? 3 : 2) + (x.head ? 1 : 0) : 1), 0) + w.guides.length, 0);
-    if (same) { pageHeadersFooters(h); contentMo?.takeRecords(); return; }
+    if (same && !tailMoved) { pageHeadersFooters(h); contentMo?.takeRecords(); return; }
     // zmiana: akapit widoczny u góry zostaje na swoim miejscu na ekranie (jak zakotwiczenie przewijania);
     // tuż po przerysowaniu — akapit sprzed przerysowania (document.js, reloadFromBytes)
     const pending = typeof takeRenderScrollAnchor === "function" ? takeRenderScrollAnchor() : null;
     const anchor = pending ? null : viewportAnchor(h);
-    const noteCaret = captureNoteCaret(h);
-    clear(h);
+    clear(h, true);
     const bandBg = canvasBackground();
     const hint = (el) => {
       el.dataset.hint = "";
@@ -960,7 +1042,7 @@ const dwbPageBreaks = (() => {
         sec.classList.add("dwb-gapped");
         sec.style.setProperty("--dwb-sec-min", `${minH}px`);
       }
-      if (footOl && pageNotePlan.length) {
+      if (footOl && (pageNotePlan.length || sec.classList.contains("dwb-has-tail"))) {
         const byId = new Map([...footOl.querySelectorAll(":scope > li[data-dwb-note]")].map((li) => [li.dataset.dwbNote, li]));
         footOl.classList.add("dwb-notes-paged");
         pageNotePlan.forEach((pnp) => {
@@ -985,7 +1067,11 @@ const dwbPageBreaks = (() => {
     restoreNoteCaret(noteCaret);
     contentMo?.takeRecords();
     if (typeof syncPageScaleHeightNow === "function") syncPageScaleHeightNow(); // inaczej przewinięcie niżej obcina stary, krótszy obszar
-    if (pending) restoreDocScrollAnchor(pending);
+    const typed = tailMoved && noteCaret ? captureNoteCaret(h) : null;
+    // pisany przypis przeszedł na inne miejsce — kursor zostaje na swojej wysokości ekranu (też tuż po
+    // Cofnij, gdy czeka jeszcze zakotwiczenie sprzed przerysowania)
+    if (typed && docViewportEl) docViewportEl.scrollTop += typed.top - noteCaret.top;
+    else if (pending) restoreDocScrollAnchor(pending);
     else if (anchor && docViewportEl) {
       const d = anchor.el.getBoundingClientRect().top - anchor.top;
       if (Math.abs(d) > 0.5) docViewportEl.scrollTop += d;
@@ -1184,7 +1270,7 @@ const dwbPageBreaks = (() => {
   function viewportAnchor(h) {
     if (!docViewportEl) return null;
     const vpTop = docViewportEl.getBoundingClientRect().top;
-    for (const p of h.querySelectorAll("section.docx > article p")) {
+    for (const p of h.querySelectorAll("section.docx > article p, section.docx > ol.dwb-notes-tail p")) {
       const r = p.getBoundingClientRect();
       if (r.bottom > vpTop + 1 && r.height) return { el: p, top: r.top };
     }
@@ -1240,7 +1326,7 @@ const dwbPageBreaks = (() => {
     // (ostatnia kartka ma wysokość pełnych stron) — obserwator rozmiaru milczał. Odstęp strony
     // zostawał przy starym akapicie: tekst wjeżdżał pod pas „str. N” albo zostawała pusta dziura
     // (zgłoszenie 2026-10-05). Każda zmiana akapitów → przeliczenie; własne odstępy pomijamy.
-    const ours = (n) => n.nodeType === 1 && n.matches?.(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-page-break, .dwb-page-margin-guide, .dwb-page-repeat, .dwb-page-notes, .dwb-tb-guide, .dwb-snap-gap, .dwb-snap-badge, .dwb-anchor-wrap, .dwb-wrap-hole");
+    const ours = (n) => n.nodeType === 1 && n.matches?.(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-page-break, .dwb-page-margin-guide, .dwb-page-repeat, .dwb-page-notes, .dwb-notes-tail, .dwb-tb-guide, .dwb-snap-gap, .dwb-snap-badge, .dwb-anchor-wrap, .dwb-wrap-hole");
     // Raz na zawsze (zgłoszenie 2026-10-06: „przy różnych manewrach coś wjeżdża, jakby nie było
     // układu strony”): obserwujemy rozmiar KAŻDEGO bloku treści kartki (akapit, tabela, obraz).
     // Cokolwiek zmieni wysokość bloku — suwak obrazu, formatowanie, pole formularza, krój, który

@@ -288,7 +288,7 @@ const dwbNotes = (() => {
       const xps = el ? wKids(el, "p") : [];
       const paras = noteParas(li);
       let lock = null;
-      if (!el || wKids(el).length !== xps.length || xps.length !== paras.length || li.children.length !== paras.length) lock = "lockNoteText";
+      if (!el || wKids(el).length !== xps.length || xps.length !== paras.length || li.querySelectorAll(":scope > :not(.dwb-page-gap, .dwb-page-gap-spacer)").length !== paras.length) lock = "lockNoteText";
       for (let i = 0; !lock && i < xps.length; i++) {
         lock = noteParaLock(xps[i]) || (stampParagraphLinks(xps[i], paras[i]) ? null : "lockLink");
       }
@@ -483,7 +483,8 @@ const dwbNotes = (() => {
     }
     if (e.key === "Backspace" && atParaStart(p)) {
       e.preventDefault(); // nigdy nie kasuj numeru przypisu
-      const prev = p.previousElementSibling;
+      const paras = noteParas(p.parentElement); // między akapitami długiego przypisu może stać odstęp strony
+      const prev = paras[paras.indexOf(p) - 1];
       if (!prev || prev.tagName !== "P" || prev.dataset.noteKey !== p.dataset.noteKey || !prev.isContentEditable) return;
       const at = (prev.textContent || "").length;
       mergeParagraphDom(prev, p);
