@@ -7,9 +7,9 @@
 
 const WHATS_NEW = [
   {
-    v: "v1.02.25",
+    v: "v1.02.26",
     pl: [
-      "Gdy plik jest uszkodzony i nie da się go otworzyć, dokument, w którym piszesz, zostaje na miejscu: z niezapisanym tekstem, kursorem i ostrzeżeniem przy zamykaniu. Dotąd potrafiła zostać pusta karta.",
+      "Gdy plik Worda (.docx) jest uszkodzony i nie da się go otworzyć, dokument, w którym piszesz, zostaje na miejscu: z niezapisanym tekstem, kursorem i ostrzeżeniem przy zamykaniu. Dotąd potrafiła zostać pusta karta.",
       "Możesz pisać do końca, gdy następny plik dopiero się otwiera. Litery zostają w dokumencie, w którym je wpisano. Dotąd ginęły bez ostrzeżenia, a przy dwóch plikach otwartych szybko po sobie pierwszy dostawał treść drugiego.",
       "Kilka szybkich „Cofnij” i „Ponów” wykonuje się po kolei, razem z literami wpisanymi pomiędzy. Dotąd część naciśnięć przepadała.",
       "Po zmianie układu strony kursor zostaje w tekście, także w przypisie. To, co w tym czasie wpiszesz, wkleisz, wytniesz albo skasujesz, wykonuje się po kolei, gdy strona jest gotowa.",
@@ -18,13 +18,26 @@ const WHATS_NEW = [
       "Dokument z niezapisaną pracą nie wygląda już na zapisany po powrocie na jego kartę ani po „Cofnij” użytym w trakcie zapisu. PDF zamieniony na Worda też czeka na zapis, dopóki go nie zapiszesz.",
     ],
     en: [
-      "When a file is damaged and can't be opened, the document you are working on stays in place, with its unsaved text, cursor and the warning on closing. It could be replaced by an empty tab.",
+      "When a Word file (.docx) is damaged and can't be opened, the document you are working on stays in place, with its unsaved text, cursor and the warning on closing. It could be replaced by an empty tab.",
       "You can keep typing while the next file is still opening. The letters stay in the document you typed them in. They used to be lost without warning, and when two files were opened quickly one after another, the first one got the content of the second.",
       "Several quick Undo and Redo presses now run in order, together with any letters typed in between. Some presses used to be ignored.",
       "After changing the page layout, the cursor stays in the text, also in a footnote. Whatever you type, paste, cut or delete in the meantime is carried out in order once the page is ready.",
       "One Undo after saving removes only what you typed after or during the save. It could also remove text that had already been saved from the screen.",
       "Saving during Undo or while the page is being redrawn no longer shows a false warning that the file differs from the screen. When text could really be lost, the warning still stops the save.",
       "A document with unsaved work no longer looks saved after you return to its tab or use Undo while it is being saved. A PDF converted to Word also stays marked as unsaved until you save it.",
+    ],
+  },
+  {
+    v: "v1.02.25",
+    pl: [
+      "Bardzo długi przypis dolny, który nie mieści się na jednej stronie, nie znika już z wydruku i z pliku PDF. Cały jest też widoczny w Edycji: stoi pod tekstem i przechodzi na kolejne strony.",
+      "To samo dotyczy wiersza tabeli z wieloma przypisami oraz przypisu w tekście podzielonym na kolumny. Dotąd mogły zniknąć razem z tym wierszem.",
+      "Krótkie przypisy zostają tam, gdzie były: na dole swojej strony.",
+    ],
+    en: [
+      "A very long footnote that does not fit on one page no longer disappears from print and PDF. It is also fully visible in Edit mode: it sits below the text and continues on the next pages.",
+      "The same goes for a table row with many footnotes and for a footnote in text split into columns. They could disappear before, together with that row.",
+      "Short footnotes stay where they were: at the bottom of their page.",
     ],
   },
   {
