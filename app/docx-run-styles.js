@@ -780,9 +780,9 @@ function applyRunsToPreviewParagraph(pEl, runs) {
     if (!run.text) return;
     const css = runStyleToCss(run);
     let node;
-    if (css) {
+    if (css || pEl.style.fontSize) { // akapit nosi rozmiar największego słowa: goły tekst po Cofnij rósłby do niego
       node = document.createElement("span");
-      node.setAttribute("style", css);
+      if (css) node.setAttribute("style", css);
       node.textContent = run.text;
     } else {
       node = document.createTextNode(run.text);

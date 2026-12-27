@@ -20,11 +20,13 @@ const check = (name, ok, detail) => { if (!ok) failed++; out.push(`${ok ? "PASS"
 
 const run = (text, rpr = "") => `<w:r>${rpr ? `<w:rPr>${rpr}</w:rPr>` : ""}<w:t xml:space="preserve">${text}</w:t></w:r>`;
 const cell = (p) => `<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>${p}</w:tc>`;
-const [PLAIN, BOLD, EMPTY, CELL, CELL_BIG, LAST, LINK, FEFF, UNDER, BIG] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+const [PLAIN, BOLD, EMPTY, CELL, CELL_BIG, LAST, LINK, FEFF, UNDER, BIG, SOFT, , MIXED] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const BODY = `<w:p>${run("abc def ghi")}</w:p><w:p>${run("gruby tekst", "<w:b/>")}</w:p><w:p/>
 <w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="3000"/></w:tblGrid><w:tr>${cell("<w:p/>")}${cell('<w:p><w:pPr><w:rPr><w:sz w:val="36"/></w:rPr></w:pPr></w:p>')}</w:tr></w:tbl>
 <w:p>${run("ostatni")}</w:p><w:p>${run("przed ")}<w:hyperlink w:anchor="x">${run("link", '<w:color w:val="0000FF"/>')}</w:hyperlink>${run(" po")}</w:p>
-<w:p>${run("a\uFEFFb")}</w:p><w:p>${run("pod kreską", '<w:u w:val="single"/>')}</w:p><w:p><w:pPr><w:rPr><w:sz w:val="36"/></w:rPr></w:pPr></w:p>`;
+<w:p>${run("a\uFEFFb")}</w:p><w:p>${run("pod kreską", '<w:u w:val="single"/>')}</w:p><w:p><w:pPr><w:rPr><w:sz w:val="36"/></w:rPr></w:pPr></w:p>
+<w:p>${run("wers")}<w:r><w:br/></w:r></w:p><w:p>${run("koniec")}</w:p>
+<w:p>${run("abc ")}${run("A ", '<w:sz w:val="48"/>')}${run("zo", '<w:b/><w:sz w:val="48"/>')}${run("abc")}</w:p>`;
 
 async function session(viewport, opts, fn, label) {
   const { browser, page, errors } = await createTestPage(viewport, opts);
@@ -74,6 +76,7 @@ async function session(viewport, opts, fn, label) {
         }
         await frame();
       },
+      cancel: async () => { await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 }); await frame(); }, // skasowane całe składane słowo
       commit: async (text) => { await cdp.send("Input.insertText", { text }); await frame(); },
       // kursor w środku składanego tekstu (japońska klawiatura)
       composeAt: async (text, k) => { await cdp.send("Input.imeSetComposition", { text, selectionStart: k, selectionEnd: k }); await frame(); },
@@ -404,7 +407,7 @@ async function deleting({ page, open, caret, fmt, commit, androidDelete, runs, t
 }
 
 // 6. Znak pomocniczy, zawieszony stan, kursor klawiatury, cudze elementy
-async function leftovers({ page, open, caret, fmt, compose, composeAt, commit, composing, helperChar, runs, saved, text, at, on, idle, frame }) {
+async function leftovers({ page, open, caret, fmt, compose, composeAt, commit, cancel, composing, helperChar, runs, saved, text, at, on, idle, frame }) {
   await open();
   await caret(PLAIN, 11);
   await fmt("execInlineFormat", "bold");
@@ -514,9 +517,27 @@ async function leftovers({ page, open, caret, fmt, compose, composeAt, commit, c
   await fmt("execInlineFormat", "underline");
   await compose("xy");
   const midWord = await saved(UNDER);
-  const box = await page.evaluate(() => getComputedStyle(getSelection().anchorNode.parentElement).display);
   await commit("xy ");
-  check("podkreślenie wyłączone: znika od pierwszej litery, plik bez niego", box === "inline-block" && midWord === J([["pod kreską", "u"], ["xy", ""]]) && (await saved(UNDER)) === J([["pod kreską", "u"], ["xy ", ""]]) && !(await page.evaluate((i) => collectPreviewParagraphElements(docPreviewHost())[i].innerHTML.includes("inline-block"), UNDER)), [box, midWord, await saved(UNDER)]);
+  const lined = await page.evaluate((i) => { const p = collectPreviewParagraphElements(docPreviewHost())[i]; const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let out = ""; for (let n = w.nextNode(); n; n = w.nextNode()) for (let a = n.parentElement; a !== p; a = a.parentElement) if (/underline/.test(getComputedStyle(a).textDecorationLine)) { out += n.data; break; } return out; }, UNDER);
+  check("podkreślenie wyłączone: plik bez niego już w trakcie słowa, ekran po słowie", midWord === J([["pod kreską", "u"], ["xy", ""]]) && (await saved(UNDER)) === J([["pod kreską", "u"], ["xy ", ""]]) && lined === "pod kreską", [midWord, lined, await saved(UNDER)]);
+
+  // miękki Enter z pliku na końcu akapitu: Chromium gubiło składanie i pierwsza litera wpisywała się dwa razy
+  await open();
+  await caret(SOFT);
+  await compose("xy");
+  await commit("xy ");
+  check("pusta linia po miękkim Enterze: litery bez podwojenia", (await page.evaluate((i) => collectPreviewParagraphElements(docPreviewHost())[i].textContent, SOFT)) === "wersxy ", await saved(SOFT));
+
+  // włączony format, litera, skasowana, następna: rozmiar większego słowa nie przechodzi na resztę akapitu
+  await open();
+  await caret(MIXED, 6);
+  await fmt("execInlineFormat", "bold");
+  await compose("r");
+  await cancel();
+  await compose("u");
+  await commit("u ");
+  const sizes = await page.evaluate((i) => { const w = document.createTreeWalker(collectPreviewParagraphElements(docPreviewHost())[i], NodeFilter.SHOW_TEXT); const out = []; for (let n = w.nextNode(); n; n = w.nextNode()) if (n.data) out.push([n.data, Math.round(parseFloat(getComputedStyle(n.parentElement).fontSize) * 0.75)]); return out; }, MIXED);
+  check("litera skasowana i wpisana od nowa: reszta akapitu bez zmiany rozmiaru", J(sizes) === J([["abc ", 11], ["A ", 24], ["u ", 24], ["zo", 24], ["abc", 11]]), sizes);
 
   // fokus w środku akapitu (link, pole): też bez kreski udającej kursor
   const bar = await page.evaluate((i) => { const p = collectPreviewParagraphElements(docPreviewHost())[i]; const a = p.querySelector("a"); a.contentEditable = "false"; a.tabIndex = 0; a.focus(); return [p.matches(":focus-within"), getComputedStyle(p).boxShadow]; }, LINK);
