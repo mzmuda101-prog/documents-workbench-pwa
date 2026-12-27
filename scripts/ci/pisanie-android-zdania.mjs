@@ -86,8 +86,8 @@ class Model {
   backspace() {
     const [gone] = this.para.chars.splice(--this.caret.o, 1);
     if (!this.para.chars.length) this.para.rpr = [...this.para.rpr, gone.f];
+    else this.typing = null; // format przełączony przed skasowaniem ostatniej litery akapitu zostaje (pisanie-format.mjs)
     this.gone = [gone.f];
-    this.typing = null;
   }
   enter() {
     const { p, o } = this.caret;

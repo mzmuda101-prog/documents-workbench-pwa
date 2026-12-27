@@ -7,6 +7,21 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.24",
+    pl: [
+      "Po skasowaniu liter przyciski „B”, „I”, „U”, przekreślenie, wyróżnienie, krój i rozmiar pokazują to, czym naprawdę będzie następna litera. Dotąd na iPhonie „B” gasło po skasowaniu całego tekstu, a następna litera i tak była gruba, nawet gdy „B” wyłączono.",
+      "Format zostaje taki, jaki był przed skasowaniem ostatniej litery akapitu, także na liście i w komórce tabeli. Dotyczy to również koloru.",
+      "Na iPhonie, iPadzie i w Safari przytrzymany Backspace albo skasowanie całego zaznaczonego tekstu w dokumencie z jednym akapitem nie blokuje już pisania. Dotąd dalsze litery przepadały.",
+      "W Safari skasowanie całego akapitu z różnymi formatami nie zostawia już w pliku dodatkowej pustej linijki.",
+    ],
+    en: [
+      "After deleting letters, the bold, italic, underline, strikethrough, highlight, font and size controls now show what the next letter will really look like. On iPhone, the bold button used to switch off after you deleted all the text, yet the next letter was still bold, even if you had turned bold off.",
+      "Formatting stays as it was before the last letter of the paragraph was deleted, also in lists and table cells. The same goes for text color.",
+      "On iPhone, iPad and in Safari, holding Backspace or deleting all the selected text in a one-paragraph document no longer blocks typing. Letters typed afterwards used to be lost.",
+      "In Safari, deleting a whole paragraph with mixed formatting no longer leaves an extra empty line in the file.",
+    ],
+  },
+  {
     v: "v1.02.23",
     pl: [
       "Na telefonie z Androidem pogrubienie, kursywa, podkreślenie, kolor i rozmiar włączone przed pisaniem działają od pierwszej litery i zostają włączone przy kolejnych słowach oraz po wybraniu podpowiedzi z klawiatury. Dotąd na części klawiatur, na przykład Samsunga, przycisk gasł, a tekst był zwykły.",

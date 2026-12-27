@@ -709,6 +709,17 @@ function restoreInlineParagraphs(snapshotEdits) {
 function dropBrowserTrailingBr(e) {
   const p = docCaretParagraph(e.target);
   if (!p || !(/^delete/.test(e.inputType || "") || (e.inputType === "insertCompositionText" && !p.textContent))) return; // też skasowane składane słowo
+  // Pusty akapit: jeden znacznik pustej linijki, reszta <br> od przeglądarki znika. WebKit zostawiał dwa, gdy w akapicie
+  // były kawałki z różnym formatem, i skasowany tekst zapisywał się jako łamanie wiersza.
+  if (!p.textContent.replace(/\uFEFF/g, "")) {
+    let ph = p.querySelector("br[data-dwb-ph]");
+    [...p.querySelectorAll("br:not([data-dwb-ph])")].slice(pristineParas.get(p)?.querySelectorAll("br:not([data-dwb-ph])").length || 0).forEach((br) => {
+      if (ph) { br.remove(); return; }
+      ph = br;
+      ph.dataset.dwbPh = "1";
+    });
+    return;
+  }
   let last = p.lastChild;
   for (;;) {
     while (last && ((last.nodeType === 3 && !last.data) || (last.nodeType === 1 && last.localName !== "br" && !last.textContent && !last.querySelector("br, img, svg, canvas, [contenteditable='false']")))) last = last.previousSibling;
@@ -944,6 +955,81 @@ function clearTypingStyle() {
   typingStyleAt = null;
 }
 
+// ── format po skasowaniu liter ───────────────────────────────────────────────
+// Przeglądarka sama pamięta format skasowanego tekstu i nakłada go na następną literę. Apka o tym nie wiedziała: „B” gasło,
+// a litera wchodziła gruba, także po wyłączeniu „B” (iPhone, 2026-12-27). Teraz format trzyma apka, a pamięć przeglądarki
+// jest zerowana. Zasada Worda (sprawdzona): dalej pisze się formatem PIERWSZEGO skasowanego znaku. Świadomie inaczej: format
+// przełączony przed skasowaniem ostatniej litery akapitu zostaje przełączony (Word wraca do formatu skasowanej litery).
+/** @typedef {{ look: any, pending: any, ime?: boolean }} DeletedFormat */
+/** @type {DeletedFormat | null} */
+let deletedFormat = null; // między „beforeinput” a „input” kasowania
+
+const paragraphOfNode = (n) => (n?.nodeType === 1 ? n : n?.parentElement)?.closest(".docx-editable-p") || null;
+
+/** @returns {DeletedFormat} */
+function formatOfDeleted(range) {
+  let node = null;
+  if (range && !range.collapsed) {
+    const root = range.commonAncestorContainer;
+    const walker = document.createTreeWalker(root.nodeType === 1 ? root : root.parentNode, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n && !node; n = walker.nextNode()) {
+      if (!range.intersectsNode(n) || !isDocTextNode(n) || n.parentElement.closest('[contenteditable="false"]')) continue;
+      const text = n.data.slice(n === range.startContainer ? range.startOffset : 0, n === range.endContainer ? range.endOffset : n.length);
+      if (/[^\uFEFF]/.test(text)) node = n;
+    }
+  }
+  const link = node?.parentElement.closest("a[href]"); // tekst po skasowanym linku: bez jego wyglądu
+  // klawiatura Androida zaznacza kasowany znak: włączony format obowiązuje na końcu tego zaznaczenia
+  const sel = window.getSelection();
+  const r = sel?.rangeCount ? sel.getRangeAt(0) : null;
+  const p = paragraphOfNode(r?.endContainer);
+  const at = typingStyleAt;
+  const here = activeTypingStyle && r && p?.contains(at?.node) && textOffsetIn(p, at.node, at.offset) === textOffsetIn(p, r.endContainer, r.endOffset);
+  return { look: node && !link ? painterLookOf(node) : null, pending: here ? activeTypingStyle : null };
+}
+
+function keepDeletedFormat({ look, pending }) {
+  const sel = window.getSelection();
+  const p = sel?.isCollapsed ? paragraphOfNode(sel.anchorNode) : null;
+  if (!p) return;
+  const caret = sel.getRangeAt(0).cloneRange();
+  const empty = !p.textContent.replace(/\uFEFF/g, "");
+  const keep = {};
+  if (look) {
+    const rpr = paraRprOf(p) || {}; // własny format pustego akapitu (np. komórki): następna litera dostałaby go zamiast skasowanego
+    const now = painterLookOf(caretStyleSourceNode(p, caret.startContainer, caret.startOffset)) || {};
+    ["bold", "italic", "underline", "strike", "color", "highlight", "vertAlign"].forEach((k) => {
+      const off = { color: "auto", highlight: "none", vertAlign: "baseline" }[k] || false;
+      if (rpr[k] != null || (look[k] || off) !== (now[k] || off)) keep[k] = look[k] || off;
+    });
+    if (rpr.fontFamily || look.family !== now.family) keep.fontFamily = look.family;
+    if (rpr.fontSize || look.sizePt !== now.sizePt) keep.fontSize = `${look.sizePt}pt`;
+  }
+  if (empty) Object.assign(keep, pending);
+  clearTypingStyle();
+  scheduleFormatSync();
+  if (!empty && !Object.keys(keep).length) return; // skasowana litera wyglądała jak tekst obok
+  sel.removeAllRanges(); // przeglądarka zapomina format skasowanego tekstu
+  sel.addRange(caret);
+  if (Object.keys(keep).length) setTypingStyle(keep);
+}
+
+function onDeleteBeforeInput(e) {
+  deletedFormat = null;
+  if (!(/^delete/.test(e.inputType || "") || (e.inputType === "insertCompositionText" && !e.data)) || readOnlyMode) return; // też skasowane składane słowo
+  const target = e.getTargetRanges?.()?.[0];
+  const range = target ? document.createRange() : null;
+  range?.setStart(target.startContainer, target.startOffset);
+  range?.setEnd(target.endContainer, target.endOffset);
+  deletedFormat = { ...formatOfDeleted(range), ime: e.inputType === "insertCompositionText" };
+}
+
+function onDeleteInput(e) {
+  if (!/^delete/.test(e.inputType || "") || e.isComposing || deletedFormat?.ime) return; // składane słowo: onImeEnd
+  keepDeletedFormat(deletedFormat || { look: null, pending: null });
+  deletedFormat = null;
+}
+
 // ── słowo składane przez klawiaturę (Android, klawisze martwe, japoński) ─────
 // Składane litery wstawia sama przeglądarka („insertCompositionText” nie da się zatrzymać), więc omijały
 // insertStyledTextAtCaret i pogrubienie włączone przed pisaniem gasło po pierwszej literze (Samsung, 2026-12-26).
@@ -1044,6 +1130,9 @@ function onImeEnd() {
     if (activeTypingStyle && imeWord.p.contains(caretPoint()?.node) && getCaretOffset(imeWord.p) === imeWord.len - imeWord.tail) typingStyleAt = caretPoint();
   }
   forgetImeWord();
+  const p = deletedFormat && !activeTypingStyle ? paragraphOfNode(caretPoint()?.node) : null;
+  if (p && !p.textContent.replace(/\uFEFF/g, "")) keepDeletedFormat(deletedFormat); // klawiatura skasowała słowo, które było całym akapitem
+  deletedFormat = null;
 }
 
 // Kursor (albo zaznaczenie zrobione przez klawiaturę) mieści się w składanym słowie.
@@ -2317,8 +2406,8 @@ async function handleInlineBackspace(p, paraIndex, e) {
     e.preventDefault();
     return;
   }
+  e.preventDefault(); // także w pierwszym akapicie: WebKit usuwał pusty akapit z dokumentu i dalsze litery przepadały
   if (paraIndex <= 0) return;
-  e.preventDefault();
   const host = docCanvasEl?.querySelector(".docx-preview-host");
   const paras = collectPreviewParagraphElements(host);
   const prev = paras[paraIndex - 1];
@@ -3620,8 +3709,10 @@ function bindInlineEditKeyboard() {
   docCanvasEl.addEventListener("dblclick", onSmartWordDblClick);
   // input/beforeinput przychodzą do POLA edycji (pojemnik dokumentu albo akapit przypisu) — delegacja
   docCanvasEl.addEventListener("input", (e) => { if (docCaretParagraph(e.target) || e.target?.classList?.contains("docx-edit-root")) onInlineParagraphInput(); });
+  docCanvasEl.addEventListener("beforeinput", onDeleteBeforeInput, true); // przed pozostałymi: format sprzed skasowania
   docCanvasEl.addEventListener("beforeinput", onParagraphBeforeInput);
   docCanvasEl.addEventListener("input", dropBrowserTrailingBr);
+  docCanvasEl.addEventListener("input", onDeleteInput);
   docCanvasEl.addEventListener("compositionstart", onImeStart);
   docCanvasEl.addEventListener("beforeinput", onImeBeforeInput, true);
   docCanvasEl.addEventListener("beforeinput", dropEmptiedImePreviews);
