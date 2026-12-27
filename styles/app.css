@@ -888,6 +888,12 @@ html.is-mobile .dwb-page-margin-guide { display: none; }
   box-shadow: -6px 0 0 -3px var(--accent);
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
+/* Na dotyku kreska tuż przed tekstem wygląda jak kursor: Android rysuje swój cienki, więc zdawało się, że kursor
+   stoi po lewej stronie pisanych liter (Samsung, 2026-12-26). Bieżący akapit pokazuje samo tło. */
+@media (hover: none) and (pointer: coarse) {
+  .doc-canvas.edit-mode .docx-edit-root:focus .docx-editable-p.dwb-caret-p,
+  .doc-canvas.edit-mode .docx-editable-p:is(:focus, :focus-within) { box-shadow: none; }
+}
 /* list markers stay outside the text highlight band */
 .doc-canvas.edit-mode .docx-editable-p.docx-list-numbered-fixed:focus-within,
 .doc-canvas.edit-mode .docx-edit-root:focus .docx-editable-p.docx-list-numbered-fixed.dwb-caret-p,

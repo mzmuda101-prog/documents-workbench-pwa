@@ -480,7 +480,7 @@ function watchParagraphLayout(wrapper) {
       if (touched.size) applyCellAutospacing(wrapper, touched); // nowy pierwszy / ostatni akapit komórki
       fixEmptyParagraphHeights(wrapper);
       touched.forEach((p) => { if (p.isConnected) { zeroWhitespaceRun(p); hangTrailingSpace(p); addFallbackSymbolLine(p); } });
-      if (touched.size && !window.__dwbImeComposing && !wrapper.closest?.(".doc-reflow-mode")) {
+      if (touched.size && !imeComposing() && !wrapper.closest?.(".doc-reflow-mode")) {
         const secs = new Set();
         touched.forEach((p) => {
           const sec = p.isConnected ? p.closest("section.docx") : null;

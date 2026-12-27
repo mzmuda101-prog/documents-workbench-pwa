@@ -171,6 +171,10 @@ function ffWrapText(el) {
   return out;
 }
 
+// Fragment słowa jeszcze składanego przez klawiaturę (previewImeZone w docx-inline-edit.js) → jego prawdziwy format:
+// zapis w środku słowa ma widzieć też to, co wyłączono, a czego styl dziecka nie zdejmie (podkreślenie, wyróżnienie).
+const imePreviewStyles = new WeakMap();
+
 function extractRunsFromPreviewParagraph(pEl) {
   if (!pEl) return [];
   const runs = [];
@@ -221,7 +225,7 @@ function extractRunsFromPreviewParagraph(pEl) {
       return;
     }
     const style = { ...inherited };
-    if (tag === "span") Object.assign(style, parseSpanStyle(node.getAttribute("style") || ""));
+    if (tag === "span") Object.assign(style, parseSpanStyle(node.getAttribute("style") || ""), imePreviewStyles.get(node));
     // po skasowaniu całego tekstu w kolorowym akapicie / komórce przeglądarka potrafi owinąć nowy
     // tekst w <font color="#..."> zamiast <span style="color:..."> — zachowujemy kolor i krój przy zapisie
     if (tag === "font") {
@@ -776,9 +780,9 @@ function applyRunsToPreviewParagraph(pEl, runs) {
     if (!run.text) return;
     const css = runStyleToCss(run);
     let node;
-    if (css) {
+    if (css || pEl.style.fontSize) { // akapit nosi rozmiar największego słowa: goły tekst po Cofnij rósłby do niego
       node = document.createElement("span");
-      node.setAttribute("style", css);
+      if (css) node.setAttribute("style", css);
       node.textContent = run.text;
     } else {
       node = document.createTextNode(run.text);
@@ -851,10 +855,10 @@ function accumulateElementStyle(el, style) {
 // kursorem (na początku akapitu: pierwszego znaku za nim), a w pustym akapicie / pustej komórce —
 // domyślny format akapitu z <w:pPr><w:rPr> (data-dwb-para-rpr). Najgłębszy element wygrywa, tak
 // samo jak w CSS i przy zapisie (extractRunsFromPreviewParagraph).
-function getInheritedRunStyleAtCaret(rootEl) {
+function getInheritedRunStyleAtCaret(rootEl, at = null) {
   const sel = window.getSelection();
   if (!sel?.rangeCount || !rootEl) return {};
-  const range = sel.getRangeAt(0);
+  const range = at || sel.getRangeAt(0);
   if (!rootEl.contains(range.startContainer)) return {};
   // zaznaczenie do zastąpienia: format pierwszego zaznaczonego znaku (jak w Wordzie), nie znaku przed nim
   const src = (!range.collapsed && firstDocTextNodeIn(range)) || caretStyleSourceNode(rootEl, range.startContainer, range.startOffset);
