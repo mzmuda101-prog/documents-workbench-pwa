@@ -2473,6 +2473,18 @@ section.docx { isolation: isolate; }
 section.docx > ol.dwb-notes { list-style: none; margin: 10pt 0 0; padding: 5pt 0 0; position: relative; }
 section.docx > ol.dwb-notes-paged { position: absolute; visibility: hidden; pointer-events: none; margin: 0; padding: 0; height: 0; overflow: hidden; }
 section.docx > ol.dwb-page-notes { position: absolute; z-index: 2; margin: 0; }
+/* drugi odnośnik do tego samego przypisu: drugi raz widać go tylko na innej stronie */
+section.docx > ol.dwb-notes:not(.dwb-page-notes) > li.dwb-note-dup { display: none; }
+/* przypisy za długie na dół strony — pod tekstem (page-breaks.js: arrangeTail) */
+section.docx.dwb-has-tail > article { margin-bottom: 0; }
+/* sekcje ciągłe w wielostronicowej kartce stoją jedna pod drugą, jak na wydruku — automatyczny margines
+   rozsuwał je wolnym miejscem ostatniej strony, więc strony nie mogły się ustalić, a tekst wchodził na przypisy */
+section.docx.dwb-gapped > article:not(:last-of-type) { margin-bottom: 0; }
+section.docx.dwb-has-tail > ol:last-of-type { margin-bottom: auto; }
+.pp-shift > ol.dwb-notes-tail { list-style: none; }
+.pp-shift > ol.dwb-notes-tail > li > p { margin-top: 0; }
+.pp-shift > ol.dwb-notes-tail > li.dwb-tail-first::before { content: ""; position: absolute; top: -5pt; left: 0; width: min(144pt, 33%); border-top: 0.75pt solid currentColor; opacity: 0.75; }
+.pp-shift > ol.dwb-notes-tail > li.dwb-note-native { display: list-item; list-style: decimal outside; }
 section.docx > ol.dwb-notes::before { content: ""; position: absolute; top: 0; left: 0; width: min(144pt, 33%); border-top: 0.75pt solid currentColor; opacity: 0.75; }
 section.docx > ol.dwb-notes > li { margin: 0; padding: 0; }
 section.docx > ol.dwb-notes > li.dwb-note-native { list-style: decimal outside; margin-left: 1.6em; }
