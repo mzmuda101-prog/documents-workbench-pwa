@@ -1635,9 +1635,6 @@ function rememberCommentFragment(html) {
   return id;
 }
 let dwbDocSerial = 0; // numer dokumentu w aplikacji; po czekaniu sprawdza go docMoved (core.js)
-// Bieżący dokument jest już odłożony do karty, a następny dopiero się czyta (PDF: nawet minutę) — zmiana zrobiona
-// w tej przerwie przepadłaby po cichu, więc czeka (open-docs.js ustawia, applyDocumentEdit czeka).
-let dwbDocLeaving = null;
 
 // Własny fragment ze schowka po Wytnij: markerom komentarza odpowiada XML w docIslandXml,
 // więc można je bezpiecznie przenieść wyłącznie wewnątrz tego samego otwartego dokumentu.
@@ -2730,8 +2727,9 @@ function waitDocReady(maxMs = 5000) {
   return new Promise((resolve) => {
     const t0 = performance.now();
     const tick = () => {
-      const ready = !inlineLocksPending && document.getElementById("loadingOverlay")?.classList.contains("hidden") !== false;
-      if (ready || performance.now() - t0 > maxMs) resolve(); else requestAnimationFrame(tick);
+      // nie po nakładce „Wczytywanie…”: ta należy też do otwieranego obok pliku i do zapisu; nie requestAnimationFrame:
+      // stoi w trakcie przejścia między układami strony (withViewTransition) i w karcie w tle
+      if ((!inlineLocksPending && !rendering) || performance.now() - t0 > maxMs) resolve(); else setTimeout(tick, 16);
     };
     tick();
   });

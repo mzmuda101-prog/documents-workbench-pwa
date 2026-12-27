@@ -905,7 +905,7 @@
       const name = (file.name || "dokument.pdf").replace(/\.pdf$/i, "") + ".docx";
       const docx = new File([res.bytes], name, { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
       closeDialog();
-      const ok = await ingestFile(docx, { silent: true, fresh: true });
+      const ok = await ingestFile(docx, { silent: true, fresh: true, nested: true });
       if (ok) {
         // nowy plik, którego nie ma jeszcze na dysku — „Zapisz” zapyta o miejsce
         setDirtyState(true);

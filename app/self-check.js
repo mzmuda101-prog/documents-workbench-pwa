@@ -448,7 +448,13 @@ const dwbGuard = (() => {
     lostSoFar.delete(disk);
   }
   // Karta w tle (open-docs.js) zabiera ze sobą punkt odniesienia i ubytki: po powrocie jej bajty to nowy obiekt
-  async function snapshot(bytes) { await tracing; return { base, lost: lostSoFar.get(bytes) }; }
+  // whole — obietnica bajtów: te składają się jeszcze, gdy na wierzch wchodzi inny dokument ze swoim punktem odniesienia
+  async function snapshot(whole) {
+    const own = base;
+    const bytes = await whole;
+    await tracing;
+    return { base: own, lost: lostSoFar.get(bytes) };
+  }
   document.addEventListener("dwb:doc-loaded", (e) => {
     const { ok, options } = /** @type {CustomEvent} */ (e).detail || {};
     if (!ok || currentFileType !== "docx") return;

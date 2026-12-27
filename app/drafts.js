@@ -100,25 +100,34 @@ const dwbDrafts = (() => {
     };
   }
 
+  // Czyj to szkic: wszystko z jednej chwili, bo zanim plik się zapisze, na wierzchu może być inny dokument
+  const owner = () => ({ id: sessionId, name: currentFileName || "dokument.docx", handle: fileHandle || null, versionsId: dwbVersions.snapshot().id || null, lock: dwbPass.lock(), stamp });
+
   async function writeNow() {
     clearTimeout(timer);
     timer = 0;
     if (!originalFileBytes || currentFileType !== "docx" || !hasUnsavedChanges) return false;
-    const id = sessionId;
-    const lock = dwbPass.lock();
-    const serial = dwbDocSerial; // szkic jest dokumentu, który był na wierzchu na starcie: treść i nazwa z tej samej chwili
+    const own = owner();
+    const serial = dwbDocSerial;
     const { bytes, data, track } = await collect();
     if (!bytes || serial !== dwbDocSerial) return false;
-    if (!stamp && fileHandle) {
-      let own = null;
-      try { const f = await dwbVersions.within(fileHandle.getFile()); own = { size: f.size, lastModified: f.lastModified }; } catch (_) { /* brak zgody — bez odcisku */ }
-      if (serial !== dwbDocSerial) return false;
-      stamp = own;
+    return put(own, bytes, data, track, () => serial === dwbDocSerial);
+  }
+
+  // still() = false: dokument tymczasem zamknięto, szkic nie jest już potrzebny
+  async function put(own, bytes, data, track, still) {
+    const { id, lock } = own;
+    if (!own.stamp && own.handle) {
+      let seen = null;
+      try { const f = await dwbVersions.within(own.handle.getFile()); seen = { size: f.size, lastModified: f.lastModified }; } catch (_) { /* brak zgody — bez odcisku */ }
+      if (!still()) return false;
+      own.stamp = seen;
+      if (id === sessionId) stamp = seen;
     }
     const rec = {
-      id, fileName: currentFileName || "dokument.docx", savedAt: Date.now(), data, stamp,
-      handle: fileHandle || null,
-      versionsId: dwbVersions.snapshot().id || null, // do którego dokumentu należą „Poprzednie wersje”
+      id, fileName: own.name, savedAt: Date.now(), data, stamp: own.stamp,
+      handle: own.handle,
+      versionsId: own.versionsId, // do którego dokumentu należą „Poprzednie wersje”
       track: track ? { author: track.author, same: track.baseline === bytes } : null,
     };
     const base = rec.track?.same ? null : track?.baseline || null; // plik „przed” taki sam jak bieżący — zapisany raz
@@ -188,15 +197,17 @@ const dwbDrafts = (() => {
   // w bazie pod swoim id), sesja dostaje nowe id. Powrót na kartę = unpark (dalsze zmiany
   // nadpisują ten sam wpis). Czysty dokument nie zostawia szkicu.
   let heldIds = () => [];
-  async function park() {
+  // whole — obietnica całego pliku (z wpisanym tekstem). Numer sesji zmienia się od razu, zapis idzie w tle.
+  function park(whole) {
     clearTimeout(timer);
     timer = 0;
-    await saving.catch(() => {});
     let out = null;
-    if (originalFileBytes && hasUnsavedChanges && currentFileType === "docx") {
-      await inLine(writeNow);
-      out = { id: sessionId, stamp };
-    } else await dropOwn();
+    if (hasUnsavedChanges) {
+      out = owner();
+      const track = typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null;
+      const data = { inline: [], pending: [], changes: collectNow().changes };
+      inLine(async () => put(out, await whole, data, track, () => true));
+    } else dropOwn();
     sessionId = newDraftId();
     storedBytes = storedBase = null;
     stamp = null;
@@ -210,7 +221,7 @@ const dwbDrafts = (() => {
     storedBytes = storedBase = null;
     stamp = p.stamp || null;
   }
-  const drop = (p) => (p?.id ? delRec(p.id) : Promise.resolve());
+  const drop = (p) => (p?.id ? inLine(() => delRec(p.id)) : Promise.resolve()); // w kolejce: zapis z park() mógł jeszcze nie dojść
 
   // ── odzyskiwanie ───────────────────────────────────────────────────────────
   // Okna, które żyją (np. drugi plik otwarty w osobnym oknie), odpowiadają — ich szkice
@@ -402,9 +413,6 @@ const dwbDrafts = (() => {
   }
 
   // ── podpięcie pod aplikację ────────────────────────────────────────────────
-  async function beforeIngest() {
-    if (!suspended) { await dropOwn(); sessionId = newDraftId(); }
-  }
   function init() {
     document.addEventListener("dwb:dirty", (e) => {
       if (/** @type {CustomEvent} */ (e).detail?.dirty) save();
@@ -422,7 +430,7 @@ const dwbDrafts = (() => {
   }
 
   return {
-    init, beforeIngest, save, saveImmediately, renderRecovery, restore, recoverable, park, unpark, drop, carryOverReload,
+    init, save, saveImmediately, renderRecovery, restore, recoverable, park, unpark, drop, carryOverReload,
     setHeldIds(fn) { heldIds = typeof fn === "function" ? fn : () => []; },
     _id: () => sessionId, _flush: () => saving,
   };

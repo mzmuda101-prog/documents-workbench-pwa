@@ -101,9 +101,6 @@ async function checkDocxZipSafety(bytes) {
 async function ingestFile(file, options = {}) {
   if (!file) return false;
   document.dispatchEvent(new CustomEvent("dwb:doc-loading", { detail: { file, options } }));
-  if (typeof dwbDrafts !== "undefined" && typeof dwbDrafts.beforeIngest === "function") {
-    await dwbDrafts.beforeIngest();
-  }
   const ok = await ingestFileCore(file, options);
   document.dispatchEvent(new CustomEvent("dwb:doc-loaded", { detail: { file, options, ok: !!ok } }));
   return ok;
@@ -160,6 +157,7 @@ async function ingestFileCore(file, options = {}) {
   }
 
   setLoading(true, t("loadingFile"));
+  let drawn = null;
   try {
     const ok = await ensureDocLibs(true);
     if (!ok) return false;
@@ -176,25 +174,30 @@ async function ingestFileCore(file, options = {}) {
       setLoading(true, t("loadingFile"));
     } else if (notDocx) { toast(t(notDocx), "warning"); return false; }
     await checkDocxZipSafety(incomingBytes);
-    window.dwbPdfViewer?.cleanup?.();
     // zepsute nazwy krojów ze starszych wersji (naprawa w pamięci; trafi do pliku przy zapisie) — przed podmianą, żeby
     // bajty, nazwa i uchwyt pliku zmieniły się naraz („Zapisz” w tej przerwie nadpisałby poprzedni plik nowym)
     const opened = typeof repairDocxFontNames === "function" ? await repairDocxFontNames(incomingBytes) : incomingBytes;
-    documentReplaced(opened, lock);
-    if (typeof reviewNoticePending !== "undefined") reviewNoticePending = true;
-    if (typeof dwbClipComments !== "undefined") dwbClipComments.clear(); // schowek komentarzy dotyczył poprzedniego pliku
-    if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();
-    pendingDocEdits = [];
-    currentFileName = file.name || "document.docx";
-    currentFileFresh = !!options.fresh;
-    currentFileType = "docx";
-    fileHandle = options.handle || null;
+    drawn = await drawAside(opened);
+    let shown;
+    await dwbOpenDocs.handOver(() => {
+      window.dwbPdfViewer?.cleanup?.();
+      documentReplaced(opened, lock);
+      if (typeof reviewNoticePending !== "undefined") reviewNoticePending = true;
+      if (typeof dwbClipComments !== "undefined") dwbClipComments.clear(); // schowek komentarzy dotyczył poprzedniego pliku
+      if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();
+      pendingDocEdits = [];
+      currentFileName = file.name || "document.docx";
+      currentFileFresh = !!options.fresh;
+      currentFileType = "docx";
+      fileHandle = options.handle || null;
 
-    setFileUi(currentFileName, originalFileBytes.byteLength);
-    setDirtyState(false);
+      setFileUi(currentFileName, originalFileBytes.byteLength);
+      setDirtyState(false);
 
-    if (typeof dwbWalk !== "undefined") dwbWalk.stop(); // przegląd zmian po kolei — dotyczył poprzedniego pliku
-    await renderCurrentDocument({ newFile: true });
+      if (typeof dwbWalk !== "undefined") dwbWalk.stop(); // przegląd zmian po kolei — dotyczył poprzedniego pliku
+      shown = renderCurrentDocument({ newFile: true, drawn });
+    });
+    await shown;
     if (typeof dwbBugReport !== "undefined") dwbBugReport.startSession(originalFileBytes, currentFileName); // „Zgłoś błąd”: początek sesji
     // śledzenie zmian: stan z karty (open-docs) albo z ustawień pliku (Word ze śledzeniem).
     // Bez await: wczytanie nie może się wydłużać — kursor dla nowego dokumentu (createNew) jest
@@ -207,6 +210,7 @@ async function ingestFileCore(file, options = {}) {
     syncDocumentShellClass();
     return true;
   } catch (e) {
+    if (drawn?.buffer.isConnected) dropRenderBuffer(drawn.buffer);
     log(String(e.message || e), "error");
     if (e?.message === "DOCX_ZIP_LIMIT") {
       toast(typeof currentLang !== "undefined" && currentLang === "en"
@@ -336,6 +340,32 @@ function makeRenderBuffer() {
   return b;
 }
 
+// Rysunek dokumentu z bajtów + klasy stylów, których potrzebuje reszta aplikacji.
+const drawInto = (bytes, el) => Promise.all([
+  renderDocxPreview(bytes, el),
+  typeof readHeadingStyleClasses === "function" ? readHeadingStyleClasses(bytes) : new Map(),
+  typeof readComposeStyleClasses === "function" ? readComposeStyleClasses(bytes) : new Map(),
+]);
+
+// Otwierany plik rysuje się obok, zanim zastąpi dokument z ekranu: gdy się nie narysuje, poprzedni zostaje nietknięty,
+// a do chwili podmiany można w nim dalej pisać. null = na ekranie nie ma dokumentu Worda, nowy rysuje się na miejscu.
+async function drawAside(bytes) {
+  if (currentFileType !== "docx" || !docCanvasEl?.querySelector(".docx-preview-host")) return null;
+  setLoading(true, t("renderingDoc"));
+  const buffer = makeRenderBuffer();
+  try {
+    return { buffer, parts: await drawInto(bytes, buffer) };
+  } catch (e) {
+    dropRenderBuffer(buffer);
+    throw e;
+  }
+}
+function dropRenderBuffer(buffer) {
+  if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(buffer);
+  buffer.remove();
+}
+
+let rendering = 0; // ile przerysowań trwa (waitDocReady)
 async function renderCurrentDocument(opts = {}) {
   if (!originalFileBytes || currentFileType !== "docx") return;
   const serial = dwbDocSerial;
@@ -349,17 +379,17 @@ async function renderCurrentDocument(opts = {}) {
   // i pomiary). Stary widok zostaje na ekranie do końca; potem w jednym kroku (bez klatki pomiędzy):
   // podmiana, odstępy stron i przewinięcie. Dawniej przez ~0,2–0,5 s widać było dokument bez odstępów
   // stron (przeskok o ~200 px) i bez kursora (reload-bench, 2026-11-18).
-  const buffer = quiet && !opts.newFile && !window.__dwbNoRenderBuffer && docCanvasEl?.parentElement && docCanvasEl.querySelector(".docx-preview-host p") ? makeRenderBuffer() : null; // __dwbNoRenderBuffer: render na miejscu (porównanie, awaria)
+  const buffer = opts.drawn ? opts.drawn.buffer : quiet && !opts.newFile && !window.__dwbNoRenderBuffer && docCanvasEl?.parentElement && docCanvasEl.querySelector(".docx-preview-host p") ? makeRenderBuffer() : null; // __dwbNoRenderBuffer: render na miejscu (porównanie, awaria)
   // stary widok na ekranie, ale zaraz zostanie podmieniony: czytniki ekranu i testy wiedzą, że trwa zmiana
   if (buffer) docCanvasEl.setAttribute("aria-busy", "true");
+  rendering++;
   try {
     hideEmptyState();
-    const [, headingStyles, composeStyles] = await Promise.all([
-      renderDocxPreview(originalFileBytes, buffer || docCanvasEl),
-      typeof readHeadingStyleClasses === "function" ? readHeadingStyleClasses(originalFileBytes) : new Map(),
-      typeof readComposeStyleClasses === "function" ? readComposeStyleClasses(originalFileBytes) : new Map(),
+    // narysowany wcześniej: bez czekania, żeby podmiana treści i widoku była jednym krokiem (handOver)
+    const [, headingStyles, composeStyles] = opts.drawn ? opts.drawn.parts : (await Promise.all([
+      drawInto(originalFileBytes, buffer || docCanvasEl),
       buffer && typeof dwbPageBreaks !== "undefined" ? dwbPageBreaks.prepare?.().catch(() => {}) : null, // (wynik pomijany)
-    ]);
+    ]))[0];
     if (serial !== dwbDocSerial) return; // w trakcie otwarto inny plik: jego widoku nie ruszamy
     if (buffer) {
       // arkusze <style> po przeniesieniu budują się od nowa z TEKSTU elementu — reguły dopisane przez
@@ -371,6 +401,7 @@ async function renderCurrentDocument(opts = {}) {
       const newBlobs = typeof collectPreviewBlobUrls === "function" ? collectPreviewBlobUrls(buffer) : null;
       docCanvasEl.replaceChildren(...buffer.childNodes); // stary widok znika dopiero teraz
       if (oldBlobs?.size && typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(oldBlobs, newBlobs);
+      if (opts.newFile && docViewportEl) docViewportEl.scrollTop = docViewportEl.scrollLeft = 0;
     }
     docHeadingStyleClasses = headingStyles;
     if (typeof docComposeStyleClasses !== "undefined") docComposeStyleClasses = composeStyles;
@@ -395,11 +426,11 @@ async function renderCurrentDocument(opts = {}) {
     if (typeof syncMobileDocZoomAfterRender === "function") syncMobileDocZoomAfterRender();
     // odstępy stron od razu (ustawienia stylów wczytane w trakcie renderu — tylko mikrozadania, bez
     // klatki z dokumentem bez odstępów); przewinięcie przywraca potem reloadFromBytes
-    if (buffer && typeof dwbPageBreaks !== "undefined") await dwbPageBreaks.compute();
+    if (buffer && !opts.newFile && typeof dwbPageBreaks !== "undefined") await dwbPageBreaks.compute();
   } finally {
+    rendering--;
     if (buffer) {
-      if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(buffer);
-      buffer.remove();
+      dropRenderBuffer(buffer);
       docCanvasEl.removeAttribute("aria-busy");
     }
     clearTimeout(overlayTimer);
@@ -508,11 +539,8 @@ async function buildDocumentForSaveNow() {
 // Dawniej trafiały do starego widoku: akapit podzielony w pliku, a w podglądzie nie (test chaos).
 // serial — dokument, dla którego zaczęła się czynność; podaje go ten, kto przed tym wywołaniem na coś czekał (docMoved).
 function applyDocumentEdit(edit, xmlOpts = {}, serial = dwbDocSerial) {
-  const run = () => {
-    if (docMoved(serial) || !originalFileBytes) return 0;
-    return typeof holdTypingWhile === "function" ? holdTypingWhile(() => applyDocumentEditHeld(edit, xmlOpts, serial), -1) : applyDocumentEditHeld(edit, xmlOpts, serial);
-  };
-  return dwbDocLeaving ? dwbDocLeaving.then(run) : Promise.resolve(run());
+  if (docMoved(serial) || !originalFileBytes) return Promise.resolve(0);
+  return typeof holdTypingWhile === "function" ? holdTypingWhile(() => applyDocumentEditHeld(edit, xmlOpts, serial), -1) : applyDocumentEditHeld(edit, xmlOpts, serial);
 }
 let docEditBaseBytes = null; // plik tuż przed operacją (po scaleniu pisania) — dla łatki z różnicy
 async function applyDocumentEditHeld(edit, xmlOpts, serial) {
