@@ -959,7 +959,8 @@ const dwbPageBreaks = (() => {
       // jak w Wordzie i w podglądzie wydruku (AUDYT-MOBILE #7). Żywe <li> pozostają edytowalne.
       const gapBands = items.filter((x) => x.kind === "gap");
       const pageNotePlan = [];
-      if (gaps && res.footOl && res.pageNotes && gapBands.length) {
+      // (także na jedynej stronie, gdy inny przypis stoi pod tekstem — macierzysta lista jest wtedy ukryta)
+      if (gaps && res.footOl && res.pageNotes && (gapBands.length || res.sec.classList.contains("dwb-has-tail"))) {
         const lastBottom = minH || Math.ceil(sheetTop + res.pageH);
         res.pageNotes.forEach((ids, j) => {
           if (!ids?.length) return;

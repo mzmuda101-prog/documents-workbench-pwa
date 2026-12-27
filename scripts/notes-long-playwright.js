@@ -101,6 +101,47 @@ async function edgeCase(browser, name) {
   await context.close();
 }
 
+// kasuje w Edycji koniec przypisu od słowa tok (jak zaznaczenie i Delete)
+const cutNote = (page, id, tok) => page.evaluate(([id, tok]) => {
+  const p = [...document.querySelectorAll(`li[data-dwb-note="${id}"] > p`)].pop();
+  p.scrollIntoView({ block: "center" });
+  const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+  let n = /** @type {any} */ (w.nextNode());
+  while (n && !n.data.includes(tok)) n = w.nextNode();
+  const r = document.createRange();
+  r.setStart(n, n.data.indexOf(tok));
+  r.setEnd(p, p.childNodes.length);
+  getSelection().removeAllRanges();
+  getSelection().addRange(r);
+  document.execCommand("delete");
+}, [id, tok]);
+// skrócenie długiego przypisu w Edycji: po nim każdy przypis dalej widać i nic na siebie nie nachodzi
+const SHRINK = {
+  "skrócony, obok krótkie i kolumny": { n: [1, 1, 190], id: 3, left: 4, doc: (n) => ({ body: [...lines(6, "k", { 4: ref(1) }), sect(`<w:type w:val="continuous"/>${PG}${COLS}`), ...lines(4, "z", { 1: ref(2), 2: ref(3) })], sectPr: '<w:type w:val="continuous"/>', extraParts: notes(n) }) },
+};
+async function shrinkCase(browser, name) {
+  const { n, id, left, doc } = SHRINK[name];
+  const { context, page, errors } = await openBytes(browser, "skrot", await buildDocx(doc(n)));
+  const letter = "abcdefgh"[id - 1];
+  await cutNote(page, `footnote:${id}`, `${letter}${String(left).padStart(3, "0")}`);
+  await settle(page);
+  const tokens = Object.fromEntries(n.map((k, i) => [`footnote:${i + 1}`, note("abcdefgh"[i], k).match(/[a-h]\d{3}/g).slice(0, i + 1 === id ? left : k)]));
+  const bad = faults(tokens, await editState(page), await noteFacts(page, false));
+  check(`${name}: wszystkie przypisy widać, bez nachodzenia`, !bad.length, bad.join("; "));
+  check(`${name}: bez błędów na stronie`, !errors.length, errors.join(" | "));
+  await context.close();
+}
+
+// odnośnik w tekście ukrytym: Word nie drukuje ani jego, ani przypisu
+async function hiddenRefCase(browser) {
+  const hidden = '<w:r><w:rPr><w:vanish/></w:rPr><w:footnoteReference w:id="1"/></w:r>';
+  const { context, page } = await openBytes(browser, "ukryty", await buildDocx({ body: lines(6, "p", { 2: hidden, 3: ref(2) }), extraParts: notes([1, 1]) }));
+  await openPrint(page);
+  const { seen } = await printState(page);
+  check("odnośnik w tekście ukrytym: przypis nie idzie do druku", seen.join() === "b000", seen.join());
+  await context.close();
+}
+
 async function typingCase(browser) {
   const { context, page, errors } = await openDoc(browser, "dlugi");
   const caretIn = () => page.evaluate(() => { const p = getSelection().anchorNode?.parentElement?.closest("p[data-note-key]"); return p ? p.dataset.noteKey : ""; });
@@ -167,6 +208,7 @@ async function typingCase(browser) {
   // osobne karty tej samej przeglądarki — naraz, żeby bramka nie czekała
   await Promise.all([...Object.keys(DOCS).map((name) => layoutCase(browser, name)), typingCase(browser)]);
   await Promise.all(Object.keys(EDGE).map((name) => edgeCase(browser, name)));
+  await Promise.all([...Object.keys(SHRINK).map((name) => shrinkCase(browser, name)), hiddenRefCase(browser)]);
   await browser.close();
   const bad = results.filter((r) => !r.ok);
   results.forEach((r) => console.log(`${r.ok ? "ok  " : "BŁĄD"} ${r.name}${r.ok ? "" : `  ${String(r.detail).slice(0, 350)}`}`));
