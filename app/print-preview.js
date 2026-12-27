@@ -140,12 +140,30 @@ const dwbPrint = (() => {
     return V.shown === "first" ? null : V.all[V.shown];
   }
 
+  // Kolumny na kilku stronach: przerwa zestawu (column-span) w środku <article> psuje w WebKit położenie bloków
+  // przed nią — strony wychodziły puste. Każdy zestaw dostaje własny <article>; margines wyrównuje różnicę wysokości
+  // (WebKit inaczej kończy kolumny), żeby treść pod spodem została tam, gdzie policzono strony.
+  function splitColumnSets(sec) {
+    sec.querySelectorAll(":scope > article > .dwb-col-break").forEach((br) => {
+      const article = br.parentElement;
+      const was = article.getBoundingClientRect().height;
+      const set = /** @type {HTMLElement} */ (article.cloneNode(false));
+      set.style.margin = "0";
+      set.style.paddingBottom = "0";
+      while (article.firstChild !== br) set.appendChild(article.firstChild);
+      br.remove();
+      article.before(set);
+      set.style.marginBottom = `${was - set.getBoundingClientRect().height - article.getBoundingClientRect().height}px`;
+    });
+  }
+
   function buildSheets(host, sections, evenOdd = false) {
     const zone = UNPRINTABLE_MM * PX_PER_MM;
     const plan = [];
     // 1) pomiary — przed przenoszeniem czegokolwiek
     sections.forEach((S) => {
       const sec = S.sec;
+      splitColumnSets(sec);
       const base = sec.getBoundingClientRect();
       const secH = sec.offsetHeight;
       const headerV = hfVersions(sec, "header", base);

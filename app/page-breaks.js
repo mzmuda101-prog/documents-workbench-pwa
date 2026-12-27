@@ -289,7 +289,14 @@ const dwbPageBreaks = (() => {
     // pomiar — na czas układania schowane (compute i tak ustawia je od nowa przed zestawami)
     const hidden = [...article.querySelectorAll(":scope > .dwb-page-gap, :scope > .dwb-page-gap-spacer")];
     hidden.forEach((g) => { g.style.display = "none"; });
-    try { layColumnPages(article, n, firstAvail, bodyH, scale, noteNeed); } finally { hidden.forEach((g) => { g.style.display = ""; }); }
+    try { layColumnPages(article, n, firstAvail, bodyH, scale, noteNeed); } finally {
+      // odstęp, który po nowym podziale stoi w środku zestawu, zawyżałby jego wysokość (układ przeskakiwał w kółko)
+      hidden.forEach((g) => {
+        let x = g.previousElementSibling;
+        while (x?.matches(".dwb-page-gap, .dwb-page-gap-spacer")) x = x.previousElementSibling;
+        if (x && !x.matches(".dwb-col-break")) g.remove(); else g.style.display = "";
+      });
+    }
   }
   function layColumnPages(article, n, firstAvail, bodyH, scale, noteNeed) {
     const blocks = [...article.children].filter((el) => !el.matches(".dwb-page-gap, .dwb-page-gap-spacer"));
@@ -523,7 +530,7 @@ const dwbPageBreaks = (() => {
     const articles = [...sec.querySelectorAll(":scope > article")];
     const article = articles[0];
     if (!article || !sec.offsetHeight) return null;
-    const secRect = sec.getBoundingClientRect();
+    let secRect = sec.getBoundingClientRect();
     const scale = secRect.height / sec.offsetHeight || 1; // zoom Widoku desktopowego (transform)
     const cs = getComputedStyle(sec);
     const padT = parseFloat(cs.paddingTop) || 0;
@@ -593,6 +600,7 @@ const dwbPageBreaks = (() => {
       for (const g of sec.querySelectorAll(GAP_SEL)) if (g.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) top -= gapDisplacement(g);
       columnPages(a, top < pageH - bottomZone ? pageH - bottomZone - top : bodyH, bodyH, scale, noteNeed);
     }
+    secRect = sec.getBoundingClientRect(); // układanie kolumn (schowane odstępy) mogło przesunąć przewinięcie
     const rawContentTop = (article.getBoundingClientRect().top - secRect.top) / scale;
     // Wyrównanie strony w pionie (w:vAlign="center|bottom") daje article margin-top: auto —
     // to przesunięcie treści, NIE wysokość nagłówka (inaczej topZone ≥ pageH i nextBodyH ≤ 0 → pętla).
@@ -905,6 +913,7 @@ const dwbPageBreaks = (() => {
     const plan = [];
     const decided = new WeakMap();
     const noteCaret = captureNoteCaret(h); // przed przenoszeniem przypisów
+    const seen = viewportAnchor(h); // liczenie stron też rusza układem (kolumny, przypisy pod tekst)
     let tailMoved = false;
     h.querySelectorAll(".docx-wrapper > section.docx").forEach((sec) => {
       if (!gaps && arrangeTail(sec, new Set(), false)) tailMoved = true;
@@ -1007,7 +1016,7 @@ const dwbPageBreaks = (() => {
     // zmiana: akapit widoczny u góry zostaje na swoim miejscu na ekranie (jak zakotwiczenie przewijania);
     // tuż po przerysowaniu — akapit sprzed przerysowania (document.js, reloadFromBytes)
     const pending = typeof takeRenderScrollAnchor === "function" ? takeRenderScrollAnchor() : null;
-    const anchor = pending ? null : viewportAnchor(h);
+    const anchor = pending ? null : seen;
     clear(h, true);
     const bandBg = canvasBackground();
     const hint = (el) => {
