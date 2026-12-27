@@ -711,11 +711,12 @@ function dropBrowserTrailingBr(e) {
   if (!p || !(/^delete/.test(e.inputType || "") || (e.inputType === "insertCompositionText" && !p.textContent))) return; // też skasowane składane słowo
   // Pusty akapit: jeden znacznik pustej linijki, reszta <br> od przeglądarki znika. WebKit zostawiał dwa, gdy w akapicie
   // były kawałki z różnym formatem, i skasowany tekst zapisywał się jako łamanie wiersza.
-  if (!p.textContent.replace(/\uFEFF/g, "")) {
+  if (deletedFormat && !p.textContent.replace(/\uFEFF/g, "")) {
     let ph = p.querySelector("br[data-dwb-ph]");
-    [...p.querySelectorAll("br:not([data-dwb-ph])")].slice(pristineParas.get(p)?.querySelectorAll("br:not([data-dwb-ph])").length || 0).forEach((br) => {
+    p.querySelectorAll("br:not([data-dwb-ph])").forEach((br) => {
+      if (deletedFormat.brs.has(br)) return; // prawdziwe łamanie wiersza
       if (ph) { br.remove(); return; }
-      ph = br;
+      ph = /** @type {HTMLElement} */ (br);
       ph.dataset.dwbPh = "1";
     });
     return;
@@ -911,15 +912,26 @@ function onParagraphBeforeInput(e) {
     announceTypedChar(p, ch);
     return;
   }
+  if (typeStyledText(p, ch)) e.preventDefault();
+}
+
+// Tekst z formatem miejsca i formatem włączonym dla dalszego pisania; false: nie ma żadnego, wstawia przeglądarka.
+function typeStyledText(p, text) {
   const inherited = getInheritedRunStyleAtCaret(p);
   const typing = currentTypingStyle();
   const style = mergeRunStyles(inherited, typing);
-  if (!runStyleHasProps(style)) return;
-  e.preventDefault();
-  insertStyledTextAtCaret(ch, style, p, { turnOff: typing });
+  if (!runStyleHasProps(style)) return false;
+  insertStyledTextAtCaret(text, style, p, { turnOff: typing });
   if (activeTypingStyle) typingStyleAt = caretPoint(); // kursor poszedł za wpisaną literą — format dalej obowiązuje
   onInlineParagraphInput();
-  announceTypedChar(p, ch);
+  announceTypedChar(p, text);
+  return true;
+}
+
+// Zwykły tekst z panelu albo schowka. Chromium przy execCommand nie wysyła „beforeinput”, więc ominąłby go włączony format
+// i format pustego akapitu.
+function insertPlainText(p, text) {
+  return ((!!currentTypingStyle() || !hasOwnText(p)) && typeStyledText(p, text)) || document.execCommand("insertText", false, text);
 }
 
 // Znak wstawiony przez nas (preventDefault w beforeinput) — przeglądarka nie wyśle „input”.
@@ -960,11 +972,15 @@ function clearTypingStyle() {
 // a litera wchodziła gruba, także po wyłączeniu „B” (iPhone, 2026-12-27). Teraz format trzyma apka, a pamięć przeglądarki
 // jest zerowana. Zasada Worda (sprawdzona): dalej pisze się formatem PIERWSZEGO skasowanego znaku. Świadomie inaczej: format
 // przełączony przed skasowaniem ostatniej litery akapitu zostaje przełączony (Word wraca do formatu skasowanej litery).
-/** @typedef {{ look: any, pending: any, ime?: boolean }} DeletedFormat */
+// Format, akapit, z którego pochodzi, i łamania wiersza sprzed skasowania trzymamy razem. Zeruje je następne „beforeinput”,
+// zużycie (keepDeletedFormat) i forgetImeWord (nowe składane słowo, inny dokument).
+/** @typedef {{ look: any, pending: any, p: Element | null, ime: boolean, brs: Set<Element> }} DeletedFormat */
 /** @type {DeletedFormat | null} */
-let deletedFormat = null; // między „beforeinput” a „input” kasowania
+let deletedFormat = null;
 
 const paragraphOfNode = (n) => (n?.nodeType === 1 ? n : n?.parentElement)?.closest(".docx-editable-p") || null;
+// Tekst akapitu bez znaczników, których nie da się skasować literą po literze (numer przypisu stoi w każdym przypisie).
+const hasOwnText = (p) => /[^\uFEFF]/.test([...p.childNodes].map((n) => (n.nodeType === 1 && n.matches(".note-mark") ? "" : n.textContent)).join(""));
 
 /** @returns {DeletedFormat} */
 function formatOfDeleted(range) {
@@ -972,8 +988,10 @@ function formatOfDeleted(range) {
   if (range && !range.collapsed) {
     const root = range.commonAncestorContainer;
     const walker = document.createTreeWalker(root.nodeType === 1 ? root : root.parentNode, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n && !node; n = walker.nextNode()) {
-      if (!range.intersectsNode(n) || !isDocTextNode(n) || n.parentElement.closest('[contenteditable="false"]')) continue;
+    for (let n = walker.currentNode.nodeType === 3 ? walker.currentNode : walker.nextNode(); n && !node; n = walker.nextNode()) {
+      if (!range.intersectsNode(n) || !isDocTextNode(n)) continue;
+      const island = n.parentElement.closest('[contenteditable="false"]');
+      if (island && paragraphOfNode(n)?.contains(island)) continue; // przypisy leżą na liście, która sama jest „false”
       const text = n.data.slice(n === range.startContainer ? range.startOffset : 0, n === range.endContainer ? range.endOffset : n.length);
       if (/[^\uFEFF]/.test(text)) node = n;
     }
@@ -985,30 +1003,36 @@ function formatOfDeleted(range) {
   const p = paragraphOfNode(r?.endContainer);
   const at = typingStyleAt;
   const here = activeTypingStyle && r && p?.contains(at?.node) && textOffsetIn(p, at.node, at.offset) === textOffsetIn(p, r.endContainer, r.endOffset);
-  return { look: node && !link ? painterLookOf(node) : null, pending: here ? activeTypingStyle : null };
+  const from = paragraphOfNode(node) || p;
+  return { look: node && !link ? painterLookOf(node) : null, pending: here ? activeTypingStyle : null, p: from, ime: false, brs: new Set(from?.querySelectorAll("br:not([data-dwb-ph])")) };
 }
 
-function keepDeletedFormat({ look, pending }) {
+/** @param {DeletedFormat | null} format */
+function keepDeletedFormat(format) {
+  deletedFormat = null;
   const sel = window.getSelection();
   const p = sel?.isCollapsed ? paragraphOfNode(sel.anchorNode) : null;
   if (!p) return;
   const caret = sel.getRangeAt(0).cloneRange();
-  const empty = !p.textContent.replace(/\uFEFF/g, "");
+  const empty = !hasOwnText(p);
   const keep = {};
+  const own = format?.p === p; // kursor wylądował w innym akapicie albo komórce: tam obowiązuje format tego miejsca
+  const look = own ? format.look : null;
   if (look) {
     const rpr = paraRprOf(p) || {}; // własny format pustego akapitu (np. komórki): następna litera dostałaby go zamiast skasowanego
-    const now = painterLookOf(caretStyleSourceNode(p, caret.startContainer, caret.startOffset)) || {};
+    const now = [painterLookOf(caretStyleSourceNode(p, caret.startContainer, caret.startOffset)) || {}];
+    if (empty) now.push(painterLookOf(p) || {}); // kursor bywa jeszcze w pustym fragmencie po skasowanym tekście, a wklejka wchodzi już poza nim
     ["bold", "italic", "underline", "strike", "color", "highlight", "vertAlign"].forEach((k) => {
       const off = { color: "auto", highlight: "none", vertAlign: "baseline" }[k] || false;
-      if (rpr[k] != null || (look[k] || off) !== (now[k] || off)) keep[k] = look[k] || off;
+      if (rpr[k] != null || now.some((n) => (look[k] || off) !== (n[k] || off))) keep[k] = look[k] || off;
     });
-    if (rpr.fontFamily || look.family !== now.family) keep.fontFamily = look.family;
-    if (rpr.fontSize || look.sizePt !== now.sizePt) keep.fontSize = `${look.sizePt}pt`;
+    if (rpr.fontFamily || now.some((n) => look.family !== n.family)) keep.fontFamily = look.family;
+    if (rpr.fontSize || now.some((n) => look.sizePt !== n.sizePt)) keep.fontSize = `${look.sizePt}pt`;
   }
-  if (empty) Object.assign(keep, pending);
+  if (own && (empty || format.ime)) Object.assign(keep, format.pending);
   clearTypingStyle();
   scheduleFormatSync();
-  if (!empty && !Object.keys(keep).length) return; // skasowana litera wyglądała jak tekst obok
+  if (!empty && !Object.keys(keep).length && !format?.ime) return; // skasowana litera wyglądała jak tekst obok
   sel.removeAllRanges(); // przeglądarka zapomina format skasowanego tekstu
   sel.addRange(caret);
   if (Object.keys(keep).length) setTypingStyle(keep);
@@ -1016,18 +1040,18 @@ function keepDeletedFormat({ look, pending }) {
 
 function onDeleteBeforeInput(e) {
   deletedFormat = null;
-  if (!(/^delete/.test(e.inputType || "") || (e.inputType === "insertCompositionText" && !e.data)) || readOnlyMode) return; // też skasowane składane słowo
+  const composed = e.inputType === "insertCompositionText"; // też skasowane składane słowo
+  if (!(/^delete/.test(e.inputType || "") || (composed && !e.data)) || readOnlyMode) return;
   const target = e.getTargetRanges?.()?.[0];
   const range = target ? document.createRange() : null;
   range?.setStart(target.startContainer, target.startOffset);
   range?.setEnd(target.endContainer, target.endOffset);
-  deletedFormat = { ...formatOfDeleted(range), ime: e.inputType === "insertCompositionText" };
+  deletedFormat = { ...formatOfDeleted(range), ime: composed || e.isComposing };
 }
 
 function onDeleteInput(e) {
   if (!/^delete/.test(e.inputType || "") || e.isComposing || deletedFormat?.ime) return; // składane słowo: onImeEnd
-  keepDeletedFormat(deletedFormat || { look: null, pending: null });
-  deletedFormat = null;
+  keepDeletedFormat(deletedFormat);
 }
 
 // ── słowo składane przez klawiaturę (Android, klawisze martwe, japoński) ─────
@@ -1045,6 +1069,7 @@ const imeInChromium = /Chrome\//.test(navigator.userAgent);
 function forgetImeWord() {
   imeWord = null;
   imeNode = null;
+  deletedFormat = null;
 }
 
 // Wyliczane, a nie zapamiętane: Cofnij, inny dokument i Czytanie zdejmują słowo bez „compositionend”.
@@ -1129,10 +1154,10 @@ function onImeEnd() {
     // stuknięto już gdzie indziej: format zostaje przy słowie, nie idzie za kursorem
     if (activeTypingStyle && imeWord.p.contains(caretPoint()?.node) && getCaretOffset(imeWord.p) === imeWord.len - imeWord.tail) typingStyleAt = caretPoint();
   }
+  const format = deletedFormat;
   forgetImeWord();
-  const p = deletedFormat && !activeTypingStyle ? paragraphOfNode(caretPoint()?.node) : null;
-  if (p && !p.textContent.replace(/\uFEFF/g, "")) keepDeletedFormat(deletedFormat); // klawiatura skasowała słowo, które było całym akapitem
-  deletedFormat = null;
+  // klawiatura skasowała całe słowo; format przełączony przed jego skasowaniem jest na końcu słowa
+  if (format?.ime && format.p === paragraphOfNode(caretPoint()?.node)) keepDeletedFormat({ ...format, pending: currentTypingStyle() || format.pending });
 }
 
 // Kursor (albo zaznaczenie zrobione przez klawiaturę) mieści się w składanym słowie.
@@ -1584,7 +1609,7 @@ function pastePlainText(p, text) {
   asUndoStep("undoOpPaste", () => {
     lines.forEach((line, i) => {
       if (i) document.execCommand("insertLineBreak");
-      if (line && !dwbFields.replaceSelected(line)) document.execCommand("insertText", false, line);
+      if (line && !dwbFields.replaceSelected(line)) insertPlainText(p, line);
     });
   });
   onInlineParagraphInput();
@@ -2406,8 +2431,11 @@ async function handleInlineBackspace(p, paraIndex, e) {
     e.preventDefault();
     return;
   }
-  e.preventDefault(); // także w pierwszym akapicie: WebKit usuwał pusty akapit z dokumentu i dalsze litery przepadały
-  if (paraIndex <= 0) return;
+  if (paraIndex <= 0) {
+    if (!p.textContent.replace(/\uFEFF/g, "") && !p.querySelector("img, svg, canvas, br:not([data-dwb-ph]), [contenteditable='false']")) e.preventDefault(); // WebKit usuwał pusty pierwszy akapit z dokumentu i dalsze litery przepadały
+    return;
+  }
+  e.preventDefault();
   const host = docCanvasEl?.querySelector(".docx-preview-host");
   const paras = collectPreviewParagraphElements(host);
   const prev = paras[paraIndex - 1];
@@ -3310,7 +3338,7 @@ function painterLookOf(n) {
   const va = n.nodeType === 3 ? vertAlignOfNode(n) : "baseline";
   return {
     bold: (parseInt(cs.fontWeight, 10) || 400) >= 600,
-    italic: cs.fontStyle === "italic",
+    italic: /italic|oblique/.test(cs.fontStyle),
     underline: !!chain.underline,
     strike: !!chain.strike,
     color: chain.color || null,
@@ -3709,6 +3737,9 @@ function bindInlineEditKeyboard() {
   docCanvasEl.addEventListener("dblclick", onSmartWordDblClick);
   // input/beforeinput przychodzą do POLA edycji (pojemnik dokumentu albo akapit przypisu) — delegacja
   docCanvasEl.addEventListener("input", (e) => { if (docCaretParagraph(e.target) || e.target?.classList?.contains("docx-edit-root")) onInlineParagraphInput(); });
+  // Zaznaczenie skasowane, zanim przyszło „selectionchange” (wolny telefon, szybkie klawisze): format przełączony w poprzednim miejscu
+  // kursora już nie obowiązuje. Klawisz 229 pomijamy: klawiatura Androida sama zaznacza kasowany znak.
+  docCanvasEl.addEventListener("keydown", (e) => { if (e.keyCode !== 229) onTypingStyleSelectionChange(); }, true);
   docCanvasEl.addEventListener("beforeinput", onDeleteBeforeInput, true); // przed pozostałymi: format sprzed skasowania
   docCanvasEl.addEventListener("beforeinput", onParagraphBeforeInput);
   docCanvasEl.addEventListener("input", dropBrowserTrailingBr);

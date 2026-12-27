@@ -19,7 +19,7 @@ Format wpisu: `- co się różni od Worda — dlaczego / decyzja (data, jeśli z
 
 ## Klawiatura
 
-- Format przełączony (np. „B” wyłączone) tuż przed skasowaniem OSTATNIEJ litery akapitu zostaje przełączony; Word wraca wtedy do formatu skasowanej litery. Poza tym jak w Wordzie: po skasowaniu pisze się dalej formatem pierwszego skasowanego znaku (2026-12-27) (źródło: scripts/ci/pisanie-format.mjs)
+- Format przełączony (np. „B” wyłączone) tuż przed skasowaniem OSTATNIEJ litery akapitu zostaje przełączony; Word wraca wtedy do formatu skasowanej litery. Format skasowanego tekstu nie przechodzi też do innego akapitu: gdy cały akapit znika razem ze znacznikiem, dalej obowiązuje format akapitu z kursorem (Word niesie format skasowanego). Poza tym jak w Wordzie: po skasowaniu pisze się dalej formatem pierwszego skasowanego znaku (2026-12-27) (źródło: scripts/ci/pisanie-format.mjs)
 - Litery nie są skrótami klawiszowymi (klawiatury tabletowe); F1–F12 tylko jako alias skrótu (źródło: AGENTS.md, „Zasady UI”)
 - Backspace tuż za podziałem strony i Delete tuż przed nim: aplikacja skleja akapity i usuwa podział; Word zostawia podział i usuwa go dopiero drugim Backspace. ODSTĘPSTWO do czasu edycji akapitu z podziałem w środku (decyzje 2026-11-08 / 2026-11-09) (źródło: scripts/keys-table.js, bloki `afterBreak` i `beforeBreak`; docs/JAKOSC.md)
 - Backspace w pustej linijce pod linią poziomą skleja akapity, a samą linię usuwa menu; nowa linijka nie dziedziczy linii (zgodne z Wordem wg wyroczni, decyzja 2026-11-08) (źródło: scripts/keys-table.js)

@@ -1,16 +1,19 @@
-// „B” i pozostałe formaty mówią prawdę o następnej literze: zwykłe pisanie i Backspace (iPhone, komputer), WebKit i Chromium.
+// „B” i pozostałe formaty mówią prawdę o następnej literze: zwykłe pisanie i Backspace (iPhone, komputer), wycinanie, wklejanie i kasowanie zaznaczenia.
+// Tu Chromium, w pisanie-format-webkit.mjs WebKit: osobno, żeby CI puściło je na dwóch maszynach naraz.
 // Niezależny wzorzec liczy tekst, format każdej litery i stan przycisków; po każdym kroku musi się zgadzać ekran, na końcu plik.
 // Zasada z Worda (sprawdzona 2026-12-27): po skasowaniu pisze się dalej formatem pierwszego skasowanego znaku. Inaczej niż w Wordzie,
-// decyzją Mateusza: format przełączony przed skasowaniem OSTATNIEJ litery akapitu zostaje przełączony.
-// Dłużej: SEEDS=1-200 STEPS=60; jedna sekwencja: ENGINE=webkit SEEDS=17 ONLY=los TRACE=1; ONLY=zdania puszcza tylko ustalone.
+// decyzją Mateusza: format przełączony przed skasowaniem OSTATNIEJ litery akapitu zostaje przełączony, a format skasowanego tekstu
+// nie przechodzi do innego akapitu.
+// Dłużej: SEEDS=1-200 STEPS=60; jedna sekwencja: ENGINE=webkit SEEDS=17 ONLY=los TRACE=1; ONLY=zdania puszcza tylko ustalone; SLOW=6 udaje wolny telefon.
 import { createRequire } from "node:module";
 
 const { createTestPage, bootApp, waitDocReady } = createRequire(import.meta.url)("../docx-test-helpers.js");
 const seeds = (process.env.SEEDS || "1-8").split(",").flatMap((s) => { const [a, b = a] = s.split("-").map(Number); return Array.from({ length: b - a + 1 }, (_, i) => a + i); });
 const STEPS = +(process.env.STEPS || 45);
-const WORKERS = +(process.env.WORKERS || 3); // kart na silnik
-const ENGINES = process.env.ENGINE ? [process.env.ENGINE] : ["webkit", "chromium"];
+const WORKERS = +(process.env.WORKERS || 4); // kart na silnik
+const ENGINES = (process.env.ENGINE || "chromium").split(",");
 const ONLY = process.env.ONLY || "";
+const SLOW = +(process.env.SLOW || 0); // ile razy wolniejszy procesor
 const J = JSON.stringify;
 
 // ── format: pogrubienie, kursywa, podkreślenie, przekreślenie, kolor, wyróżnienie, krój (Georgia), rozmiar (24 pt) ──
@@ -63,7 +66,28 @@ class Model {
     prev.chars.push(...gone.chars);
     this.cur = this.at();
   }
-  clear() { this.cur = this.para.chars[0].f; this.para.chars = []; this.caret.o = 0; }
+  // Zaznaczenie od znaku o1 akapitu p1 do o2 akapitu p2 znika. Format skasowanego tekstu zostaje tylko w akapicie, z którego pochodzi
+  // pierwszy skasowany znak; w innym (cały akapit zniknął razem ze znacznikiem) obowiązuje format tamtego miejsca.
+  remove(p1, o1, p2, o2) {
+    const [a, b] = [this.paras[p1], this.paras[p2]];
+    if (p1 === p2) {
+      const [t, w] = [a.chars.map(({ c }) => c), (c) => !!c && /[\p{L}\p{N}]/u.test(c)];
+      if (w(t[o1]) && w(t[o2 - 1]) && /\p{L}/u.test(t.slice(o1, o2).join("")) && /\s/.test(t[o2] || "") && !w(t[o1 - 1])) o2++; // całe słowo znika z jedną spacją za nim
+    }
+    const first = a.chars[o1]?.f;
+    this.caret = { p: p1, o: o1 };
+    this.cur = null;
+    if (a.cell !== b.cell) { a.chars = []; b.chars = []; this.caret.o = 0; } // dwie komórki: czyszczą się całe
+    else if (p1 === p2) a.chars.splice(o1, o2 - o1);
+    else if (o1) this.paras.splice(p1, p2 - p1 + 1, { ...a, chars: [...a.chars.slice(0, o1), ...b.chars.slice(o2)] });
+    else { this.paras.splice(p1, p2 - p1 + 1, { ...b, chars: b.chars.slice(o2) }); this.cur = this.at(); return; }
+    this.cur = first || this.at();
+  }
+  paste(text) {
+    const w = (c) => !!c && /[\p{L}\p{N}]/u.test(c.c), { chars } = this.para, { o } = this.caret;
+    for (const c of `${w(chars[o - 1]) ? " " : ""}${text}${w(chars[o]) ? " " : ""}`) this.type(c); // spacja między słowami
+    this.word = null;
+  }
   enter() {
     const { p, o } = this.caret;
     this.paras.splice(p + 1, 0, { ...this.para, chars: this.para.chars.splice(o) });
@@ -82,10 +106,12 @@ async function openPhone(engine) {
   await bootApp(page);
   await page.evaluate(() => { composeUi.createNew("blank"); });
   await waitDocReady(page);
-  const idle = () => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && !inlineLocksPending && !inlineStructuralPending && !typingHeld() && !dwbUndo.isBusy(), null, { timeout: 15000 });
+  await page.evaluate(() => { window.__busy = () => !document.getElementById("loadingOverlay")?.classList.contains("hidden") || inlineLocksPending || inlineStructuralPending || typingHeld() || dwbUndo.isBusy(); });
+  const idle = () => page.waitForFunction(() => !window.__busy(), null, { timeout: 15000 });
   await page.evaluate(async ([body, lists]) => {
     appFrame.setReadOnly(false);
     window.__nowy = originalFileBytes;
+    localStorage.setItem(SMART_CUT_KEY, "1"); // w testach wyłączone, u użytkownika działa
     const zip = await JSZip.loadAsync(originalFileBytes);
     const xml = await zip.file("word/document.xml").async("string");
     zip.file("word/document.xml", xml.replace(/(<w:body>)[\s\S]*?(<w:sectPr)/, `$1${body}$2`));
@@ -96,6 +122,8 @@ async function openPhone(engine) {
   await idle();
   const base = await page.evaluate(() => { const cs = getComputedStyle(docPreviewHost().querySelector("p")); return { font: cs.fontFamily.split(",")[0].replace(/["']/g, ""), size: Math.round(parseFloat(cs.fontSize) * 0.75) }; });
   const cdp = engine === "chromium" ? await page.context().newCDPSession(page) : null;
+  if (SLOW && cdp) await cdp.send("Emulation.setCPUThrottlingRate", { rate: SLOW });
+  else if (SLOW) await page.evaluate((n) => { setInterval(() => { const t = performance.now(); while (performance.now() - t < 5 * (n - 1)); }, 5 * n); }, SLOW); // WebKit: zajęty wątek strony
   return {
     browser, page, errors, idle, cdp,
     reset: async (p, blank) => {
@@ -119,7 +147,23 @@ async function openPhone(engine) {
         else await composeUi.applyColor(name === "kolor" ? "color" : "highlight", on ? (name === "kolor" ? "C00000" : "yellow") : "");
       }, [name, on, base]);
     },
-    select: (p) => page.evaluate((i) => { const el = collectPreviewParagraphElements(docPreviewHost())[i]; const a = resolveTextPosition(el, 0), b = resolveTextPosition(el, el.textContent.length); getSelection().setBaseAndExtent(a.node, a.offset, b.node, b.offset); }, p),
+    // late: „selectionchange” dochodzi do apki dopiero po skasowaniu, jak na wolnym telefonie
+    late: (on) => page.evaluate((on) => {
+      window.__cicho ||= (e) => e.stopImmediatePropagation();
+      window[on ? "addEventListener" : "removeEventListener"]("selectionchange", window.__cicho, true);
+    }, on),
+    select: (...range) => page.evaluate(([p1, o1, p2, o2]) => {
+      const ps = collectPreviewParagraphElements(docPreviewHost());
+      const [a, b] = [[p1, o1], [p2, o2]].map(([p, o]) => (ps[p].textContent ? resolveTextPosition(ps[p], o) : { node: ps[p], offset: 0 }));
+      getSelection().setBaseAndExtent(a.node, a.offset, b.node, b.offset);
+    }, range),
+    // zdarzenie zamiast klawisza: schowek systemu jest wspólny dla wszystkich kart
+    clipboard: (type, text) => page.evaluate(([type, text]) => {
+      const clipboardData = new DataTransfer();
+      if (text) clipboardData.setData("text/plain", text);
+      const n = getSelection().anchorNode;
+      (n.nodeType === 1 ? n : n.parentElement).dispatchEvent(new ClipboardEvent(type, { clipboardData, bubbles: true, cancelable: true }));
+    }, [type, text]),
     tapAt: async (p, o) => {
       const spot = await page.evaluate(async ([p, o]) => {
         const el = collectPreviewParagraphElements(docPreviewHost())[p];
@@ -136,7 +180,12 @@ async function openPhone(engine) {
       return !!spot;
     },
     look: () => page.evaluate(async (base) => {
-      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(() => r())); // Chromium zgłasza zmianę kursora w następnej klatce, a przyciski zmieniają się klatkę później
+      // zmiana kursora dochodzi najpóźniej w następnej klatce i zamawia odświeżenie przycisków; czekamy, aż nie ma zamówionego
+      const t0 = performance.now();
+      do {
+        await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+        if (performance.now() - t0 > 15000) throw new Error("apka nie skończyła pracy");
+      } while (window.__busy() || formatSyncRaf);
       const ps = collectPreviewParagraphElements(docPreviewHost());
       const paras = ps.map((p) => {
         const out = [];
@@ -187,7 +236,6 @@ async function play(phone, start, blank, nextStep) {
   const fail = (why) => { throw new Mismatch(`${why} | ${log.join(" ")}`); };
   // kolor nie ma wskaźnika na pasku, więc po odczycie z przycisków pokaże go dopiero litera (r: undefined)
   const check = async (what) => {
-    await phone.idle();
     const s = await phone.look();
     if (m.cur && m.cur.r === undefined) {
       const typed = m.para.chars.findIndex((x) => x.f === m.cur);
@@ -203,11 +251,12 @@ async function play(phone, start, blank, nextStep) {
   };
   const checkFile = async () => { const want = Model.show(m.paras), got = await phone.saved(); if (J(want) !== J(got)) fail(`plik: ${diff(want, got)}`); };
   const done = () => { m.past.push(m.snap()); m.redo = []; };
-  const afterUndo = async (want) => {
-    await phone.idle();
+  const afterUndo = async (want, exact) => {
     const s = await phone.look();
     const same = (snap) => J(Model.show(snap)) === J(s.paras);
-    const found = want ? (same(want) ? want : null) : m.past.findLast(same);
+    const found = want ? (same(want) ? want : null) : m.past.findLast(same); // w losowych granice kroków pisania zależą od czasu
+    const text = found?.[m.caret.p]?.chars.map(({ c }) => c).join("");
+    if (exact != null && text !== exact) fail(`Cofnij: jest „${text}”, ma być „${exact}”`);
     if (!found) fail(want ? `Ponów: ${diff(Model.show(want), s.paras)}` : `Cofnij: takiego stanu nie było: „${line(s.paras[m.caret.p])}”`);
     m.paras = found.map((p) => ({ ...p, chars: [...p.chars] }));
     if (s.caret.p < 0) fail("Cofnij / Ponów: kursor poza dokumentem");
@@ -217,14 +266,31 @@ async function play(phone, start, blank, nextStep) {
   const ops = {
     pisz: async (text) => { for (const c of text) { await page.keyboard.type(c); m.type(c); done(); } },
     kasuj: async (n = 1) => { for (let i = 0; i < n; i++) { await page.keyboard.press("Backspace"); m.backspace(); } done(); },
-    wszystko: async () => { await phone.select(m.caret.p); await page.keyboard.press("Backspace"); m.clear(); done(); },
-    // Klawiatura Androida bierze całe słowo do składania i skraca je do zera (tylko Chromium: WebKit nie ma tego w Playwright)
-    składane: async () => {
-      if (!phone.cdp) return ops.wszystko();
-      await phone.select(m.caret.p);
+    usuń: async (p1, o1, p2, o2) => { await phone.select(p1, o1, p2, o2); await page.keyboard.press("Backspace"); m.remove(p1, o1, p2, o2); done(); },
+    wytnij: async (p1, o1, p2, o2) => {
+      await phone.select(p1, o1, p2, o2);
+      await phone.clipboard("cut");
+      const [a, next] = [m.paras[p1], m.paras[p1 + 1]];
+      if (p1 === p2 && !o1 && o2 === a.chars.length && !a.list && next && next.cell === a.cell) [p2, o2] = [p1 + 1, 0]; // cały akapit znika ze znacznikiem
+      m.remove(p1, o1, p2, o2);
+      done();
+    },
+    wklej: async (text) => { await phone.clipboard("paste", text); m.paste(text); done(); },
+    wszystko: () => ops.usuń(m.caret.p, 0, m.caret.p, m.para.chars.length),
+    zaraz: async () => { await phone.late(true); await ops.wszystko(); await phone.late(false); },
+    // Klawiatura Androida bierze słowo (od znaku o do końca akapitu) do składania i skraca je do zera; kursor strony stoi za słowem.
+    // Tylko Chromium: WebKit nie ma tego w Playwright, tam zwykłe skasowanie zaznaczonego słowa.
+    składane: async (o = 0) => {
+      const { p } = m.caret, end = m.para.chars.length;
+      if (!phone.cdp) return ops.usuń(p, o, p, end);
+      await phone.late(true);
+      await phone.select(p, o, p, end);
       await phone.cdp.send("Input.imeSetComposition", { text: "g", selectionStart: 1, selectionEnd: 1 });
       await phone.cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
-      m.clear();
+      await phone.late(false);
+      const [first] = m.para.chars.splice(o);
+      m.caret.o = o;
+      if (o) m.cur = first.f; // skasowane do zera: przyciski zostają, jakie były
       done();
     },
     enter: async () => { await page.keyboard.press("Enter"); m.enter(); done(); },
@@ -239,7 +305,7 @@ async function play(phone, start, blank, nextStep) {
       m.cur = J(caret) === old ? null : m.at(); // w to samo miejsce: włączony format może zostać
     },
     przerwa: () => page.evaluate(() => { docCanvasEl.dispatchEvent(new PointerEvent("pointerdown")); }), // następne pisanie to osobny krok Cofnij
-    cofnij: async () => { if (!(await phone.look()).undo) return; m.redo.push(m.snap()); await page.evaluate(() => dwbUndo.undo()); await afterUndo(null); },
+    cofnij: async (exact) => { if (!(await phone.look()).undo) { if (exact != null) fail("Cofnij jest nieczynne"); return; } m.redo.push(m.snap()); await page.evaluate(() => dwbUndo.undo()); await afterUndo(null, exact); },
     ponów: async () => { if (!m.redo.length) return; const want = m.redo.pop(); if (!(await phone.look()).redo) fail("Ponów jest nieczynne"); await page.evaluate(() => dwbUndo.redo()); await afterUndo(want); },
     zapis: checkFile,
   };
@@ -255,10 +321,11 @@ async function play(phone, start, blank, nextStep) {
   return log.length;
 }
 
+// [cofnij:tekst] wymaga tego tekstu w akapicie z kursorem.
 // Zapis skrócony: „B”, „I”, „kolor”… przełącza format („B!” palcem na pasku); „<3” trzy razy Backspace; [krok:arg]; reszta to tekst („_” = spacja)
 function script(text) {
   const steps = text.split(" ").map((part) => {
-    if (/^\[.*\]$/.test(part)) { const [n, ...a] = part.slice(1, -1).split(":"); return [n, ...a.map(Number)]; }
+    if (/^\[.*\]$/.test(part)) { const [n, ...a] = part.slice(1, -1).split(":"); return [n, ...a.map((x) => (/^\d+$/.test(x) ? +x : x))]; }
     if (TOGGLE[part.replace("!", "")]) return ["format", part.replace("!", ""), part.endsWith("!")];
     if (part[0] === "<") return ["kasuj", +part.slice(1) || 1];
     return ["pisz", part.replace(/_/g, " ")];
@@ -269,11 +336,11 @@ function script(text) {
 const PLACES = [["nowy dokument", 0, true], ["pusty akapit", EMPTY], ["punkt listy", LIST], ["komórka", CELL]];
 const EACH = Object.keys(TOGGLE);
 const CASES = [
-  ...PLACES.flatMap(([place, p, blank]) => [
+  ...PLACES.flatMap(([place, p, blank], n) => [
     ["nagranie 1: skasowanie wszystkich liter", "B! H4h <1 <1 <1 J B! h"],
     ["nagranie 2: B wyłączone przed skasowaniem", "B! J B! <1 J ala B! <4 K"],
     ["B w pustym akapicie w obie strony", "B Ala <3 B x <1 B y B z"],
-    ["każdy format: skasowane wszystko", EACH.map((k) => `${k} ab <2 c ${k} d [wszystko]`).join(" ")],
+    ["każdy format: skasowane wszystko", EACH.map((k, i) => `${k} ab <2 c ${k} d [${(i + n) % 2 ? "zaraz" : "wszystko"}]`).join(" ")], // każdy format w obu odmianach
     ["każdy format: wyłączony przed skasowaniem", EACH.map((k) => `${k} a ${k} <1 b <1`).join(" ")],
     ["wszystkie formaty naraz", `${EACH.join(" ")} Ala_ma <6 k [wszystko] x ${EACH.join(" ")} y <2 z`],
   ].map(([name, s]) => [`${name}, ${place}`, p, blank, s])),
@@ -287,7 +354,16 @@ const CASES = [
   ["kawałki z różnym formatem skasowane po literze", 0, true, "bk B do krój to <6 x <1 y"],
   ["gruby tekst z pliku", BOLD, false, "<5 x [wszystko] y B <1 z"],
   ["całe słowo skasowane w trakcie składania", BOLD, false, "[składane] xy B z"],
-  ["Cofnij i Ponów po skasowaniu", EMPTY, false, "B Ala [przerwa] <3 [przerwa] kot [cofnij] [cofnij] [ponów] [ponów] x"],
+  ["Cofnij i Ponów po skasowaniu", EMPTY, false, "B Ala [przerwa] <3 [przerwa] kot [cofnij:] [cofnij:Ala] [ponów] [ponów] x"],
+  ["Cofnij po skasowaniu zaznaczonego: jeden krok", EMPTY, false, "B Ala [przerwa] [wszystko] [cofnij:Ala] [cofnij:] b"],
+  ["skasowane składane słowo za zwykłym tekstem", PLAIN, false, "_ B gruby [składane:8] Z B y"],
+  ["B wyłączone, składane słowo skasowane do zera", EMPTY, false, "B I gruby B [składane] x"],
+  ["wycięty gruby akapit nad zwykłym", PLAIN, false, "[enter] B gruby [enter] B zwykły [wytnij:2:0:2:5] x"],
+  ["wycięty jedyny akapit", 0, true, "B Ala [wytnij:0:0:0:3] x B y"],
+  ["dwa akapity: gruby od początku i od środka", BOLD, false, `[usuń:${BOLD}:0:${BOLD + 1}:2] x [cofnij] [usuń:${BOLD}:2:${BOLD + 1}:2] y`],
+  ["dwie komórki: pusta i gruba", CELL, false, `[stuknij:${CELL + 1}:9] [wszystko] B gruby [usuń:${CELL}:0:${CELL + 1}:3] x`],
+  ["dwie komórki: gruba i zwykła", CELL, false, `B gruby [usuń:${CELL}:1:${CELL + 1}:3] x`],
+  ...PLACES.map(([place, p, blank]) => [`wklejenie po skasowaniu, ${place}`, p, blank, "B Ala <3 [wklej:wklejony] x I [wklej:raz] [wszystko] [wklej:dwa] B [wklej:3]"]),
 ];
 
 // ── losowanie ──
@@ -305,13 +381,21 @@ function randomSteps(seed) {
     if (b && a && /\s/.test(b.c) && /\S/.test(a.c) && key(b.f) !== key(a.f)) return ["stuknij", m.caret.p, chars.length];
     const op = weigh({
       pisz: 30, spacja: 8, format: inWord ? 0 : 22, kasuj: at || (made && !list) ? 12 : 0, doPusta: at && at === chars.length ? 10 : 0,
-      wszystko: chars.length ? 4 : 0, enter: chars.length && at === chars.length ? 4 : 0, stuknij: 5, przerwa: 3, cofnij: 4, ponów: m.redo.length ? 14 : 0, zapis: 2,
+      wszystko: chars.length ? 1 : 0, zaraz: chars.length ? 1 : 0, usuń: 5, wytnij: 3, wklej: inWord ? 0 : 3, enter: chars.length && at === chars.length ? 4 : 0, stuknij: 5, przerwa: 3, cofnij: 4, ponów: m.redo.length ? 14 : 0, zapis: 2,
     });
     if (op === "pisz") return [op, R() < 0.5 ? pick(WORDS) : pick(WORDS)[0]];
     if (op === "spacja") return ["pisz", " "];
     if (op === "doPusta") return ["kasuj", at];
     if (op === "format") return [op, R() < 0.5 ? "B" : pick(EACH)];
     if (op === "stuknij") { const p = R() < 0.4 ? m.caret.p : Math.floor(R() * m.paras.length); return [op, p, Math.floor(R() * (m.paras[p].chars.length + 1))]; }
+    if (op === "wklej") return [op, pick(WORDS)];
+    if (op === "usuń" || op === "wytnij") {
+      const p1 = Math.floor(R() * m.paras.length), len = (p) => m.paras[p].chars.length;
+      let p2 = R() < 0.4 ? p1 : Math.min(m.paras.length - 1, p1 + 1 + Math.floor(R() * 2));
+      if (!!m.paras[p1].cell !== !!m.paras[p2].cell) p2 = p1; // część tabeli z tekstem obok: apka odmawia
+      const o1 = R() < 0.4 ? 0 : Math.floor(R() * (len(p1) + 1)), o2 = R() < 0.4 ? len(p2) : Math.floor(R() * (len(p2) + 1));
+      return p1 === p2 && o1 >= o2 ? ["przerwa"] : [op, p1, o1, p2, o2];
+    }
     return [op];
   }];
 }
