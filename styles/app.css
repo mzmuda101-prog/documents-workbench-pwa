@@ -2477,6 +2477,9 @@ section.docx > ol.dwb-page-notes { position: absolute; z-index: 2; margin: 0; }
 section.docx > ol.dwb-notes:not(.dwb-page-notes) > li.dwb-note-dup { display: none; }
 /* przypisy za długie na dół strony — pod tekstem (page-breaks.js: arrangeTail) */
 section.docx.dwb-has-tail > article { margin-bottom: 0; }
+/* sekcje ciągłe w wielostronicowej kartce stoją jedna pod drugą, jak na wydruku — automatyczny margines
+   rozsuwał je wolnym miejscem ostatniej strony, więc strony nie mogły się ustalić, a tekst wchodził na przypisy */
+section.docx.dwb-gapped > article:not(:last-of-type) { margin-bottom: 0; }
 section.docx.dwb-has-tail > ol:last-of-type { margin-bottom: auto; }
 .pp-shift > ol.dwb-notes-tail { list-style: none; }
 .pp-shift > ol.dwb-notes-tail > li > p { margin-top: 0; }
