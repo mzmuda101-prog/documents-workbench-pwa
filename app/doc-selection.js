@@ -126,6 +126,23 @@ const dwbSel = (() => {
 
   // Usunięcie zaznaczonego; zwraca akapit z kursorem albo null (odmowa — z wyjaśnieniem).
   function deleteSpan(info) {
+    const r = document.createRange();
+    r.setStart(info.start.node, info.start.offset);
+    r.setEnd(info.end.node, info.end.offset);
+    const format = formatOfDeleted(r);
+    const p = deleteSpanNodes(info);
+    if (p) keepDeletedFormat(format); // dalej pisze się formatem pierwszego skasowanego znaku, jak w Wordzie
+    return p;
+  }
+  // Kasowanie w jednym akapicie zamiast przeglądarki. Krok Cofnij otworzył już undo.js, a „input” rusza to samo, co po
+  // zwykłym kasowaniu: format dalszego pisania, przypisy, śledzenie zmian, licznik słów.
+  function deleteLikeBrowser(e, info) {
+    e.preventDefault();
+    deleteSpanNodes(info);
+    root().dispatchEvent(new InputEvent("input", { bubbles: true, inputType: e.inputType }));
+    return true;
+  }
+  function deleteSpanNodes(info) {
     const { a, b, ia, ib, start, end } = info;
     if (ia === ib) {
       const r = document.createRange();
@@ -133,6 +150,12 @@ const dwbSel = (() => {
       r.setEnd(end.node, end.offset);
       r.deleteContents();
       setCaret(r.startContainer, r.startOffset);
+      if (!a.textContent.replace(/\uFEFF/g, "") && !a.querySelector("br, img, svg, canvas, [contenteditable=false]:not(.cm-mark)")) {
+        const ph = document.createElement("br"); // pusta linijka „dla oka”: kursor ma gdzie stać
+        ph.dataset.dwbPh = "1";
+        a.appendChild(ph);
+        setCaret(a, 0);
+      }
       onInlineParagraphInput();
       return a;
     }
@@ -337,29 +360,13 @@ const dwbSel = (() => {
         // spacji i bez spacji przed kropką (docx-inline-edit.js smartCutRange)
         const wider = /^delete(Content|Word|SoftLine|HardLine)/.test(type) && typeof smartCutRange === "function" ? smartCutRange(range) : null;
         const wi = wider && analyze(wider);
-        if (wi && !wi.rawCross) {
-          e.preventDefault();
-          asUndoStep("undoOpTyping", () => deleteSpan(wi));
-          return true;
-        }
-        // WebKit przy skasowaniu CAŁEGO tekstu punktu listy (display: list-item) usuwa sam element <p>
+        if (wi && !wi.rawCross) return deleteLikeBrowser(e, wi);
+        // WebKit przy skasowaniu CAŁEGO tekstu punktu listy (display: list-item) albo jedynego akapitu dokumentu usuwa sam element <p>
         // i zastępuje go gołym <br> w <article> — kursor wypada poza akapity, pisanie przestaje działać,
         // a podgląd traci akapit względem pliku (testerzy AI 2026-11-27, AUDYT-MOBILE #11).
-        if (info && isListParagraph(info.a) && /^delete/.test(type)
+        if (info && (isListParagraph(info.a) || info.list.length === 1) && /^delete/.test(type)
           && atParaStart(info.a, info.start.node, info.start.offset)
-          && atParaEnd(info.a, info.end.node, info.end.offset)) {
-          e.preventDefault();
-          asUndoStep("undoOpTyping", () => {
-            deleteSpan(info);
-            if (!info.a.textContent.replace(/\uFEFF/g, "") && !info.a.querySelector("br, img, svg, canvas, [contenteditable=false]")) {
-              const ph = document.createElement("br");
-              ph.dataset.dwbPh = "1";
-              info.a.appendChild(ph);
-              setCaret(info.a, 0);
-            }
-          });
-          return true;
-        }
+          && atParaEnd(info.a, info.end.node, info.end.offset)) return deleteLikeBrowser(e, info);
         return false; // w jednym akapicie — przeglądarka (i docx-inline-edit.js)
       }
       e.preventDefault();

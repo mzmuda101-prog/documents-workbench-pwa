@@ -471,7 +471,7 @@ const composeUi = (() => {
           sel.removeAllRanges();
           sel.addRange(r);
         }
-      } else if (/[\u00ad\u2011]/.test(text) || !document.execCommand("insertText", false, text)) {
+      } else if (/[\u00ad\u2011]/.test(text) || !insertPlainText(p, text)) {
         insertTextAtCaret(text);
       }
     });
