@@ -127,7 +127,11 @@ function collectExportFootnotes() {
   if (!host) return [];
   const seen = new Set();
   const items = [];
-  host.querySelectorAll("ol.dwb-notes > li[data-dwb-note]").forEach((li) => {
+  // Edycja trzyma przypisy dolne w kilku listach (strony, pod tekstem) — w pliku idą po numerach
+  const order = (li) => Number(li.dataset.dwbNoteOrder) || 0;
+  const list = [...host.querySelectorAll("section.docx")].flatMap((sec) => ["footnote", "endnote"].flatMap((kind) =>
+    [...sec.querySelectorAll(`:scope > ol.dwb-notes > li[data-dwb-note^="${kind}:"]`)].sort((a, b) => order(a) - order(b))));
+  list.forEach((li) => {
     const key = li.getAttribute("data-dwb-note") || "";
     if (key && seen.has(key)) return;
     const refSup = key ? host.querySelector(`sup[data-dwb-note="${CSS.escape(key)}"]`) : null;

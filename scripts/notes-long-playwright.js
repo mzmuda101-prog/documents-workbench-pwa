@@ -89,6 +89,8 @@ async function edgeCase(browser, name) {
   const { context, page, errors } = await openBytes(browser, "brzeg", await buildDocx(doc(n)));
   const ed = await editState(page);
   const inEdit = faults(tokens, ed, await noteFacts(page, false));
+  const order = await page.evaluate(async () => { await ensureLazyFeature("export"); return collectExportFootnotes().map((x) => x.num).join(); });
+  check(`${name}: eksport po numerach`, order === n.map((_, i) => i + 1).join(), order);
   await openPrint(page);
   const pr = await printState(page);
   const inPrint = faults(tokens, pr, await noteFacts(page, true));
