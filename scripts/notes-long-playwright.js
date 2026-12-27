@@ -73,13 +73,17 @@ async function layoutCase(browser, name) {
 // n — liczba słów kolejnych przypisów (a…, b…), jak w words().
 const note = (l, n) => (n > 1 ? words(l, n) : `${l}000 krótki`);
 const notes = (n, mark = true) => notesPart(n.map((k, i) => note("abcdefgh"[i], k)), "footnote", mark);
+const COLS = '<w:cols w:num="2" w:space="708"/>';
 const EDGE = {
   "dwa odnośniki do długiego": { n: [190, 1], doc: (n) => ({ body: lines(20, "p", { 2: ref(1), 6: ref(1), 9: ref(2) }), extraParts: notes(n) }) },
   "dwa odnośniki do krótkiego, różne strony": { n: [1, 1], doc: (n) => ({ body: lines(60, "p", { 2: ref(1) + ref(1), 40: ref(1), 41: ref(2) }), extraParts: notes(n) }) },
   "dwa odnośniki na jednej stronie": { n: [1], doc: (n) => ({ body: lines(6, "p", { 2: ref(1), 4: ref(1) }), extraParts: notes(n) }) },
+  "krótki w kolumnach, jedna strona": { n: [1], pages: 1, doc: (n) => ({ body: lines(10, "k", { 5: ref(1) }), sectPr: COLS, extraParts: notes(n) }) },
+  "krótki w kolumnach przed sekcją ciągłą": { n: [1], pages: 1, doc: (n) => ({ body: [...lines(10, "k", { 5: ref(1) }), sect(`<w:type w:val="continuous"/>${PG}${COLS}`), ...lines(4, "z")], sectPr: '<w:type w:val="continuous"/>', extraParts: notes(n) }) },
+  "długi w kolumnach, jedna strona tekstu": { n: [190, 1], doc: (n) => ({ body: lines(10, "k", { 5: ref(1), 8: ref(2) }), sectPr: COLS, extraParts: notes(n) }) },
 };
 async function edgeCase(browser, name) {
-  const { n, doc } = EDGE[name];
+  const { n, doc, pages } = EDGE[name];
   const tokens = Object.fromEntries(n.map((k, i) => [`footnote:${i + 1}`, note("abcdefgh"[i], k).match(/[a-h]\d{3}/g)]));
   const { context, page, errors } = await openBytes(browser, "brzeg", await buildDocx(doc(n)));
   const ed = await editState(page);
@@ -88,7 +92,7 @@ async function edgeCase(browser, name) {
   const pr = await printState(page);
   const inPrint = faults(tokens, pr, await noteFacts(page, true));
   check(`${name}: Edycja`, !inEdit.length, inEdit.join("; "));
-  check(`${name}: podgląd wydruku, tyle samo stron`, !inPrint.length && pr.pages === ed.pages, `${inPrint.join("; ")} strony ${ed.pages} / ${pr.pages}`);
+  check(`${name}: podgląd wydruku, tyle samo stron`, !inPrint.length && pr.pages === ed.pages && (!pages || pr.pages === pages), `${inPrint.join("; ")} strony ${ed.pages} / ${pr.pages}`);
   if (ENGINE === "chromium") {
     const pdf = await pdfTokens(browser, page);
     check(`${name}: PDF jak podgląd`, pdf.pages === pr.pages && !missing(Object.values(tokens).flat(), pdf.seen).length, JSON.stringify({ brak: missing(Object.values(tokens).flat(), pdf.seen).slice(0, 5), strony: [pdf.pages, pr.pages] }));
