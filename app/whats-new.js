@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.25",
+    pl: [
+      "Bardzo długi przypis dolny, który nie mieści się na jednej stronie, nie znika już z wydruku i z pliku PDF. Cały jest też widoczny w Edycji: stoi pod tekstem i przechodzi na kolejne strony.",
+      "To samo dotyczy wiersza tabeli z wieloma przypisami oraz przypisu w tekście podzielonym na kolumny. Dotąd mogły zniknąć razem z tym wierszem.",
+      "Krótkie przypisy zostają tam, gdzie były: na dole swojej strony.",
+    ],
+    en: [
+      "A very long footnote that does not fit on one page no longer disappears from print and PDF. It is also fully visible in Edit mode: it sits below the text and continues on the next pages.",
+      "The same goes for a table row with many footnotes and for a footnote in text split into columns. They could disappear before, together with that row.",
+      "Short footnotes stay where they were: at the bottom of their page.",
+    ],
+  },
+  {
     v: "v1.02.24",
     pl: [
       "Po skasowaniu liter przyciski „B”, „I”, „U”, przekreślenie, wyróżnienie, krój i rozmiar pokazują to, czym naprawdę będzie następna litera. Dotąd na iPhonie „B” gasło po skasowaniu całego tekstu, a następna litera i tak była gruba, nawet gdy „B” wyłączono.",
