@@ -313,6 +313,7 @@ async function withSavedFile(write, serial, guard) {
     const lock = dwbPass.lock();
     const gen = inlineStructuralGen;
     const shot = dwbGuard.shot(); // ta sama chwila, w której budowa zbiera zmiany z ekranu
+    forgetPristine(collectInlineParagraphEdits());
     const bytes = await buildDocumentForSaveNow();
     if (docMoved(serial) || !bytes) return;
     res.disk = typeof dwbTrack !== "undefined" ? await dwbTrack.bytesForDisk(bytes) : bytes;

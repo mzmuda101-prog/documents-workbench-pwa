@@ -3889,16 +3889,19 @@ function mergeInlineEditsIntoBytes() {
   return withQuietFile(mergeInlineEditsIntoBytesNow);
 }
 
+// Te akapity trafiają do pliku (scalenie, zapis) — ich kopia „z renderu” przestaje być stanem pliku. Bez tego Cofnij po
+// zapisie wracało do niej i zabierało także tekst już zapisany.
+function forgetPristine(edits) {
+  const previews = collectPreviewParagraphElements(docCanvasEl?.querySelector(".docx-preview-host"));
+  edits.forEach((e) => { if (!e.note && previews[e.index]) pristineParas.delete(previews[e.index]); });
+}
+
 // tylko pod withQuietFile (wyłączny dostęp do pliku)
 async function mergeInlineEditsIntoBytesNow() {
   const serial = dwbDocSerial;
   const gen = inlineStructuralGen;
   const inlineEdits = collectInlineParagraphEdits();
-  // te akapity trafią do pliku — ich kopia „z renderu” przestaje być stanem pliku
-  {
-    const previews = collectPreviewParagraphElements(docCanvasEl?.querySelector(".docx-preview-host"));
-    inlineEdits.forEach((e) => { if (previews[e.index]) pristineParas.delete(previews[e.index]); });
-  }
+  forgetPristine(inlineEdits);
   if (!inlineEdits.length) return 0;
   const { bytes, changeCount } = await buildPatchedDocx(originalFileBytes, [{ op: "paragraphBatch", items: inlineEdits }]);
   if (serial !== dwbDocSerial) return 0; // w trakcie otwarto inny plik

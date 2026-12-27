@@ -65,6 +65,17 @@ await suite("bez-strat-zapis", async ({ page, js, until, idle, ready, edit, type
     const s = await state();
     return [!s.alarmy.length && s.dysk === `Raz. ${zero}` && s.ekran === s.dysk && !s.zmiany, short(s)];
   });
+  await test("zapis, dalsze pisanie, Cofnij: znika tylko to, co wpisane po zapisie", async () => {
+    const zero = await open();
+    await type("Raz. "); await saveKey(); await saves(1); await idle();
+    await type("Dwa. "); await undoKey(); await idle();
+    const a = await state();
+    await undoKey(); await idle();
+    const b = await state();
+    await undoKey(true); await undoKey(true); await idle();
+    const c = await state();
+    return [a.ekran === `Raz. ${zero}` && !a.zmiany && b.ekran === zero && b.zmiany && c.ekran === `Raz. Dwa. ${zero}` && c.zmiany, { a: short(a), b: short(b), c: short(c) }];
+  });
   await test("zdanie pisane bez przerwy, zapis co kilka liter", async () => {
     const zero = await open();
     const sentence = "Pchnąć w tę łódź jeża lub ośm skrzyń fig; 1. to nie lista, a 2. też nie. ";
