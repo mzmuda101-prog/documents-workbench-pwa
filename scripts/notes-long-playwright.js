@@ -118,6 +118,10 @@ const cutNote = (page, id, tok) => page.evaluate(([id, tok]) => {
 // skrócenie długiego przypisu w Edycji: po nim każdy przypis dalej widać i nic na siebie nie nachodzi
 const SHRINK = {
   "skrócony, obok krótkie i kolumny": { n: [1, 1, 190], id: 3, left: 4, doc: (n) => ({ body: [...lines(6, "k", { 4: ref(1) }), sect(`<w:type w:val="continuous"/>${PG}${COLS}`), ...lines(4, "z", { 1: ref(2), 2: ref(3) })], sectPr: '<w:type w:val="continuous"/>', extraParts: notes(n) }) },
+  // przypis 2 dzielił się między strony; przypis końcowy trzyma liczbę stron, więc nic nie wymusza przeliczenia
+  "skrócony podzielony, tyle samo stron": { n: [40, 95], id: 2, left: 5, doc: (n) => ({
+    body: [...lines(4, "p"), `<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4500"/></w:tblGrid><w:tr>${cell(para("Wiersz", ref(1) + ref(2)))}</w:tr></w:tbl>`, ...lines(38, "q", { 37: ref(1, "endnote") })],
+    extraParts: { ...notes(n), ...notesPart([`końcowy ${"tekst ".repeat(300)}`], "endnote") } }) },
 };
 async function shrinkCase(browser, name) {
   const { n, id, left, doc } = SHRINK[name];

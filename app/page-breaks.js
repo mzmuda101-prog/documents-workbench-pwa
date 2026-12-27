@@ -559,16 +559,19 @@ const dwbPageBreaks = (() => {
         noteH = new Map();
         footItems.forEach((li, idx) => { if (li.dataset.dwbNoteOrder == null) li.dataset.dwbNoteOrder = String(idx); });
         footItems.sort((a, b) => a.dataset.dwbNoteOrder - b.dataset.dwbNoteOrder);
+        // odstępy stron wewnątrz przypisu pod tekstem nie są jego wysokością — na czas pomiaru schowane
+        // (odejmowanie zawodziło: skrócony tekst kończył się nad odstępem i wysokość wychodziła ujemna)
+        const inner = footItems.flatMap((li) => [...li.querySelectorAll(".dwb-page-gap, .dwb-page-gap-spacer")]).map((el) => ({ el, display: el.style.display }));
+        inner.forEach(({ el }) => { el.style.display = "none"; });
         footItems.forEach((li) => {
           // dwa odnośniki do jednego przypisu = dwa <li>: liczy się pierwszy, drugi czeka na inną stronę
           const dup = noteH.has(li.dataset.dwbNote);
           li.classList.toggle("dwb-note-dup", dup);
           if (dup) return;
           const lcs = getComputedStyle(li);
-          let inner = 0; // odstępy stron wewnątrz przypisu pod tekstem — to nie jego wysokość
-          li.querySelectorAll(".dwb-page-gap").forEach((g) => { inner += gapDisplacement(g); });
-          noteH.set(li.dataset.dwbNote, li.getBoundingClientRect().height / scale - inner + (parseFloat(lcs.marginTop) || 0) + (parseFloat(lcs.marginBottom) || 0));
+          noteH.set(li.dataset.dwbNote, li.getBoundingClientRect().height / scale + (parseFloat(lcs.marginTop) || 0) + (parseFloat(lcs.marginBottom) || 0));
         });
+        inner.forEach(({ el, display }) => { el.style.display = display; });
         const ocs = getComputedStyle(footOl);
         sepH = parseFloat(footOl.dataset.dwbSepH) || ((parseFloat(ocs.marginTop) || 0) + (parseFloat(ocs.paddingTop) || 0));
         if (sepH > 0) footOl.dataset.dwbSepH = String(sepH);
