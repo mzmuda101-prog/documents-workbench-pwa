@@ -78,6 +78,7 @@ const EDGE = {
   "dwa odnośniki do długiego": { n: [190, 1], doc: (n) => ({ body: lines(20, "p", { 2: ref(1), 6: ref(1), 9: ref(2) }), extraParts: notes(n) }) },
   "dwa odnośniki do krótkiego, różne strony": { n: [1, 1], doc: (n) => ({ body: lines(60, "p", { 2: ref(1) + ref(1), 40: ref(1), 41: ref(2) }), extraParts: notes(n) }) },
   "dwa odnośniki na jednej stronie": { n: [1], doc: (n) => ({ body: lines(6, "p", { 2: ref(1), 4: ref(1) }), extraParts: notes(n) }) },
+  "numer z listy, pierwszy pod tekstem": { n: [190, 1], doc: (n) => ({ body: lines(20, "p", { 2: ref(1), 6: ref(2) }), extraParts: notes(n, false) }) },
   "krótki w kolumnach, jedna strona": { n: [1], pages: 1, doc: (n) => ({ body: lines(10, "k", { 5: ref(1) }), sectPr: COLS, extraParts: notes(n) }) },
   "krótki w kolumnach przed sekcją ciągłą": { n: [1], pages: 1, doc: (n) => ({ body: [...lines(10, "k", { 5: ref(1) }), sect(`<w:type w:val="continuous"/>${PG}${COLS}`), ...lines(4, "z")], sectPr: '<w:type w:val="continuous"/>', extraParts: notes(n) }) },
   "długi w kolumnach, jedna strona tekstu": { n: [190, 1], doc: (n) => ({ body: lines(10, "k", { 5: ref(1), 8: ref(2) }), sectPr: COLS, extraParts: notes(n) }) },

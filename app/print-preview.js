@@ -318,11 +318,12 @@ const dwbPrint = (() => {
           const ol = P.footOl.cloneNode(false);
           ol.classList.add("pp-page-notes");
           const all = [...P.footOl.children];
+          const order = (li) => (Number(li.dataset.dwbNoteOrder) || 0) + 1;
           notes.forEach((id) => {
             const li = all.find((x) => x.dataset.dwbNote === id);
             if (!li) return;
             const c = li.cloneNode(true);
-            if (li.classList.contains("dwb-note-native")) c.value = all.indexOf(li) + 1;
+            if (li.classList.contains("dwb-note-native")) c.value = li.value || order(li); // numer z doc-notes.js: część przypisów stoi pod tekstem, poza tą listą
             // numer na początku przypisu: w Edycji wstawia go doc-notes.js (sup.note-mark), a wydruk
             // rysuje dokument od nowa i go nie miał — przypis na dole kartki był bez numeru.
             // Numer z odnośnika w treści (ten sam format: 1, i, *…), awaryjnie z kolejności.
@@ -331,7 +332,7 @@ const dwbPrint = (() => {
               const ref = P.footOl.parentElement?.querySelector(`sup[data-dwb-note="${CSS.escape(id)}"]`);
               const sup = document.createElement("sup");
               sup.className = "note-mark";
-              sup.textContent = ref?.dataset.dwbNoteNum || ref?.textContent.trim() || String(all.indexOf(li) + 1);
+              sup.textContent = ref?.dataset.dwbNoteNum || ref?.textContent.trim() || String(order(li));
               p0.insertBefore(sup, p0.firstChild);
             }
             ol.appendChild(c);
