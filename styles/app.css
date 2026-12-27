@@ -2473,6 +2473,8 @@ section.docx { isolation: isolate; }
 section.docx > ol.dwb-notes { list-style: none; margin: 10pt 0 0; padding: 5pt 0 0; position: relative; }
 section.docx > ol.dwb-notes-paged { position: absolute; visibility: hidden; pointer-events: none; margin: 0; padding: 0; height: 0; overflow: hidden; }
 section.docx > ol.dwb-page-notes { position: absolute; z-index: 2; margin: 0; }
+/* drugi odnośnik do tego samego przypisu: drugi raz widać go tylko na innej stronie */
+section.docx > ol.dwb-notes:not(.dwb-page-notes) > li.dwb-note-dup { display: none; }
 /* przypisy za długie na dół strony — pod tekstem (page-breaks.js: arrangeTail) */
 section.docx.dwb-has-tail > article { margin-bottom: 0; }
 section.docx.dwb-has-tail > ol:last-of-type { margin-bottom: auto; }

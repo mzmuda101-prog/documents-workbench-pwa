@@ -275,15 +275,40 @@ const dwbNotes = (() => {
     return null;
   }
 
+  // numer w przypisie tylko do odczytu (sam wygląd); false — przypis nie zaczyna się akapitem
+  function plainMark(li, label) {
+    const first = li.querySelector(":scope > :not(.dwb-page-gap, .dwb-page-gap-spacer)");
+    if (first?.tagName !== "P") return false;
+    const sup = document.createElement("sup");
+    sup.className = "note-mark";
+    sup.textContent = label;
+    sup.contentEditable = "false";
+    first.insertBefore(sup, first.firstChild);
+    return true;
+  }
+  // numer z listy; numer kolejny + rodzaj numeracji (końcowe „i, ii…”) — dawniej parseInt(„i”) = 0 → „0.”
+  function nativeNumber(li, key, label) {
+    li.classList.add("dwb-note-native");
+    const nm = nums.get(key);
+    li.value = nm?.n || Number.parseInt(label, 10) || 1;
+    const css = { lowerRoman: "lower-roman", upperRoman: "upper-roman", lowerLetter: "lower-alpha", upperLetter: "upper-alpha" }[nm?.fmt];
+    if (css) li.style.listStyleType = css;
+  }
+
   function setupList(nextKey) {
     const host = hostEl();
     refCount = bodyRefCount();
     if (!host || !parts) return;
     host.querySelectorAll("ol.dwb-notes > li[data-dwb-note]").forEach((li) => {
       const key = li.dataset.dwbNote;
-      if (notes.has(key)) { notes.get(key).extra = true; return; } // ten sam przypis drugi raz — tylko do odczytu
-      const [kind, id] = key.split(":");
       const label = labels.get(key) || "";
+      if (notes.has(key)) { // ten sam przypis drugi raz — tylko do odczytu, z tym samym numerem
+        notes.get(key).extra = true;
+        if (!label) return;
+        if (notes.get(key).native) nativeNumber(li, key, label); else plainMark(li, label);
+        return;
+      }
+      const [kind, id] = key.split(":");
       const el = noteXml(kind, id);
       const xps = el ? wKids(el, "p") : [];
       const paras = noteParas(li);
@@ -309,22 +334,11 @@ const dwbNotes = (() => {
       } else {
         notes.set(key, { li, lock, base: [], markHtml: null });
         // tylko do odczytu — numer i tak jak w Wordzie (sam wygląd, zapis tego przypisu nie dotyka)
-        if (label && paras[0] && li.firstElementChild === paras[0]) {
-          const sup = document.createElement("sup");
-          sup.className = "note-mark";
-          sup.textContent = label;
-          sup.contentEditable = "false";
-          paras[0].insertBefore(sup, paras[0].firstChild);
-          hasMark = true;
-        }
+        if (label && plainMark(li, label)) hasMark = true;
       }
       if (!hasMark && label) { // przypis bez numeru w treści (inny program) — numer z listy
-        li.classList.add("dwb-note-native");
-        // numer kolejny + rodzaj numeracji listy (końcowe „i, ii…”) — dawniej parseInt(„i”) = 0 → „0.”
-        const nm = nums.get(key);
-        li.value = nm?.n || Number.parseInt(label, 10) || 1;
-        const css = { lowerRoman: "lower-roman", upperRoman: "upper-roman", lowerLetter: "lower-alpha", upperLetter: "upper-alpha" }[nm?.fmt];
-        if (css) li.style.listStyleType = css;
+        nativeNumber(li, key, label);
+        notes.get(key).native = true;
       }
       paras.forEach((p, i) => { p.dataset.noteKey = key; p.dataset.noteSrc = String(i); });
     });

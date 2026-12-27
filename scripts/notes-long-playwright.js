@@ -6,36 +6,13 @@
 // z przeliczaniem stron, przejście tam i z powrotem przez próg strony, Cofnij, zapis.
 //   node scripts/notes-long-playwright.js        ENGINE=webkit node scripts/notes-long-playwright.js
 const pw = require("playwright");
-const { APP_URL } = require("./docx-test-helpers");
-const { buildDocx } = require("../tools/word-oracle/build-docx");
+const { buildDocx, words, ref, para, lines, notesPart, PG, sect, cell, openDoc: openBytes, settle, editState, printState, noteFacts, faults, openPrint, pdfTokens, missing, twice } = require("./notes-doc-helpers");
 
 const ENGINE = process.env.ENGINE === "webkit" ? "webkit" : "chromium";
 const SHOT = process.env.SHOT; // przedrostek zrzutów, np. output/tmp/dlugi
-const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.";
-const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
-const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 /** @type {{ name: string, ok: boolean, detail?: any }[]} */
 const results = [];
 const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail });
-
-const LINE = "W niniejszym rozdziale omówiono zasady sporządzania dokumentacji projektowej oraz sposób weryfikacji jej zgodności.";
-const words = (tag, n) => Array.from({ length: n }, (_, i) => `${tag}${String(i).padStart(3, "0")} przykładowy tekst przypisu do sprawdzenia`).join(" ");
-const run = (t) => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`;
-const ref = (id, kind = "footnote") => `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:${kind}Reference w:id="${id}"/></w:r>`;
-const para = (t, refs = "") => `<w:p>${run(t)}${refs}</w:p>`;
-const lines = (n, tag, refs = {}) => Array.from({ length: n }, (_, i) => para(`${tag}${i}. ${LINE}`, refs[i] || ""));
-const notesPart = (list, kind = "footnote") => ({
-  [`${kind}s.xml`]: {
-    type: `${DOCX}${kind}s+xml`, rel: `${REL}${kind}s`,
-    xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:${kind}s ${W}>`
-      + `<w:${kind} w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:${kind}><w:${kind} w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:${kind}>`
-      + list.map((paras, i) => `<w:${kind} w:id="${i + 1}">${[paras].flat().map((t, j) => `<w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr>${j ? "" : `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:${kind}Ref/></w:r>`}<w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t xml:space="preserve"> ${t}</w:t></w:r></w:p>`).join("")}</w:${kind}>`).join("")
-      + `</w:${kind}s>`,
-  },
-});
-const PG = '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/>';
-const sect = (inner) => `<w:p><w:pPr><w:sectPr>${inner}</w:sectPr></w:pPr></w:p>`;
-const cell = (inner) => `<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>${inner}</w:tc>`;
 
 const DOCS = {
   dlugi: () => buildDocx({ body: lines(30, "p", { 3: ref(1), 20: ref(2) }), extraParts: notesPart([[words("a", 95), words("b", 95)], "krótki przypis drugi c000"]) }),
@@ -58,98 +35,7 @@ const TOKENS = {
   zwykly: ["a000", "b000"],
 };
 
-async function openDoc(browser, name) {
-  const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
-  await context.addInitScript(() => sessionStorage.setItem("introPlayed", "true"));
-  const page = await context.newPage();
-  const errors = [];
-  page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(APP_URL, { waitUntil: "load" });
-  await page.evaluate(() => document.getElementById("heroSplash")?.remove());
-  await page.locator("#fileInput").setInputFiles({ name: `${name}.docx`, mimeType: `${DOCX}document`, buffer: await DOCS[name]() });
-  await page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && document.querySelector(".docx-preview-host ol.dwb-notes") && !inlineLocksPending, null, { timeout: 30000 });
-  await page.evaluate(() => appFrame.setReadOnly(false));
-  await settle(page);
-  return { context, page, errors };
-}
-// układ stron ustalony: dwa kolejne odczyty co 400 ms (dłużej niż opóźnienie przeliczania) takie same
-async function settle(page) {
-  let prev = "";
-  for (let i = 0; i < 25; i++) {
-    await page.waitForTimeout(400);
-    const now = await page.evaluate(() => `${document.querySelectorAll(".dwb-page-gap-band").length}|${[...document.querySelectorAll(".docx-preview-host .dwb-page-gap, .docx-preview-host .dwb-page-gap-band, .docx-preview-host ol.dwb-notes")].map((g) => g.style.height + g.style.top + g.children.length).join()}`);
-    if (now === prev && !now.startsWith("0|")) return;
-    prev = now;
-  }
-  check("układ stron się ustala", false, prev.slice(0, 200));
-}
-
-// Edycja: które słowa przypisów widać na kartce (poza pasami przerw i marginesami stron), bez nachodzenia na treść
-const editState = (page) => page.evaluate(() => {
-  const range = document.createRange();
-  const seen = [], bad = [];
-  let pages = 0;
-  document.querySelectorAll(".docx-preview-host section.docx").forEach((sec) => {
-    const sr = sec.getBoundingClientRect(), k = sr.height / /** @type {HTMLElement} */ (sec).offsetHeight || 1;
-    const bands = [...sec.querySelectorAll(":scope > .dwb-page-gap-band")].map((b) => b.getBoundingClientRect());
-    pages += bands.length + 1;
-    const pad = parseFloat(getComputedStyle(sec).paddingBottom) * k;
-    const boxes = [...sec.querySelectorAll(":scope > article p")].flatMap((p) => { range.selectNodeContents(p); return [...range.getClientRects()]; });
-    sec.querySelectorAll("ol.dwb-notes > li").forEach((li) => {
-      if (getComputedStyle(li).visibility !== "visible") return;
-      const w = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
-      for (let n = /** @type {any} */ (w.nextNode()); n; n = w.nextNode()) {
-        for (const m of n.data.matchAll(/\b[a-h]\d{3}\b/g)) {
-          range.setStart(n, m.index); range.setEnd(n, m.index + 4);
-          const r = range.getBoundingClientRect();
-          if (!r.height) continue;
-          seen.push(m[0]);
-          const mid = (r.top + r.bottom) / 2;
-          if (bands.some((b) => mid > b.top - pad + 2 && mid < b.bottom + 2) || mid > sr.bottom - pad + 2) bad.push(`${m[0]} na marginesie`);
-          else if (boxes.some((b) => b.left < r.right - 1 && b.right > r.left + 1 && b.top < mid && b.bottom > mid)) bad.push(`${m[0]} na treści`);
-        }
-      }
-    });
-  });
-  return { seen, bad, pages, seams: document.querySelectorAll(".docx-preview-host .dwb-page-break").length };
-});
-// podgląd wydruku: które słowa leżą w widocznym oknie swojej kartki (2 px: okno ma pełne piksele, a pole litery bywa wyższe od wiersza)
-const printState = (page) => page.evaluate(() => {
-  const range = document.createRange();
-  const seen = [];
-  const sheets = [...document.querySelectorAll(".pp-sheet")];
-  sheets.forEach((sheet) => {
-    const clip = sheet.querySelector(".pp-clip").getBoundingClientRect(), sr = sheet.getBoundingClientRect();
-    const w = document.createTreeWalker(sheet, NodeFilter.SHOW_TEXT);
-    for (let n = /** @type {any} */ (w.nextNode()); n; n = w.nextNode()) {
-      const box = n.parentElement.closest(".pp-clip") ? clip : sr;
-      for (const m of n.data.matchAll(/\b[a-h]\d{3}\b/g)) {
-        range.setStart(n, m.index); range.setEnd(n, m.index + 4);
-        const r = range.getBoundingClientRect();
-        if (r.height && r.top >= box.top - 2 && r.bottom <= box.bottom + 2) seen.push(m[0]);
-      }
-    }
-  });
-  return { seen, pages: sheets.length };
-});
-const missing = (want, seen) => want.filter((t) => !seen.includes(t));
-const twice = (seen) => seen.filter((t, i) => seen.indexOf(t) !== i);
-
-async function pdfTokens(browser, page) {
-  const bytes = [...(await page.pdf({ preferCSSPageSize: true }))];
-  const reader = await browser.newPage(); // tekst z PDF czyta pdf.js aplikacji
-  try {
-    await reader.goto(APP_URL, { waitUntil: "load" });
-    return await reader.evaluate(async (data) => {
-      const pdfjs = await import(new URL("lib/pdfjs/pdf.min.mjs", document.baseURI).href);
-      pdfjs.GlobalWorkerOptions.workerSrc = new URL("lib/pdfjs/pdf.worker.min.mjs", document.baseURI).href;
-      const pdf = await pdfjs.getDocument({ data: new Uint8Array(data) }).promise;
-      let text = "";
-      for (let i = 1; i <= pdf.numPages; i++) text += ` ${(await (await pdf.getPage(i)).getTextContent()).items.map((x) => x.str).join(" ")}`;
-      return { seen: [...text.matchAll(/\b[a-h]\d{3}\b/g)].map((m) => m[0]), pages: pdf.numPages };
-    }, bytes);
-  } finally { await reader.close(); }
-}
+const openDoc = async (browser, name) => openBytes(browser, name, await DOCS[name]());
 
 async function layoutCase(browser, name) {
   const { context, page, errors } = await openDoc(browser, name);
@@ -166,8 +52,7 @@ async function layoutCase(browser, name) {
   });
   check(`${name}: układ nie zmienia pliku (treść i przypisy co do znaku)`, same);
   if (name === "zwykly") check("zwykly: krótkie przypisy dalej na dole swoich stron", await page.evaluate(() => !document.querySelector(".dwb-notes-tail") && document.querySelectorAll("ol.dwb-page-notes").length === 2));
-  await page.evaluate(async () => { await ensureLazyFeature("print-preview"); await dwbPrint.open(); });
-  await page.waitForSelector(".pp-overlay .pp-sheet", { timeout: 30000 });
+  await openPrint(page);
   const pr = await printState(page);
   check(`${name}: podgląd wydruku — cały tekst przypisów, raz`, !missing(want, pr.seen).length && !twice(pr.seen).length, JSON.stringify({ brak: missing(want, pr.seen).slice(0, 5), dubel: twice(pr.seen).slice(0, 5) }));
   check(`${name}: Edycja i wydruk mają tyle samo stron, bez awaryjnych kresek`, ed.pages === pr.pages && !ed.seams, `${ed.pages} / ${pr.pages}, kreski ${ed.seams}`);
@@ -178,6 +63,35 @@ async function layoutCase(browser, name) {
   if (ENGINE === "chromium") { // page.pdf jest tylko w Chromium
     const pdf = await pdfTokens(browser, page);
     check(`${name}: PDF — cały tekst przypisów, tyle stron co w podglądzie`, !missing(want, pdf.seen).length && pdf.pages === pr.pages, JSON.stringify({ brak: missing(want, pdf.seen).slice(0, 5), strony: [pdf.pages, pr.pages] }));
+  }
+  check(`${name}: bez błędów na stronie`, !errors.length, errors.join(" | "));
+  await context.close();
+}
+
+// Układy, w których przypis kiedyś znikał, wieszał kartę albo dostawał zły numer: każde słowo widać tyle razy,
+// ile trzeba (raz na stronie z odnośnikiem, pod tekstem raz), z numerem odnośnika, bez nachodzenia.
+// n — liczba słów kolejnych przypisów (a…, b…), jak w words().
+const note = (l, n) => (n > 1 ? words(l, n) : `${l}000 krótki`);
+const notes = (n, mark = true) => notesPart(n.map((k, i) => note("abcdefgh"[i], k)), "footnote", mark);
+const EDGE = {
+  "dwa odnośniki do długiego": { n: [190, 1], doc: (n) => ({ body: lines(20, "p", { 2: ref(1), 6: ref(1), 9: ref(2) }), extraParts: notes(n) }) },
+  "dwa odnośniki do krótkiego, różne strony": { n: [1, 1], doc: (n) => ({ body: lines(60, "p", { 2: ref(1) + ref(1), 40: ref(1), 41: ref(2) }), extraParts: notes(n) }) },
+  "dwa odnośniki na jednej stronie": { n: [1], doc: (n) => ({ body: lines(6, "p", { 2: ref(1), 4: ref(1) }), extraParts: notes(n) }) },
+};
+async function edgeCase(browser, name) {
+  const { n, doc } = EDGE[name];
+  const tokens = Object.fromEntries(n.map((k, i) => [`footnote:${i + 1}`, note("abcdefgh"[i], k).match(/[a-h]\d{3}/g)]));
+  const { context, page, errors } = await openBytes(browser, "brzeg", await buildDocx(doc(n)));
+  const ed = await editState(page);
+  const inEdit = faults(tokens, ed, await noteFacts(page, false));
+  await openPrint(page);
+  const pr = await printState(page);
+  const inPrint = faults(tokens, pr, await noteFacts(page, true));
+  check(`${name}: Edycja`, !inEdit.length, inEdit.join("; "));
+  check(`${name}: podgląd wydruku, tyle samo stron`, !inPrint.length && pr.pages === ed.pages, `${inPrint.join("; ")} strony ${ed.pages} / ${pr.pages}`);
+  if (ENGINE === "chromium") {
+    const pdf = await pdfTokens(browser, page);
+    check(`${name}: PDF jak podgląd`, pdf.pages === pr.pages && !missing(Object.values(tokens).flat(), pdf.seen).length, JSON.stringify({ brak: missing(Object.values(tokens).flat(), pdf.seen).slice(0, 5), strony: [pdf.pages, pr.pages] }));
   }
   check(`${name}: bez błędów na stronie`, !errors.length, errors.join(" | "));
   await context.close();
@@ -248,6 +162,7 @@ async function typingCase(browser) {
   const browser = await pw[ENGINE].launch({ headless: true });
   // osobne karty tej samej przeglądarki — naraz, żeby bramka nie czekała
   await Promise.all([...Object.keys(DOCS).map((name) => layoutCase(browser, name)), typingCase(browser)]);
+  await Promise.all(Object.keys(EDGE).map((name) => edgeCase(browser, name)));
   await browser.close();
   const bad = results.filter((r) => !r.ok);
   results.forEach((r) => console.log(`${r.ok ? "ok  " : "BŁĄD"} ${r.name}${r.ok ? "" : `  ${String(r.detail).slice(0, 350)}`}`));

@@ -99,12 +99,30 @@ const dwbPageBreaks = (() => {
       home.after(tail);
     }
     if (ids.size) {
-      const items = [...sec.querySelectorAll(":scope > ol.dwb-notes-footnote > li[data-dwb-note]")].filter((li) => ids.has(li.dataset.dwbNote));
+      const items = [...sec.querySelectorAll(":scope > ol.dwb-notes-footnote > li[data-dwb-note]")].filter((li) => ids.has(li.dataset.dwbNote) && !li.classList.contains("dwb-note-dup"));
       putNotes(tail, items);
       [...tail.children].forEach((li, i) => li.classList.toggle("dwb-tail-first", i === 0));
     } else tail?.remove();
     sec.classList.toggle("dwb-has-tail", ids.size > 0);
     return true;
+  }
+  // Strony kartki razem z ułożeniem przypisów, które idą pod tekst (arrangeTail). Każdy obieg tylko dokłada
+  // przypisy (opts.tail — już ustalone), więc układ zawsze się ustala; gdyby to trwało za długo, pod tekst
+  // idą wszystkie — treść zostaje widoczna, karta się nie wiesza.
+  const NOTE_PASSES = 30;
+  function paginateNotes(sec, opts, hide = false) {
+    let moved = false;
+    let res = paginateSection(sec, opts);
+    for (let pass = 1; res?.pageNotes; pass++) {
+      const ids = pass < NOTE_PASSES ? res.tail : new Set(res.noteIds);
+      const now = arrangeTail(sec, ids, hide);
+      moved = moved || now;
+      // to samo miejsce i żaden przypis nie stoi naraz na dole strony i pod tekstem — gotowe
+      if (!now && !res.pageNotes.flat().some((id) => ids.has(id))) break;
+      res = paginateSection(sec, { ...opts, tail: ids });
+      if (pass >= NOTE_PASSES) break;
+    }
+    return { res, moved };
   }
   // WebKit nie podaje prostokąta samego kursora — wtedy ostatni wiersz przed nim
   function caretTop(r, p) {
@@ -488,7 +506,7 @@ const dwbPageBreaks = (() => {
     return Number.isFinite(d) ? d : parseFloat(g.dataset.shift) || 0;
   }
 
-  function paginateSection(sec, { includeNotes = false, blockBreaks = false, decided = null } = {}) {
+  function paginateSection(sec, { includeNotes = false, blockBreaks = false, decided = null, tail: forced = null } = {}) {
     // sekcje ciągłe (Word: nowa sekcja na tej samej stronie) = kolejne <article> tej samej kartki
     const articles = [...sec.querySelectorAll(":scope > article")];
     const article = articles[0];
@@ -537,7 +555,7 @@ const dwbPageBreaks = (() => {
     // marginesie, pod kopią nagłówka (testerzy AI 2026-11-27). Lustro bottomZone dla stopki.
     const topZone = Math.max(padT, contentTop);
     const nextBodyH = pageH - topZone - bottomZone;
-    const out = { sec, pageW, pageH, padT, padB, padL, padR, bodyH, bottomZone, topZone, contentTop, cuts: [], end: contentTop, tail: new Set() };
+    const out = { sec, pageW, pageH, padT, padB, padL, padR, bodyH, bottomZone, topZone, contentTop, cuts: [], end: contentTop, tail: new Set(forced || []) };
     if (!(bodyH > 40) || !(nextBodyH > 40)) return out;
     const u = articles.flatMap((a) => lineUnits(a, secRect.top, scale));
     // Położenia BEZ obecnych odstępów między stronami (każdy przesuwa dalszą treść o data-shift) —
@@ -557,8 +575,13 @@ const dwbPageBreaks = (() => {
       const footItems = [...sec.querySelectorAll(":scope > ol.dwb-notes-footnote > li[data-dwb-note]")];
       if (footOl && footItems.length) {
         noteH = new Map();
-        footItems.forEach((li, idx) => {
-          if (li.dataset.dwbNoteOrder == null) li.dataset.dwbNoteOrder = String(idx);
+        footItems.forEach((li, idx) => { if (li.dataset.dwbNoteOrder == null) li.dataset.dwbNoteOrder = String(idx); });
+        footItems.sort((a, b) => a.dataset.dwbNoteOrder - b.dataset.dwbNoteOrder);
+        footItems.forEach((li) => {
+          // dwa odnośniki do jednego przypisu = dwa <li>: liczy się pierwszy, drugi czeka na inną stronę
+          const dup = noteH.has(li.dataset.dwbNote);
+          li.classList.toggle("dwb-note-dup", dup);
+          if (dup) return;
           const lcs = getComputedStyle(li);
           let inner = 0; // odstępy stron wewnątrz przypisu pod tekstem — to nie jego wysokość
           li.querySelectorAll(".dwb-page-gap").forEach((g) => { inner += gapDisplacement(g); });
@@ -573,7 +596,9 @@ const dwbPageBreaks = (() => {
         }).filter((r) => noteH.has(r.id));
         const used = new Set();
         u.forEach((x) => {
-          x.notes = refs.filter((r) => !used.has(r) && x.el.contains(r.el) && (x.row || (r.y >= x.top - 1 && r.y <= x.bottom + 1))).map((r) => { used.add(r); return r.id; });
+          const own = refs.filter((r) => !used.has(r) && x.el.contains(r.el) && (x.row || (r.y >= x.top - 1 && r.y <= x.bottom + 1)));
+          own.forEach((r) => used.add(r));
+          x.notes = [...new Set(own.map((r) => r.id))].filter((id) => !out.tail.has(id));
         });
         // Linijka razem ze swoimi przypisami nie zmieści się nawet na pustej stronie → przypisy pod tekst.
         // Już tam stojące wracają dopiero z zapasem (inaczej przeskakiwałyby o ułamek piksela w kółko).
@@ -591,7 +616,7 @@ const dwbPageBreaks = (() => {
         u.push(...olUnits);
       });
     }
-    if (footOl && noteH) out.footOl = footOl;
+    if (footOl && noteH) { out.footOl = footOl; out.noteIds = [...noteH.keys()]; }
     u.sort((a, b) => a.top - b.top);
     let pageNotes = new Set(), pageNoteH = 0;
     const noteExtra = (x) => {
@@ -823,15 +848,11 @@ const dwbPageBreaks = (() => {
   // Wszystkie kartki podglądu po kolei (podgląd wydruku liczy na osobnym, niewidocznym renderze).
   async function paginate(h, opts) {
     await ensureKeepInfo();
-    const run = () => [...h.querySelectorAll(".docx-wrapper > section.docx")].map((sec) => paginateSection(sec, opts)).filter(Boolean);
+    const tailOf = (sec) => new Set([...sec.querySelectorAll(":scope > ol.dwb-notes-tail > li")].map((li) => li.dataset.dwbNote));
+    const run = () => [...h.querySelectorAll(".docx-wrapper > section.docx")].map((sec) => paginateNotes(sec, { ...opts, tail: tailOf(sec) }).res).filter(Boolean);
     let res = run();
-    // przypisy bez miejsca na dole stron → pod tekst; tylko dokładamy, więc to się zawsze kończy
-    const settle = () => {
-      while (opts?.includeNotes && res.map((S) => arrangeTail(S.sec, new Set([...S.sec.querySelectorAll(":scope > ol.dwb-notes-tail > li")].map((li) => li.dataset.dwbNote).concat([...S.tail])), false)).some(Boolean)) res = run();
-    };
-    settle();
     // wydruk: wiersze tabel dzielone między strony jak w Wordzie (zmienia render — tylko na kopii)
-    if (opts?.splitRows) for (let guard = 0; guard < 200 && splitRowsAtPages(res); guard++) { res = run(); settle(); }
+    if (opts?.splitRows) for (let guard = 0; guard < 200 && splitRowsAtPages(res); guard++) res = run();
     return res;
   }
 
@@ -855,12 +876,8 @@ const dwbPageBreaks = (() => {
     let tailMoved = false;
     h.querySelectorAll(".docx-wrapper > section.docx").forEach((sec) => {
       if (!gaps && arrangeTail(sec, new Set(), false)) tailMoved = true;
-      let res = paginateSection(sec, { includeNotes: gaps, blockBreaks: gaps, decided });
-      // po pierwszym przejściu tylko dokładamy — układ zawsze się ustala
-      for (let ids = res?.tail; res && gaps && arrangeTail(sec, ids, true); ids = new Set([...ids, ...res.tail])) {
-        tailMoved = true;
-        res = paginateSection(sec, { includeNotes: gaps, blockBreaks: gaps, decided });
-      }
+      const { res, moved } = paginateNotes(sec, { includeNotes: gaps, blockBreaks: gaps, decided }, true);
+      if (moved) tailMoved = true;
       if (res) plan.push(res);
     });
     lastFit = decided;
@@ -1043,14 +1060,13 @@ const dwbPageBreaks = (() => {
         sec.style.setProperty("--dwb-sec-min", `${minH}px`);
       }
       if (footOl && (pageNotePlan.length || sec.classList.contains("dwb-has-tail"))) {
-        const byId = new Map([...footOl.querySelectorAll(":scope > li[data-dwb-note]")].map((li) => [li.dataset.dwbNote, li]));
         footOl.classList.add("dwb-notes-paged");
         pageNotePlan.forEach((pnp) => {
           const ol = document.createElement("ol");
           ol.className = `${footOl.className.replace(/\bdwb-notes-paged\b/g, "").trim()} dwb-page-notes`;
           ol.dataset.page = String(pnp.page);
           if (editable) ol.contentEditable = "false";
-          pnp.ids.forEach((id) => { const li = byId.get(id); if (li) ol.appendChild(li); });
+          pnp.ids.forEach((id) => { const li = footOl.querySelector(`:scope > li[data-dwb-note="${CSS.escape(id)}"]`); if (li) ol.appendChild(li); }); // drugi odnośnik na innej stronie: następny <li>
           if (!ol.children.length) return;
           ol.style.left = `${pnp.left}px`;
           ol.style.right = `${pnp.right}px`;
