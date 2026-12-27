@@ -4,12 +4,17 @@
 // dokładnie tyle razy, ile trzeba (raz na stronie z odnośnikiem, pod tekstem raz), z numerem odnośnika, bez
 // nachodzenia na tekst i marginesy; układ nie zmienia zapisywanego pliku.
 //   node scripts/notes-random-playwright.js      SEEDS=7,19 ENGINE=webkit node scripts/notes-random-playwright.js
-//   (SEEDS=1-60 — zakres)
+//   (SEEDS=1-60 — zakres; FONTS=1 — inne metryki czcionki)
 const pw = require("playwright");
-const { buildDocx, words, run, ref, para, lines, notesPart, PG, sect, cell, openDoc, editState, printState, noteFacts, faults, textBox, openPrint } = require("./notes-doc-helpers");
+const { buildDocx, words, run, ref, para, lines, notesPart, PG, sect, cell, fontMetrics, openDoc, editState, printState, noteFacts, faults, textBox, openPrint } = require("./notes-doc-helpers");
 
 const ENGINE = process.env.ENGINE === "webkit" ? "webkit" : "chromium";
 const SEEDS = (process.env.SEEDS || "1-16").split(",").flatMap((s) => { const [a, b = a] = s.split("-").map(Number); return Array.from({ length: b - a + 1 }, (_, i) => a + i); });
+
+// Inne metryki czcionki (FONTS=1), stałe dla ziarna: łamanie wierszy i ułamki pikseli wypadają gdzie indziej,
+// jak na innym systemie — słowo z końca przypisu ginęło tylko na Linuksie.
+const FONTS = process.env.FONTS === "1";
+const metrics = (seed) => { const part = (k) => ((seed * k) % 101) / 100; return fontMetrics({ scale: 0.94 + 0.12 * part(37), ascent: 0.72 + 0.35 * part(59), descent: 0.2 + 0.1 * part(83) }); };
 
 /** @param {number} seed */
 function makeDoc(seed) {
@@ -63,7 +68,7 @@ async function seedCase(browser, seed) {
   const bad = [];
   let context = null;
   try {
-    const opened = await openDoc(browser, `losowy-${seed}`, await doc.bytes());
+    const opened = await openDoc(browser, `losowy-${seed}`, await doc.bytes(), FONTS ? metrics(seed) : "");
     context = opened.context;
     const { page, errors } = opened;
     const ed = await editState(page);
@@ -91,6 +96,6 @@ async function seedCase(browser, seed) {
   await Promise.all(Array.from({ length: 4 }, async () => { for (let s; (s = queue.shift()) != null;) out.push(await seedCase(browser, s)); }));
   out.sort((a, b) => a.seed - b.seed);
   out.filter((r) => r.bad.length).forEach((r) => console.log(`BŁĄD ziarno ${r.seed}: ${r.bad.join("; ").slice(0, 500)}\n       ${r.what}`));
-  console.log(`Losowe przypisy [${ENGINE}]: ${out.filter((r) => !r.bad.length).length}/${out.length}`);
+  console.log(`Losowe przypisy [${ENGINE}${FONTS ? ", inne metryki" : ""}]: ${out.filter((r) => !r.bad.length).length}/${out.length}`);
   process.exit(out.some((r) => r.bad.length) ? 1 : 0); // karta mogła się zawiesić — nie czekamy na zamknięcie przeglądarki
 })().catch((e) => { console.error(e); process.exit(1); });

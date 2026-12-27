@@ -28,9 +28,14 @@ const PG = '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417
 const sect = (inner) => `<w:p><w:pPr><w:sectPr>${inner}</w:sectPr></w:pPr></w:p>`;
 const cell = (inner) => `<w:tc><w:tcPr><w:tcW w:w="4500" w:type="dxa"/></w:tcPr>${inner}</w:tc>`;
 
-async function openDoc(browser, name, bytes) {
+// Czcionka dokumentu z innymi metrykami (inny system, inna czcionka zastępcza): scale — szerokość i rozmiar liter,
+// ascent/descent — wysokość; w ułamkach rozmiaru pisma. Zwraca CSS do openDoc.
+const fontMetrics = ({ scale, ascent, descent }) => ["r-core", "r-ext"].map((f) => `@font-face { font-family: "Calibri"; font-weight: 400; src: url("${new URL(`assets/fonts/doc/carlito-${f}-1.woff2`, APP_URL)}") format("woff2"); size-adjust: ${scale * 100}%; ascent-override: ${ascent * 100}%; descent-override: ${descent * 100}%; line-gap-override: 0%; ${f === "r-ext" ? "unicode-range: U+0180-024F;" : ""} }`).join("\n");
+
+async function openDoc(browser, name, bytes, css = "") {
   const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
   await context.addInitScript(() => sessionStorage.setItem("introPlayed", "true"));
+  if (css) await context.addInitScript((css) => document.addEventListener("DOMContentLoaded", () => document.head.appendChild(Object.assign(document.createElement("style"), { textContent: css }))), css);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -186,4 +191,4 @@ async function openPrint(page) {
   await page.waitForSelector(".pp-overlay .pp-sheet", { timeout: 30000 });
 }
 
-module.exports = { DOCX, REL, W, buildDocx, LINE, words, run, ref, para, lines, notesPart, PG, sect, cell, openDoc, settle, editState, printState, noteFacts, faults, textBox, openPrint, pdfTokens, missing, twice };
+module.exports = { DOCX, REL, W, buildDocx, LINE, words, run, ref, para, lines, notesPart, PG, sect, cell, fontMetrics, openDoc, settle, editState, printState, noteFacts, faults, textBox, openPrint, pdfTokens, missing, twice };
