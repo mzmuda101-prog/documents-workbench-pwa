@@ -7,6 +7,27 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.25",
+    pl: [
+      "Gdy plik jest uszkodzony i nie da się go otworzyć, dokument, w którym piszesz, zostaje na miejscu: z niezapisanym tekstem, kursorem i ostrzeżeniem przy zamykaniu. Dotąd potrafiła zostać pusta karta.",
+      "Możesz pisać do końca, gdy następny plik dopiero się otwiera. Litery zostają w dokumencie, w którym je wpisano. Dotąd ginęły bez ostrzeżenia, a przy dwóch plikach otwartych szybko po sobie pierwszy dostawał treść drugiego.",
+      "Kilka szybkich „Cofnij” i „Ponów” wykonuje się po kolei, razem z literami wpisanymi pomiędzy. Dotąd część naciśnięć przepadała.",
+      "Po zmianie układu strony kursor zostaje w tekście, a litery wpisane w trakcie nie giną.",
+      "„Cofnij” po zapisaniu zabiera tylko to, co wpisano po zapisie. Dotąd potrafiło usunąć z ekranu także tekst już zapisany.",
+      "Zapis w trakcie „Cofnij” albo odświeżania strony nie pokazuje już fałszywego ostrzeżenia o różnicy między plikiem a ekranem. Gdy tekst naprawdę mógłby przepaść, ostrzeżenie dalej wstrzymuje zapis.",
+      "Dokument z niezapisaną pracą nie wygląda już na zapisany po powrocie na jego kartę ani po „Cofnij” użytym w trakcie zapisu.",
+    ],
+    en: [
+      "When a file is damaged and can't be opened, the document you are working on stays in place, with its unsaved text, cursor and the warning on closing. It could be replaced by an empty tab.",
+      "You can keep typing while the next file is still opening. The letters stay in the document you typed them in. They used to be lost without warning, and when two files were opened quickly one after another, the first one got the content of the second.",
+      "Several quick Undo and Redo presses now run in order, together with any letters typed in between. Some presses used to be ignored.",
+      "After changing the page layout, the cursor stays in the text, and letters typed during the change are no longer lost.",
+      "Undo after saving removes only what you typed after the save. It could also remove text that had already been saved from the screen.",
+      "Saving during Undo or while the page is being redrawn no longer shows a false warning that the file differs from the screen. When text could really be lost, the warning still stops the save.",
+      "A document with unsaved work no longer looks saved after you return to its tab or use Undo while it is being saved.",
+    ],
+  },
+  {
     v: "v1.02.24",
     pl: [
       "Po skasowaniu liter przyciski „B”, „I”, „U”, przekreślenie, wyróżnienie, krój i rozmiar pokazują to, czym naprawdę będzie następna litera. Dotąd na iPhonie „B” gasło po skasowaniu całego tekstu, a następna litera i tak była gruba, nawet gdy „B” wyłączono.",
