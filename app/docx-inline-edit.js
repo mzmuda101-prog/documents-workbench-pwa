@@ -2672,6 +2672,23 @@ async function withQuietFile(fn) {
   }
 }
 
+// Jak withQuietFile, ale czeka też, aż ekran = plik + wpisane litery: skończone Cofnij / Ponów i każde przerysowanie,
+// litery trzymane w ich trakcie już w tekście. Bez tego zapis i odłożenie karty brały stary widok i nowy plik naraz.
+// Nie wołać z wnętrza holdTypingWhile ani Cofnij (czekałoby na siebie).
+async function withSettledDocument(fn) {
+  for (;;) {
+    await dwbUndo.idle();
+    if (inlineLocksPending || rendering) await waitDocReady();
+    let ran = false;
+    const r = await withQuietFile(async () => {
+      if (typingHeld() || dwbUndo.isBusy()) return undefined;
+      ran = true;
+      return fn();
+    });
+    if (ran) return r;
+  }
+}
+
 // Baza akapitów z pliku — tylko gdy od `gen` podgląd nie zmienił podziału akapitów (Enter
 // w trakcie budowy). Inaczej zostaje lustro z mirrorBaseline, a odświeży ją kolejka po sobie.
 async function refreshBaselineIfUnmoved(bytes, gen) {

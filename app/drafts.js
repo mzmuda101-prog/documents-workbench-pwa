@@ -302,6 +302,7 @@ const dwbDrafts = (() => {
     storedBytes = storedBase = null;
     stamp = handle ? rec.stamp : null;
     setDirtyState(true);
+    dwbUndo.unsaved(); // odzyskana treść to niezapisana praca, nie stan z dysku
     toast(t(auto ? "draftRestoredAfterUpdate" : "draftRestored", { name: rec.fileName }), "success");
     saveImmediately();
     renderRecovery();

@@ -117,9 +117,16 @@ const dwbOpenDocs = (() => {
   async function handOver(replace) {
     const d = leaving;
     if (!originalFileBytes || currentFileType === "pdf") { if (d && d === active()) park(d); replace(); return; }
-    await dwbUndo.idle(); // trwające Cofnij / Ponów i wpisane w trakcie litery należą do tej karty
-    if (typeof dwbTextbox !== "undefined") await dwbTextbox.settle?.()?.catch?.(() => {}); // pisanie w polu tekstowym należy do tej karty
-    await withQuietFile(async () => { if (d && d === active() && originalFileBytes) park(d); replace(); });
+    for (let done = false; !done;) {
+      if (typeof dwbTextbox !== "undefined") await dwbTextbox.settle?.()?.catch?.(() => {}); // pisanie w polu tekstowym należy do tej karty
+      await withSettledDocument(async () => {
+        await mergeInlineEditsIntoBytesNow(); // błąd składania pliku ma wyjść teraz, gdy dokument jest jeszcze na ekranie
+        if (inlineStructuralPending || typingHeld() || dwbUndo.isBusy()) return; // Enter albo Cofnij w trakcie składania: jeszcze raz
+        done = true;
+        if (d && d === active() && originalFileBytes) park(d);
+        replace();
+      });
+    }
   }
   // Otwarcie czegoś w miejsce karty `from`. Nieudane: zostaje ona (albo wraca), a gdy jej nie było, ekran startowy.
   async function inPlaceOf(from, run) {
@@ -159,6 +166,7 @@ const dwbOpenDocs = (() => {
         if (d.dirty) {
           if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);
           setDirtyState(true);
+          dwbUndo.unsaved(); // wczytana treść to niezapisana praca, nie stan z dysku
         }
         // Sugerowanie wraca jako Sugerowanie, choć druga karta była w Czytaniu (tryb jest wspólny dla okna);
         // w Czytaniu kliknięcie „Edycja” kończyłoby śledzenie

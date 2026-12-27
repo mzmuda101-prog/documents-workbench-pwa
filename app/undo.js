@@ -309,6 +309,10 @@ const dwbUndo = (() => {
     sync();
   }
 
+  // Ekranu nie ma na dysku w żadnym zapamiętanym kroku (karta albo szkic z niezapisaną pracą, litery dopisane w trakcie
+  // zapisu): Cofnij do końca nie może ogłosić „zapisane”. onDisk — bajty z dysku, jeśli je znamy.
+  function unsaved(onDisk = null) { savedPos = -1; cleanBytes = onDisk; sync(); }
+
   // ── punkty zaczepienia ─────────────────────────────────────────────────────
   // Operacje z panelu: jeden krok z nazwą; brak zmian = krok znika.
   const origApplyEdit = window.applyDocumentEdit;
@@ -443,5 +447,5 @@ const dwbUndo = (() => {
   sync();
   // breakTyping: koniec bieżącego kroku „Pisanie” — to samo, co przerwa dłuższa niż
   // UNDO_TYPING_PAUSE_MS (testy rozdzielają kroki bez czekania 1,5 s; dla użytkownika bez zmian)
-  return { record, group, isBusy: () => !!busy, idle, undo: () => step("undo"), redo: () => step("redo"), clear, changesSinceSave, sync, breakTyping: endBurst, canUndo: () => undoStack.length > 0, top: () => undoStack[undoStack.length - 1] || null, canRedo: () => redoStack.length > 0, _debug: () => ({ undo: undoStack.map((e) => e.label), redo: redoStack.map((e) => e.label), savedPos }) };
+  return { record, group, isBusy: () => !!busy, idle, undo: () => step("undo"), redo: () => step("redo"), clear, changesSinceSave, unsaved, sync, breakTyping: endBurst, canUndo: () => undoStack.length > 0, top: () => undoStack[undoStack.length - 1] || null, canRedo: () => redoStack.length > 0, _debug: () => ({ undo: undoStack.map((e) => e.label), redo: redoStack.map((e) => e.label), savedPos }) };
 })();
