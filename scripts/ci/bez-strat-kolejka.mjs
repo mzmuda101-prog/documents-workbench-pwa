@@ -3,8 +3,9 @@
 // litery, autokorekta, kasowanie z klawiatury ekranowej, pisanie w przypisie i wolny telefon. Nic nie ginie i nic nie wchodzi
 // do innego dokumentu. ONLY=słowo, ENGINE=webkit.
 import { suite } from "../bez-strat-helpers.mjs";
+import notesDoc from "../notes-doc-helpers.js";
 
-await suite("bez-strat-kolejka", async ({ engine, page, js, until, idle, pick, ready, open, type, undoKey, duringLayout, test }) => {
+await suite("bez-strat-kolejka", async ({ engine, page, js, until, idle, pick, ready, edit, open, type, undoKey, duringLayout, test }) => {
   const key = (/** @type {string} */ k) => page.keyboard.press(k);
   const paste = (/** @type {string} */ text) => js(`__clip("paste", ${JSON.stringify(text)})`);
   const soft = (/** @type {any[]} */ ...a) => js(`__soft(...${JSON.stringify(a)})`);
@@ -100,9 +101,13 @@ await suite("bez-strat-kolejka", async ({ engine, page, js, until, idle, pick, r
   });
 
   // ── przypisy ──
-  const NOTE = `docCanvasEl.querySelector("p[data-note-key]")`;
-  for (const when of ["zmiany układu", "Cofnij"]) await test(`pisanie w przypisie w trakcie ${when}`, async () => {
-    await open("przypisy.docx", "notes-sample.docx");
+  const { buildDocx, lines, ref, notesPart, words } = notesDoc;
+  const longNote = () => buildDocx({ body: lines(30, "p", { 3: ref(1), 20: ref(2) }), extraParts: notesPart([[words("a", 190), words("b", 95)], "krótki przypis"]) });
+  // długi: dłuższy niż strona, w Edycji dzielą go odstępy stron i stoi poza zwykłą listą
+  for (const [what, file] of /** @type {[string, Buffer | null][]} */ ([["przypisie", null], ["długim przypisie", await longNote()]])) for (const when of ["zmiany układu", "Cofnij"]) await test(`pisanie w ${what} w trakcie ${when}`, async () => {
+    const NOTE = `[...docCanvasEl.querySelectorAll("p[data-note-key]")].find((p) => p.textContent.includes("${file ? "a000" : ""}"))`;
+    if (file) { await js(`setViewLayoutPref("desktop")`); await pick("przypisy.docx", file); await ready("przypisy.docx"); await edit(); await page.waitForTimeout(1200); if (!await js(`!!docCanvasEl.querySelector(".dwb-notes-tail p[data-note-key] .dwb-page-gap-spacer, .dwb-notes-tail .dwb-page-gap")`)) return [false, "przypis nie jest podzielony"]; }
+    else await open("przypisy.docx", "notes-sample.docx");
     const zero = await js(`${NOTE}.textContent`);
     await js(`(() => { const p = ${NOTE}; focusDocParagraph(p); placeCaret(p, 1e6); })()`);
     await type(" Raz."); await js(`mergeInlineEditsIntoBytes()`); await js(`dwbUndo.breakTyping()`);
@@ -113,9 +118,9 @@ await suite("bez-strat-kolejka", async ({ engine, page, js, until, idle, pick, r
     await type(" Cztery."); await idle();
     const s = await js(`({ przypis: ${NOTE}.textContent, tresc: __screen() })`);
     await js(`mergeInlineEditsIntoBytes()`); await js(`rerenderKeepingEdits()`); await idle();
-    const file = await js(`${NOTE}.textContent`);
+    const saved = await js(`${NOTE}.textContent`);
     const want = `${zero} Raz. Trzy. Cztery.`;
-    return [s.przypis === want && !/Raz\.|Trzy\.|Cztery\./.test(s.tresc) && file === want, { ...s, tresc: s.tresc.slice(0, 60), file, want }];
+    return [s.przypis === want && !/Raz\.|Trzy\.|Cztery\./.test(s.tresc) && saved === want, { przypis: s.przypis.slice(-60), tresc: s.tresc.slice(0, 60), saved: saved.slice(-60), want: want.slice(-60) }];
   });
 
   // ── wolny telefon i duży plik: przygotowanie dokumentu trwa dłużej niż 5 s ──
