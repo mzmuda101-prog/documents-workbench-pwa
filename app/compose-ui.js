@@ -1045,7 +1045,7 @@ const composeUi = (() => {
     if (readOnlyMode) return;
     const ctx = linkContext();
     if (!ctx || askOpenForm()) return;
-    if (anchor && pop?.anchor === anchor) { closePop(); return; } // drugi klik w ten sam przycisk = zamknij
+    if (anchor && anchor !== insertBtn && pop?.anchor === anchor) { closePop(); return; } // drugi klik w ten sam przycisk = zamknij (insertBtn = skrót albo menu, nie klik)
     hideLinkCard();
     closePop();
     openPop(anchor || insertBtn, (el) => {
@@ -1325,7 +1325,7 @@ const composeUi = (() => {
     if (readOnlyMode) return;
     const where = bookmarkRange();
     if (!where || askOpenForm()) return;
-    if (anchor && pop?.anchor === anchor) { closePop(); return; } // drugi klik w ten sam przycisk = zamknij
+    if (anchor && anchor !== insertBtn && pop?.anchor === anchor) { closePop(); return; } // drugi klik w ten sam przycisk = zamknij (insertBtn = skrót albo menu, nie klik)
     hideLinkCard();
     closePop();
     openPop(anchor || insertBtn, (el) => {
@@ -5375,7 +5375,7 @@ const composeUi = (() => {
     const editing = !!opts.editId;
     const ctx = opts.replyTo || editing ? null : selectionInParagraph();
     if ((!opts.replyTo && !editing && !ctx) || askOpenForm()) return;
-    if (anchor && pop?.anchor === anchor) { closePop(); return; } // drugi klik w ten sam przycisk = zamknij
+    if (anchor && anchor !== insertBtn && pop?.anchor === anchor) { closePop(); return; } // drugi klik w ten sam przycisk = zamknij (insertBtn = skrót albo menu, nie klik)
     hideCommentCard();
     closePop();
     const capKey = editing ? "commentEditTitle" : opts.replyTo ? "commentReply" : "insertComment";
