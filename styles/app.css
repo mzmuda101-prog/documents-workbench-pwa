@@ -4347,6 +4347,7 @@ body.rb-reading .rb-r1, body:not(.has-document) .rb-r1 { border-bottom: 0; }
 }
 @media (hover: hover) { .rb-file:hover { background: var(--accent-fill-h); } }
 .rb-file:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rb-file[aria-expanded="true"] { background: var(--accent-fill-h); box-shadow: inset 0 -3px 0 var(--on-accent); }
 /* nazwa pliku: w Czytaniu i bez dokumentu (zamiast kart, jak w makiecie) */
 .rb-name { display: none; flex: 1 1 auto; min-width: 0; align-items: baseline; gap: 10px; padding-left: 6px; }
 body.rb-reading .rb-name, body:not(.has-document) .rb-name { display: flex; }
@@ -4486,6 +4487,9 @@ body.rb-on .status-bar .zoom-group .zg-i { display: block; }
   border: 1px solid var(--accent-border); background: var(--accent-light); color: var(--accent); font: inherit; font-size: 13px; font-weight: 600;
 }
 .rb-mode-ico { display: inline-flex; }
+/* menu trybu otwarte: strzałka w górę i mocniejsza ramka */
+.rb-mode[aria-expanded="true"], .ph-mode[aria-expanded="true"] { box-shadow: 0 0 0 1px var(--accent); }
+.rb-mode[aria-expanded="true"] .rb-dd, .ph-mode[aria-expanded="true"] .rb-dd { rotate: 180deg; }
 .rb-mode[data-mode="suggest"] { border-color: #e6c36a; background: #fff4d6; color: #7a5200; }
 [data-theme="dark"] .rb-mode[data-mode="suggest"] { border-color: #7a6020; background: #3a2e10; color: #f0c860; }
 .rb-mode:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

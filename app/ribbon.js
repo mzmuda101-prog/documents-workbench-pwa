@@ -288,7 +288,7 @@ const dwbRibbon = (() => {
       if (dwbBackstage.isOpen()) dwbBackstage.close(); else dwbBackstage.open();
     },
     pageBreak: () => cu()?.insertPageBreak(),
-    hf: () => cu()?.openHeaderFooterForm(),
+    hf: (b) => cu()?.openHeaderFooterForm({ anchor: b }),
     hrule: () => cu()?.insertHrule(),
     table: (b) => cu()?.openTablePicker(b),
     image: () => cu()?.pickImage(),
@@ -421,7 +421,11 @@ const dwbRibbon = (() => {
   }
   // jedno wykonanie polecenia dla wstążki i rzędu poleceń telefonu (phone-bar.js)
   function run(a, b) {
-    if (a.startsWith("panel:")) { dwbShortcuts?.openToolPanel(a.slice(6)); return; }
+    if (a.startsWith("panel:")) {
+      if (b?.classList.contains("is-on") && b.getAttribute("aria-expanded") === "true") setSidebarOpen(false); // drugi klik = zamknij
+      else dwbShortcuts?.openToolPanel(a.slice(6));
+      return;
+    }
     if (a.startsWith("align:")) { cu()?.applyAlign(a.slice(6)); return; }
     if (a === "click:#mmPickBtn") { clickMailMerge(); return; }
     if (a.startsWith("click:")) { document.querySelector(a.slice(6))?.click(); return; }

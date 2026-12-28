@@ -81,6 +81,14 @@ const dwbRail = (() => {
     rail.querySelectorAll("[data-rail]").forEach((b) => {
       b.setAttribute("aria-pressed", String(openNow && ITEMS[b.dataset.rail][0] === active[0]));
     });
+    // przyciski wstążki otwierające panel („Gotowe teksty”, „Formularz”…) pokazują, że jest otwarty
+    document.querySelectorAll('#ribbon [data-rb-act^="panel:"]').forEach((b) => {
+      const d = document.getElementById(b.getAttribute("data-rb-act").slice(6));
+      if (!d || d.closest("[data-bs-sec]")) return; // te otwierają ekran Plik (okno)
+      const shown = openNow && active.includes(d.id);
+      b.classList.toggle("is-on", shown);
+      b.setAttribute("aria-expanded", String(shown));
+    });
     const p = pinned();
     pinBtn?.setAttribute("aria-pressed", String(p));
     pinBtn?.setAttribute("aria-label", t(p ? "railUnpin" : "railPin"));
