@@ -382,10 +382,14 @@ const CASES = [
   ["dwa akapity: gruby od początku i od środka", BOLD, false, `[usuń:${BOLD}:0:${BOLD + 1}:2] x [cofnij] [usuń:${BOLD}:2:${BOLD + 1}:2] y`],
   ["dwie komórki: pusta i gruba", CELL, false, `[stuknij:${CELL + 1}:9] [wszystko] B gruby [usuń:${CELL}:0:${CELL + 1}:3] x`],
   ["dwie komórki: gruba i zwykła", CELL, false, `B gruby [usuń:${CELL}:1:${CELL + 1}:3] x`],
+  ...PLACES.map(([place, p, blank]) => [`kilka wierszy po skasowaniu, ${place}`, p, blank, "B I U Ala <3 [wklej:raz\ndwa\ntrzy] x B y [zapis] [cofnij] B z"]),
+  ["kilka wierszy w środku i na końcu grubego", BOLD, false, `[wklej:raz\ndwa] x [stuknij:${BOLD}:2] kolor krój [wklej:jeden\n\ntrzy] y`],
+  ["kilka wierszy po wyłączeniu B i koloru", PLAIN, false, "_ B kolor tło ab B kolor tło [wklej:raz\ndwa] x"],
   ["koniec linku: pisanie", LINK, false, `[stuknij:${LINK}:13] ab B c <1 [zapis] d`],
   ["koniec linku: B i pisanie", LINK, false, `[stuknij:${LINK}:13] B ab B c`],
   ["koniec linku: wklejenie bez B", LINK, false, `[stuknij:${LINK}:13] [wklej:raz] x`],
   ["koniec linku: B i wklejenie", LINK, false, `[stuknij:${LINK}:13] B [wklej:raz] x B y`],
+  ["koniec linku: B i kilka wierszy", LINK, false, `[stuknij:${LINK}:13] B [wklej:raz\ndwa] x [cofnij] z`],
   ["koniec linku: Enter, Backspace, pisanie", LINK, false, `[stuknij:${LINK}:13] [enter] ab <3 c`],
   ["link: środek i początek", LINK, false, `[stuknij:${LINK}:10] x [stuknij:${LINK}:7] B y`],
   ["link: skasowany koniec i cały", LINK, false, `[stuknij:${LINK}:13] <2 x <1 [usuń:${LINK}:7:${LINK}:11] y`],
@@ -414,7 +418,8 @@ function randomSteps(seed) {
     if (op === "doPusta") return ["kasuj", at];
     if (op === "format") return [op, R() < 0.5 || m.inLink() ? "B" : pick(EACH)]; // podkreślenia linku nie da się zdjąć literze w środku
     if (op === "stuknij") { const p = R() < 0.4 ? m.caret.p : Math.floor(R() * m.paras.length); return [op, p, Math.floor(R() * (m.paras[p].chars.length + 1))]; }
-    if (op === "wklej") return [op, pick(WORDS)];
+    // podgląd pliku rysuje podkreślenie razem z przekreśleniem jako samo podkreślenie (docx-preview), więc kilka wierszy bez tej pary
+    if (op === "wklej") return [op, R() < 0.6 || (m.cur?.u && m.cur.s) ? pick(WORDS) : `${pick(WORDS)}\n${pick(WORDS)}${R() < 0.3 ? "\n\n" : "\n"}${pick(WORDS)}`];
     if (op === "usuń" || op === "wytnij") {
       const p1 = Math.floor(R() * m.paras.length), len = (p) => m.paras[p].chars.length;
       let p2 = R() < 0.4 ? p1 : Math.min(m.paras.length - 1, p1 + 1 + Math.floor(R() * 2));

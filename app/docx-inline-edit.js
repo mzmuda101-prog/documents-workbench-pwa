@@ -1025,7 +1025,11 @@ function keepDeletedFormat(format) {
     const rpr = paraRprOf(p) || {}; // własny format pustego akapitu (np. komórki): następna litera dostałaby go zamiast skasowanego
     /** @type {Record<string, any>[]} */
     const now = [painterLookOf(caretStyleSourceNode(p, caret.startContainer, caret.startOffset)) || {}];
-    if (empty) now.push(painterLookOf(p) || {}); // kursor bywa jeszcze w pustym fragmencie po skasowanym tekście, a wklejka wchodzi już poza nim
+    if (empty) { // kursor bywa jeszcze w pustym fragmencie po skasowanym tekście, a wklejka wchodzi już poza nim
+      const bare = p.appendChild(document.createElement("span")); // sam akapit ma w podglądzie rozmiar największej litery, nie swojego stylu
+      now.push(painterLookOf(bare) || {});
+      bare.remove();
+    }
     ["bold", "italic", "underline", "strike", "color", "highlight", "vertAlign"].forEach((k) => {
       const off = { color: "auto", highlight: "none", vertAlign: "baseline" }[k] || false;
       if (rpr[k] != null || now.some((n) => (look[k] || off) !== (n[k] || off))) keep[k] = look[k] || off;

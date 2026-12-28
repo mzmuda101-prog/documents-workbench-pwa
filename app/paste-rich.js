@@ -608,6 +608,8 @@ const dwbPaste = (() => {
     if (p.closest("td, th")) blocks = blocks.map((b) => (b.type === "table" ? { type: "p", runs: textRows(b.rows, b.head).flatMap((r, i) => (i ? [{ break: true }, ...r] : r)) } : b));
     const range = sel.getRangeAt(0);
     caretOutOfLink(range);
+    // format miejsca (zaznaczenia: pierwszego znaku) razem z włączonym dla dalszego pisania
+    const at = mergeRunStyles(getInheritedRunStyleAtCaret(p), currentTypingStyle());
     if (!range.collapsed) { range.deleteContents(); onInlineParagraphInput(); }
     const pre = document.createRange();
     pre.selectNodeContents(p);
@@ -615,9 +617,10 @@ const dwbPaste = (() => {
     const box = document.createElement("p");
     box.append(pre.cloneContents());
     const offset = previewRunsToPlainText(extractRunsFromPreviewParagraph(box)).length;
-    const at = typeof getInheritedRunStyleAtCaret === "function" ? getInheritedRunStyleAtCaret(p) : {};
-    const base = {};
-    ["fontFamily", "fontSize", "color"].forEach((k) => { if (at[k]) base[k] = at[k]; });
+    // zwykły tekst: cały format miejsca, jak przy pisaniu; wklejka z własnym formatem: tylko krój, rozmiar i kolor
+    const look = withoutIdleOffs(at, p);
+    const base = opts.keepPara ? look : {};
+    ["fontFamily", "fontSize", "color"].forEach((k) => { if (look[k]) base[k] = look[k]; });
     const edit = {
       op: "pasteBlocks", index, offset, lang: currentLang, keepPara: !!opts.keepPara,
       blocks: blocks.map((b) => ({
