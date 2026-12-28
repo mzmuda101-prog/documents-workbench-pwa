@@ -281,14 +281,15 @@ function relTargetPart(relsName, target) {
 // obrazka skasowanego przez człowieka od zgubionego przez aplikację, dlatego liczymy przy KAŻDEJ zmianie pliku
 // (buildPatchedDocx, dwbRedline) i pamiętamy tylko ubytek, którego ta zmiana nie miała prawa zrobić.
 // Ubytek idzie za bajtami (WeakMap), więc Cofnij do stanu sprzed straty sam go zdejmuje.
-const LOSS_KINDS = ["field", "nested", "ffData", "drawing", "vml", "control", "part"];
-const LOSS_TAGS = { "w:fldSimple": "field", "w:ffData": "ffData", "w:drawing": "drawing", "v:group": "vml", "w:pict": "vml", "w:control": "control", "w:object": "control" };
+const LOSS_KINDS = ["field", "nested", "ffData", "drawing", "vml", "control", "footnote", "endnote", "part"];
+const LOSS_TAGS = { "w:fldSimple": "field", "w:ffData": "ffData", "w:drawing": "drawing", "v:group": "vml", "w:pict": "vml", "w:control": "control", "w:object": "control",
+  "w:footnoteReference": "footnote", "w:endnoteReference": "endnote" }; // przypis = jego numer w tekście; numer bez treści to osobna wada (NOTE_ORPHAN)
 const noLoss = () => /** @type {Record<string, number>} */ (Object.fromEntries(LOSS_KINDS.map((k) => [k, 0])));
 
 function countObjects(xml) {
   const n = noLoss();
   let depth = 0;
-  for (const m of xml.matchAll(/<(w:fldSimple|w:ffData|w:drawing|v:group|w:pict|w:control|w:object)[\s>/]|<w:fldChar\b[^>]*\bw:fldCharType="(begin|end)"/g)) {
+  for (const m of xml.matchAll(/<(w:fldSimple|w:ffData|w:drawing|v:group|w:pict|w:control|w:object|w:footnoteReference|w:endnoteReference)[\s>/]|<w:fldChar\b[^>]*\bw:fldCharType="(begin|end)"/g)) {
     if (m[1]) n[LOSS_TAGS[m[1]]]++;
     else if (m[2] === "end") depth = Math.max(0, depth - 1);
     else { n.field++; if (depth++) n.nested++; }
@@ -368,7 +369,7 @@ const dwbGuard = (() => {
     // pusta lista też jest treścią: Enter po skasowaniu jedynego obrazu w akapicie
     const given = (e) => [e.beforeRuns, e.afterRuns, e.mergedRuns, ...(e.items || []).map((it) => it.runs)].filter(Array.isArray);
     if (!edits.some((e) => given(e).length || (e.items || []).some((it) => it.note))) return askedInNotes(before, after, false);
-    if (edits.length > 1 || edits[0].items?.some((it) => it.note)) return lost; // numery akapitów po kilku zmianach naraz już nie pasują
+    if (edits.length > 1) return lost; // numery akapitów po kilku zmianach naraz już nie pasują
     const [e] = edits;
     const doc = new DOMParser().parseFromString(await partText(before, "word/document.xml"), "application/xml");
     const paras = collectParagraphElements(doc.documentElement, "all");
@@ -376,7 +377,9 @@ const dwbGuard = (() => {
     const islands = (runs) => countObjects(runs.map((r) => r.island || "").join(""));
     const had = islands(touched.flatMap((i) => (paras[i] ? extractRunsFromParagraphXml(paras[i]) : [])));
     const has = islands(given(e).flat());
-    return addUp(await askedInNotes(before, after, true), Object.fromEntries(LOSS_KINDS.map((k) => [k, Math.max(0, had[k] - has[k])])));
+    const asked = addUp(await askedInNotes(before, after, true), Object.fromEntries(LOSS_KINDS.map((k) => [k, Math.max(0, had[k] - has[k])])));
+    // pisanie w treści przypisu: co z niej zniknęło, tu nie wiadomo, ale numerów w tekście dokumentu nie rusza
+    return e.items?.some((it) => it.note) ? { ...lost, footnote: asked.footnote, endnote: asked.endnote } : asked;
   }
   function trace(before, after, edits) {
     if (before === after || !before || !after) return;

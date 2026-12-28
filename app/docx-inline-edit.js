@@ -1575,8 +1575,12 @@ function onDocPaste(e) {
       return;
     }
   }
-  const commentFragment = dwbCommentFrags.get(e.clipboardData?.getData("application/x-dwb-comment-fragment") || "");
-  if (commentFragment && insertInternalCommentFragment(commentFragment)) {
+  const fragment = dwbCommentFrags.get(e.clipboardData?.getData("application/x-dwb-comment-fragment") || "");
+  const hasNote = !!fragment && /data-dwb-note=/.test(fragment.html);
+  // Numery komentarzy i przypisów znaczą coś tylko w swoim dokumencie, a przypis nie może stać w przypisie. Po powrocie na tę samą
+  // kartę (tab) komentarz wkleja się dalej; przypis już nie, bo jego treść mogła zniknąć z pliku.
+  const usable = fragment && (hasNote ? fragment.doc === dwbDocSerial && !p.dataset.noteKey : fragment.doc === dwbDocSerial || fragment.tab === activeDocTab());
+  if (usable && insertInternalCommentFragment(fragment.html)) {
     e.preventDefault();
     onInlineParagraphInput();
     // CSS Highlight API trzyma obiekty Range, nie obserwuje wstawienia markerów do DOM.
@@ -1587,16 +1591,21 @@ function onDocPaste(e) {
   }
   // Apple Notes, Markdown, strony WWW, Google Docs, Word: struktura i proste style (paste-rich.js).
   // Zwykły tekst bez formatowania — dalej niżej, jak dawniej.
-  const rich = typeof dwbPaste !== "undefined" ? dwbPaste.parse(e.clipboardData) : null;
+  const from = clip || dwbCopied;
+  const own = from.doc === dwbDocSerial && (!!clip || from.text === clipLetters(e.clipboardData?.getData("text/plain")));
+  const cleaned = !own || (hasNote && p.dataset.noteKey) ? dwbPaste.withoutMarks(e.clipboardData) : null;
+  const data = cleaned || e.clipboardData;
+  if (cleaned?.what) toast(t(own ? "noteInNote" : `pasteForeign_${cleaned.what}`), "info");
+  const rich = typeof dwbPaste !== "undefined" ? dwbPaste.parse(data) : null;
   if (rich) {
     e.preventDefault();
     dwbPaste.apply(p, rich).catch((err) => log(`Wklejanie: ${err.message || err}`, "error"));
     return;
   }
-  const text = e.clipboardData?.getData("text/plain");
+  const text = data?.getData("text/plain");
   if (text == null) return;
   e.preventDefault();
-  pastePlainText(p, text);
+  pastePlainText(p, text.replace(/\uFEFF/g, ""));
 }
 
 // Zwykły tekst w miejscu kursora (też „Zachowaj tylko tekst” z opcji wklejania — paste-rich.js).
@@ -1636,9 +1645,14 @@ const dwbClipNotes = new Set(); // „footnote:N” wyciętych przypisów — ja
 // Dawniej HTML szedł typem application/x-dwb-comment-fragment, a ten typ może ustawić dowolna
 // strona (Chromium) — wklejenie wstawiało jej surowy HTML do dokumentu (audyt bezpieczeństwa 6.11).
 const dwbCommentFrags = new Map();
+const activeDocTab = () => dwbOpenDocs.list().find((d) => d.active)?.id;
+// Ostatnie Kopiuj/Wytnij w dokumencie: przycisk „Wklej” i zwykłe kopiowanie w Czytaniu znają tylko tekst i HTML, bez naszych kluczy
+const clipLetters = (s) => String(s || "").replace(/\s+/g, "");
+let dwbCopied = { doc: -1, text: "" };
+for (const type of ["copy", "cut"]) docCanvasEl?.addEventListener(type, () => { dwbCopied = { doc: dwbDocSerial, text: clipLetters(window.getSelection()) }; }, true);
 function rememberCommentFragment(html) {
   const id = `cf-${crypto.getRandomValues(new Uint32Array(4)).join("-")}`;
-  dwbCommentFrags.set(id, html);
+  dwbCommentFrags.set(id, { html, doc: dwbDocSerial, tab: activeDocTab() });
   while (dwbCommentFrags.size > 20) dwbCommentFrags.delete(dwbCommentFrags.keys().next().value);
   return id;
 }

@@ -1235,6 +1235,7 @@ function xmlRefsUnchanged(beforeXml, afterXml) {
 
 async function buildPatchedDocx(bytes, edits, lastEditOpts = {}) {
   const list = edits || [];
+  const gone = typeof dwbGoneNotes !== "undefined" ? dwbGoneNotes : undefined; // zanim zaczniemy czekać: karta odkładana w tle ma swoje
   // Szybka ścieżka zero-JSZip: dla czystych edycji treści word/document.xml bez zmian w innych częściach
   if (canTryFastXmlPatch(list, lastEditOpts)) {
     const xmlIn = await getDocumentXmlString(bytes);
@@ -1405,13 +1406,13 @@ async function buildPatchedDocx(bytes, edits, lastEditOpts = {}) {
   }
   if (typeof finalizeComposeParts === "function") xml = await finalizeComposeParts(zip, xml); // nowe linki: powiązania + styl
   // ten sam przypis dwa razy w treści (Kopiuj/Wklej) — kopia przypisu z nowym numerem, jak w Wordzie
-  if (list.length && typeof dedupeNoteRefsInZip === "function") xml = await dedupeNoteRefsInZip(zip, xml);
+  if (list.length && typeof dedupeNoteRefsInZip === "function") xml = await dedupeNoteRefsInZip(zip, xml, gone);
   // ten sam numer obrazu (wp:docPr) dwa razy — kolejne dostają nowe (Word: plik do naprawy)
   if (list.length) xml = dedupeDocPrIds(xml);
   if (list.length) xml = dedupeSdtIds(xml); // ten sam numer kontrolki (pole formularza) po Kopiuj/Wklej
 
   // przypis bez odnośnika w treści (odnośnik skasowany) znika z pliku — jak w Wordzie
-  if (list.length && typeof pruneOrphanNotesInZip === "function") await pruneOrphanNotesInZip(zip, xml, { force: !!lastEditOpts?.forcePrune });
+  if (list.length && typeof pruneOrphanNotesInZip === "function") await pruneOrphanNotesInZip(zip, xml, { force: !!lastEditOpts?.forcePrune, gone });
   // komentarz, któremu ta zmiana skasowała odwołanie w treści (np. zaznacz wszystko + Delete) — też
   // znika, razem z resztką zakresu i wpisami w commentsExtended (dawniej zostawał bez kotwicy)
   if (list.length && commentRefsBefore.size && typeof applyRevisionsInZip === "function") {

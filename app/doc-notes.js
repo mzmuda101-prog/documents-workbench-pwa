@@ -710,8 +710,12 @@ async function noteEnsureStyles(zip, kind) {
   zip.file("word/styles.xml", composeSerialize(doc));
   return out;
 }
-function noteNextId(partXml, kind) {
-  let max = 0;
+// Przypisy, które zniknęły z pliku razem z numerem („footnote:3” → XML): wklejka wyciętego albo skopiowanego wcześniej tekstu
+// oddaje je z powrotem. Ich numerów nie dostaje żaden nowy przypis, bo wklejka wskazałaby cudzą treść.
+let dwbGoneNotes = new Map();
+document.addEventListener("dwb:doc-replaced", () => { dwbGoneNotes = new Map(); });
+function noteNextId(partXml, kind, gone = dwbGoneNotes) {
+  let max = Math.max(0, ...[...gone.keys()].filter((key) => key.startsWith(`${kind}:`)).map((key) => +key.split(":")[1]));
   for (const m of String(partXml || "").matchAll(new RegExp(`<w:${kind}\\b[^>]*\\bw:id="(-?\\d+)"`, "g"))) max = Math.max(max, parseInt(m[1], 10));
   return max + 1;
 }
@@ -745,7 +749,7 @@ async function applyNoteInsertInZip(zip, xml, edit) {
 // Przypisy bez odnośnika w treści (odnośnik usunięty razem z tekstem) — usuwane z pliku jak
 // w Wordzie; separatory (w:type) zostają.
 // force — przy zapisie (buildDocumentForSave): też przypisy wycięte do schowka i niewklejone
-async function pruneOrphanNotesInZip(zip, docXml, { force = false } = {}) {
+async function pruneOrphanNotesInZip(zip, docXml, { force = false, gone = dwbGoneNotes } = {}) {
   for (const kind of ["footnote", "endnote"]) {
     const file = zip.file(NOTE_PART[kind]);
     if (!file) continue;
@@ -756,7 +760,21 @@ async function pruneOrphanNotesInZip(zip, docXml, { force = false } = {}) {
     const doc = composeParse(xml);
     const orphans = Array.from(doc.getElementsByTagNameNS(W_NS, kind)).filter((n) => !n.getAttributeNS(W_NS, "type") && !used.has(n.getAttributeNS(W_NS, "id")) && !clip.has(`${kind}:${n.getAttributeNS(W_NS, "id")}`));
     if (!orphans.length) continue;
-    orphans.forEach((n) => n.parentNode.removeChild(n));
+    orphans.forEach((n) => { gone.set(`${kind}:${n.getAttributeNS(W_NS, "id")}`, new XMLSerializer().serializeToString(n)); n.parentNode.removeChild(n); });
+    zip.file(NOTE_PART[kind], composeSerialize(doc));
+  }
+}
+
+// Wklejony odnośnik do przypisu, którego treść zniknęła już z pliku (zapis po Wytnij, skasowany oryginał) — treść wraca.
+async function restoreGoneNotesInZip(zip, docXml, gone) {
+  for (const kind of ["footnote", "endnote"]) {
+    const file = gone.size ? zip.file(NOTE_PART[kind]) : null;
+    if (!file) continue;
+    const doc = composeParse(await file.async("string"));
+    const have = new Set(Array.from(doc.getElementsByTagNameNS(W_NS, kind)).map((n) => n.getAttributeNS(W_NS, "id")));
+    const back = [...new Set([...String(docXml).matchAll(new RegExp(`<w:${kind}Reference\\b[^>]*\\bw:id="(\\d+)"`, "g"))].map((m) => m[1]))].filter((id) => !have.has(id) && gone.has(`${kind}:${id}`));
+    if (!back.length) continue;
+    back.forEach((id) => doc.documentElement.appendChild(doc.importNode(composeParse(gone.get(`${kind}:${id}`)).documentElement, true)));
     zip.file(NOTE_PART[kind], composeSerialize(doc));
   }
 }
@@ -764,7 +782,8 @@ async function pruneOrphanNotesInZip(zip, docXml, { force = false } = {}) {
 // Odnośnik do tego samego przypisu dwa razy w treści (Kopiuj/Wklej tekstu z przypisem) — błąd
 // pliku dla Worda. Word przy kopii tworzy NOWY przypis z tą samą treścią — tak samo tu: kolejne
 // odnośniki dostają nowe numery i kopie przypisów (nowe w14:paraId).
-async function dedupeNoteRefsInZip(zip, xml) {
+async function dedupeNoteRefsInZip(zip, xml, gone = dwbGoneNotes) {
+  await restoreGoneNotesInZip(zip, xml, gone);
   for (const kind of ["footnote", "endnote"]) {
     const re = new RegExp(`(<w:${kind}Reference\\b[^>]*\\bw:id=")(-?\\d+)(")`, "g");
     const ids = [...String(xml).matchAll(re)].map((m) => m[2]);
@@ -774,7 +793,7 @@ async function dedupeNoteRefsInZip(zip, xml) {
     const ndoc = composeParse(await file.async("string"));
     const notes = Array.from(ndoc.getElementsByTagNameNS(W_NS, kind));
     const paraIds = new Set(Array.from(ndoc.getElementsByTagNameNS(W_NS, "p")).map((p) => (p.getAttributeNS(COMPOSE_W14, "paraId") || "").toUpperCase()).filter(Boolean));
-    let next = Math.max(0, ...notes.map((n) => parseInt(n.getAttributeNS(W_NS, "id"), 10) || 0)) + 1;
+    let next = noteNextId(await file.async("string"), kind, gone);
     const seen = new Set();
     xml = String(xml).replace(re, (m, a, id, b) => {
       if (!seen.has(id)) { seen.add(id); return m; }

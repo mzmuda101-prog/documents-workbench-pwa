@@ -446,8 +446,9 @@ const dwbPaste = (() => {
   // ── decyzja: co ze schowka ─────────────────────────────────────────────────
   // null = zwykły tekst (dotychczasowe wklejanie). Inaczej lista bloków.
   function parse(clipboardData) {
-    const html = clipboardData?.getData("text/html") || "";
-    const text = clipboardData?.getData("text/plain") || "";
+    // U+FEFF: nasz pomocnik kursora za numerem przypisu; w pliku byłby niewidocznym znakiem, a strażnik zgłaszałby inny tekst niż na ekranie
+    const html = (clipboardData?.getData("text/html") || "").replace(/\uFEFF/g, "");
+    const text = (clipboardData?.getData("text/plain") || "").replace(/\uFEFF/g, "");
     let blocks = null;
     if (html && /<[a-z]/i.test(html)) {
       blocks = fromHtml(html);
@@ -469,6 +470,36 @@ const dwbPaste = (() => {
     }
     if (!blocks || !blocks.length) return null;
     return blocks;
+  }
+
+  // Schowek z naszego dokumentu bez numerów przypisów i znaczników komentarzy (w innym dokumencie znaczyłyby coś innego).
+  // null = nic takiego nie ma; what — co pominięto: "notes" | "comments" | "both" | "" (sam numer na początku treści przypisu).
+  function withoutMarks(clipboardData) {
+    const html = clipboardData?.getData("text/html") || "";
+    if (!/data-dwb-note=|note-mark|data-cm-kind=/.test(html)) return null;
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const refs = doc.querySelectorAll("sup[data-dwb-note]");
+    const comments = doc.querySelector("[data-cm-kind='ref']");
+    const marks = new Set([...refs, ...doc.querySelectorAll("sup.note-mark")]);
+    if (!marks.size && !comments) return null;
+    // ten sam zwykły tekst bez liter numerów: HTML i tekst mają te same litery po kolei, różnią się odstępami
+    let text = clipboardData.getData("text/plain") || "";
+    let at = 0;
+    let out = "";
+    const w = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    for (let n = /** @type {Text | null} */ (w.nextNode()); n && at >= 0; n = /** @type {Text | null} */ (w.nextNode())) {
+      const mark = n.parentElement?.closest("sup.note-mark, sup[data-dwb-note]");
+      for (const c of n.data.replace(/\s+/g, "")) {
+        const to = text.indexOf(c, at);
+        if (to < 0 || text.slice(at, to).trim()) { at = -1; break; }
+        out += text.slice(at, mark ? to : to + c.length);
+        at = to + c.length;
+      }
+    }
+    marks.forEach((x) => x.remove());
+    text = at < 0 ? fromHtml(doc.body.innerHTML).map((b) => plain(b.runs)).join("\n") : out + text.slice(at);
+    const what = refs.length && comments ? "both" : refs.length ? "notes" : comments ? "comments" : "";
+    return { what, getData: (/** @type {string} */ type) => (type === "text/html" ? doc.documentElement.outerHTML : type === "text/plain" ? text : "") };
   }
 
   // ── wstawianie ─────────────────────────────────────────────────────────────
@@ -726,5 +757,5 @@ const dwbPaste = (() => {
     };
   }
 
-  return { parse, apply, fromHtml, fromMarkdown, looksLikeMarkdown, flatten, hideListOptions };
+  return { parse, withoutMarks, apply, fromHtml, fromMarkdown, looksLikeMarkdown, flatten, hideListOptions };
 })();
