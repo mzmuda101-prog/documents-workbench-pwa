@@ -207,7 +207,7 @@ await suite("straznik-przypisy", async ({ engine, device, page, js, until, idle,
       else if (what === "kopiuj" && withRef >= 0) await js(`(() => { __pick(${withRef}); __copy(); window.__from = dwbDocSerial; })()`);
       else if (what === "wklej" && await js(`!!window.__dt`)) { const same = await js(`__from === dwbDocSerial`); await js(`(() => { focusParagraphAtOffset(${para}, 2); __paste(); })()`); if (same) want = null; }
       else if (what === "cofnij") { await undoKey(); want = null; }
-      else if (what === "cofnij+ponów") { await undoKey(); await calm(); await undoKey(true); await calm(); const s = await js(`__notes()`); if (sig(s) !== sig(was)) throw new Error(`Cofnij + Ponów: ${JSON.stringify({ step, log, was: sig(was), s: sig(s) })}`); }
+      else if (what === "cofnij+ponów" && await js(`dwbUndo.canUndo()`)) { await undoKey(); await calm(); await undoKey(true); await calm(); const s = await js(`__notes()`); if (sig(s) !== sig(was)) throw new Error(`Cofnij + Ponów: ${JSON.stringify({ step, log, was: sig(was), s: sig(s) })}`); }
       else if (what === "zapisz") { const r = await save(); if (!quiet(r)) throw new Error(`zapis: ${JSON.stringify({ step, log, alarms: r.alarms, bad: r.bad })}`); }
       else if (what === "plik") { await save(); if (files > 1 && rnd(2)) { const to = await js(`dwbOpenDocs.list().find((d) => !d.active).name`); await tab(to); await js(`appFrame.setReadOnly(false)`); await edit(); } else if (files < 4) await open(`p${++files}.docx`, src); want = null; }
       await calm();
