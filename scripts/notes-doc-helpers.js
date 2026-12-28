@@ -153,9 +153,10 @@ async function pdfTokens(browser, page) {
       const pdfjs = await import(new URL("lib/pdfjs/pdf.min.mjs", document.baseURI).href);
       pdfjs.GlobalWorkerOptions.workerSrc = new URL("lib/pdfjs/pdf.worker.min.mjs", document.baseURI).href;
       const pdf = await pdfjs.getDocument({ data: new Uint8Array(data) }).promise;
-      let text = "";
-      for (let i = 1; i <= pdf.numPages; i++) text += ` ${(await (await pdf.getPage(i)).getTextContent()).items.map((x) => x.str).join(" ")}`;
-      return { seen: [...text.matchAll(/\b[a-h]\d{3}\b/g)].map((m) => m[0]), pages: pdf.numPages };
+      const texts = [];
+      for (let i = 1; i <= pdf.numPages; i++) texts.push((await (await pdf.getPage(i)).getTextContent()).items.map((x) => x.str).join(" "));
+      const text = texts.join(" ");
+      return { texts, seen: [...text.matchAll(/\b[a-h]\d{3}\b/g)].map((m) => m[0]), pages: pdf.numPages };
     }, bytes);
   } finally { await reader.close(); }
 }

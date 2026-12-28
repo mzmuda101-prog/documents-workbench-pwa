@@ -175,6 +175,21 @@ const TESTS = [
       await context.close();
     }
   }],
+  ["PDF: numery i znaki jak w podglądzie", async () => {
+    if (ENGINE !== "chromium") return; // page.pdf jest tylko w Chromium
+    const one = await open("pdf", await eachPageDoc('<w:numFmt w:val="lowerLetter"/>'));
+    await H.openPrint(one.page);
+    const refs = (await H.noteFacts(one.page, true)).refs, want = byPage(refs, letters), { texts } = await H.pdfTokens(browser, one.page);
+    const got = AT.map((a, i) => { const t = (texts[refs[i][1]] || "").replace(/\s+/g, " "); return [(new RegExp(`Akapit ${a} (\\S+) Akapit`).exec(t) || [])[1], (new RegExp(`(\\S+) a00${i} `).exec(t) || [])[1]?.replace(/\.$/, "")]; });
+    check("PDF: odnośnik i przypis na tej samej stronie, z numerem od nowa", JSON.stringify(got) === JSON.stringify(want.map((w) => [w, w])), { got, want });
+    await one.context.close();
+    const two = await open("pdf-znaki", await marksDoc());
+    await H.openPrint(two.page);
+    const text = (await H.pdfTokens(browser, two.page)).texts.join(" ").replace(/\s+/g, " ");
+    const seen = MARKS.map((_, i) => (new RegExp(`(\\S+) a00${i + 1} `).exec(text) || [])[1]?.replace(/\.$/, ""));
+    check("PDF: własne znaki przy przypisach", JSON.stringify(seen) === JSON.stringify(MARKS), { seen, text: text.slice(-300) });
+    await two.context.close();
+  }],
   ["zwykły dokument na telefonie nie rysuje się drugi raz", async () => {
     const { context, page } = await open("zwykly", await marksDoc(), { device: PHONE });
     const n = await page.evaluate("previewSeq");
