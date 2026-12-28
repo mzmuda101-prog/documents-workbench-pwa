@@ -1,6 +1,9 @@
 // Numeracja przypisów dolnych/końcowych: przypadki (każdy = osobny dokument).
 // sections: [{ fn, en (wnętrze <w:footnotePr>/<w:endnotePr> w sectPr), type, items }],
 // items: "F" przypis dolny, "E" końcowy, "|" podział strony; settings: { fn, en } (settings.xml).
+// Własny znak (w:customMarkFollows): "F=*" znak w tym samym fragmencie (tak zapisuje Word), "F~*" w następnym,
+// "F+*" z numerem automatycznym (w:footnoteRef) w treści przypisu, "F0*" z w:customMarkFollows="0", "F@F0B7" znak z w:sym.
+// "P12" = 12 akapitów wypełniacza (strona kończy się sama, bez jawnego podziału).
 // Tekst odnośnika „R01:” / „E01:”, treść przypisu „N01” / „M01” — po nich czytamy numer z PDF Worda.
 const { W, esc } = require("./build-docx");
 
@@ -15,9 +18,10 @@ function sectInner(s) {
   return `${s.fn ? `<w:footnotePr>${s.fn}</w:footnotePr>` : ""}${s.en ? `<w:endnotePr>${s.en}</w:endnotePr>` : ""}${s.type ? `<w:type w:val="${s.type}"/>` : ""}`;
 }
 
-function noteXml(kind, id, text) {
+const markXml = (how, mark) => (how === "@" ? `<w:sym w:font="Symbol" w:char="${mark}"/>` : `<w:t>${esc(mark)}</w:t>`);
+function noteXml(kind, id, text, how = "", mark = "") {
   const st = kind === "footnote" ? "Footnote" : "Endnote";
-  return `<w:${kind} w:id="${id}"><w:p><w:pPr><w:pStyle w:val="${st}Text"/></w:pPr><w:r><w:rPr><w:rStyle w:val="${st}Reference"/></w:rPr><w:${kind}Ref/></w:r><w:r><w:t xml:space="preserve"> ${esc(text)}</w:t></w:r></w:p></w:${kind}>`;
+  return `<w:${kind} w:id="${id}"><w:p><w:pPr><w:pStyle w:val="${st}Text"/></w:pPr><w:r><w:rPr><w:rStyle w:val="${st}Reference"/></w:rPr>${mark && !/[+0]/.test(how) ? markXml(how, mark) : `<w:${kind}Ref/>`}</w:r><w:r><w:t xml:space="preserve"> ${esc(text)}</w:t></w:r></w:p></w:${kind}>`;
 }
 function partXml(kind, notes) {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:${kind}s ${W}><w:${kind} w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:${kind}><w:${kind} w:type="continuationSeparator" w:id="0"><w:p><w:r><w:continuationSeparator/></w:r></w:p></w:${kind}>${notes.join("")}</w:${kind}s>`;
@@ -32,12 +36,16 @@ function toDocx(c) {
   c.sections.forEach((s, si) => {
     for (const it of s.items.split(/\s+/).filter(Boolean)) {
       if (it === "|") { body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); continue; }
-      const kind = it === "F" ? "footnote" : "endnote";
+      if (it[0] === "P") { for (let i = 0; i < +it.slice(1); i++) body.push(`<w:p><w:r><w:t>wypełniacz ${i + 1}</w:t></w:r></w:p>`); continue; }
+      const kind = it[0] === "F" ? "footnote" : "endnote";
+      const how = it[1] || "", mark = it.slice(2);
       const list = kind === "footnote" ? fns : ens;
       const n = String(list.length + 1).padStart(2, "0");
       const id = list.length + 1;
-      list.push(noteXml(kind, id, `${kind === "footnote" ? "N" : "M"}${n}`));
-      body.push(`<w:p><w:r><w:t xml:space="preserve">${kind === "footnote" ? "R" : "E"}${n}:</w:t></w:r><w:r><w:rPr><w:rStyle w:val="${kind === "footnote" ? "Footnote" : "Endnote"}Reference"/></w:rPr><w:${kind}Reference w:id="${id}"/></w:r></w:p>`);
+      list.push(noteXml(kind, id, `${kind === "footnote" ? "N" : "M"}${n}`, how, mark));
+      const rPr = `<w:rPr><w:rStyle w:val="${kind === "footnote" ? "Footnote" : "Endnote"}Reference"/></w:rPr>`;
+      const custom = mark ? ` w:customMarkFollows="${how === "0" ? 0 : 1}"` : "";
+      body.push(`<w:p><w:r><w:t xml:space="preserve">${kind === "footnote" ? "R" : "E"}${n}:</w:t></w:r><w:r>${rPr}<w:${kind}Reference${custom} w:id="${id}"/>${mark ? `${how === "~" ? `</w:r><w:r>${rPr}` : ""}${markXml(how, mark)}` : ""}</w:r></w:p>`);
     }
     if (si < c.sections.length - 1) body.push(`<w:p><w:pPr><w:sectPr>${sectInner(s)}${PG}</w:sectPr></w:pPr></w:p>`);
   });
@@ -83,6 +91,18 @@ const CASES = [
   { name: "eachPage-numStart-zero", sections: [S("F F | F", { fn: restart("eachPage") + start(0) })] },
   { name: "numStart-zero-ciagle", sections: [S("F F F", { fn: start(0) + fmt("lowerRoman") })] },
   { name: "fmt-zero-wiodace-sekcja", sections: [S("F F F F F F F F F F F", { fn: fmt("decimalZero") })] },
+  { name: "wlasny-znak", sections: [S("F F=* F F=† F=** F E E=‡ E")] },
+  { name: "wlasny-znak-pierwszy", sections: [S("F=* F F", { fn: start(5) })] },
+  { name: "wlasny-znak-osobny-fragment", sections: [S("F F~* F")] },
+  { name: "wlasny-znak-z-numerem-w-tresci", sections: [S("F F+* F")] },
+  { name: "wlasny-znak-wylaczony", sections: [S("F F0* F")] },
+  { name: "wlasny-znak-sekcje", sections: [S("F F=* F", { fn: restart("eachSect") }), S("F=* F F", { fn: restart("eachSect") + fmt("lowerRoman") })] },
+  { name: "wlasny-znak-eachPage", sections: [S("F F=* F | F=* F F=† F", { fn: restart("eachPage") })] },
+  { name: "eachPage-plynie", sections: [S("F P30 F F P40 F P40 F F", { fn: restart("eachPage") })] },
+  { name: "eachPage-plynie-fmt-start", sections: [S("F P30 F P40 F F P40 F", { fn: restart("eachPage") + fmt("lowerLetter") + start(3) })] },
+  { name: "eachPage-sekcja-ciagla", sections: [S("F F", { fn: restart("eachPage") }), S("F F P60 F", { fn: restart("eachPage"), type: "continuous" })] },
+  { name: "eachPage-tylko-druga-ciagla", sections: [S("F F"), S("F F P60 F", { fn: restart("eachPage"), type: "continuous" })] },
+  { name: "eachPage-potem-ciagle", sections: [S("F F P60 F", { fn: restart("eachPage") }), S("F F")] },
   { name: "fmt-zero-wiodace", settings: { fn: fmt("decimalZero") }, sections: [S("F F F F F F F F F F F")] },
 ];
 

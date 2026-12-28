@@ -362,7 +362,7 @@ const dwbPrint = (() => {
             // rysuje dokument od nowa i go nie miał — przypis na dole kartki był bez numeru.
             // Numer z odnośnika w treści (ten sam format: 1, i, *…), awaryjnie z kolejności.
             const p0 = c.querySelector("p");
-            if (p0 && !c.querySelector("sup.note-mark") && !li.classList.contains("dwb-note-native")) {
+            if (p0 && !c.querySelector("sup.note-mark") && !li.classList.contains("dwb-note-native") && !li.dataset.dwbNoteOwn) {
               const ref = P.footOl.parentElement?.querySelector(`sup[data-dwb-note="${CSS.escape(id)}"]`);
               const sup = document.createElement("sup");
               sup.className = "note-mark";
@@ -580,6 +580,87 @@ const dwbPrint = (() => {
     try { window.print(); } catch (_) { toast(t("exportPrintFail"), "error"); }
   }
 
+  const hiddenCanvas = () => {
+    const src = document.createElement("div");
+    src.className = "doc-canvas dwb-pp-src";
+    src.setAttribute("aria-hidden", "true");
+    return src;
+  };
+  // Niewidoczny render pliku ułożony w strony wydruku (src zdejmuje ten, kto woła)
+  async function layoutPages(bytes, src) {
+    document.body.appendChild(src);
+    await renderDocxPreview(bytes, src, { pages: true, altHeaderFooter: true });
+    await waitDocFontsSettled(src); // pomiary dopiero na właściwych krojach
+    await frame();
+    await frame();
+    const host = /** @type {HTMLElement | null} */ (src.querySelector(".docx-preview-host"));
+    if (!host) throw new Error("render");
+    if (typeof relayoutSectionWrapsInHost === "function") relayoutSectionWrapsInHost(host);
+    if (typeof dwbNotes !== "undefined") await dwbNotes.numberRender(host, bytes); // numery przypisów jak w Edycji
+    if (typeof paintFormGlyphsForPrint === "function") await paintFormGlyphsForPrint(host, bytes); // ☐ starych pól wyboru
+    // Przypisy dolne stoją na dole swoich stron (page-breaks.js: pageNotes) — ich lista na końcu
+    // sekcji nie może spychać przypisów końcowych pod sobą (Word: końcowe zaraz za treścią).
+    // Wyjęta z przepływu, z tą samą szerokością (wysokości przypisów dalej mierzalne).
+    /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("section.docx > ol.dwb-notes-footnote")).forEach((ol) => {
+      ol.style.width = `${ol.offsetWidth}px`;
+      ol.style.position = "absolute";
+    });
+    // kartka docx-preview to kolumna flex z „margin-bottom: auto” na treści — przypisy końcowe
+    // lądowały przy dole kartki; Word stawia je zaraz za tekstem (stopka zostaje na dole)
+    /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("section.docx > ol.dwb-notes-endnote")).forEach((ol) => {
+      const arts = ol.parentElement.querySelectorAll(":scope > article");
+      if (arts.length) /** @type {HTMLElement} */ (arts[arts.length - 1]).style.marginBottom = "0";
+      ol.style.marginBottom = "auto";
+    });
+    if (typeof wordJustifyBreaks === "function") wordJustifyBreaks(host); // słowo wciągane ściskaniem — granica Worda
+    if (typeof relaxJustifyLastLines === "function") relaxJustifyLastLines(host); // ostatnia linijka wyjustowanego — zwykłe spacje (Word)
+    let sections = await dwbPageBreaks.paginate(host, { includeNotes: true, splitRows: true });
+    // W wielostronicowej sekcji obrazy zakotwiczone do strony (vr="page") z oblewaniem muszą znać
+    // rzeczywisty początek swojej kartki (ws − contentTop), żeby opływanie i wyciągnięty obraz stały w tym samym miejscu.
+    let rewrapPrint = false;
+    if (typeof layoutSectionWraps === "function") {
+      const pageRelV = /^(page|margin|topMargin|bottomMargin)$/;
+      sections.forEach((S) => {
+        if (!S.cuts.length) return;
+        const hasPageRel = [...S.sec.querySelectorAll(".dwb-anchor-abs[data-dwb-anchor]")].some((el) => {
+          try { return pageRelV.test(JSON.parse(el.dataset.dwbAnchor).vr || ""); } catch (_) { return false; }
+        });
+        if (!hasPageRel) return;
+        const starts = [S.contentTop, ...S.cuts.map((c) => c.top)];
+        layoutSectionWraps(S.sec, {
+          preserveSelection: false,
+          sheetForY: (y) => {
+            let page = 0;
+            starts.forEach((st, j) => { if (st <= y + 1) page = j; });
+            return { top: starts[page] - S.contentTop, H: S.pageH, pt: S.padT, pb: S.padB };
+          },
+        });
+        rewrapPrint = true;
+      });
+      if (rewrapPrint) sections = await dwbPageBreaks.paginate(host, { includeNotes: true, splitRows: true });
+    }
+    return { host, sections };
+  }
+
+  // Strona każdego przypisu dolnego na wydruku (page-breaks.js: numery w widokach bez stron). null = trwa otwieranie podglądu.
+  /** @type {Promise<Map<string, string> | null> | null} */
+  let measuring = null;
+  function refPages() {
+    if (building) return Promise.resolve(null);
+    if (!measuring) measuring = (async () => {
+      const src = hiddenCanvas();
+      try {
+        const { sections } = await layoutPages(await buildDocumentForSave(), src);
+        return dwbPageBreaks.markRefPages(sections);
+      } finally {
+        if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(src);
+        src.remove();
+        measuring = null;
+      }
+    })();
+    return measuring;
+  }
+
   async function open(opts = {}) {
     if (!originalFileBytes) { toast(t("noFileToSave"), "error"); return; }
     if (currentFileType === "pdf" && window.dwbPdfViewer?.isActive?.()) {
@@ -591,64 +672,12 @@ const dwbPrint = (() => {
     const serial = dwbDocSerial;
     const lock = dwbPass.lock();
     setLoading(true, t("ppBuilding"));
-    const src = document.createElement("div");
-    src.className = "doc-canvas dwb-pp-src";
-    src.setAttribute("aria-hidden", "true");
+    const src = hiddenCanvas();
     try {
       const tbText = typeof dwbTextbox !== "undefined" ? dwbTextbox.settle?.() : null; // Ctrl/⌘+P w trakcie pisania w polu tekstowym
       if (tbText) await tbText.catch(() => {});
       const bytes = await buildDocumentForSave();
-      document.body.appendChild(src);
-      await renderDocxPreview(bytes, src, { pages: true, altHeaderFooter: true });
-      await waitDocFontsSettled(src); // pomiary dopiero na właściwych krojach
-      await frame();
-      await frame();
-      const host = /** @type {HTMLElement | null} */ (src.querySelector(".docx-preview-host"));
-      if (!host) throw new Error("render");
-      if (typeof relayoutSectionWrapsInHost === "function") relayoutSectionWrapsInHost(host);
-      if (typeof dwbNotes !== "undefined") await dwbNotes.numberRender(host, bytes); // numery przypisów jak w Edycji
-      if (typeof paintFormGlyphsForPrint === "function") await paintFormGlyphsForPrint(host, bytes); // ☐ starych pól wyboru
-      // Przypisy dolne stoją na dole swoich stron (page-breaks.js: pageNotes) — ich lista na końcu
-      // sekcji nie może spychać przypisów końcowych pod sobą (Word: końcowe zaraz za treścią).
-      // Wyjęta z przepływu, z tą samą szerokością (wysokości przypisów dalej mierzalne).
-      /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("section.docx > ol.dwb-notes-footnote")).forEach((ol) => {
-        ol.style.width = `${ol.offsetWidth}px`;
-        ol.style.position = "absolute";
-      });
-      // kartka docx-preview to kolumna flex z „margin-bottom: auto” na treści — przypisy końcowe
-      // lądowały przy dole kartki; Word stawia je zaraz za tekstem (stopka zostaje na dole)
-      /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("section.docx > ol.dwb-notes-endnote")).forEach((ol) => {
-        const arts = ol.parentElement.querySelectorAll(":scope > article");
-        if (arts.length) /** @type {HTMLElement} */ (arts[arts.length - 1]).style.marginBottom = "0";
-        ol.style.marginBottom = "auto";
-      });
-      if (typeof wordJustifyBreaks === "function") wordJustifyBreaks(host); // słowo wciągane ściskaniem — granica Worda
-      if (typeof relaxJustifyLastLines === "function") relaxJustifyLastLines(host); // ostatnia linijka wyjustowanego — zwykłe spacje (Word)
-      let sections = await dwbPageBreaks.paginate(host, { includeNotes: true, splitRows: true });
-      // W wielostronicowej sekcji obrazy zakotwiczone do strony (vr="page") z oblewaniem muszą znać
-      // rzeczywisty początek swojej kartki (ws − contentTop), żeby opływanie i wyciągnięty obraz stały w tym samym miejscu.
-      let rewrapPrint = false;
-      if (typeof layoutSectionWraps === "function") {
-        const pageRelV = /^(page|margin|topMargin|bottomMargin)$/;
-        sections.forEach((S) => {
-          if (!S.cuts.length) return;
-          const hasPageRel = [...S.sec.querySelectorAll(".dwb-anchor-abs[data-dwb-anchor]")].some((el) => {
-            try { return pageRelV.test(JSON.parse(el.dataset.dwbAnchor).vr || ""); } catch (_) { return false; }
-          });
-          if (!hasPageRel) return;
-          const starts = [S.contentTop, ...S.cuts.map((c) => c.top)];
-          layoutSectionWraps(S.sec, {
-            preserveSelection: false,
-            sheetForY: (y) => {
-              let page = 0;
-              starts.forEach((st, j) => { if (st <= y + 1) page = j; });
-              return { top: starts[page] - S.contentTop, H: S.pageH, pt: S.padT, pb: S.padB };
-            },
-          });
-          rewrapPrint = true;
-        });
-        if (rewrapPrint) sections = await dwbPageBreaks.paginate(host, { includeNotes: true, splitRows: true });
-      }
+      const { host, sections } = await layoutPages(bytes, src);
       // strony parzyste z własnym nagłówkiem/stopką tylko z tym ustawieniem pliku (jak Word)
       let evenOdd = false;
       try { evenOdd = /<w:evenAndOddHeaders(?![^>]*w:val="(0|false|off)")/.test(await (await loadDocxZipCached(bytes)).file("word/settings.xml")?.async("string") || ""); } catch (_) { /* bez ustawień */ }
@@ -707,5 +736,5 @@ const dwbPrint = (() => {
 
   document.getElementById("printPreviewMenuItem")?.addEventListener("click", () => open());
 
-  return { open, close, print, isOpen: () => !!overlay, _state: () => state };
+  return { open, close, print, refPages, isOpen: () => !!overlay, _state: () => state };
 })();

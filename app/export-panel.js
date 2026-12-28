@@ -149,7 +149,7 @@ function collectExportFootnotes() {
     const text = exportRunsText(runs);
     if (!text) return;
     if (key) seen.add(key);
-    items.push({ num, text, runs });
+    items.push({ num, text, runs, key });
   });
   return items;
 }
@@ -202,14 +202,14 @@ function mdEscapeBlockStarts(s) {
     .replace(/(^|\n)([ \t]*)>/g, "$1$2\\>");
 }
 
-function mdRuns(runs, fallbackText, opts = {}) {
+function mdRunsWith(runs, fallbackText, opts = {}) {
   const brStr = opts.oneLine ? "<br>" : "  \n";
   if (!Array.isArray(runs) || !runs.length) return mdEscape(fallbackText || "").replace(/\n/g, brStr);
   const isWord = (ch) => !!ch && /[\p{L}\p{N}]/u.test(ch);
   const isPunct = (ch) => !!ch && /[\p{P}\p{S}]/u.test(ch);
   return runs.map((r, idx) => {
     if (r.br) return brStr;
-    if (r.noteRef) return `[^${r.noteRef}]`;
+    if (r.noteRef) return `[^${opts.ids?.get(r.noteKey) || r.noteRef}]`;
     const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(r.text || "");
     const pre = m ? m[1] : "";
     const core = m ? m[2] : "";
@@ -235,6 +235,10 @@ function mdRuns(runs, fallbackText, opts = {}) {
 
 function exportToMarkdown(model) {
   const out = [];
+  // Markdown łączy przypis z odnośnikiem po znaczniku: gdy numery się powtarzają (od nowa na stronie, dwa „*”), idą kolejne liczby
+  const notes = model.flatMap((b) => (b.kind === "footnotes" ? b.items : []));
+  const ids = new Map(new Set(notes.map((n) => n.num)).size < notes.length ? notes.map((n, i) => [n.key, String(i + 1)]) : []);
+  const mdRuns = (runs, text, opts = {}) => mdRunsWith(runs, text, { ...opts, ids });
   model.forEach((b, i) => {
     if (b.kind === "heading") out.push(`${"#".repeat(Math.min(6, b.level))} ${mdRuns(b.runs, b.text, { oneLine: true })}`);
     else if (b.kind === "li") {
@@ -249,7 +253,7 @@ function exportToMarkdown(model) {
       const line = (r) => `| ${Array.from({ length: width }, (_, c) => (r[c] ? mdRuns(r[c].runs, r[c].text, { oneLine: true }) : "")).join(" | ")} |`;
       out.push([line(b.rows[0]), `|${" --- |".repeat(width)}`, ...b.rows.slice(1).map(line)].join("\n"));
     } else if (b.kind === "footnotes") {
-      out.push(b.items.map((n) => `[^${n.num}]: ${mdRuns(n.runs, n.text)}`).join("\n"));
+      out.push(b.items.map((n) => `[^${ids.get(n.key) || n.num}]: ${mdRuns(n.runs, n.text)}`).join("\n"));
     } else out.push(mdEscapeBlockStarts(mdRuns(b.runs, b.text)));
   });
   return `${out.join("\n\n")}\n`;
@@ -283,7 +287,7 @@ function exportToHtmlBody(model) {
     } else if (b.kind === "footnotes") {
       out.push("<hr>", '<ol class="footnotes">', ...b.items.map((n) => (/^\d+$/.test(n.num)
         ? `<li value="${n.num}">${htmlRuns(n.runs, n.text)}</li>`
-        : `<li style="list-style:none">${escHtml(n.num)}. ${htmlRuns(n.runs, n.text)}</li>`)) /* końcowe: i, ii… */, "</ol>");
+        : `<li style="list-style:none">${escHtml(n.num)}${/[\p{L}\p{N}]$/u.test(n.num) ? "." : ""} ${htmlRuns(n.runs, n.text)}</li>`)) /* końcowe: i, ii… */, "</ol>");
     } else out.push(`<p>${htmlRuns(b.runs, b.text)}</p>`);
   });
   if (inList) out.push("</ul>");

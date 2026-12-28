@@ -3175,8 +3175,9 @@ const composeUi = (() => {
         if (!id || Number(id) <= 0) return;
         const para = composeClosestPara(ref);
         const pIdx = para ? ps.indexOf(para) : -1;
-        out.push({ label: `${seq}. (${t(kind === "endnote" ? "xrefTypeEndnote" : "xrefTypeFootnote")} #${seq})`, num: String(seq), noteId: id, noteKind: kind, paraIndex: pIdx, page: pIdx >= 0 ? (pages[pIdx] || 1) : 1 });
-        seq++;
+        const own = dwbNotes.isCustom(`${kind}:${id}`), num = dwbNotes.specialLabel(`${kind}:${id}`) || String(seq); // własny znak nie zajmuje numeru
+        out.push({ label: `${num}${own ? "" : "."} (${t(kind === "endnote" ? "xrefTypeEndnote" : "xrefTypeFootnote")} #${out.length + 1})`, num, noteId: id, noteKind: kind, paraIndex: pIdx, page: pIdx >= 0 ? (pages[pIdx] || 1) : 1 });
+        if (!own) seq++;
       });
       return out;
     };

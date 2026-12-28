@@ -442,8 +442,9 @@ function xmlRunStyle(r) {
 // go jako <span style="font-family: Symbol">znak</span>. Fragment z SAMYM symbolem jest wyspą
 // z tekstem = ten znak (zapis oddaje oryginalne w:sym). Dawniej odczyt z pliku go pomijał,
 // a zapis pisanego akapitu po cichu gubił symbol.
+// (własny znak przypisu z w:sym należy do wyspy odnośnika: doc-notes.js)
 function isSymRun(r) {
-  return r?.localName === "r" && Array.from(r.childNodes).some((n) => n.localName === "sym" && n.namespaceURI === W_NS);
+  return r?.localName === "r" && noteRunKind(r) !== "ref" && Array.from(r.childNodes).some((n) => n.localName === "sym" && n.namespaceURI === W_NS);
 }
 function symRunText(r) {
   return Array.from(r.childNodes).filter((n) => n.localName === "sym").map((n) => {
@@ -456,6 +457,7 @@ function paragraphSymbolLock(xp) {
   for (const s of Array.from(xp.getElementsByTagNameNS(W_NS, "sym"))) {
     const r = s.parentNode;
     if (r?.localName !== "r" || r.parentNode !== xp) return "lockSymbol";
+    if (noteRunKind(r) === "ref") continue;
     if (Array.from(r.childNodes).some((n) => n.nodeType === 1 && !["rPr", "sym"].includes(n.localName))) return "lockSymbol";
   }
   return null;
