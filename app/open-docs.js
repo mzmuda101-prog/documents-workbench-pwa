@@ -404,19 +404,19 @@ const dwbOpenDocs = (() => {
     if (typeof attachOverflowFade === "function") attachOverflowFade(rowEl);
     deskMq.addEventListener("change", renderSoon);
     rowEl.addEventListener("click", (e) => {
-      const wrap = e.target.closest(".doc-tab");
+      const wrap = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(".doc-tab"));
       if (!wrap) return;
-      if (e.target.closest(".doc-tab-close")) closeTab(wrap.dataset.tab);
+      if (/** @type {Element} */ (e.target).closest(".doc-tab-close")) closeTab(wrap.dataset.tab);
       else if (wrap.dataset.tab !== activeId) switchTo(wrap.dataset.tab);
     });
     // środkowy przycisk myszy zamyka kartę (jak w przeglądarce)
     rowEl.addEventListener("auxclick", (e) => {
-      const wrap = e.button === 1 && e.target.closest(".doc-tab");
-      if (wrap) { e.preventDefault(); closeTab(wrap.dataset.tab); }
+      const wrap = e.button === 1 && /** @type {Element} */ (e.target).closest(".doc-tab");
+      if (wrap) { e.preventDefault(); closeTab(/** @type {HTMLElement} */ (wrap).dataset.tab); }
     });
     // ←/→ między kartami (role=tablist), Delete zamyka
     rowEl.addEventListener("keydown", (e) => {
-      const wrap = e.target.closest(".doc-tab");
+      const wrap = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(".doc-tab"));
       if (!wrap) return;
       const tabs = [...rowEl.querySelectorAll(".doc-tab")];
       const i = tabs.indexOf(wrap);

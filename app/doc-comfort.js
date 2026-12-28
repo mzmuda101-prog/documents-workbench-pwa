@@ -97,9 +97,9 @@ const dwbComfort = (() => {
         }
       }
       if (!range || !docCanvasEl.contains(range.startContainer)) range = keep;
-      const host = range && (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p, .docx-edit-root");
+      const host = range && /** @type {Element | null} */ (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p, .docx-edit-root");
       if (!host) { window.dwbKeyboard?.focusDocument(); return; }
-      try { host.focus({ preventScroll: true }); } catch (_) {}
+      try { /** @type {HTMLElement} */ (host).focus({ preventScroll: true }); } catch (_) {}
       const sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);

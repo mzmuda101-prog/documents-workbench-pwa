@@ -91,7 +91,7 @@ const appFrame = (() => {
   const stripEl = document.getElementById("sectionStrip");
   const chipsEl = document.getElementById("sectionChips");
   const stripHideBtn = document.getElementById("sectionStripHide");
-  const stripOpt = document.getElementById("showSectionChips");
+  const stripOpt = /** @type {HTMLInputElement | null} */ (document.getElementById("showSectionChips"));
   const narrowMq = matchMedia("(max-width: 768px)");
   const dockMq = matchMedia("(min-width: 1024px)");
   const tabletDockMq = matchMedia("(min-width: 769px)");
@@ -201,7 +201,7 @@ const appFrame = (() => {
 
   // Jedno miejsce „stan zmian”: zdarzenie dwb:dirty. false = zapisane / nowy plik → zeruj licznik.
   document.addEventListener("dwb:dirty", (e) => {
-    if (!e.detail?.dirty) { opCount = 0; touchedParas.clear(); }
+    if (!/** @type {CustomEvent} */ (e).detail?.dirty) { opCount = 0; touchedParas.clear(); }
     syncSave();
   });
   // Operacje na dokumencie przechodzą przez applyDocumentEdit albo (Enter/Backspace/Tab
@@ -227,7 +227,7 @@ const appFrame = (() => {
 
   // ── menu ⋯ ─────────────────────────────────────────────────────────────────
   function menuItems() {
-    return Array.from(menuEl.querySelectorAll("button, a[href]")).filter((el) => !el.disabled && el.offsetParent !== null);
+    return Array.from(/** @type {NodeListOf<HTMLButtonElement>} */ (menuEl.querySelectorAll("button, a[href]"))).filter((el) => !el.disabled && el.offsetParent !== null);
   }
   // Menu mieszka w <body>, nie w nagłówku: nagłówek ma backdrop-filter (to tworzy własny
   // układ odniesienia dla position:fixed) — menu w środku byłoby przycięte.
@@ -250,7 +250,7 @@ const appFrame = (() => {
       // wskaźnik PL/EN liczy się z rozmiarów przycisków — w ukrytym menu było 0
       if (typeof syncLangSwitchPill === "function") syncLangSwitchPill();
       if (buildEl && typeof APP_BUILD_VERSION !== "undefined") buildEl.textContent = t("versionLabel", { v: APP_BUILD_VERSION });
-      if (opts.focusFirst) { const first = menuItems()[0]; if (first) first.focus(); }
+      if (opts.focusFirst) { const first = menuItems()[0]; if (first) /** @type {HTMLElement} */ (first).focus(); }
     } else if (opts.returnFocus) {
       if (menuFromText) returnFocusToEditor(menuBtn);
       else menuBtn.focus();
@@ -266,7 +266,7 @@ const appFrame = (() => {
       setMenuOpen(menuEl.hidden, { focusFirst: e.detail === 0 }); // klawiatura → fokus w menu
     });
     document.addEventListener("pointerdown", (e) => {
-      if (menuEl.hidden || menuEl.contains(e.target) || menuBtn.contains(e.target)) return;
+      if (menuEl.hidden || menuEl.contains(/** @type {Node} */ (e.target)) || menuBtn.contains(/** @type {Node} */ (e.target))) return;
       tapOnlyCloses(e);
       setMenuOpen(false);
     });
@@ -281,14 +281,14 @@ const appFrame = (() => {
     menuEl.addEventListener("keydown", (e) => {
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       const items = menuItems();
-      const i = items.indexOf(document.activeElement);
+      const i = items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
       const next = items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length];
-      if (next) { e.preventDefault(); next.focus(); }
+      if (next) { e.preventDefault(); /** @type {HTMLElement} */ (next).focus(); }
     });
     window.addEventListener("resize", () => { if (!menuEl.hidden) placeMenu(); }, { passive: true });
     // okno otwarte z menu po zamknięciu oddaje fokus temu, co miało go przed nim — ma to być ⋯, nie schowana pozycja
     menuEl.addEventListener("click", (e) => {
-      if (e.target.closest(".app-menu-item") && menuEl.contains(document.activeElement)) menuBtn.focus({ preventScroll: true });
+      if (/** @type {Element} */ (e.target).closest(".app-menu-item") && menuEl.contains(document.activeElement)) menuBtn.focus({ preventScroll: true });
     }, true);
     // Akcje w menu (odśwież, zamknij dokument, link) — menu niech się zamknie.
     menuEl.querySelectorAll(".app-menu-item").forEach((el) => el.addEventListener("click", () => setMenuOpen(false)));
@@ -310,8 +310,8 @@ const appFrame = (() => {
   let modePillAt = null; // { x, w } — ostatnie położenie (punkt startu animacji)
   function placeModePill(animate) {
     const btn = modeBtns.find((b) => b.classList.contains("is-active"));
-    if (!modePill || !btn || !btn.offsetWidth) return; // pasek ukryty (pusty start) — RO poprawi
-    const at = { x: btn.offsetLeft, w: btn.offsetWidth };
+    if (!modePill || !btn || !/** @type {HTMLElement} */ (btn).offsetWidth) return; // pasek ukryty (pusty start) — RO poprawi
+    const at = { x: /** @type {HTMLElement} */ (btn).offsetLeft, w: /** @type {HTMLElement} */ (btn).offsetWidth };
     modePill.style.width = `${at.w}px`;
     modePill.style.transform = `translateX(${at.x}px)`;
     const from = modePillAt;
@@ -332,7 +332,7 @@ const appFrame = (() => {
     const ro = !!readModeEl?.checked;
     const mode = ro ? "read" : typeof dwbTrack !== "undefined" && dwbTrack.isOn() ? "suggest" : "edit";
     modeBtns.forEach((b) => {
-      const on = b.dataset.mode === mode;
+      const on = /** @type {HTMLElement} */ (b).dataset.mode === mode;
       b.classList.toggle("is-active", on);
       b.setAttribute("aria-pressed", String(on));
     });
@@ -346,7 +346,7 @@ const appFrame = (() => {
   // Sugerowanie = Edycja + śledzenie zmian; Edycja z Sugerowania kończy śledzenie (poprawki zostają
   // w dokumencie — jak przełączenie z Recenzowania na Edycję w Wordzie); Czytanie śledzenia nie rusza
   modeBtns.forEach((b) => b.addEventListener("click", async () => {
-    const m = b.dataset.mode;
+    const m = /** @type {HTMLElement} */ (b).dataset.mode;
     setReadOnly(m === "read");
     if (typeof dwbTrack === "undefined" || m === "read") return;
     if (m === "suggest" && !dwbTrack.isOn()) await dwbTrack.start();
@@ -396,7 +396,7 @@ const appFrame = (() => {
     e.stopImmediatePropagation();
     ensureLazyFeature(FR).then(() => runFindReplaceScan()).catch(() => {});
   });
-  [["frPrevBtn", -1], ["frNextBtn", 1]].forEach(([id, d]) => {
+  /** @type {[string, number][]} */ ([["frPrevBtn", -1], ["frNextBtn", 1]]).forEach(([id, d]) => {
     document.getElementById(id)?.addEventListener("click", (e) => {
       if (frLoaded()) return;
       e.stopImmediatePropagation();
@@ -446,7 +446,7 @@ const appFrame = (() => {
   const statusProofEl = document.getElementById("statusProof");
   const statusProofNEl = document.getElementById("statusProofN");
   const statusLangEl = document.getElementById("statusLang");
-  const grammarLangSel = document.getElementById("grammarLang");
+  const grammarLangSel = /** @type {HTMLSelectElement | null} */ (document.getElementById("grammarLang"));
   function syncStatusProof(n) {
     if (!statusProofEl) return;
     statusProofNEl.textContent = n ? fmtNum(n) : "";
@@ -530,7 +530,7 @@ const appFrame = (() => {
   let inDockChange = false;
   document.addEventListener("dwb:sidebar-before", () => { if (!inDockChange) syncDock(); });
   document.addEventListener("dwb:sidebar", (e) => {
-    const open = !!e.detail?.open;
+    const open = !!/** @type {CustomEvent} */ (e).detail?.open;
     panelToggle?.setAttribute("aria-expanded", String(open));
     panelToggle?.classList.toggle("is-on", open);
     // Szerokość dokumentu zmienia się bez zmiany okna — przelicz dopasowanie po przejściu.
@@ -557,7 +557,7 @@ const appFrame = (() => {
   // ── „Znajdź ustawienie…” ───────────────────────────────────────────────────
   // Filtruje sekcje panelu po tekście (tytuł, etykiety pól, przyciski, opisy). Pasujące
   // rozwija, resztę chowa; po wyczyszczeniu przywraca poprzedni stan otwarcia.
-  const finder = document.getElementById("sidebarFinder");
+  const finder = /** @type {HTMLInputElement | null} */ (document.getElementById("sidebarFinder"));
   const finderClear = document.getElementById("sidebarFinderClear");
   const finderEmpty = document.getElementById("sidebarFinderEmpty");
   const normTxt = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ł/g, "l");
@@ -578,26 +578,26 @@ const appFrame = (() => {
     if (finderClear) finderClear.hidden = !q;
     sidebarNode.querySelectorAll(".finder-hit").forEach((el) => el.classList.remove("finder-hit"));
     if (!q) {
-      panels.forEach((d) => { d.hidden = false; });
-      sidebarNode.querySelectorAll(".sidebar-group").forEach((g) => { g.hidden = false; });
+      panels.forEach((d) => { /** @type {HTMLElement} */ (d).hidden = false; });
+      /** @type {NodeListOf<HTMLElement>} */ (sidebarNode.querySelectorAll(".sidebar-group")).forEach((g) => { g.hidden = false; });
       if (finderSnapshot) { finderSnapshot.forEach((open, d) => { d.open = open; }); finderSnapshot = null; }
       if (finderEmpty) finderEmpty.hidden = true;
       return;
     }
-    if (!finderSnapshot) finderSnapshot = new Map(panels.map((d) => [d, d.open]));
+    if (!finderSnapshot) finderSnapshot = new Map(panels.map((d) => [d, /** @type {HTMLDetailsElement} */ (d).open]));
     const words = q.split(/\s+/).filter(Boolean);
     let any = 0;
     panels.forEach((d) => {
       const hit = words.every((w) => sectionText(d).includes(w));
-      d.hidden = !hit;
+      /** @type {HTMLElement} */ (d).hidden = !hit;
       if (!hit) return;
       any++;
-      d.open = true;
+      /** @type {HTMLDetailsElement} */ (d).open = true;
       d.querySelectorAll("label, button, .hint").forEach((el) => {
         if (words.every((w) => normTxt(`${el.textContent} ${el.getAttribute("aria-label") || ""}`).includes(w))) el.classList.add("finder-hit");
       });
     });
-    sidebarNode.querySelectorAll(".sidebar-group").forEach((g) => {
+    /** @type {NodeListOf<HTMLElement>} */ (sidebarNode.querySelectorAll(".sidebar-group")).forEach((g) => {
       g.hidden = !g.querySelector("details.panel:not([hidden])");
     });
     if (finderEmpty) finderEmpty.hidden = any > 0;
@@ -612,7 +612,7 @@ const appFrame = (() => {
         if (!hit) return;
         hit.scrollIntoView({ block: "center" });
         const f = hit.matches("label") ? hit.querySelector("input,select,textarea,button") : hit;
-        if (f) f.focus();
+        if (f) /** @type {HTMLElement} */ (f).focus();
       }
     });
   }
@@ -755,7 +755,7 @@ const appFrame = (() => {
       }
       // Krótki 1-stronicowy dokument: zwinięcie nagłówka (+ paska kart) zjadłoby cały zapas
       // przewijania, przez co na iOS #docViewport tracił przewijanie z uciętą górą treści.
-      const collapseGain = (document.querySelector(".hero")?.offsetHeight || 0)
+      const collapseGain = (/** @type {HTMLElement | null} */ (document.querySelector(".hero"))?.offsetHeight || 0)
         + (document.getElementById("docTabs")?.offsetHeight || 0);
       const maxScroll = docViewportEl.scrollHeight - docViewportEl.clientHeight;
       if (!heroCollapsed && y > 48 && maxScroll > collapseGain + 80) setHeroCollapsed(true);
@@ -863,7 +863,7 @@ const appFrame = (() => {
     if (tbFloat) return tbTucked ? TB_PEEK_COVER : tbH;
     const b = document.body;
     if (b.classList.contains("rb-on") && b.classList.contains("rb-show-auto") && !b.classList.contains("rb-tucked") && !b.classList.contains("rb-reading") && b.classList.contains("has-document") && !document.documentElement.classList.contains("focus-mode")) {
-      const r2 = document.querySelector(".rb-r2");
+      const r2 = /** @type {HTMLElement | null} */ (document.querySelector(".rb-r2"));
       if (r2 && getComputedStyle(r2).position === "absolute") return Math.max(0, r2.offsetHeight - 8);
     }
     return 0;
@@ -1065,7 +1065,7 @@ const appFrame = (() => {
 
   // ── sekcje panelu: treść wsuwa się przy rozwinięciu (opacity + transform, bez animowania
   // wysokości — to przeliczałoby układ panelu co klatkę) ───────────────────────
-  sidebarNode?.querySelectorAll("details.panel").forEach((d) => {
+  sidebarNode?.querySelectorAll("details.panel").forEach((/** @type {HTMLDetailsElement} */ d) => {
     d.addEventListener("toggle", () => {
       if (!d.open || !rootEl.classList.contains("frame-ready")) return; // start apki — bez ruchu
       d.classList.remove("is-revealing");
@@ -1073,12 +1073,12 @@ const appFrame = (() => {
       d.classList.add("is-revealing");
     });
     d.addEventListener("animationend", (e) => {
-      if (e.target.parentElement === d) d.classList.remove("is-revealing");
+      if (/** @type {Node} */ (e.target).parentElement === d) d.classList.remove("is-revealing");
     });
   });
 
   function onLanguageChange() {
-    sidebarNode?.querySelectorAll("details.panel").forEach((d) => { d._dwbFindText = null; });
+    sidebarNode?.querySelectorAll("details.panel").forEach((/** @type {HTMLDetailsElement & { _dwbFindText?: string | null }} */ d) => { d._dwbFindText = null; });
     placeModePill(false);
     syncFile();
     syncZoomNow();

@@ -224,6 +224,7 @@ function extractRunsFromPreviewParagraph(pEl) {
       if (!node.dataset?.dwbPh) runs.push({ break: true }); // <br data-dwb-ph> = widoczny pusty wiersz po Shift+Enter, nie treść
       return;
     }
+    /** @type {Record<string, any>} */
     const style = { ...inherited };
     if (tag === "span") Object.assign(style, parseSpanStyle(node.getAttribute("style") || ""), imePreviewStyles.get(node));
     // po skasowaniu całego tekstu w kolorowym akapicie / komórce przeglądarka potrafi owinąć nowy
@@ -390,6 +391,7 @@ function revWrapperFromKey(doc, key) {
 }
 
 function xmlRunStyle(r) {
+  /** @type {Record<string, any>} */
   const style = {};
   if (r.parentNode?.namespaceURI === W_NS && (r.parentNode.localName === "ins" || r.parentNode.localName === "moveTo")) style.rev = revKey(r.parentNode);
   if (r.parentNode?.localName === "hyperlink") {
@@ -826,7 +828,7 @@ function breakOutOfRunsAtCaret(range, rootEl) {
     while (marker.nextSibling) tail.appendChild(marker.nextSibling);
     parent.after(marker);
     marker.after(tail);
-    if (!tail.textContent) tail.remove();
+    if (!tail.textContent) /** @type {Element} */ (tail).remove();
     if (!parent.textContent) parent.remove();
   }
   return marker;
@@ -924,7 +926,7 @@ function insertStyledTextAtCaret(text, style, rootEl, opts = {}) {
   if (opts.turnOff && styleTurnsOff(opts.turnOff)) {
     const sc0 = range.startContainer;
     const prev0 = sc0.nodeType === 1 ? sc0.childNodes[range.startOffset - 1] : null;
-    if (!(prev0?.localName === "span" && prev0.getAttribute("style") === css && prev0.lastChild?.nodeType === 3)) {
+    if (!(/** @type {Element | null} */ (prev0)?.localName === "span" && /** @type {Element} */ (prev0).getAttribute("style") === css && prev0.lastChild?.nodeType === 3)) {
       const para = rootEl || range.startContainer.parentElement?.closest("p");
       const marker = breakOutOfRunsAtCaret(range, para);
       range.setStartBefore(marker);
@@ -956,11 +958,11 @@ function insertStyledTextAtCaret(text, style, rootEl, opts = {}) {
   // dostawała własny <span>; zapis i tak je sklejał, ale podgląd puchł przy dłuższym pisaniu)
   const sc = range.startContainer;
   const prevEl = sc.nodeType === 1 ? sc.childNodes[range.startOffset - 1]
-    : sc.nodeType === 3 && range.startOffset === sc.length && sc.parentElement?.localName === "span" && !sc.nextSibling ? sc.parentElement : null;
-  if (css && prevEl?.localName === "span" && prevEl.getAttribute("style") === css && prevEl.lastChild?.nodeType === 3) {
+    : sc.nodeType === 3 && range.startOffset === /** @type {Text} */ (sc).length && sc.parentElement?.localName === "span" && !sc.nextSibling ? sc.parentElement : null;
+  if (css && /** @type {Element | null} */ (prevEl)?.localName === "span" && /** @type {Element} */ (prevEl).getAttribute("style") === css && prevEl.lastChild?.nodeType === 3) {
     const tn = prevEl.lastChild;
-    tn.appendData(text);
-    range.setStart(tn, tn.length);
+    /** @type {Text} */ (tn).appendData(text);
+    range.setStart(tn, /** @type {Text} */ (tn).length);
     range.collapse(true);
     sel.removeAllRanges();
     sel.addRange(range);
@@ -1012,7 +1014,7 @@ function applyRunStyleToSelection(style, rootEl) {
 // jednego <span> z formatem z POCZĄTKU zaznaczenia: wewnętrzne fragmenty z własnym rozmiarem
 // wygrywały (rozmiar „nie zmieniał się”), a pogrubienie czy krój pierwszego słowa rozlewały się
 // na resztę. Zwraca zakres obejmujący sformatowany tekst (zaznaczenie zostaje, jak w Wordzie).
-function applyRunPropsToRange(range, props, accept = () => true) {
+function applyRunPropsToRange(range, props, accept = (/** @type {Node} */ _n) => true) {
   if (!range || range.collapsed) return null;
   const root = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
   const nodes = [];
@@ -1080,7 +1082,7 @@ function textFormatOfElement(el) {
 
 // Format w zakresie: { family, sizePt } — pusty („”/0) gdy w zaznaczeniu jest kilka różnych
 // (jak puste pole kroju/rozmiaru w Wordzie); families / sizes = wszystkie spotkane (do podpowiedzi).
-function textFormatOfRange(range, accept = () => true) {
+function textFormatOfRange(range, accept = (/** @type {Node} */ _n) => true) {
   if (!range) return null;
   const sc = range.startContainer;
   if (range.collapsed) {
@@ -1148,7 +1150,7 @@ function replaceTextEndingBeforeCaret(rootEl, deleteLen, insertText, style) {
   const node = css
     ? Object.assign(document.createElement("span"), { textContent: insertText })
     : document.createTextNode(insertText);
-  if (css) node.setAttribute("style", css);
+  if (css) /** @type {HTMLElement} */ (node).setAttribute("style", css);
   delRange.insertNode(node);
   delRange.setStartAfter(node);
   delRange.collapse(true);

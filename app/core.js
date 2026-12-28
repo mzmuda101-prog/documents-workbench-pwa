@@ -46,37 +46,37 @@ const emptyTitleEl = document.getElementById("emptyTitle");
 const emptySubEl = document.getElementById("emptySub");
 const DEFAULT_EMPTY_TITLE = emptyTitleEl?.textContent || "";
 const DEFAULT_EMPTY_SUB = emptySubEl?.textContent || "";
-const docPanelEl = document.querySelector(".doc-panel");
+const docPanelEl = /** @type {HTMLElement | null} */ (document.querySelector(".doc-panel"));
 
-const fileInput = document.getElementById("fileInput");
+const fileInput = /** @type {HTMLInputElement | null} */ (document.getElementById("fileInput"));
 const dropZone = document.getElementById("dropZone");
 const fileNameEl = document.getElementById("fileName");
 const fileNameTextEl = document.getElementById("fileNameText");
 const loadBtn = document.getElementById("loadBtn");
 const loadSampleBtn = document.getElementById("loadSampleBtn");
-const saveBtn = document.getElementById("saveBtn");
-const saveAsBtn = document.getElementById("saveAsBtn");
+const saveBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("saveBtn"));
+const saveAsBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("saveAsBtn"));
 
 const searchQueryEl = /** @type {HTMLInputElement | null} */ (document.getElementById("searchQuery"));
-const searchScopeEl = document.getElementById("searchScope");
+const searchScopeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("searchScope"));
 const searchHighlightBtn = document.getElementById("searchHighlightBtn");
 const searchCountEl = document.getElementById("searchCount");
 
 const structureSummaryEl = document.getElementById("structureSummary");
 
-const editOpEl = document.getElementById("editOp");
-const editFindEl = document.getElementById("editFind");
-const editReplaceEl = document.getElementById("editReplace");
-const editRegexEl = document.getElementById("editRegex");
-const editScopeEl = document.getElementById("editScope");
+const editOpEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("editOp"));
+const editFindEl = /** @type {HTMLInputElement | null} */ (document.getElementById("editFind"));
+const editReplaceEl = /** @type {HTMLInputElement | null} */ (document.getElementById("editReplace"));
+const editRegexEl = /** @type {HTMLInputElement | null} */ (document.getElementById("editRegex"));
+const editScopeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("editScope"));
 const editReplaceFieldsEl = document.getElementById("editReplaceFields");
 const editCaseFieldsEl = document.getElementById("editCaseFields");
-const editCaseModeEl = document.getElementById("editCaseMode");
+const editCaseModeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("editCaseMode"));
 const editTrimFieldsEl = document.getElementById("editTrimFields");
-const editTrimModeEl = document.getElementById("editTrimMode");
+const editTrimModeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("editTrimMode"));
 const editAffixFieldsEl = document.getElementById("editAffixFields");
-const editPrefixEl = document.getElementById("editPrefix");
-const editSuffixEl = document.getElementById("editSuffix");
+const editPrefixEl = /** @type {HTMLInputElement | null} */ (document.getElementById("editPrefix"));
+const editSuffixEl = /** @type {HTMLInputElement | null} */ (document.getElementById("editSuffix"));
 const applyEditToolBtnEl = document.getElementById("applyEditToolBtn");
 
 const panelToggle = document.getElementById("panelToggle");
@@ -85,12 +85,12 @@ const sidebarScrim = document.getElementById("sidebarScrim");
 const themeToggle = document.getElementById("themeToggle");
 const brandRefresh = document.getElementById("brandRefresh");
 const closeDocBtn = document.getElementById("closeDocBtn");
-const appUpdateBtn = document.getElementById("appUpdateBtn");
+const appUpdateBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("appUpdateBtn"));
 const networkBadge = document.getElementById("networkBadge");
 const loadingOverlayEl = document.getElementById("loadingOverlay");
 const loadingTextEl = document.getElementById("loadingText");
 const toastContainerEl = document.getElementById("toastContainer");
-const zoomLevelEl = document.getElementById("zoomLevel");
+const zoomLevelEl = /** @type {HTMLInputElement | null} */ (document.getElementById("zoomLevel"));
 const zoomValueEl = document.getElementById("zoomValue");
 const readModeEl = /** @type {HTMLInputElement | null} */ (document.getElementById("readMode"));
 
@@ -355,8 +355,8 @@ function showAppDialog({ opts, resolve }) {
     try { dlg.close(); } catch (_) {}
     dlg.remove();
     // fokus wraca tylko przy klawiaturze (na dotyku powrót do akapitu wysunąłby klawiaturę bez potrzeby)
-    if (lastInputModality === "keyboard" && returnTo?.isConnected && typeof returnTo.focus === "function") {
-      try { returnTo.focus({ preventScroll: true }); } catch (_) {}
+    if (lastInputModality === "keyboard" && returnTo?.isConnected && typeof /** @type {HTMLElement} */ (returnTo).focus === "function") {
+      try { /** @type {HTMLElement} */ (returnTo).focus({ preventScroll: true }); } catch (_) {}
     }
     resolve(value);
     if (!opts.nested) setTimeout(runNextAppDialog, 0);
@@ -416,13 +416,13 @@ function showAppDialog({ opts, resolve }) {
   else { dlg.tabIndex = -1; dlg.setAttribute("autofocus", ""); } // fokus na samym oknie — bez klawiatury ekranowej
   const trapTab = (e) => {
     if (e.key !== "Tab" || !dlg.open || [...document.querySelectorAll("dialog.app-dialog")].pop() !== dlg) return;
-    const list = [...dlg.querySelectorAll("button, input")].filter((x) => !x.disabled);
+    const list = [.../** @type {NodeListOf<HTMLButtonElement>} */ (dlg.querySelectorAll("button, input"))].filter((x) => !x.disabled);
     if (!list.length) return;
     const first = list[0];
     const lastEl = list[list.length - 1];
-    if (!dlg.contains(document.activeElement) || document.activeElement === dlg) { e.preventDefault(); (e.shiftKey ? lastEl : first).focus(); }
-    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); lastEl.focus(); }
-    else if (!e.shiftKey && document.activeElement === lastEl) { e.preventDefault(); first.focus(); }
+    if (!dlg.contains(document.activeElement) || document.activeElement === dlg) { e.preventDefault(); /** @type {HTMLElement} */ (e.shiftKey ? lastEl : first).focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); /** @type {HTMLElement} */ (lastEl).focus(); }
+    else if (!e.shiftKey && document.activeElement === lastEl) { e.preventDefault(); /** @type {HTMLElement} */ (first).focus(); }
   };
   document.addEventListener("keydown", trapTab, true);
   document.body.append(dlg);
@@ -517,7 +517,7 @@ function guardForm({ el, title, changed, close, pass = (_target) => false }) {
   document.addEventListener("mousedown", (e) => { if (pressedOutside) e.preventDefault(); }, true);
   document.addEventListener("pointerdown", (e) => {
     pressedOutside = false;
-    if (!el() || el().contains(e.target) || e.target.closest?.("#cmdPaletteBackdrop, .app-dialog") || pass(e.target)) return;
+    if (!el() || el().contains(e.target) || /** @type {Element} */ (e.target).closest?.("#cmdPaletteBackdrop, .app-dialog") || pass(e.target)) return;
     if (changed()) { pressedOutside = true; remember(); return; }
     tapOnlyCloses(e);
     close(false);
@@ -731,7 +731,7 @@ function syncDocumentShellClass() {
   if (closePanelBtn) closePanelBtn.classList.toggle("hidden", !originalFileBytes);
   // Bez pliku szukanie i ↑ ↓ są wyszarzone i poza kolejnością Tab (miejsce zostaje — nic nie skacze).
   ["searchQuery", "frPrevBtn", "frNextBtn"].forEach((id) => {
-    const el = document.getElementById(id);
+    const el = /** @type {HTMLButtonElement | null} */ (document.getElementById(id));
     if (el) el.disabled = !originalFileBytes;
   });
   document.dispatchEvent(new CustomEvent("dwb:shell", { detail: { hasDocument: !!originalFileBytes } }));

@@ -54,7 +54,7 @@ function docCaretParagraph(el) {
   if (!sel?.rangeCount) return null;
   const n = sel.focusNode;
   const node = n?.nodeType === 1 ? n : n?.parentElement;
-  const p = node?.closest?.(".docx-editable-p");
+  const p = /** @type {Element | null} */ (node)?.closest?.(".docx-editable-p");
   return p && el.contains(p) ? p : null;
 }
 
@@ -237,13 +237,13 @@ function modelDomRange(el, at) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (n.nodeType === 1) {
-      if (n.tagName !== "BR" || n.dataset.dwbPh) continue; // znacznik Shift+Enter tylko dla oka
+      if (/** @type {Element} */ (n).tagName !== "BR" || /** @type {HTMLElement} */ (n).dataset.dwbPh) continue; // znacznik Shift+Enter tylko dla oka
       if (pos === at) { const r = document.createRange(); r.setStartBefore(n); r.collapse(true); return r; }
       pos += 1;
       continue;
     }
     if (n.parentElement?.closest('[data-cm-kind="math"], .dwb-anchor-abs, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-slot')) continue;
-    const len = n.data.length;
+    const len = /** @type {Text} */ (n).data.length;
     if (at <= pos + len) { const r = document.createRange(); r.setStart(n, at - pos); r.collapse(true); return r; }
     pos += len;
   }
@@ -329,11 +329,11 @@ function stampCommentMarks(xp, el, nextKey, noteLabels = []) {
     spans.forEach((sp) => frag.appendChild(sp));
     const range = at > 0 ? modelDomRange(el, at) : null;
     // tuż za numerem przypisu położenie wypada W JEGO tekście — znacznik idzie za wyspę
-    const inNote = range && (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.('[data-cm-kind="note"]');
+    const inNote = range && /** @type {Element | null} */ (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.('[data-cm-kind="note"]');
     if (inNote && el.contains(inNote)) { range.setStartAfter(inNote); range.collapse(true); }
     // na granicy pola formularza (wyspa w:sdt) położenie wypada W jego tekście — znacznik obok pola
     // (z wnętrza pola zapis go nie bierze: koniec zakładki-celu linku do nagłówka z kontrolką z PDF ginął)
-    const inField = range && (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".ff-field");
+    const inField = range && /** @type {Element | null} */ (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".ff-field");
     if (inField && el.contains(inField)) {
       const head = document.createRange();
       head.selectNodeContents(inField);
@@ -410,26 +410,26 @@ function stampRevisionWraps(xp, el) {
     // tekst wysp (numer przypisu, symbol) nie jest tekstem fragmentów — w pliku ma zero znaków w w:t
     // „\uFEFF” — miejsce na kursor za odnośnikiem przypisu (doc-notes.js), nie treść
     if (n.nodeType === 3) {
-      if (n.parentElement?.closest(".docx-tab, [data-cm], .dwb-anchor-abs, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-slot") || /^\uFEFF*$/.test(n.data)) continue;
-      if (n.data.includes("\uFEFF")) return false;
+      if (n.parentElement?.closest(".docx-tab, [data-cm], .dwb-anchor-abs, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-slot") || /^\uFEFF*$/.test(/** @type {Text} */ (n).data)) continue;
+      if (/** @type {Text} */ (n).data.includes("\uFEFF")) return false;
       nodes.push(n);
     }
-    else if (n.classList?.contains("docx-tab") || (n.tagName === "BR" && !n.dataset.dwbPh)) nodes.push(n);
+    else if (/** @type {Element} */ (n).classList?.contains("docx-tab") || (/** @type {Element} */ (n).tagName === "BR" && !/** @type {HTMLElement} */ (n).dataset.dwbPh)) nodes.push(n);
   }
   const textOf = (n) => (n.nodeType === 3 ? n.data : n.tagName === "BR" ? "\n" : "\t");
   if (nodes.map(textOf).join("").length !== pos) return false;
   // od końca — dzielenie węzłów nie przesuwa wcześniejszych położeń
   let off = 0;
-  const at = nodes.map((n) => { const o = off; off += n.nodeType === 3 ? n.data.length : 1; return o; });
+  const at = nodes.map((n) => { const o = off; off += n.nodeType === 3 ? /** @type {Text} */ (n).data.length : 1; return o; });
   for (let i = nodes.length - 1; i >= 0; i--) {
-    const n = nodes[i], s0 = at[i], l = n.nodeType === 3 ? n.data.length : 1;
+    const n = nodes[i], s0 = at[i], l = n.nodeType === 3 ? /** @type {Text} */ (n).data.length : 1;
     for (let k = spans.length - 1; k >= 0; k--) {
       const sp = spans[k];
       const a = Math.max(sp.start, s0), b = Math.min(sp.end, s0 + l);
       if (a >= b) continue;
-      if (n.nodeType !== 3) { n.dataset.dwbRev = sp.rev; continue; } // tabulator w wstawce
+      if (n.nodeType !== 3) { /** @type {HTMLElement} */ (n).dataset.dwbRev = sp.rev; continue; } // tabulator w wstawce
       let piece = n;
-      if (b - s0 < piece.data.length) piece.splitText(b - s0);
+      if (b - s0 < /** @type {Text} */ (piece).data.length) piece.splitText(b - s0);
       if (a - s0 > 0) piece = piece.splitText(a - s0);
       const w = document.createElement("span");
       w.dataset.dwbRev = sp.rev;
@@ -557,7 +557,7 @@ async function markLockedParagraphs(bytes) {
   });
   // druga połówka akapitu z podziałem strony — ta sama blokada co pierwsza
   let owner = null;
-  host.querySelectorAll("section.docx > article p").forEach((p) => {
+  /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("section.docx > article p")).forEach((p) => {
     if (!p.dataset.dwbCont) { owner = p; return; }
     p.dataset.lock = owner?.dataset.lock || "lockPageBreak";
   });
@@ -1020,7 +1020,9 @@ function keepDeletedFormat(format) {
   const own = format?.p === p; // kursor wylądował w innym akapicie albo komórce: tam obowiązuje format tego miejsca
   const look = own ? format.look : null;
   if (look) {
+    /** @type {Record<string, any>} */
     const rpr = paraRprOf(p) || {}; // własny format pustego akapitu (np. komórki): następna litera dostałaby go zamiast skasowanego
+    /** @type {Record<string, any>[]} */
     const now = [painterLookOf(caretStyleSourceNode(p, caret.startContainer, caret.startOffset)) || {}];
     if (empty) now.push(painterLookOf(p) || {}); // kursor bywa jeszcze w pustym fragmencie po skasowanym tekście, a wklejka wchodzi już poza nim
     ["bold", "italic", "underline", "strike", "color", "highlight", "vertAlign"].forEach((k) => {
@@ -1360,11 +1362,11 @@ function scheduleFormatSync() {
 function syncFormatIndicators() {
   syncBiuButtons();
   const fmt = originalFileBytes ? currentTextFormat() : null;
-  const sizeSel = document.getElementById("fmtFontSize");
-  const famSel = document.getElementById("fmtFontFamily");
+  const sizeSel = /** @type {HTMLSelectElement | null} */ (document.getElementById("fmtFontSize"));
+  const famSel = /** @type {HTMLSelectElement | null} */ (document.getElementById("fmtFontFamily"));
   if (sizeSel && document.activeElement !== sizeSel) {
     const pt = fmt?.sizePt || 0;
-    let cur = sizeSel.querySelector('option[data-cur]');
+    let cur = /** @type {HTMLOptionElement | null} */ (sizeSel.querySelector('option[data-cur]'));
     if (pt && !WORD_FONT_SIZES.includes(pt)) {
       if (!cur) { cur = document.createElement("option"); cur.dataset.cur = "1"; sizeSel.insertBefore(cur, sizeSel.querySelector('option[value="__custom"]')); }
       cur.value = String(pt); cur.textContent = fmtPt(pt);
@@ -1373,7 +1375,7 @@ function syncFormatIndicators() {
   }
   if (famSel && document.activeElement !== famSel) {
     const fam = fmt?.family || "";
-    let cur = famSel.querySelector('option[data-cur]');
+    let cur = /** @type {HTMLOptionElement | null} */ (famSel.querySelector('option[data-cur]'));
     if (fam && ![...famSel.options].some((o) => o.value === fam && !o.dataset.cur)) {
       // tuż za pustą pozycją (pozostałe są w grupach <optgroup> — nie dzieci listy)
       if (!cur) { cur = document.createElement("option"); cur.dataset.cur = "1"; famSel.insertBefore(cur, famSel.firstElementChild?.nextSibling || null); }
@@ -1799,7 +1801,7 @@ function smartCutPasteOn(part) {
 
 // wyłącznik w Narzędziach edycji (index.html #smartCutPaste)
 document.addEventListener("DOMContentLoaded", () => {
-  const box = document.getElementById("smartCutPaste");
+  const box = /** @type {HTMLInputElement | null} */ (document.getElementById("smartCutPaste"));
   if (!box) return;
   box.checked = smartCutPasteOn("cut");
   box.addEventListener("change", () => {
@@ -2045,7 +2047,7 @@ function insertLineBreakAtCaret(p) {
   if (!visibleAfter && !frag.querySelector?.("br[data-dwb-ph]")) {
     const ph = document.createElement("br");
     ph.dataset.dwbPh = "1";
-    if (at + 1 < tn.length) tn.splitText(at + 1);
+    if (at + 1 < /** @type {Text} */ (tn).length) tn.splitText(at + 1);
     tn.parentNode.insertBefore(ph, tn.nextSibling);
   }
   sel.removeAllRanges();
@@ -2536,7 +2538,7 @@ docCanvasEl?.addEventListener("input", (e) => {
 // niżej, w szerokości akapitu) stawia w nim kursor, jak w Wordzie.
 docCanvasEl?.addEventListener("click", (e) => {
   if (readOnlyMode || e.button !== 0 || e.shiftKey || !window.getSelection()?.isCollapsed) return;
-  if (e.target.closest?.(".docx-editable-p:not(.dwb-tiny-para), td, th, img, a")) return;
+  if (/** @type {Element} */ (e.target).closest?.(".docx-editable-p:not(.dwb-tiny-para), td, th, img, a")) return;
   const hit = [...docCanvasEl.querySelectorAll(".docx-edit-root p.dwb-tiny-para")].find((p) => {
     const r = p.getBoundingClientRect();
     return e.clientY >= r.top - 4 && e.clientY <= r.bottom + 56 && e.clientX >= r.left - 8 && e.clientX <= r.right + 8;
@@ -2547,7 +2549,7 @@ docCanvasEl?.addEventListener("click", (e) => {
 document.addEventListener("selectionchange", () => {
   const sel = window.getSelection();
   const n = sel?.rangeCount && sel.isCollapsed ? sel.anchorNode : null;
-  const p = (n?.nodeType === 1 ? n : n?.parentElement)?.closest?.("p.dwb-tiny-para") || null;
+  const p = /** @type {Element | null} */ (n?.nodeType === 1 ? n : n?.parentElement)?.closest?.("p.dwb-tiny-para") || null;
   docCanvasEl?.querySelectorAll("p.dwb-tiny-active").forEach((x) => { if (x !== p) x.classList.remove("dwb-tiny-active"); });
   p?.classList.add("dwb-tiny-active");
 });
@@ -2892,7 +2894,7 @@ function atHeldSpot({ from, to, text }, entry) {
 let composition = null;
 window.addEventListener("compositionstart", (e) => {
   const range = typingHeld() ? heldSelection() : null; // przeglądarka zaraz sama je skasuje w starym widoku
-  composition = docCanvasEl?.contains(e.target) ? { text: "", held: typingHeld(), spot: range && heldSpot(range) } : null;
+  composition = docCanvasEl?.contains(/** @type {Node} */ (e.target)) ? { text: "", held: typingHeld(), spot: range && heldSpot(range) } : null;
 }, true);
 window.addEventListener("compositionupdate", (e) => { if (composition) composition.text = e.data || ""; }, true);
 window.addEventListener("compositionend", (e) => { if (composition) composition.text = e.data || ""; endComposition(); }, true);
@@ -3553,6 +3555,7 @@ function painterLookOf(n) {
   for (let a = el; a && a !== p; a = a.parentElement) els.push(a);
   for (let i = els.length - 1; i >= 0; i--) accumulateElementStyle(els[i], chain);
   const cs = getComputedStyle(el);
+  /** @type {{ family?: string, sizePt?: number }} */
   const fmt = textFormatOfElement(el) || {};
   const va = n.nodeType === 3 ? vertAlignOfNode(n) : "baseline";
   return {
@@ -3619,6 +3622,7 @@ function paintFormatOn(range) {
   selectPieces(pieces);
   const src = painterFormat;
   const diff = (n) => {
+    /** @type {Record<string, any>} */
     const base = painterLookOf(n) || {};
     const out = {};
     if (src.bold !== base.bold) out.bold = src.bold;
@@ -3677,7 +3681,7 @@ function wireFormatPainter() {
   // mysz / palec puszczony w dokumencie = cel gotowy (zaznaczenie albo klik w słowo)
   docCanvasEl?.addEventListener("pointerup", (e) => {
     if (!painterMode || e.button > 0) return;
-    if (!docPreviewHost()?.contains(e.target)) return;
+    if (!docPreviewHost()?.contains(/** @type {Node} */ (e.target))) return;
     setTimeout(() => {
       if (!painterMode || !paintFormat()) return;
       if (painterMode === 1) setPainterMode(0);
@@ -3955,7 +3959,7 @@ function bindInlineEditKeyboard() {
   docCanvasEl.addEventListener("paste", onDocPaste);
   docCanvasEl.addEventListener("dblclick", onSmartWordDblClick);
   // input/beforeinput przychodzą do POLA edycji (pojemnik dokumentu albo akapit przypisu) — delegacja
-  docCanvasEl.addEventListener("input", (e) => { if (docCaretParagraph(e.target) || e.target?.classList?.contains("docx-edit-root")) onInlineParagraphInput(); });
+  docCanvasEl.addEventListener("input", (e) => { if (docCaretParagraph(e.target) || /** @type {Element | null} */ (e.target)?.classList?.contains("docx-edit-root")) onInlineParagraphInput(); });
   // Zaznaczenie skasowane, zanim przyszło „selectionchange” (wolny telefon, szybkie klawisze): format przełączony w poprzednim miejscu
   // kursora już nie obowiązuje. Klawisz 229 pomijamy: klawiatura Androida sama zaznacza kasowany znak.
   docCanvasEl.addEventListener("keydown", (e) => { if (e.keyCode !== 229) onTypingStyleSelectionChange(); }, true);
@@ -3969,7 +3973,7 @@ function bindInlineEditKeyboard() {
   docCanvasEl.addEventListener("input", onImeInput, true); // przed pozostałymi: czytają już gotowy akapit
   docCanvasEl.addEventListener("compositionend", (e) => {
     onImeEnd();
-    const sec = (e.target?.nodeType === 1 ? e.target : e.target?.parentElement)?.closest?.("section.docx");
+    const sec = /** @type {Element | null} */ (/** @type {Node | null} */ (e.target)?.nodeType === 1 ? e.target : /** @type {Node | null} */ (e.target)?.parentElement)?.closest?.("section.docx");
     if (sec && typeof layoutSectionWraps === "function" && !docCanvasEl.classList.contains("doc-reflow-mode")) {
       requestAnimationFrame(() => { if (sec.isConnected) layoutSectionWraps(sec); });
     }
@@ -4002,10 +4006,10 @@ function syncInlineEditMode() {
   const root = docEditRoot(host);
   if (root) {
     root.classList.toggle("docx-edit-root", editable);
-    if (editable) { root.contentEditable = "true"; root.spellcheck = true; } else root.removeAttribute("contenteditable");
+    if (editable) { /** @type {HTMLElement} */ (root).contentEditable = "true"; /** @type {HTMLElement} */ (root).spellcheck = true; } else root.removeAttribute("contenteditable");
     // części, w których się nie pisze: nagłówek/stopka strony (osobne okienko), listy przypisów
     // (ich akapity to osobne pola — doc-notes.js), znaczniki granic stron
-    root.querySelectorAll(":scope > section.docx > header, :scope > section.docx > footer, :scope > section.docx > ol, .dwb-page-break").forEach((el) => {
+    /** @type {NodeListOf<HTMLElement>} */ (root.querySelectorAll(":scope > section.docx > header, :scope > section.docx > footer, :scope > section.docx > ol, .dwb-page-break")).forEach((el) => {
       if (editable) el.contentEditable = "false"; else el.removeAttribute("contenteditable");
     });
   }
@@ -4042,7 +4046,7 @@ function syncInlineEditMode() {
     bindInlineEditKeyboard();
   }
   // druga połówka akapitu z podziałem strony: nigdy edytowalna, wyjaśnienie jak przy blokadzie
-  host.querySelectorAll("p[data-dwb-cont]").forEach((p) => {
+  /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("p[data-dwb-cont]")).forEach((p) => {
     p.contentEditable = "false";
     p.classList.toggle("docx-locked-p", editable);
     if (editable && p.dataset.lock) {
@@ -4126,7 +4130,7 @@ function wireFormatToolbar() {
     btn?.addEventListener("mousedown", (e) => e.preventDefault());
     btn?.addEventListener("click", () => execInlineFormat(cmd));
   });
-  [["fmtSuper", () => toggleVertAlign("superscript")], ["fmtSub", () => toggleVertAlign("subscript")], ["fmtClearBtn", () => clearTextFormatting()]].forEach(([id, fn]) => {
+  /** @type {[string, () => any][]} */ ([["fmtSuper", () => toggleVertAlign("superscript")], ["fmtSub", () => toggleVertAlign("subscript")], ["fmtClearBtn", () => clearTextFormatting()]]).forEach(([id, fn]) => {
     const b = document.getElementById(id);
     b?.addEventListener("mousedown", (e) => e.preventDefault()); // zaznaczenie w tekście zostaje
     b?.addEventListener("click", () => { if (!readOnlyMode) fn(); });
@@ -4139,7 +4143,7 @@ function wireFormatToolbar() {
     sel.blur();
     const v = await appPrompt(t(key), "");
     if (range) {
-      const host = range.startContainer.parentElement?.closest?.(".docx-editable-p, .docx-edit-root");
+      const host = /** @type {HTMLElement | null} */ (range.startContainer.parentElement?.closest?.(".docx-editable-p, .docx-edit-root"));
       try { host?.focus({ preventScroll: true }); } catch (_) {}
       const s2 = window.getSelection();
       s2.removeAllRanges();
@@ -4148,20 +4152,20 @@ function wireFormatToolbar() {
     if (v && v.trim()) apply(v.trim()); else syncFormatIndicators();
   };
   // A+ / A− — o stopień z listy Worda, każdy rozmiar w zaznaczeniu osobno (stepFontSize)
-  [["fmtGrow", 1], ["fmtShrink", -1]].forEach(([id, dir]) => {
+  /** @type {[string, number][]} */ ([["fmtGrow", 1], ["fmtShrink", -1]]).forEach(([id, dir]) => {
     const b = document.getElementById(id);
     b?.addEventListener("mousedown", (e) => e.preventDefault()); // zaznaczenie w tekście zostaje
     b?.addEventListener("click", () => { if (!readOnlyMode) stepFontSize(dir, false); });
   });
   const sizeSel = document.getElementById("fmtFontSize");
   sizeSel?.addEventListener("change", (e) => {
-    if (e.target.value === "__custom") askOther(sizeSel, "fontSizeOther", applyFontSizePt);
-    else { applyFontSizePt(e.target.value); sizeSel.blur(); }
+    if (/** @type {HTMLInputElement} */ (e.target).value === "__custom") askOther(sizeSel, "fontSizeOther", applyFontSizePt);
+    else { applyFontSizePt(/** @type {HTMLInputElement} */ (e.target).value); sizeSel.blur(); }
   });
   const famSel = document.getElementById("fmtFontFamily");
   famSel?.addEventListener("change", (e) => {
-    if (e.target.value === "__custom") askOther(famSel, "fontFamilyOther", applyFontFamily);
-    else { applyFontFamily(e.target.value); famSel.blur(); }
+    if (/** @type {HTMLInputElement} */ (e.target).value === "__custom") askOther(famSel, "fontFamilyOther", applyFontFamily);
+    else { applyFontFamily(/** @type {HTMLInputElement} */ (e.target).value); famSel.blur(); }
   });
   // pasek formatu i pasek stanu nadążają za kursorem; format „dla dalszego pisania” znika po przestawieniu
   document.addEventListener("selectionchange", () => { onTypingStyleSelectionChange(); scheduleFormatSync(); markCaretParagraph(); });

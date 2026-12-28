@@ -54,7 +54,7 @@ function applyThemePref() {
   const dark = pref === "dark" || (pref === "system" && !!themeMq?.matches);
   rootEl.setAttribute("data-theme", dark ? "dark" : "light");
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", dark ? "#0b1018" : "#e8ecf4"));
-  document.querySelectorAll("#themeSeg [data-theme-pref]").forEach((b) => {
+  /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#themeSeg [data-theme-pref]")).forEach((b) => {
     const on = b.dataset.themePref === pref;
     b.classList.toggle("is-on", on);
     b.setAttribute("aria-pressed", String(on));
@@ -70,7 +70,7 @@ function setThemePref(pref) {
 function initTheme() {
   applyThemePref();
   document.getElementById("themeSeg")?.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-theme-pref]");
+    const b = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-theme-pref]"));
     if (b) setThemePref(b.dataset.themePref);
   });
   const onSys = () => { if (getThemePref() === "system") applyThemePref(); };
@@ -80,7 +80,7 @@ function initTheme() {
 
 function initIntroSplash() {
   const splash = document.getElementById("heroSplash");
-  const vid = document.getElementById("introVideo");
+  const vid = /** @type {HTMLVideoElement | null} */ (document.getElementById("introVideo"));
   if (!splash) return;
 
   if (sessionStorage.getItem(INTRO_PLAYED_KEY)) {
@@ -512,7 +512,7 @@ function syncActionButtons() {
 function wireFileDrop() {
   if (!dropZone) return;
   dropZone.addEventListener("click", (e) => {
-    if (e.target.closest("#fileInput")) return;
+    if (/** @type {Element} */ (e.target).closest("#fileInput")) return;
     openFilePicker();
   });
   ["dragenter", "dragover"].forEach((ev) => {
@@ -686,7 +686,7 @@ if (loadSampleBtn) loadSampleBtn.addEventListener("click", () => loadSampleDocum
 // „Zdjęcie dokumentu”: aparat na telefonie/tablecie (capture), na komputerze wybór zdjęć.
 // Kilka zdjęć naraz = jeden dokument z kilkoma stronami (open-docs.js groupPhotos).
 const photoDocBtn = document.getElementById("photoDocBtn");
-const photoInput = document.getElementById("photoInput");
+const photoInput = /** @type {HTMLInputElement | null} */ (document.getElementById("photoInput"));
 if (photoDocBtn && photoInput) {
   photoDocBtn.addEventListener("click", () => {
     if (typeof confirmDiscardChanges === "function" && !confirmDiscardChanges()) return;
@@ -700,8 +700,8 @@ if (photoDocBtn && photoInput) {
     else ingestFile(files[0]);
   });
 }
-if (saveBtn) saveBtn.addEventListener("click", saveDocument);
-if (saveAsBtn) saveAsBtn.addEventListener("click", saveDocumentAs);
+if (saveBtn) saveBtn.addEventListener("click", () => saveDocument());
+if (saveAsBtn) saveAsBtn.addEventListener("click", () => saveDocumentAs());
 if (fileInput) {
   fileInput.addEventListener("change", () => {
     const files = Array.from(fileInput.files || []);
@@ -728,7 +728,7 @@ if (readModeEl) {
   docCanvasEl?.classList.add("read-only");
 }
 
-document.querySelectorAll(".lang-button").forEach((btn) => {
+/** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".lang-button")).forEach((btn) => {
   btn.addEventListener("click", () => setLanguage(btn.dataset.lang));
 });
 

@@ -30,6 +30,7 @@ const dwbNotes = (() => {
 
   // ── numeracja ──────────────────────────────────────────────────────────────
   function roman(n) {
+    /** @type {[number, string][]} */
     const table = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
     let s = "";
     for (const [v, r] of table) while (n >= v) { s += r; n -= v; }
@@ -299,7 +300,7 @@ const dwbNotes = (() => {
     const host = hostEl();
     refCount = bodyRefCount();
     if (!host || !parts) return;
-    host.querySelectorAll("ol.dwb-notes > li[data-dwb-note]").forEach((li) => {
+    /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("ol.dwb-notes > li[data-dwb-note]")).forEach((li) => {
       const key = li.dataset.dwbNote;
       const label = labels.get(key) || "";
       // ten sam widok przygotowany drugi raz (Cofnij bez przerysowania, document.js): drugi numer blokował każdy przypis
@@ -354,7 +355,7 @@ const dwbNotes = (() => {
     return `${short.replace(/\n/g, "/|")}/|/|${t(editable ? "noteHintJumpEdit" : "noteHintJumpRead")}`;
   }
   function paintHints(editable) {
-    hostEl()?.querySelectorAll("sup[data-dwb-note]").forEach((sup) => {
+    hostEl()?.querySelectorAll("sup[data-dwb-note]").forEach((/** @type {HTMLElement} */ sup) => {
       const text = hintText(sup.dataset.dwbNote, editable);
       if (!text) return;
       sup.dataset.hint = "";
@@ -452,7 +453,7 @@ const dwbNotes = (() => {
     if (!n) return;
     texts.set(key, plainOf(noteParas(n.li).map((p) => extractRunsFromPreviewParagraph(p))));
     const editable = !readOnlyMode;
-    hostEl()?.querySelectorAll(`sup[data-dwb-note="${CSS.escape(key)}"]`).forEach((sup) => {
+    hostEl()?.querySelectorAll(`sup[data-dwb-note="${CSS.escape(key)}"]`).forEach((/** @type {HTMLElement} */ sup) => {
       const text = hintText(key, editable);
       sup.dataset.hintPl = text;
       sup.dataset.hintEn = text;
@@ -577,7 +578,7 @@ const dwbNotes = (() => {
     const sel = window.getSelection();
     if (!sel?.rangeCount || !sel.isCollapsed) return;
     const node = sel.anchorNode;
-    const island = (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.('[data-cm-kind="note"]');
+    const island = /** @type {Element | null} */ (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.('[data-cm-kind="note"]');
     const p = island?.closest?.(".docx-editable-p");
     if (!island || !p || !docCanvasEl?.contains(p)) return;
     const range = document.createRange();
@@ -614,15 +615,15 @@ async function applyNoteEditsInZip(zip, items) {
       const noteEl = Array.from(doc.getElementsByTagNameNS(W_NS, kind)).find((n) => n.getAttributeNS(W_NS, "id") === id);
       if (!noteEl || !it.paras?.length) return;
       const kids = Array.from(noteEl.childNodes).filter((n) => n.nodeType === 1);
-      const old = kids.filter((n) => n.namespaceURI === W_NS && n.localName === "p");
+      const old = kids.filter((n) => /** @type {Element} */ (n).namespaceURI === W_NS && /** @type {Element} */ (n).localName === "p");
       if (!old.length || old.length !== kids.length) return; // tabela itp. w przypisie — nie ruszamy
       const used = new Set();
       const next = it.paras.map(({ runs, src }) => {
         const base = old[Math.min(Math.max(0, src | 0), old.length - 1)];
         let p = base;
         if (used.has(base)) { // kolejny akapit z tego samego wzoru — kopia bez identyfikatorów Worda
-          p = base.cloneNode(true);
-          Array.from(p.attributes).filter((a) => /^(paraId|textId|rsidR|rsidRDefault|rsidP)$/.test(a.localName)).forEach((a) => p.removeAttributeNode(a));
+          p = /** @type {Element} */ (base.cloneNode(true));
+          Array.from(/** @type {Element} */ (p).attributes).filter((a) => /^(paraId|textId|rsidR|rsidRDefault|rsidP)$/.test(a.localName)).forEach((a) => /** @type {Element} */ (p).removeAttributeNode(a));
         }
         used.add(base);
         return { p, runs, fresh: p !== base };
@@ -832,9 +833,9 @@ async function dedupeNoteRefsInZip(zip, xml, gone = dwbGoneNotes) {
       const src = notes.find((n) => n.getAttributeNS(W_NS, "id") === id);
       if (!src) return m;
       const copy = src.cloneNode(true);
-      copy.setAttributeNS(W_NS, "w:id", String(next));
-      ["commentRangeStart", "commentRangeEnd", "commentReference"].forEach((tag) => Array.from(copy.getElementsByTagNameNS(W_NS, tag)).forEach((m) => m.remove())); // komentarz zostaje przy oryginale
-      Array.from(copy.getElementsByTagNameNS(W_NS, "p")).forEach((p) => { if (p.hasAttributeNS(COMPOSE_W14, "paraId")) p.setAttributeNS(COMPOSE_W14, "w14:paraId", composeParaId(paraIds)); });
+      /** @type {Element} */ (copy).setAttributeNS(W_NS, "w:id", String(next));
+      ["commentRangeStart", "commentRangeEnd", "commentReference"].forEach((tag) => Array.from(/** @type {Element} */ (copy).getElementsByTagNameNS(W_NS, tag)).forEach((m) => m.remove())); // komentarz zostaje przy oryginale
+      Array.from(/** @type {Element} */ (copy).getElementsByTagNameNS(W_NS, "p")).forEach((p) => { if (p.hasAttributeNS(COMPOSE_W14, "paraId")) p.setAttributeNS(COMPOSE_W14, "w14:paraId", composeParaId(paraIds)); });
       src.parentNode.appendChild(copy);
       return `${a}${next++}${b}`;
     });

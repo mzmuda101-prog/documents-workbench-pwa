@@ -183,6 +183,7 @@ function readSdtField(sdt, key, paraIndexOf) {
   const around = p && level === "inline" ? formTextAround(p, sdt) : { before: "", after: "" };
   const lock = ffAttr(ffKid(sdtPr, "lock"), "val");
   const display = ffText(content);
+  /** @type {Record<string, any>} */
   const f = {
     key, source: "sdt", kind: fillKind, level,
     id: ffAttr(ffKid(sdtPr, "id"), "val"),
@@ -284,6 +285,7 @@ function readLegacyField(lf, key, paraIndexOf) {
   }
   const display = legacyResultRuns(lf).map(ffText).join("");
   const enabled = ffKid(ffData, "enabled");
+  /** @type {Record<string, any>} */
   const f = {
     key, source: "legacy", kind, level: "inline",
     name: ffAttr(ffKid(ffData, "name"), "val"),
@@ -533,7 +535,7 @@ async function writeFormBinding(zip, binding, raw) {
     node = xdoc.evaluate(binding.xpath, xdoc, (pfx) => ns[pfx] || null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
   } catch (_) { return false; }
   if (!node) return false;
-  if (node.nodeType === 2) node.value = raw; else node.textContent = raw;
+  if (node.nodeType === 2) /** @type {HTMLInputElement} */ (node).value = raw; else node.textContent = raw;
   zip.file(part, new XMLSerializer().serializeToString(xdoc));
   return true;
 }
@@ -626,7 +628,7 @@ async function refreshFormScan() {
   paintFormFields();
   if (typeof appFrame !== "undefined") appFrame.syncPanelCounts();
   // panel tylko przy NOWEJ wersji pliku — przebudowa podmienia pola w trakcie wpisywania/zmiany
-  if (document.getElementById("panel-forms")?.open && typeof renderFormsPanel === "function" && formUi.panelBytes !== formScan?.bytes) renderFormsPanel();
+  if (/** @type {HTMLDetailsElement | null} */ (document.getElementById("panel-forms"))?.open && typeof renderFormsPanel === "function" && formUi.panelBytes !== formScan?.bytes) renderFormsPanel();
   if (formNoticePending) {
     formNoticePending = false;
     if (docFormCounts.fields) toast(t("formsOnOpen", { count: docFormCounts.fields }), "info");
@@ -692,10 +694,10 @@ function formPreviewRange(p, f) {
 function formBreakRange(p, f) {
   const nodes = [];
   const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
-    acceptNode: (n) => (n.nodeType === 3 || (n.localName === "br" && !n.dataset.dwbPh) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+    acceptNode: (n) => (n.nodeType === 3 || (/** @type {Element} */ (n).localName === "br" && !/** @type {HTMLElement} */ (n).dataset.dwbPh) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
   });
   for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
-  const text = nodes.map((n) => (n.nodeType === 3 ? n.data : "\n")).join("");
+  const text = nodes.map((n) => (n.nodeType === 3 ? /** @type {Text} */ (n).data : "\n")).join("");
   let at = text.indexOf(f.display, Math.max(0, f.before.length - 4));
   if (at < 0 || Math.abs(at - f.before.length) > 12) at = text.indexOf(f.display);
   if (at < 0) return null;
@@ -704,7 +706,7 @@ function formBreakRange(p, f) {
   let pos = 0;
   let startSet = false;
   for (const n of nodes) {
-    const len = n.nodeType === 3 ? n.length : 1;
+    const len = n.nodeType === 3 ? /** @type {Text} */ (n).length : 1;
     if (!startSet && start <= pos + len && (n.nodeType === 3 || start === pos)) {
       if (n.nodeType === 3) range.setStart(n, start - pos); else range.setStartBefore(n);
       startSet = true;
@@ -798,12 +800,12 @@ function paintFormFields() {
   // w wierszu („Miejscowość … Teren nr …”): klucze się zamieniały, zapis mieszał pola (test chaos).
   const inBody = formScan.fields.filter((f) => Number.isFinite(f.paraIndex) && previews[f.paraIndex]);
   const wraps = [...host.querySelectorAll(".ff-field[data-ff]")];
-  if (wraps.length === inBody.length && wraps.some((w, i) => w.dataset.ff !== inBody[i].key)
+  if (wraps.length === inBody.length && wraps.some((w, i) => /** @type {HTMLElement} */ (w).dataset.ff !== inBody[i].key)
     && wraps.every((w, i) => w.closest("p") === previews[inBody[i].paraIndex])) {
-    wraps.forEach((w, i) => { w.dataset.ff = inBody[i].key; });
+    wraps.forEach((w, i) => { /** @type {HTMLElement} */ (w).dataset.ff = inBody[i].key; });
   }
   const where = new Map(formScan.fields.map((f) => [f.key, Number.isFinite(f.paraIndex) ? previews[f.paraIndex] : null]));
-  host.querySelectorAll(".ff-field[data-ff]").forEach((w) => {
+  /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll(".ff-field[data-ff]")).forEach((w) => {
     const p = w.closest("p");
     if (where.get(w.dataset.ff) === p) return;
     if (w.classList.contains("ff-glyph")) { w.remove(); return; } // sztuczny znaczek (☐ starego pola) — nie tekst pliku
@@ -1028,8 +1030,8 @@ function openFormPop(f, anchorRect) {
     const row = document.createElement("form");
     row.className = "ff-pop-row";
     const input = document.createElement(f.multiLine ? "textarea" : "input");
-    if (f.kind === "date") input.type = "date";
-    else if (!f.multiLine) input.type = "text";
+    if (f.kind === "date") /** @type {HTMLInputElement} */ (input).type = "date";
+    else if (!f.multiLine) /** @type {HTMLInputElement} */ (input).type = "text";
     input.className = "ff-pop-input";
     input.value = f.kind === "date" ? f.value || "" : f.placeholder ? "" : f.kind === "combo" ? f.display : f.value;
     if (f.maxLength) input.maxLength = f.maxLength;
@@ -1046,14 +1048,14 @@ function openFormPop(f, anchorRect) {
     ok.type = "submit";
     row.append(ok);
     row.addEventListener("submit", (e) => { e.preventDefault(); commit(input.value); });
-    if (f.multiLine) input.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); commit(input.value); } });
+    if (f.multiLine) input.addEventListener("keydown", (e) => { if (/** @type {KeyboardEvent} */ (e).key === "Enter" && (/** @type {KeyboardEvent} */ (e).ctrlKey || /** @type {KeyboardEvent} */ (e).metaKey)) { e.preventDefault(); commit(input.value); } });
     // Tab / Shift+Tab: wpis do pola i od razu następne / poprzednie pole (jak formularz w Wordzie) —
     // karta z PDF wypełnia się jednym ciągiem: Miejscowość, Tab, Teren nr, Tab…
     input.addEventListener("keydown", (e) => {
-      if (e.key !== "Tab" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/** @type {KeyboardEvent} */ (e).key !== "Tab" || /** @type {KeyboardEvent} */ (e).ctrlKey || /** @type {KeyboardEvent} */ (e).metaKey || /** @type {KeyboardEvent} */ (e).altKey) return;
       const order = (formScan?.fields || []).filter((x) => !x.locked && formUi.ranges.has(x.key));
       const at = order.findIndex((x) => x.key === f.key);
-      const next = at >= 0 ? order[(at + (e.shiftKey ? -1 : 1) + order.length) % order.length] : null;
+      const next = at >= 0 ? order[(at + (/** @type {KeyboardEvent} */ (e).shiftKey ? -1 : 1) + order.length) % order.length] : null;
       if (!next || next.key === f.key) return;
       e.preventDefault();
       const changed = f.kind === "date" ? input.value !== (f.value || "") : input.value !== (f.placeholder ? "" : f.kind === "combo" ? f.display : f.value);
@@ -1075,7 +1077,7 @@ function openFormPop(f, anchorRect) {
   const top = below + h > window.innerHeight - 8 && anchorRect.top - h - 6 > 8 ? anchorRect.top - h - 6 : Math.min(below, window.innerHeight - h - 8);
   pop.style.left = `${left}px`;
   pop.style.top = `${Math.max(8, top)}px`;
-  const first = pop.querySelector(".ff-pop-opt.is-current, .ff-pop-input, .ff-pop-opt, button");
+  const first = /** @type {HTMLElement | null} */ (pop.querySelector(".ff-pop-opt.is-current, .ff-pop-input, .ff-pop-opt, button"));
   // dotyk: bez automatycznej klawiatury przy liście — tylko przy polu tekstowym
   first?.focus({ preventScroll: true });
 }
@@ -1135,7 +1137,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // fokus poszedł gdzie indziej (np. Wstaw → Pole tekstowe przy otwartym okienku): okienko znika —
   // inaczej zostawało pod spodem i zjadało Esc pisaniu w polu tekstowym (edytor nie kończył się).
   // Wpisany tekst (F6, Ctrl/⌘+F, Tab za okienko) najpierw pyta.
-  document.addEventListener("focusin", (e) => { if (formUi.pop && !formUi.pop.contains(e.target) && !e.target.closest?.(".app-dialog") && !leave(e.relatedTarget)) closeFormPop(); }, true);
+  document.addEventListener("focusin", (e) => { if (formUi.pop && !formUi.pop.contains(e.target) && !/** @type {Element} */ (e.target).closest?.(".app-dialog") && !leave(e.relatedTarget)) closeFormPop(); }, true);
   // Edycja ↔ Czytanie przerysowuje dokument — okienko zostawało przy starym polu (test chaos)
   if (typeof readModeEl !== "undefined") readModeEl?.addEventListener("change", () => closeFormPop());
   docViewportEl?.addEventListener("scroll", () => { if (formUi.pop && !formUi.pop.contains(document.activeElement) && !changed()) closeFormPop(); }, { passive: true });
@@ -1144,7 +1146,7 @@ document.addEventListener("DOMContentLoaded", () => {
     refreshFormScan().catch(() => {});
   });
   document.addEventListener("dwb:doc-loading", (e) => {
-    formNoticePending = !e.detail?.options?.silent; // przykład / przewodnik sam opisuje pola — bez komunikatu
+    formNoticePending = !/** @type {CustomEvent} */ (e).detail?.options?.silent; // przykład / przewodnik sam opisuje pola — bez komunikatu
     closeFormPop();
   });
   document.addEventListener("dwb:doc-cleared", () => {

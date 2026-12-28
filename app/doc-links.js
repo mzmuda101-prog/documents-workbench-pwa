@@ -14,7 +14,7 @@
 const LINK_SAFE_RE = /^(https?:|mailto:|tel:)/i;
 const linkUi = { back: null, backTop: 0, backTimer: 0, backToken: 0, backArmed: false };
 // użytkownik sam przewija — dociągnięcie „Wróć” odpada
-["wheel", "touchstart", "pointerdown"].forEach((type) => document.addEventListener(type, (e) => { if (docViewportEl?.contains(e.target)) linkUi.backToken++; }, { passive: true, capture: true }));
+["wheel", "touchstart", "pointerdown"].forEach((type) => document.addEventListener(type, (e) => { if (docViewportEl?.contains(/** @type {Node} */ (e.target))) linkUi.backToken++; }, { passive: true, capture: true }));
 
 // ── odsyłacze-pola z XML ─────────────────────────────────────────────────────
 function linkFieldTarget(instr) {
@@ -98,7 +98,7 @@ async function paintDocLinks() {
     const range = at >= 0 ? formDomRange(p, at, at + lf.text.length) : null;
     if (!range) return;
     const anc = range.commonAncestorContainer;
-    if ((anc.nodeType === 1 ? anc : anc.parentElement)?.closest("a")) return; // już w linku (np. spis treści)
+    if (/** @type {Element | null} */ (anc.nodeType === 1 ? anc : anc.parentElement)?.closest("a")) return; // już w linku (np. spis treści)
     const a = document.createElement("a");
     a.className = "doc-xref";
     a.dataset.xref = String(i);
@@ -109,7 +109,7 @@ async function paintDocLinks() {
     } catch (_) { /* zakres przez granice elementów — zostaje zwykły tekst */ }
   });
   // podpowiedzi: dokąd prowadzi link (link do obrazu — zamiast napisu podgląd obrazu, niżej)
-  host.querySelectorAll("a[href]").forEach((a) => {
+  /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("a[href]")).forEach((a) => {
     if (a.dataset.hintPl || a.dataset.dwbImgLink) return;
     const href = a.getAttribute("href") || "";
     if (href.startsWith("#") && linkTargetImage(href.slice(1))) { a.dataset.dwbImgLink = "1"; return; }
@@ -341,7 +341,7 @@ function showLinkPeek(a, touch = false) {
   row.className = "link-peek-row";
   row.append(tip, zoom);
   el.append(img, cap, row);
-  el.addEventListener("click", (e) => { if (e.target === img || e.target.closest(".link-peek-zoom")) zoomLinkTarget(a); });
+  el.addEventListener("click", (e) => { if (e.target === img || /** @type {Element} */ (e.target).closest(".link-peek-zoom")) zoomLinkTarget(a); });
   el.addEventListener("pointerenter", () => clearTimeout(linkPeek.hideTimer));
   el.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch" && !a.contains(e.relatedTarget)) hideLinkPeekSoon(); });
   document.body.appendChild(el);
@@ -503,7 +503,7 @@ document.addEventListener("DOMContentLoaded", () => {
     linkPeek.touchTimer = setTimeout(() => { if (showLinkPeek(a, true)) linkPeek.touchShown = true; }, 450);
   });
   ["pointerup", "pointercancel", "pointermove"].forEach((type) => docCanvasEl?.addEventListener(type, (e) => {
-    if (e.pointerType !== "touch" || (type === "pointermove" && Math.hypot(e.movementX || 0, e.movementY || 0) < 6)) return;
+    if (/** @type {PointerEvent} */ (e).pointerType !== "touch" || (type === "pointermove" && Math.hypot(/** @type {PointerEvent} */ (e).movementX || 0, /** @type {PointerEvent} */ (e).movementY || 0) < 6)) return;
     clearTimeout(linkPeek.touchTimer);
   }));
   // przytrzymanie na linku: bez systemowego menu (Kopiuj / Otwórz link) zamiast podglądu
@@ -518,7 +518,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (zoomLinkTarget(linkPeek.a)) e.preventDefault();
     }
   });
-  document.addEventListener("pointerdown", (e) => { if (linkPeek.el && !docCanvasEl?.contains(e.target) && !linkPeek.el.contains(e.target)) hideLinkPeek(); }, true);
+  document.addEventListener("pointerdown", (e) => { if (linkPeek.el && !docCanvasEl?.contains(/** @type {Node} */ (e.target)) && !linkPeek.el.contains(/** @type {Node} */ (e.target))) hideLinkPeek(); }, true);
   // Alt+← jak w Wordzie — tylko gdy jest dokąd wracać (inaczej przeglądarka cofnęłaby stronę)
   document.addEventListener("keydown", (e) => {
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === "ArrowLeft" && linkGoBack()) e.preventDefault();

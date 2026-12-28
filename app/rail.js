@@ -31,7 +31,7 @@ const dwbRail = (() => {
   // ── który panel jest pokazany ─────────────────────────────────────────────
   function show(ids) {
     active = ids;
-    sidebar.querySelectorAll("details.panel").forEach((d) => {
+    /** @type {NodeListOf<HTMLDetailsElement>} */ (sidebar.querySelectorAll("details.panel")).forEach((d) => {
       const a = ids.includes(d.id);
       d.classList.toggle("rb-active", a);
       if (a && !d.open) d.open = true;
@@ -60,16 +60,16 @@ const dwbRail = (() => {
     open(ITEMS[item][0]);
   }
   rail.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-rail]");
+    const b = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-rail]"));
     if (b) toggle(b.dataset.rail);
   });
   // panel otwarty skądkolwiek (details.open = true) staje się tym pokazanym; „toggle” nie bąbelkuje,
   // ale przechodzi fazę przechwytywania
   sidebar.addEventListener("toggle", (e) => {
     const d = e.target;
-    if (!on() || !d.matches?.("details.panel") || !d.open || active.includes(d.id)) return;
-    const item = itemOf(d.id);
-    show(item ? ITEMS[item] : [d.id]);
+    if (!on() || !/** @type {Element} */ (d).matches?.("details.panel") || !/** @type {HTMLDetailsElement} */ (d).open || active.includes(/** @type {Element} */ (d).id)) return;
+    const item = itemOf(/** @type {Element} */ (d).id);
+    show(item ? ITEMS[item] : [/** @type {Element} */ (d).id]);
   }, true);
 
   // ── stan przycisków szyny i pinezki ───────────────────────────────────────
@@ -78,7 +78,7 @@ const dwbRail = (() => {
     place();
     setTimeout(place, 320);
     const openNow = isSidebarOpen();
-    rail.querySelectorAll("[data-rail]").forEach((b) => {
+    /** @type {NodeListOf<HTMLElement>} */ (rail.querySelectorAll("[data-rail]")).forEach((b) => {
       b.setAttribute("aria-pressed", String(openNow && ITEMS[b.dataset.rail][0] === active[0]));
     });
     // przyciski wstążki otwierające panel („Gotowe teksty”, „Formularz”…) pokazują, że jest otwarty
@@ -105,9 +105,9 @@ const dwbRail = (() => {
   let cq = 0;
   function syncCounts() {
     cq = 0;
-    rail.querySelectorAll("[data-rail]").forEach((b) => {
+    /** @type {NodeListOf<HTMLElement>} */ (rail.querySelectorAll("[data-rail]")).forEach((b) => {
       const n = ITEMS[b.dataset.rail].reduce((sum, id) => sum + (parseInt(sidebar.querySelector(`#${id} > summary .panel-count`)?.textContent, 10) || 0), 0);
-      const badge = b.querySelector(".rb-rail-n");
+      const badge = /** @type {HTMLElement | null} */ (b.querySelector(".rb-rail-n"));
       badge.hidden = !n;
       badge.textContent = n > 99 ? "99+" : String(n);
     });
@@ -125,7 +125,7 @@ const dwbRail = (() => {
     const r = rail.getBoundingClientRect();
     setVar("--rail-x", `${Math.round(r.right + 8)}px`);
     setVar("--rail-top", `${Math.round(r.top)}px`);
-    const bar = document.querySelector(".status-bar");
+    const bar = /** @type {HTMLElement | null} */ (document.querySelector(".status-bar"));
     const bt = bar?.offsetParent ? bar.getBoundingClientRect().top : 0;
     setVar("--rail-bottom", bt ? `${Math.round(innerHeight - bt + 8)}px` : "16px");
   }

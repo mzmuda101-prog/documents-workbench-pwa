@@ -1,19 +1,19 @@
 // Optional local semantic search over the current document.
 // Keeps a 256d in-memory index and invalidates it whenever the preview is rendered again.
 
-const semanticEnableBtn = document.getElementById("semanticEnableBtn");
-const semanticQueryEl = document.getElementById("semanticQuery");
-const semanticSearchBtn = document.getElementById("semanticSearchBtn");
-const semanticReleaseBtn = document.getElementById("semanticReleaseBtn");
+const semanticEnableBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("semanticEnableBtn"));
+const semanticQueryEl = /** @type {HTMLInputElement | null} */ (document.getElementById("semanticQuery"));
+const semanticSearchBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("semanticSearchBtn"));
+const semanticReleaseBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("semanticReleaseBtn"));
 const semanticClearSelectionBtn = document.getElementById("semanticClearSelectionBtn");
 const semanticStatusEl = document.getElementById("semanticStatus");
 const semanticResultsEl = document.getElementById("semanticResults");
 const semanticAvailabilityEl = document.getElementById("semanticAvailability");
-const semanticModelVariantEl = document.getElementById("semanticModelVariant");
+const semanticModelVariantEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("semanticModelVariant"));
 const semanticModelInfoEl = document.getElementById("semanticModelInfo");
-const semanticDimensionsEl = document.getElementById("semanticDimensions");
+const semanticDimensionsEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("semanticDimensions"));
 const semanticDimensionsInfoEl = document.getElementById("semanticDimensionsInfo");
-const semanticPanelEl = document.getElementById("panel-semantic-search");
+const semanticPanelEl = /** @type {HTMLDetailsElement | null} */ (document.getElementById("panel-semantic-search"));
 
 const SEMANTIC_BATCH_SIZE = 6;
 const SEMANTIC_MIN_CHARS = 24;
@@ -326,7 +326,7 @@ function semanticDocumentRendered() {
   if (semanticReady) setSemanticStatus("semanticNeedsIndex");
   // odpowiedź „Zapytaj dokument” wskazywała akapity starego rysunku — chowamy ją
   const askAnswer = document.getElementById("docAskAnswer");
-  if (askAnswer && !askAnswer.hidden && !document.getElementById("docAskBtn")?.disabled) { askAnswer.hidden = true; askAnswer.replaceChildren(); }
+  if (askAnswer && !askAnswer.hidden && !/** @type {HTMLButtonElement | null} */ (document.getElementById("docAskBtn"))?.disabled) { askAnswer.hidden = true; askAnswer.replaceChildren(); }
   syncSemanticUi();
 }
 

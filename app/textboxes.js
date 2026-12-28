@@ -181,7 +181,7 @@ function tbPt(px) { return Math.round(px * 0.75 * 100) / 100; }
 
 // Akapit pola: bez odstępów (styl Normalny bywa z odstępem „po” 8 pt — w polu Word i tak go
 // pokazuje, a karta potrzebuje zwartego napisu)
-function tbParaXml(text, { jc, sz, bold } = {}) {
+function tbParaXml(text, { jc, sz, bold } = /** @type {{ jc?: string, sz?: number, bold?: boolean }} */ ({})) {
   const rPr = (sz || bold) ? `<w:rPr>${bold ? "<w:b/><w:bCs/>" : ""}${sz ? `<w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/>` : ""}</w:rPr>` : "";
   const runs = String(text || "").split("\t").map((part, i) => `${i ? `<w:r>${rPr}<w:tab/></w:r>` : ""}${part ? `<w:r>${rPr}<w:t xml:space="preserve">${tbEsc(part)}</w:t></w:r>` : ""}`).join("");
   return `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/>${jc ? `<w:jc w:val="${jc}"/>` : ""}${rPr}</w:pPr>${runs}</w:p>`;
@@ -732,7 +732,7 @@ const dwbTextbox = (() => {
       const t0 = performance.now();
       const tick = () => {
         if (typeof inlineLocksPending !== "undefined" && inlineLocksPending && performance.now() - t0 < 4000) { requestAnimationFrame(tick); return; }
-        const el = boxEls().find((b) => +b.dataset.tbIndex === want.index && +b.dataset.tbNth === want.nth);
+        const el = boxEls().find((b) => +/** @type {HTMLElement} */ (b).dataset.tbIndex === want.index && +/** @type {HTMLElement} */ (b).dataset.tbNth === want.nth);
         if (!el || !editable()) return;
         select(el);
         if (want.edit) startEdit(el, want.char || "");
@@ -856,7 +856,7 @@ const dwbTextbox = (() => {
         clip ? btn("tbc-paste", "textboxPaste", ICON('<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>')) : "",
         btn("tbc-del", "textboxDelete", ICON('<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>')),
       ].join("");
-      el.querySelectorAll("button[data-key]").forEach((bt) => {
+      /** @type {NodeListOf<HTMLElement>} */ (el.querySelectorAll("button[data-key]")).forEach((bt) => {
         const key = bt.dataset.key;
         bt.setAttribute("aria-label", t(key));
         bt.dataset.hint = "";
@@ -864,10 +864,10 @@ const dwbTextbox = (() => {
         bt.dataset.hintEn = I18N.en[key];
         bt.dataset.hintDelay = "0.4";
       });
-      if (b.complex) el.querySelector(".tbc-edit").disabled = true;
-      el.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+      if (b.complex) /** @type {HTMLButtonElement} */ (el.querySelector(".tbc-edit")).disabled = true;
+      el.addEventListener("mousedown", (e) => { if (/** @type {Element} */ (e.target).closest("button")) e.preventDefault(); });
       el.addEventListener("click", (e) => {
-        const bt = e.target.closest("button");
+        const bt = /** @type {Element} */ (e.target).closest("button");
         if (!bt || !sel) return;
         const target = sel.el;
         if (bt.classList.contains("tbc-edit")) { startEdit(target); return; }
@@ -1266,6 +1266,7 @@ const dwbTextbox = (() => {
         editor = null;
         if (text === b.text) { done = Promise.resolve(); el.style.height = b.autoFit ? "" : el.style.height; return done; }
         const id = identity(el);
+        /** @type {Record<string, any>} */
         const op = { action: "text", ...id, text };
         if (b.autoFit) op.h = Math.max(8, hNeed);
         done = edit(op, { ...id });
@@ -1420,7 +1421,7 @@ const dwbTextbox = (() => {
       window.addEventListener("paste", onDocPaste, true);
       // klik/dotyk w polu nie stawia kursora w tekście pod spodem
       ["mousedown", "click", "dblclick", "touchstart", "contextmenu"].forEach((ev) => window.addEventListener(ev, (e) => {
-        const el = e.target.closest?.(".dwb-tb");
+        const el = /** @type {Element} */ (e.target).closest?.(".dwb-tb");
         if (!el || !inDoc(el) || !editable()) return;
         if (ev === "dblclick") startEdit(el);
         if (ev !== "touchstart") e.preventDefault();

@@ -35,8 +35,8 @@ const dwbPageBreaks = (() => {
   const GAP_SEL = ":scope > article > .dwb-page-gap, :scope > article > table .dwb-page-gap, :scope > .dwb-page-gap, :scope > ol.dwb-notes-tail .dwb-page-gap";
   // macierzysta lista przypisów dolnych kartki (bez list stron i bez listy pod tekstem)
   const FOOT_HOME = ":scope > ol.dwb-notes-footnote:not(.dwb-page-notes):not(.dwb-notes-tail)";
-  const box = document.getElementById("showPageBreaks");
-  const gapBox = document.getElementById("hideWhiteSpace");
+  const box = /** @type {HTMLInputElement | null} */ (document.getElementById("showPageBreaks"));
+  const gapBox = /** @type {HTMLInputElement | null} */ (document.getElementById("hideWhiteSpace"));
   let timer = 0;
   let contentMo = null;
 
@@ -62,7 +62,7 @@ const dwbPageBreaks = (() => {
   function restoreFootnotes(h = host(), keepTail = false) {
     if (!h) return;
     h.querySelectorAll("section.docx").forEach((sec) => {
-      const home = sec.querySelector(FOOT_HOME);
+      const home = /** @type {HTMLElement | null} */ (sec.querySelector(FOOT_HOME));
       const extras = [...sec.querySelectorAll(`:scope > ol.dwb-page-notes${keepTail ? "" : ", :scope > ol.dwb-notes-tail"}`)];
       if (home && extras.length) putNotes(home, [...home.children, ...extras.flatMap((ol) => [...ol.children])]);
       extras.forEach((ol) => ol.remove());
@@ -138,7 +138,7 @@ const dwbPageBreaks = (() => {
     if (!sel?.rangeCount) return null;
     const r = sel.getRangeAt(0);
     const el = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
-    const p = el?.closest?.("ol.dwb-notes-footnote p[data-note-key]");
+    const p = /** @type {Element | null} */ (el)?.closest?.("ol.dwb-notes-footnote p[data-note-key]");
     if (!p || !h?.contains(p)) return null;
     return { p, top: caretTop(r, p), startContainer: r.startContainer, startOffset: r.startOffset, endContainer: r.endContainer, endOffset: r.endOffset };
   }
@@ -158,8 +158,8 @@ const dwbPageBreaks = (() => {
   function clear(h = host(), keepTail = false) {
     restoreFootnotes(h, keepTail);
     h?.querySelectorAll(".dwb-page-break, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-page-margin-guide, .dwb-page-repeat, .dwb-page-hf").forEach((el) => el.remove());
-    h?.querySelectorAll("section[data-dwb-hf-sig]").forEach((sec) => delete sec.dataset.dwbHfSig);
-    h?.querySelectorAll("section.dwb-gapped").forEach((sec) => { sec.classList.remove("dwb-gapped"); sec.style.removeProperty("--dwb-sec-min"); });
+    h?.querySelectorAll("section[data-dwb-hf-sig]").forEach((/** @type {HTMLElement} */ sec) => delete sec.dataset.dwbHfSig);
+    h?.querySelectorAll("section.dwb-gapped").forEach((/** @type {HTMLElement} */ sec) => { sec.classList.remove("dwb-gapped"); sec.style.removeProperty("--dwb-sec-min"); });
   }
 
   // „Razem z następnym” / „Wiersze razem” ze stylów pliku (z dziedziczeniem po stylu bazowym)
@@ -704,8 +704,8 @@ const dwbPageBreaks = (() => {
             // w całości na następną stronę — Kolokwium 18.11: od strony 3 każda strona w Edycji inna niż
             // w Wordzie). W całości idzie, gdy na tej stronie zostałyby same wiersze nagłówka
             // powtarzanego albo nic; tabela w tabeli — przez wiersz tabeli zewnętrznej.
-            const tbl = topBlock(u[b].el, article);
-            const head = u.findIndex((x) => x.row && topBlock(x.el, article) === tbl);
+            const tbl = topBlock(u[b].el);
+            const head = u.findIndex((x) => x.row && topBlock(x.el) === tbl);
             const tr = u[b].el.tagName === "TR" ? u[b].el : null;
             const own = tr && tr.closest("table") === tbl && tbl.tagName === "TABLE";
             const onlyHeaders = own && [...tbl.rows].slice(0, tr.rowIndex).every((r) => r.dataset.dwbHeader === "1");
@@ -714,13 +714,13 @@ const dwbPageBreaks = (() => {
               if (u[b] === u[head]) block = tbl;
             } else block = tr;
           } else if (u[b].i === 0) {
-            block = topBlock(u[b].el, article);
+            block = topBlock(u[b].el);
           } else if (canSplit(u[b].el)) {
-            block = topBlock(u[b].el, article); // akapit dzieli się jak w Wordzie
+            block = topBlock(u[b].el); // akapit dzieli się jak w Wordzie
             line = u[b].i;
           } else {
             const head = b - u[b].i; // akapit, którego wiersze nie opłyną odstępu — w całości
-            if (head > first) { b = head; block = topBlock(u[b].el, article); }
+            if (head > first) { b = head; block = topBlock(u[b].el); }
           }
         }
         const prevBottom = u[b - 1]?.bottom;
@@ -808,10 +808,10 @@ const dwbPageBreaks = (() => {
       let at = null;
       for (let n = walker.nextNode(); n && !at; n = walker.nextNode()) {
         if (n.nodeType === 1) {
-          if (n.matches(`${ATOMS}, ${IN_ATOM}`) && Y(n.getBoundingClientRect().top) >= ln.top - 1) at = { node: n };
+          if (/** @type {Element} */ (n).matches(`${ATOMS}, ${IN_ATOM}`) && Y(/** @type {Element} */ (n).getBoundingClientRect().top) >= ln.top - 1) at = { node: n };
           continue;
         }
-        for (let i = 0; i < n.data.length; i++) {
+        for (let i = 0; i < /** @type {Text} */ (n).data.length; i++) {
           range.setStart(n, i);
           range.setEnd(n, i + 1);
           const r = range.getBoundingClientRect();
@@ -1379,7 +1379,7 @@ const dwbPageBreaks = (() => {
   }
   // dwuklik w przerwę między stronami = ukryj / pokaż biały obszar (jak w Wordzie)
   docCanvasEl?.addEventListener("dblclick", (e) => {
-    if (!e.target.closest?.(".dwb-page-gap-band, .dwb-page-break, .dwb-page-gap")) return;
+    if (!/** @type {Element} */ (e.target).closest?.(".dwb-page-gap-band, .dwb-page-break, .dwb-page-gap")) return;
     e.preventDefault();
     setGaps(!gapsOn());
   });
@@ -1400,7 +1400,7 @@ const dwbPageBreaks = (() => {
       schedule(200);
     }).observe(docCanvasEl);
     docCanvasEl.addEventListener("input", () => schedule(400));
-    docCanvasEl.addEventListener("load", (e) => { if (e.target.tagName === "IMG") schedule(200); }, true);
+    docCanvasEl.addEventListener("load", (e) => { if (/** @type {Element} */ (e.target).tagName === "IMG") schedule(200); }, true);
     // Enter / Backspace / sklejanie akapitów nie wysyłają „input”, a wysokość płótna często stoi
     // (ostatnia kartka ma wysokość pełnych stron) — obserwator rozmiaru milczał. Odstęp strony
     // zostawał przy starym akapicie: tekst wjeżdżał pod pas „str. N” albo zostawała pusta dziura
@@ -1435,7 +1435,7 @@ const dwbPageBreaks = (() => {
       let content = false;
       for (const r of records) {
         if (r.type === "childList") { if ([...r.addedNodes, ...r.removedNodes].some((n) => !ours(n))) content = true; }
-        else if (!ours(r.target) && !r.target.closest?.(".dwb-page-gap-band, .dwb-page-break, .dwb-page-margin-guide, .dwb-tb-guide, .dwb-snap-gap, .dwb-snap-badge, .dwb-anchor-wrap, .dwb-wrap-hole, .is-dragging")) content = true; // styl obrazu, tekst
+        else if (!ours(r.target) && !/** @type {Element} */ (r.target).closest?.(".dwb-page-gap-band, .dwb-page-break, .dwb-page-margin-guide, .dwb-tb-guide, .dwb-snap-gap, .dwb-snap-badge, .dwb-anchor-wrap, .dwb-wrap-hole, .is-dragging")) content = true; // styl obrazu, tekst
         if (content) break;
       }
       if (!content) return;

@@ -3,13 +3,13 @@
 // Akceptuj / Odrzuć (dla wybranego autora) i usuwanie komentarzy. Logika: docx-revisions.js.
 
 const rvSummaryEl = document.getElementById("rvSummary");
-const rvAuthorEl = document.getElementById("rvAuthor");
-const rvAcceptAllBtn = document.getElementById("rvAcceptAllBtn");
-const rvRejectAllBtn = document.getElementById("rvRejectAllBtn");
+const rvAuthorEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("rvAuthor"));
+const rvAcceptAllBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("rvAcceptAllBtn"));
+const rvRejectAllBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("rvRejectAllBtn"));
 const rvChangesEl = document.getElementById("rvChanges");
 const rvCommentsEl = document.getElementById("rvComments");
 const rvNotesEl = document.getElementById("rvNotes");
-const rvRemoveCommentsBtn = document.getElementById("rvRemoveCommentsBtn");
+const rvRemoveCommentsBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("rvRemoveCommentsBtn"));
 
 const RV_LIST_LIMIT = 150;
 let reviewScan = null;
@@ -162,7 +162,7 @@ function renderReviewPanel() {
   rvNotesEl.replaceChildren();
   if (!originalFileBytes || !reviewScan) {
     if (rvSummaryEl) rvSummaryEl.textContent = originalFileBytes ? "" : t("noFileToSave");
-    [rvAcceptAllBtn, rvRejectAllBtn, rvRemoveCommentsBtn].forEach((b) => { if (b) b.disabled = true; });
+    [rvAcceptAllBtn, rvRejectAllBtn, rvRemoveCommentsBtn].forEach((b) => { if (b) /** @type {HTMLButtonElement} */ (b).disabled = true; });
     return;
   }
   const { changes, comments, notes, authors } = reviewScan;
