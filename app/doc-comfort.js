@@ -97,9 +97,9 @@ const dwbComfort = (() => {
         }
       }
       if (!range || !docCanvasEl.contains(range.startContainer)) range = keep;
-      const host = range && (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p, .docx-edit-root");
+      const host = range && /** @type {Element | null} */ (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p, .docx-edit-root");
       if (!host) { window.dwbKeyboard?.focusDocument(); return; }
-      try { host.focus({ preventScroll: true }); } catch (_) {}
+      try { /** @type {HTMLElement} */ (host).focus({ preventScroll: true }); } catch (_) {}
       const sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
@@ -292,8 +292,10 @@ const dwbComfort = (() => {
   const RECENT_OLDER_MAX = 3; // starszych wersji pliku o tej samej nazwie (lista je zwija)
   const RECENT_MAX_BYTES = 15 * 1024 * 1024;
   const RECENT_TOTAL_BYTES = 60 * 1024 * 1024; // ponad to starsze wersje wypadają pierwsze
+  /** @type {Promise<IDBDatabase> | null} */
   let recentDb = null;
   let recentBlocked = false; // starsze okno apki trzyma bazę
+  /** @returns {Promise<IDBDatabase>} */
   function rdb() {
     if (!recentDb) {
       recentDb = new Promise((resolve, reject) => {

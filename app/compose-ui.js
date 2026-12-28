@@ -16,7 +16,7 @@
 const composeUi = (() => {
   const bar = document.getElementById("formatToolbar");
   const insertBtn = document.getElementById("insertMenuBtn");
-  const styleSel = document.getElementById("fmtParaStyle");
+  const styleSel = /** @type {HTMLSelectElement | null} */ (document.getElementById("fmtParaStyle"));
   const alignBtn = document.getElementById("fmtAlignBtn");
   const listBtn = document.getElementById("fmtListBtn");
   const tableBtn = document.getElementById("tableToolsBtn");
@@ -24,7 +24,7 @@ const composeUi = (() => {
   const colorBtn = document.getElementById("fmtColorBtn");
   const colorApplyBtn = document.getElementById("fmtColorApplyBtn");
   const colorBar = document.getElementById("fmtColorBar");
-  const dialog = document.getElementById("newDocDialog");
+  const dialog = /** @type {HTMLDialogElement | null} */ (document.getElementById("newDocDialog"));
 
   const ALIGN_ICONS = {
     left: '<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="10" x2="14" y2="10"/><line x1="4" y1="14" x2="20" y2="14"/><line x1="4" y1="18" x2="14" y2="18"/>',
@@ -276,10 +276,10 @@ const composeUi = (() => {
     if (!host) return pages;
     const geo = new Map();
     let page = 1;
-    host.querySelectorAll("section.docx").forEach((sec) => {
+    /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("section.docx")).forEach((sec) => {
       const r = sec.getBoundingClientRect();
       const scale = r.height / sec.offsetHeight || 1;
-      const marks = [...sec.querySelectorAll(":scope > .dwb-page-gap-band, :scope > .dwb-page-break")].map((m) => parseFloat(m.style.top) || 0).sort((a, b) => a - b);
+      const marks = [.../** @type {NodeListOf<HTMLElement>} */ (sec.querySelectorAll(":scope > .dwb-page-gap-band, :scope > .dwb-page-break"))].map((m) => parseFloat(m.style.top) || 0).sort((a, b) => a - b);
       const ph = parseFloat(sec.dataset.dwbPageH) || parseFloat(getComputedStyle(sec).minHeight) || sec.offsetHeight || 1;
       geo.set(sec, { start: page, top: r.top, scale, marks, ph });
       page += marks.length ? marks.length + 1 : Math.max(1, Math.ceil((sec.offsetHeight - 2) / ph));
@@ -619,23 +619,23 @@ const composeUi = (() => {
     // okienko budowane asynchronicznie (czyta plik, np. Układ strony) — położenie po zbudowaniu
     if (built?.then) built.then(() => { if (pop?.el === el && el.isConnected) { syncRole(); placePop(el, anchor); pop.start = popState(el); } }).catch(() => {});
     // przyciski nie zabierają fokusu z dokumentu (kursor i klawiatura ekranowa zostają)
-    el.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+    el.addEventListener("mousedown", (e) => { if (/** @type {Element} */ (e.target).closest("button")) e.preventDefault(); });
     el.addEventListener("keydown", (e) => {
       const items = Array.from(el.querySelectorAll("button"));
-      const i = items.indexOf(document.activeElement);
+      const i = items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
       const hasFields = !!el.querySelector("input, select, textarea, [contenteditable]");
       // w okienku z polami Tab krąży wewnątrz formularza, żeby fokus nie uciekł pod spód
       if (e.key === "Tab" && hasFields) {
-        const focusables = Array.from(el.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])'))
+        const focusables = Array.from(/** @type {NodeListOf<HTMLElement>} */ (el.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])')))
           .filter((node) => !node.hidden && node.offsetParent !== null);
         if (focusables.length) {
-          const cur = focusables.indexOf(document.activeElement);
-          if (e.shiftKey && cur <= 0) { e.preventDefault(); focusables[focusables.length - 1].focus(); }
-          else if (!e.shiftKey && cur === focusables.length - 1) { e.preventDefault(); focusables[0].focus(); }
+          const cur = focusables.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+          if (e.shiftKey && cur <= 0) { e.preventDefault(); /** @type {HTMLElement} */ (focusables[focusables.length - 1]).focus(); }
+          else if (!e.shiftKey && cur === focusables.length - 1) { e.preventDefault(); /** @type {HTMLElement} */ (focusables[0]).focus(); }
         }
       }
       // pole formularza (też edytor komentarza .cf-rich) — strzałki przesuwają kursor w polu
-      else if (e.target.closest("input, select, textarea, [contenteditable]")) { /* pole formularza — strzałki dla pola */ }
+      else if (/** @type {Element} */ (e.target).closest("input, select, textarea, [contenteditable]")) { /* pole formularza — strzałki dla pola */ }
       else if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
       else if (e.key === "ArrowUp" || e.key === "ArrowLeft") { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
       else if (e.key === "Tab") closePop();
@@ -664,11 +664,15 @@ const composeUi = (() => {
     placePop(el, anchor);
     pop.start = popState(el);
     // z klawiatury (Enter/spacja na przycisku) — fokus do pierwszej pozycji
-    const autofocus = el.querySelector("[data-autofocus]");
+    const autofocus = /** @type {HTMLElement | null} */ (el.querySelector("[data-autofocus]"));
     if (autofocus) autofocus.focus({ preventScroll: true });
     else if (anchor && document.activeElement === anchor) el.querySelector("button")?.focus();
   }
 
+  /**
+   * @param {HTMLElement} el
+   * @param {{ label: string, desc?: string, kbd?: string, icon?: string, onPick: () => any }} item
+   */
   function popItem(el, { label, desc, kbd, icon, onPick }) {
     const b = document.createElement("button");
     b.type = "button";
@@ -865,12 +869,12 @@ const composeUi = (() => {
     popCap(el, t("insertGroupForm"));
     const grid = document.createElement("div");
     grid.className = "compose-grid2";
-    [
+    /** @type {[string, string, () => any][]} */ ([
       ["formInsertText", '<rect x="3" y="7" width="18" height="10" rx="2"/><line x1="7" y1="12" x2="12" y2="12"/>', () => insertFormField("text")],
       ["formInsertList", '<rect x="3" y="7" width="18" height="10" rx="2"/><polyline points="14 11 16 13 18 11"/>', openListFieldForm],
       ["formInsertDate", '<rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/>', () => insertFormField("date")],
       ["formInsertCheck", '<rect x="5" y="5" width="14" height="14" rx="2"/><polyline points="8.5 12 11 14.5 15.5 9.5"/>', () => insertFormField("checkbox")],
-    ].forEach(([key, svg, fn]) => {
+    ]).forEach(([key, svg, fn]) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "compose-item compose-item-sm";
@@ -926,7 +930,7 @@ const composeUi = (() => {
     const sel = window.getSelection();
     if (!sel?.rangeCount) return null;
     const node = sel.getRangeAt(0).startContainer;
-    const a = (node.nodeType === 1 ? node : node.parentElement)?.closest?.("a[href]");
+    const a = /** @type {Element | null} */ (node.nodeType === 1 ? node : node.parentElement)?.closest?.("a[href]");
     return a && !a.classList.contains("doc-xref") && a.closest(".docx-editable-p") ? a : null;
   }
 
@@ -942,7 +946,7 @@ const composeUi = (() => {
     if (a && p.contains(a)) {
       const r = document.createRange();
       r.selectNodeContents(a);
-      return { p, index, a, start: textOffset(p, r.startContainer, r.startOffset), end: textOffset(p, r.endContainer, r.endOffset), text: a.textContent || "", link: a.dataset.dwbLink || a.getAttribute("href") || "" };
+      return { p, index, a, start: textOffset(p, r.startContainer, r.startOffset), end: textOffset(p, r.endContainer, r.endOffset), text: a.textContent || "", link: /** @type {HTMLElement} */ (a).dataset.dwbLink || a.getAttribute("href") || "" };
     }
     // fokus na polu formularza (Tab przez pola) — akapit jest, zaznaczenia w tekście nie ma
     const sel = window.getSelection();
@@ -1119,7 +1123,7 @@ const composeUi = (() => {
       // etykietka ekranowa: zwinięta, jak przycisk „Etykietka ekranowa…” w Wordzie
       const tipToggle = el.querySelector(".lf-tip-toggle");
       const tipBox = el.querySelector(".lf-tip");
-      tipIn.value = ctx.a?.dataset.dwbTip || "";
+      tipIn.value = /** @type {HTMLElement | null} */ (ctx.a)?.dataset.dwbTip || "";
       tipIn.placeholder = t("linkTipPlaceholder");
       tipToggle.textContent = t("linkTipToggle");
       const showTip = () => { tipBox.hidden = false; tipToggle.hidden = true; };
@@ -1520,7 +1524,7 @@ const composeUi = (() => {
     el.setAttribute("aria-label", t("linkTitle"));
     el.innerHTML = `<span class="link-card-target"></span><button type="button" class="tb-btn lc-open"></button><button type="button" class="tb-btn lc-copy"></button><button type="button" class="tb-btn lc-edit"></button><button type="button" class="tb-btn lc-remove"></button>`;
     el.querySelector(".link-card-target").textContent = linkShownTarget(link) || href;
-    if (a.dataset.dwbTip) el.querySelector(".link-card-target").title = a.dataset.dwbTip;
+    if (a.dataset.dwbTip) /** @type {HTMLElement} */ (el.querySelector(".link-card-target")).title = a.dataset.dwbTip;
     const ext = link.startsWith("#") ? "" : (link.startsWith("rel:") ? (docLinkHrefs.get(link) || "") : link);
     const btn = (cls, key, svg, fn) => {
       const b = el.querySelector(cls);
@@ -1546,7 +1550,7 @@ const composeUi = (() => {
       hideLinkCard();
       removeLink(ctx);
     });
-    el.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+    el.addEventListener("mousedown", (e) => { if (/** @type {Element} */ (e.target).closest("button")) e.preventDefault(); });
     document.body.appendChild(el);
     card = { el, a };
     placeLinkCard();
@@ -1571,11 +1575,11 @@ const composeUi = (() => {
 
   // Czeka, aż po przerysowaniu akapity będą edytowalne (oznaczenia „tylko do odczytu” gotowe).
   function whenEditable() {
-    return new Promise((resolve) => {
+    return /** @type {Promise<void>} */ (new Promise((resolve) => {
       const t0 = performance.now();
       const tick = () => (!inlineLocksPending || performance.now() - t0 > 4000 ? resolve() : requestAnimationFrame(tick));
       tick();
-    });
+    }));
   }
   function firstParaIndexIn(el) {
     const p = el?.querySelector?.("p");
@@ -1601,8 +1605,8 @@ const composeUi = (() => {
       for (let c = 1; c <= PICK_MAX; c++) {
         const b = document.createElement("button");
         b.type = "button";
-        b.dataset.r = r;
-        b.dataset.c = c;
+        b.dataset.r = String(r);
+        b.dataset.c = String(c);
         b.setAttribute("aria-label", t("insertTableCells", { cols: c, cw: countWord("cols", c), rows: r, rw: countWord("rows", r) }));
         b.addEventListener("mouseenter", () => mark(r, c));
         b.addEventListener("focus", () => mark(r, c));
@@ -1611,7 +1615,7 @@ const composeUi = (() => {
       }
     }
     grid.addEventListener("keydown", (e) => {
-      const b = e.target.closest("button");
+      const b = /** @type {Element} */ (e.target).closest("button");
       if (!b) return;
       let r = +b.dataset.r; let c = +b.dataset.c;
       if (e.key === "ArrowRight") c = Math.min(PICK_MAX, c + 1);
@@ -1621,7 +1625,7 @@ const composeUi = (() => {
       else return;
       e.preventDefault();
       e.stopPropagation();
-      grid.querySelector(`button[data-r="${r}"][data-c="${c}"]`)?.focus();
+      /** @type {HTMLElement | null} */ (grid.querySelector(`button[data-r="${r}"][data-c="${c}"]`))?.focus();
     }, true);
     el.appendChild(grid);
     el.appendChild(label);
@@ -1702,6 +1706,7 @@ const composeUi = (() => {
     ["’", "apostrof", "apostrophe"], ["«", "cudzysłów francuski otwierający", "left guillemet"],
     ["»", "cudzysłów francuski zamykający", "right guillemet"], ["§", "paragraf", "section"],
   ];
+  /** @type {[string, string[][]][]} */
   const SYMBOL_SETS = [["general", SYMBOLS_GENERAL], ["special", SYMBOLS_SPECIAL], ["math", SYMBOLS_MATH], ["greek", SYMBOLS_GREEK]];
   const SYMBOLS = SYMBOL_SETS.flatMap((x) => x[1]);
   const SYMBOL_RECENT_KEY = "dwb.symbolsRecent";
@@ -1738,14 +1743,14 @@ const composeUi = (() => {
         g.appendChild(b);
       });
       g.addEventListener("keydown", (e) => {
-        const b = e.target.closest("button");
+        const b = /** @type {Element} */ (e.target).closest("button");
         if (!b) return;
         const i = +b.dataset.i;
         const n = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + COLS, ArrowUp: i - COLS }[e.key];
         if (n == null) return;
         e.preventDefault();
         e.stopPropagation();
-        g.querySelector(`button[data-i="${Math.max(0, Math.min(chars.length - 1, n))}"]`)?.focus();
+        /** @type {HTMLElement | null} */ (g.querySelector(`button[data-i="${Math.max(0, Math.min(chars.length - 1, n))}"]`))?.focus();
       }, true);
       if (!detached) el.appendChild(g);
       return g;
@@ -2237,7 +2242,7 @@ const composeUi = (() => {
     await whenEditable();
     if (docMoved(serial, false)) return;
     const li = host()?.querySelector(`ol.dwb-notes > li[data-dwb-note="${kind}:${id}"]`);
-    const np = li && [...li.children].filter((c) => c.tagName === "P" && c.isContentEditable).pop();
+    const np = li && [...li.children].filter((c) => c.tagName === "P" && /** @type {HTMLElement} */ (c).isContentEditable).pop();
     if (np) {
       np.scrollIntoView({ block: "center" });
       placeCaret(np, Number.MAX_SAFE_INTEGER);
@@ -2247,12 +2252,14 @@ const composeUi = (() => {
   // ── układ strony: marginesy, orientacja, rozmiar (Word: Układ → Marginesy / Orientacja / Rozmiar) ──
   // Gotowe marginesy jak w polskim Wordzie (twipy; 1 cm = 567). Zmiana dotyczy sekcji z kursorem
   // (w dokumencie z jedną sekcją = całego), „Marginesy niestandardowe…” pozwala wybrać zakres.
+  /** @type {[string, string, { top: number, bottom: number, left: number, right: number }][]} */
   const MARGIN_PRESETS = [
     ["normal", "marginNormal", { top: 1418, bottom: 1418, left: 1418, right: 1418 }],
     ["narrow", "marginNarrow", { top: 720, bottom: 720, left: 720, right: 720 }],
     ["moderate", "marginModerate", { top: 1440, bottom: 1440, left: 1080, right: 1080 }],
     ["wide", "marginWide", { top: 1440, bottom: 1440, left: 2880, right: 2880 }],
   ];
+  /** @type {[string, number, number][]} */
   const PAPER_SIZES = [["A4", 11906, 16838], ["A5", 8391, 11906], ["Letter", 12240, 15840], ["Legal", 12240, 20160], ["A3", 16838, 23811]];
   const TW_PER_CM = 1440 / 2.54;
   // martwa strefa typowej drukarki (¼ cala) — margines mniejszy = ostrzeżenie (jak Word)
@@ -2319,6 +2326,7 @@ const composeUi = (() => {
     await mergeInlineEditsIntoBytes().catch(() => {});
     const ctx = await pageSetupAtCaret();
     if (pop?.el !== el || !el.isConnected) return;
+    /** @type {Record<string, any>} */
     const cur = ctx.cur || { w: 11906, h: 16838, orient: "portrait", top: 1418, bottom: 1418, left: 1418, right: 1418, sections: 1 };
     const mark = (b, on) => { b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(on)); b.classList.toggle("is-current", on); };
     popCap(el, t("pageMargins"));
@@ -2909,7 +2917,7 @@ const composeUi = (() => {
     styleSel.addEventListener("change", () => { state.style = styleSel.value; syncPreview(); });
 
     const szSel = $(".pb-sz");
-    [[4, "0,5 pt"], [6, "0,75 pt"], [12, "1,5 pt"], [18, "2,25 pt"], [24, "3 pt"]].forEach(([v, lbl]) => szSel.appendChild(new Option(lbl, String(v))));
+    /** @type {[number, string][]} */ ([[4, "0,5 pt"], [6, "0,75 pt"], [12, "1,5 pt"], [18, "2,25 pt"], [24, "3 pt"]]).forEach(([v, lbl]) => szSel.appendChild(new Option(lbl, String(v))));
     szSel.value = String([4, 6, 12, 18, 24].includes(state.sz) ? state.sz : 6);
     szSel.addEventListener("change", () => { state.sz = Number(szSel.value) || 6; syncPreview(); });
 
@@ -2918,12 +2926,12 @@ const composeUi = (() => {
     spInput.addEventListener("input", () => { state.space = Math.max(0, Math.min(31, parseInt(spInput.value, 10) || 0)); syncPreview(); });
 
     const presets = $(".pb-presets");
-    [
+    /** @type {[string, string, () => void][]} */ ([
       ["none", "paraBorderPresetNone", () => { state.sides.clear(); }],
       ["box", "paraBorderPresetBox", () => { state.sides = new Set(["top", "bottom", "left", "right"]); }],
       ["bottom", "paraBorderPresetBottom", () => { state.sides = new Set(["bottom"]); }],
       ["left", "paraBorderPresetLeft", () => { state.sides = new Set(["left"]); if (state.sz < 12) { state.sz = 18; szSel.value = "18"; } }],
-    ].forEach(([id, k, fn]) => {
+    ]).forEach(([id, k, fn]) => {
       const b = document.createElement("button");
       b.type = "button";
       b.dataset.preset = id;
@@ -3108,18 +3116,18 @@ const composeUi = (() => {
   // Klik w istniejące równanie w trybie Edycji otwiera je do edycji (również równania z PDF)
   docCanvasEl?.addEventListener("click", (e) => {
     if (readOnlyMode || e.button !== 0) return;
-    const mathEl = e.target?.closest?.(".dwb-math-island > math");
-    const isl = mathEl ? mathEl.parentElement : e.target?.closest?.(".dwb-math-island:not(.is-display)");
+    const mathEl = /** @type {Element | null} */ (e.target)?.closest?.(".dwb-math-island > math");
+    const isl = mathEl ? mathEl.parentElement : /** @type {Element | null} */ (e.target)?.closest?.(".dwb-math-island:not(.is-display)");
     if (!isl || !docCanvasEl.contains(isl)) return;
     const p = isl.closest("p");
     if (!p) return;
     const index = resolveParaIndex(p);
     if (index < 0) return;
-    const xml = (typeof docIslandXml !== "undefined" && docIslandXml.get(isl.dataset.cm)) || "";
+    const xml = (typeof docIslandXml !== "undefined" && docIslandXml.get(/** @type {HTMLElement} */ (isl).dataset.cm)) || "";
     const parsed = typeof ommlToMathLinear === "function" ? ommlToMathLinear(xml) : { expr: "", display: false };
     e.preventDefault();
     e.stopPropagation();
-    openMathForm(mathEl || isl.querySelector("math") || isl, { mode: "edit", index, mathIndex: Number(isl.dataset.mathIdx || 0), expr: parsed.expr, display: parsed.display });
+    openMathForm(mathEl || isl.querySelector("math") || isl, { mode: "edit", index, mathIndex: Number(/** @type {HTMLElement} */ (isl).dataset.mathIdx || 0), expr: parsed.expr, display: parsed.display });
   });
 
   // ── odsyłacze (REF / PAGEREF / NOTEREF) ──────────────────────────────────
@@ -3307,7 +3315,7 @@ const composeUi = (() => {
   }
   function clearColHit() { colHit?.el.remove(); colHit = null; }
   function colGuide(x, top, h, snapped, label) {
-    let g = document.querySelector(".tbl-col-guide");
+    let g = /** @type {HTMLElement | null} */ (document.querySelector(".tbl-col-guide"));
     if (!g) { g = document.createElement("div"); g.className = "tbl-col-guide"; g.setAttribute("aria-hidden", "true"); g.innerHTML = "<span></span>"; document.body.appendChild(g); }
     g.style.left = `${x}px`; g.style.top = `${top}px`; g.style.height = `${h}px`;
     g.classList.toggle("is-snap", !!snapped);
@@ -3322,7 +3330,7 @@ const composeUi = (() => {
     // tabela z krawędzią pod myszą: najbliższa, a gdy jej krawędzi tu nie ma — obejmująca (granica
     // kolumn zewnętrznej tabeli tuż przy tabeli zagnieżdżonej w sąsiedniej komórce)
     // tuż za prawą krawędzią tabeli mysz jest już poza nią — sprawdzamy też kilka px w lewo
-    let table = e.target.closest?.("table") || document.elementFromPoint(e.clientX - 4, e.clientY)?.closest?.("table"), g = null, k = -1;
+    let table = /** @type {Element} */ (e.target).closest?.("table") || document.elementFromPoint(e.clientX - 4, e.clientY)?.closest?.("table"), g = null, k = -1;
     for (; table; table = table.parentElement?.closest("table")) {
       g = tableGrid(table);
       k = g ? g.bounds.findIndex((x) => Math.abs(e.clientX - x) <= 4) : -1;
@@ -3442,7 +3450,7 @@ const composeUi = (() => {
   docCanvasEl?.addEventListener("pointermove", (e) => {
     if (rowDrag || colDrag || colHit || readOnlyMode || e.pointerType === "touch" || e.buttons) { if (!rowDrag && rowHit && e.buttons) clearRowHit(); return; }
     // tuż pod dolną krawędzią (ostatni wiersz, akapit pod tabelą) — sprawdzamy też kilka px wyżej
-    let table = e.target.closest?.("table") || document.elementFromPoint(e.clientX, e.clientY - 4)?.closest?.("table"), k = -1;
+    let table = /** @type {Element} */ (e.target).closest?.("table") || document.elementFromPoint(e.clientX, e.clientY - 4)?.closest?.("table"), k = -1;
     for (; table; table = table.parentElement?.closest("table")) { // jak kolumny: także tabela obejmująca
       k = rowEdges(table).findIndex((r) => Math.abs(e.clientY - r.bottom) <= 3);
       if (k >= 0) break;
@@ -3464,7 +3472,7 @@ const composeUi = (() => {
   });
   docViewportEl?.addEventListener("scroll", () => { if (!rowDrag) clearRowHit(); }, { passive: true });
   function rowGuide(y, left, w, label) {
-    let g = document.querySelector(".tbl-row-guide");
+    let g = /** @type {HTMLElement | null} */ (document.querySelector(".tbl-row-guide"));
     if (!g) { g = document.createElement("div"); g.className = "tbl-row-guide"; g.setAttribute("aria-hidden", "true"); g.innerHTML = "<span></span>"; document.body.appendChild(g); }
     g.style.top = `${y}px`; g.style.left = `${left}px`; g.style.width = `${w}px`;
     g.querySelector("span").textContent = label || "";
@@ -3750,6 +3758,7 @@ const composeUi = (() => {
   // i szerokości innych obrazów w dokumencie („tej samej szerokości co…”).
   const IMG_SNAP_PCT = [25, 100 / 3, 50, 200 / 3, 75, 100];
   function imageSnapTargets(img, textPx) {
+    /** @type {{ w: number, label: string, src?: Element }[]} */
     const out = IMG_SNAP_PCT.map((pct) => ({ w: textPx * pct / 100, label: `${Math.round(pct)}%` }));
     if (img.naturalWidth && img.naturalWidth < textPx * 0.98) out.push({ w: img.naturalWidth, label: t("imageSnapOriginal") });
     host()?.querySelectorAll("img").forEach((o) => {
@@ -3767,7 +3776,7 @@ const composeUi = (() => {
     return best;
   }
   function imagePct(img, p) {
-    const w = p.clientWidth - parseFloat(getComputedStyle(p).paddingLeft || 0) - parseFloat(getComputedStyle(p).paddingRight || 0);
+    const w = p.clientWidth - parseFloat(getComputedStyle(p).paddingLeft || "0") - parseFloat(getComputedStyle(p).paddingRight || "0");
     return Math.max(5, Math.min(100, Math.round((img.getBoundingClientRect().width / (w || 1)) * 100 / (docZoomScale(img) || 1))));
   }
   // Skala dokumentu na ekranie (zoom, transform Widoku desktopowego, gest) — mierzona wprost:
@@ -3780,7 +3789,7 @@ const composeUi = (() => {
   // Szerokość tekstu akapitu (układ, bez zoomu) — zapas, zanim przyjdzie szerokość z pliku.
   function imageTextWidth(p) {
     const cs = getComputedStyle(p);
-    return p.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+    return p.clientWidth - parseFloat(cs.paddingLeft || "0") - parseFloat(cs.paddingRight || "0");
   }
   // 100% suwaka = szerokość tekstu STRONY z pliku (papier − marginesy sekcji), tak jak liczy zapis
   // (composeTextWidthTwips) i Word. W Widoku mobilnym akapit ma szerokość ekranu, więc pomiar
@@ -3862,7 +3871,7 @@ const composeUi = (() => {
       const tp = imgCard.textPx || imageTextWidth(imgCard.p);
       const maxH = pageTextHeightPx(im.closest("section.docx"));
       const aspect = im.naturalWidth ? im.naturalHeight / im.naturalWidth : (im.offsetWidth ? im.offsetHeight / im.offsetWidth : 0);
-      let w = tp * range.value / 100;
+      let w = tp * Number(range.value) / 100;
       if (maxH > 0 && aspect > 0 && w * aspect > maxH) {
         w = maxH / aspect;
         range.value = String(Math.max(10, Math.round(w / tp * 100)));
@@ -3878,7 +3887,7 @@ const composeUi = (() => {
     });
     range.addEventListener("blur", () => { if (commitTimer) commit(); });
     const hint = (b, key) => { b.setAttribute("aria-label", t(key)); b.dataset.hint = ""; b.dataset.hintPl = I18N.pl[key]; b.dataset.hintEn = I18N.en[key]; b.dataset.hintDelay = "0.4"; };
-    el.querySelectorAll("[data-align]").forEach((b) => {
+    /** @type {NodeListOf<HTMLElement>} */ (el.querySelectorAll("[data-align]")).forEach((b) => {
       hint(b, ALIGN_KEYS[b.dataset.align]);
       b.innerHTML = alignSvg(b.dataset.align);
       b.addEventListener("click", () => imageEdit(imgCard.index, { action: "align", align: b.dataset.align }));
@@ -3893,7 +3902,7 @@ const composeUi = (() => {
     repl.innerHTML = ICON('<rect x="3" y="5" width="13" height="11" rx="1.5"/><path d="m3 14 4-4 3 3"/><path d="M14 20h5a2 2 0 0 0 2-2v-5"/><polyline points="18 16 21 13 24 16" transform="translate(-3 0)"/>');
     repl.addEventListener("click", () => pickReplacement(imgCard.img));
     // po „Zamień”: przycięcie do ramki ↔ cały obraz z białymi pasami (Word: Przytnij ▸ Wypełnij / Dopasuj)
-    const fit = el.querySelector(".ic-fit");
+    const fit = /** @type {HTMLElement | null} */ (el.querySelector(".ic-fit"));
     const tgt = imageTarget(img);
     if (lastReplace && tgt && lastReplace.index === tgt.paraIndex && lastReplace.nth === tgt.nth && lastReplace.aspect !== "same") {
       fit.hidden = false;
@@ -3916,7 +3925,7 @@ const composeUi = (() => {
     hint(del, "imageDelete");
     del.innerHTML = ICON('<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>');
     del.addEventListener("click", () => { const { index: i, img: im } = imgCard; hideImageCard(); imageEdit(i, { action: "delete" }, false, im); });
-    el.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+    el.addEventListener("mousedown", (e) => { if (/** @type {Element} */ (e.target).closest("button")) e.preventDefault(); });
     document.body.appendChild(el);
     // Uchwyty w rogach (jak w Wordzie): przeciąganie zmienia szerokość z zachowaniem proporcji,
     // z przyciąganiem (imageSnapTargets); Alt — bez przyciągania. Klawiatura: suwak w karcie.
@@ -3938,7 +3947,7 @@ const composeUi = (() => {
       handles.style.width = `${r.width}px`; handles.style.height = `${r.height}px`;
     };
     handles.addEventListener("pointerdown", (e) => {
-      const h = e.target.closest(".img-h");
+      const h = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(".img-h"));
       if (!h || !imgCard || imgCard.el !== el || e.button > 0) return;
       e.preventDefault();
       e.stopPropagation();
@@ -4563,7 +4572,7 @@ const composeUi = (() => {
       const vr = vp.getBoundingClientRect();
       if (r0.top < vr.top + 40 || r0.bottom > vr.bottom - 40) vp.scrollTop += r0.top - vr.top - (vr.height - r0.height) / 2;
     } else img.scrollIntoView({ block: "center" });
-    if (vp && vp.scrollTop !== top0) await new Promise((r) => { let t; const done = () => { clearTimeout(t); t = setTimeout(() => { vp.removeEventListener("scroll", done); r(); }, 120); }; vp.addEventListener("scroll", done, { passive: true }); done(); });
+    if (vp && vp.scrollTop !== top0) await /** @type {Promise<void>} */ (new Promise((r) => { let t; const done = () => { clearTimeout(t); t = setTimeout(() => { vp.removeEventListener("scroll", done); r(); }, 120); }; vp.addEventListener("scroll", done, { passive: true }); done(); }));
     if (docMoved(serial)) return false;
     showImageCard(img);
     openAltForm(index, img);
@@ -4689,7 +4698,7 @@ const composeUi = (() => {
   function themeColumn([hex, key]) {
     const variants = hex === "FFFFFF" ? [[0.05, 0], [0.15, 0], [0.25, 0], [0.35, 0], [0.5, 0]].map(([k]) => [mix(hex, k, false), `-${k * 100}`])
       : hex === "000000" ? [0.5, 0.35, 0.25, 0.15, 0.05].map((k) => [mix(hex, k, true), `+${k * 100}`])
-      : [[0.8, true], [0.6, true], [0.4, true], [0.25, false], [0.5, false]].map(([k, w]) => [mix(hex, k, w), `${w ? "+" : "-"}${k * 100}`]);
+      : /** @type {[number, boolean][]} */ ([[0.8, true], [0.6, true], [0.4, true], [0.25, false], [0.5, false]]).map(([k, w]) => [mix(hex, k, w), `${w ? "+" : "-"}${k * 100}`]);
     return [[hex, key, ""], ...variants.map(([h, d]) => [h, key, d])];
   }
 
@@ -4707,11 +4716,11 @@ const composeUi = (() => {
   function syncColorBar() {
     const col = `#${lastColor()}`;
     if (colorBar) colorBar.style.background = col;
-    document.querySelectorAll(".color-btn-bar").forEach((el) => { el.style.background = col; });
+    /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".color-btn-bar")).forEach((el) => { el.style.background = col; });
   }
   function syncHighlightBar() {
     const col = HIGHLIGHT_HEX[lastHighlight()] || "#FFFF00";
-    document.querySelectorAll(".rb-hl-bar").forEach((el) => { el.style.background = col; });
+    /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".rb-hl-bar")).forEach((el) => { el.style.background = col; });
   }
   function patchParaRpr(p, patch) {
     if (!p) return;
@@ -4920,7 +4929,7 @@ const composeUi = (() => {
     el.querySelector(".compose-cap").textContent = t("fontTitle");
     el.querySelectorAll("[data-k]").forEach((x) => { x.textContent = t(x.dataset.k); });
     const $ = (c) => el.querySelector(c);
-    const famSel = document.getElementById("fmtFontFamily");
+    const famSel = /** @type {HTMLSelectElement | null} */ (document.getElementById("fmtFontFamily"));
     const dl = $("#ffFamilies");
     Array.from(famSel?.options || []).map((o) => o.value || o.textContent).filter(Boolean).forEach((v) => { const o = document.createElement("option"); o.value = v; dl.appendChild(o); });
     FONT_U.forEach(([v, k]) => $(".ff-underline").appendChild(new Option(t(k), v)));
@@ -5127,7 +5136,7 @@ const composeUi = (() => {
     const h = host();
     if (!h) return [];
     const out = [];
-    h.querySelectorAll('span[data-cm-kind="start"]').forEach((sp) => {
+    /** @type {NodeListOf<HTMLElement>} */ (h.querySelectorAll('span[data-cm-kind="start"]')).forEach((sp) => {
       // Ten sam komentarz może być przeniesiony przez Kopiuj/Wklej do kolejnego miejsca.
       // querySelector brał wtedy zawsze PIERWSZY koniec zakresu i podświetlał cały tekst między
       // kopiami. Szukamy najbliższego końca tego samego komentarza PO bieżącym początku.
@@ -5172,6 +5181,7 @@ const composeUi = (() => {
   // wyróżnienie z pliku zostają) ↔ model { text, b, i, u, s, color, hl } (docx-revisions.js) ──
   const HL_CSS = Object.fromEntries(HIGHLIGHTS.map(([name, hex]) => [name, `#${hex}`]));
   function richRunEl(run) {
+    /** @type {any} */ // tekst, potem kolejne znaczniki wokół niego
     let node = document.createTextNode(run.text);
     const wrap = (tag) => { const el = document.createElement(tag); el.appendChild(node); node = el; };
     if (run.b) wrap("b");
@@ -5354,7 +5364,7 @@ const composeUi = (() => {
   const RICH_KEYS = { KeyB: "bold", KeyI: "italic", KeyU: "underline" };
   const RICH_BTNS = { fmtBold: "bold", fmtItalic: "italic", fmtUnderline: "underline", fmtStrike: "strikeThrough" };
   function runRich(cmd) {
-    try { document.execCommand("styleWithCSS", false, false); } catch (_) { /* Safari bez tej opcji */ }
+    try { document.execCommand("styleWithCSS", false, "false"); } catch (_) { /* Safari bez tej opcji */ }
     document.execCommand(cmd, false, null);
     if (typeof syncFormatIndicators === "function") syncFormatIndicators(); // B/I/U „wciśnięte” od razu
   }
@@ -5364,7 +5374,7 @@ const composeUi = (() => {
   };
   // capture na dokumencie — przed obsługą przycisków w docx-inline-edit.js (format dokumentu)
   document.addEventListener("click", (e) => {
-    const b = e.target.closest?.("#fmtBold, #fmtItalic, #fmtUnderline, #fmtStrike");
+    const b = /** @type {Element} */ (e.target).closest?.("#fmtBold, #fmtItalic, #fmtUnderline, #fmtStrike");
     if (!b || !activeCommentEditor()) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -5496,7 +5506,7 @@ const composeUi = (() => {
   function hideCommentCard() { if (cCard) { cCard.el.remove(); cCard = null; } }
   function fmtDate(iso) {
     const d = iso ? new Date(iso) : null;
-    return d && !isNaN(d) ? d.toLocaleDateString(currentLang === "en" ? "en-GB" : "pl-PL", { day: "numeric", month: "short", year: "numeric" }) : "";
+    return d && !isNaN(d.getTime()) ? d.toLocaleDateString(currentLang === "en" ? "en-GB" : "pl-PL", { day: "numeric", month: "short", year: "numeric" }) : "";
   }
   // ro = tryb Czytanie: sama treść (autor, data, odpowiedzi), bez przycisków zmian
   function showCommentCard(hit, ro = false) {
@@ -5574,7 +5584,7 @@ const composeUi = (() => {
       note.textContent = t("commentReadOnlyNote");
       el.append(listWrap, note);
     } else el.append(listWrap, actions);
-    el.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); });
+    el.addEventListener("mousedown", (e) => { if (/** @type {Element} */ (e.target).closest("button")) e.preventDefault(); });
     document.body.appendChild(el);
     attachMoreBelow(list, listWrap);
     cCard = { el, id: hit.id, sig, ro, range: hit.range };
@@ -5672,8 +5682,8 @@ const composeUi = (() => {
       // strony z page-breaks.js (pasy odstępów / kreski granic); min-height kartki z odstępami to
       // suma stron — dzielenie przez nią dawało zawsze 1 („Strona 1 z 1” w 2-stronicowym piśmie)
       const marks = sec.querySelectorAll(":scope > .dwb-page-gap-band, :scope > .dwb-page-break").length;
-      const ph = parseFloat(sec.dataset.dwbPageH) || parseFloat(getComputedStyle(sec).minHeight) || sec.offsetHeight || 1;
-      const n = marks ? marks + 1 : Math.max(1, Math.ceil((sec.offsetHeight - 2) / ph));
+      const ph = parseFloat(/** @type {HTMLElement} */ (sec).dataset.dwbPageH) || parseFloat(getComputedStyle(sec).minHeight) || /** @type {HTMLElement} */ (sec).offsetHeight || 1;
+      const n = marks ? marks + 1 : Math.max(1, Math.ceil((/** @type {HTMLElement} */ (sec).offsetHeight - 2) / ph));
       out.push({ sec, first: page, last: page + n - 1 });
       page += n;
     });
@@ -5698,7 +5708,7 @@ const composeUi = (() => {
   }
   const toRoman = (n) => {
     let out = "";
-    [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]].forEach(([v, r]) => { while (n >= v) { out += r; n -= v; } });
+    /** @type {[number, string][]} */ ([[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]]).forEach(([v, r]) => { while (n >= v) { out += r; n -= v; } });
     return out;
   };
   // Word: a … z, potem aa, bb … (ta sama litera powtórzona)
@@ -5916,7 +5926,7 @@ const composeUi = (() => {
     const sel = window.getSelection();
     const node = sel?.rangeCount ? sel.getRangeAt(0).startContainer : null;
     const el = node && (node.nodeType === 1 ? node : node.parentElement);
-    const p = el?.closest?.(".docx-editable-p");
+    const p = /** @type {Element | null} */ (el)?.closest?.(".docx-editable-p");
     return p && docCanvasEl?.contains(p) ? p : null;
   }
 
@@ -5987,7 +5997,7 @@ const composeUi = (() => {
       const key = target && typeof composeStyleKeyOf === "function" ? composeStyleKeyOf(target) : "normal";
       syncStyleGroups(key);
       // własny styl pliku spoza listy: osobna pozycja z jego nazwą (wybranie „Normalny” wtedy działa)
-      let cur = styleSel.querySelector("option[data-cur]");
+      let cur = /** @type {HTMLOptionElement | null} */ (styleSel.querySelector("option[data-cur]"));
       if (key.startsWith("custom:") && !styleSel.querySelector(`optgroup[data-file] option[value="${CSS.escape(key)}"]`)) {
         if (!cur) { cur = document.createElement("option"); cur.dataset.cur = "1"; styleSel.appendChild(cur); }
         cur.value = key;
@@ -5995,7 +6005,7 @@ const composeUi = (() => {
       } else cur?.remove();
       // ramka / tło nadane wprost (np. cytat z generatora AI): Word pokazuje „Normalny + Ramka”.
       // Osobna pozycja „<styl> + ramka” — wtedy wybranie samego stylu jest zmianą i zdejmuje ramkę.
-      let plus = styleSel.querySelector("option[data-plus]");
+      let plus = /** @type {HTMLOptionElement | null} */ (styleSel.querySelector("option[data-plus]"));
       const frame = target ? directFrameOf(target) : null;
       if (frame) {
         if (!plus) { plus = document.createElement("option"); plus.dataset.plus = "1"; styleSel.appendChild(plus); }
@@ -6011,7 +6021,7 @@ const composeUi = (() => {
     if (alignBtn) alignBtn.innerHTML = alignSvg(currentAlign());
     // wstążka Klasyczna: cztery przyciski wyrównania zamiast menu (ribbon.js, data-rb-act="align:…")
     const curAlign = currentAlign();
-    document.querySelectorAll('[data-rb-act^="align:"]').forEach((b) => { const on = b.dataset.rbAct === `align:${curAlign}`; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); });
+    /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-rb-act^="align:"]')).forEach((b) => { const on = b.dataset.rbAct === `align:${curAlign}`; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); });
     listBtn?.classList.toggle("is-on", !!target && isListParagraph(target) && !pop);
     const lKind = !readOnlyMode && target?.isConnected ? listKindOf(target) : "";
     document.querySelectorAll('[data-rb-act="bullets"]').forEach((b) => { const on = lKind === "bullet"; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); });
@@ -6040,6 +6050,7 @@ const composeUi = (() => {
   // budowana raz na render (nowa mapa klas stylów = nowy render).
   let styleGroupsFor = null;
   function syncStyleGroups(key) {
+    /** @type {(Map<any, any> & { quick?: Set<string> }) | null} */
     const map = typeof docComposeStyleClasses !== "undefined" ? docComposeStyleClasses : null;
     const host = docCanvasEl?.querySelector(".docx-preview-host");
     if (map && (styleGroupsFor?.map !== map || styleGroupsFor?.host !== host)) {
@@ -6058,7 +6069,7 @@ const composeUi = (() => {
         styleSel.insertBefore(g, styleSel.querySelector("optgroup[data-act]"));
       }
     }
-    let act = styleSel.querySelector("optgroup[data-act]");
+    let act = /** @type {HTMLOptGroupElement | null} */ (styleSel.querySelector("optgroup[data-act]"));
     if (!act) {
       act = document.createElement("optgroup");
       act.dataset.act = "1";
@@ -6086,7 +6097,7 @@ const composeUi = (() => {
     if (dialog.open) return;
     if (typeof dialog.showModal === "function") dialog.showModal();
     else dialog.setAttribute("open", "");
-    dialog.querySelector(".newdoc-card")?.focus();
+    /** @type {HTMLElement | null} */ (dialog.querySelector(".newdoc-card"))?.focus();
   }
 
   async function createNew(kind) {
@@ -6158,18 +6169,18 @@ const composeUi = (() => {
   // kursor wysuwał klawiaturę, która zasłaniała kartę z suwakiem. Przez mousedown, NIE pointerdown
   // (w Safari/iOS preventDefault na pointerdown kasuje kliknięcie).
   docCanvasEl?.addEventListener("mousedown", (e) => {
-    const img = e.target.closest?.(".docx-preview-host img");
+    const img = /** @type {Element} */ (e.target).closest?.(".docx-preview-host img");
     if (!img || readOnlyMode || !collectPreviewParagraphElements(host()).includes(anchorParaOf(img))) return;
     e.preventDefault();
-    if (document.activeElement?.closest?.(".docx-edit-root")) document.activeElement.blur(); // klawiatura ekranowa chowa się
+    if (document.activeElement?.closest?.(".docx-edit-root")) /** @type {HTMLElement} */ (document.activeElement).blur(); // klawiatura ekranowa chowa się
   });
   docCanvasEl?.addEventListener("dragstart", (e) => {
-    const img = e.target.closest?.(".docx-preview-host img");
+    const img = /** @type {Element} */ (e.target).closest?.(".docx-preview-host img");
     if (img && imgCard?.img === img && !readOnlyMode) e.preventDefault();
   });
   docCanvasEl?.addEventListener("click", (e) => {
     if (swallowImgClick) { swallowImgClick = false; e.preventDefault(); e.stopPropagation(); return; }
-    const img = e.target.closest?.(".docx-preview-host img");
+    const img = /** @type {Element} */ (e.target).closest?.(".docx-preview-host img");
     if (!img || readOnlyMode || !collectPreviewParagraphElements(host()).includes(anchorParaOf(img))) return;
     e.preventDefault();
     showImageCard(img);
@@ -6179,7 +6190,7 @@ const composeUi = (() => {
   docCanvasEl?.addEventListener("mousedown", (e) => {
     if (readOnlyMode || e.button !== 0) return;
     if (!(e.ctrlKey || e.metaKey)) { linkCardMuted = null; return; } // zwykły klik w link = karta jak dotąd
-    const a = e.target.closest?.(".docx-editable-p a[href]");
+    const a = /** @type {Element} */ (e.target).closest?.(".docx-editable-p a[href]");
     if (!a) return;
     e.preventDefault();
     linkCardMuted = a; // kursor stał już w tym linku — karta nie wraca, dopóki z niego nie wyjdzie
@@ -6188,25 +6199,25 @@ const composeUi = (() => {
   // Podgląd obrazu na cały ekran: dwuklik w Edycji, zwykły klik / stuknięcie w Czytaniu
   // (obraz w linku dalej działa jak link).
   docCanvasEl?.addEventListener("dblclick", (e) => {
-    const img = e.target.closest?.(".docx-preview-host img");
+    const img = /** @type {Element} */ (e.target).closest?.(".docx-preview-host img");
     if (!img || readOnlyMode || typeof imageViewer === "undefined") return;
     e.preventDefault();
     imageViewer.open(img);
   });
   docCanvasEl?.addEventListener("click", (e) => {
-    const img = e.target.closest?.(".docx-preview-host img");
+    const img = /** @type {Element} */ (e.target).closest?.(".docx-preview-host img");
     if (!img || !readOnlyMode || e.button > 0 || img.closest("a[href]") || typeof imageViewer === "undefined") return;
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed && sel.toString().trim()) return; // zaznaczanie tekstu
     imageViewer.open(img);
   });
   document.addEventListener("pointerdown", (e) => {
-    if (!imgCard || imgCard.el.contains(e.target) || imgCard.handles?.contains(e.target) || e.target === imgCard.img || pop?.el.contains(e.target) || e.target.closest?.(".image-viewer, .toast")) return;
+    if (!imgCard || imgCard.el.contains(e.target) || imgCard.handles?.contains(e.target) || e.target === imgCard.img || pop?.el.contains(e.target) || /** @type {Element} */ (e.target).closest?.(".image-viewer, .toast")) return;
     hideImageCard();
   }, true);
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && imgCard && !pop) { e.preventDefault(); hideImageCard(); return; }
-    if ((e.key === "Delete" || e.key === "Backspace") && imgCard && !pop && !e.target.closest?.("input, textarea, select")) {
+    if ((e.key === "Delete" || e.key === "Backspace") && imgCard && !pop && !/** @type {Element} */ (e.target).closest?.("input, textarea, select")) {
       e.preventDefault();
       const { index, img } = imgCard;
       hideImageCard();
@@ -6214,7 +6225,7 @@ const composeUi = (() => {
       return;
     }
     if (/^Arrow(Left|Right|Up|Down)$/.test(e.key) && imgCard && !pop && !e.ctrlKey && !e.metaKey && !e.altKey
-      && !e.target.closest?.("input, textarea, select") && isMovableImage(imgCard.img)) {
+      && !/** @type {Element} */ (e.target).closest?.("input, textarea, select") && isMovableImage(imgCard.img)) {
       e.preventDefault();
       e.stopPropagation();
       nudgeSelectedImage(e.key, e.shiftKey);
@@ -6237,7 +6248,7 @@ const composeUi = (() => {
   }
   docCanvasEl?.addEventListener("click", (e) => {
     if (!readOnlyMode || e.button > 0) return;
-    if (!host()?.contains(e.target) || e.target.closest("a[href], sup[data-dwb-note], sup.note-mark")) { hideCommentCard(); return; }
+    if (!host()?.contains(/** @type {Node} */ (e.target)) || /** @type {Element} */ (e.target).closest("a[href], sup[data-dwb-note], sup.note-mark")) { hideCommentCard(); return; }
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed && sel.toString().trim()) { hideCommentCard(); return; } // zaznaczanie tekstu
     const hit = commentAtPoint(e.clientX, e.clientY);
@@ -6245,7 +6256,7 @@ const composeUi = (() => {
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && cCard?.ro) hideCommentCard(); });
   // klik poza dokumentem i poza kartą (pasek, panel) — karta Czytania znika
-  document.addEventListener("pointerdown", (e) => { if (cCard?.ro && !cCard.el.contains(e.target) && !docCanvasEl?.contains(e.target)) hideCommentCard(); }, true);
+  document.addEventListener("pointerdown", (e) => { if (cCard?.ro && !cCard.el.contains(/** @type {Node} */ (e.target)) && !docCanvasEl?.contains(/** @type {Node} */ (e.target))) hideCommentCard(); }, true);
 
   // ── linki przy pisaniu i wklejaniu (Word: Autoformatowanie podczas pisania) ──
   // 1) Wpisany adres (http(s)://…, www.…) albo e-mail + spacja / Enter / Tab = link. Osobny krok
@@ -6272,7 +6283,7 @@ const composeUi = (() => {
     if (!el || el.closest("a, [contenteditable=false], .doc-xref") || !el.closest(".docx-editable-p")) return null;
     const end = sel.focusOffset - back;
     if (end <= 0) return null;
-    const m = AUTO_URL_RE.exec(node.data.slice(0, end));
+    const m = AUTO_URL_RE.exec(/** @type {Text} */ (node).data.slice(0, end));
     if (!m) return null;
     let word = m[1];
     const parens = (word.match(/\(/g) || []).length;
@@ -6329,7 +6340,7 @@ const composeUi = (() => {
     const sel = window.getSelection();
     if (!sel?.isCollapsed || !sel.rangeCount) return;
     const node = sel.focusNode;
-    const a = (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.("a[href]");
+    const a = /** @type {Element | null} */ (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.("a[href]");
     if (!a || a.classList.contains("doc-xref") || !a.closest(".docx-editable-p")) return;
     const r = document.createRange();
     r.selectNodeContents(a);
@@ -6338,7 +6349,7 @@ const composeUi = (() => {
     if (!atEnd && !atStart) return;
     e.preventDefault();
     const side = atEnd ? a.nextSibling : a.previousSibling;
-    let tn = side?.nodeType === 3 ? side : null;
+    let tn = side?.nodeType === 3 ? /** @type {Text} */ (side) : null;
     if (!tn) { tn = document.createTextNode(""); a.parentNode.insertBefore(tn, atEnd ? a.nextSibling : a); }
     const at = atEnd ? 0 : tn.length;
     tn.insertData(at, e.data);
@@ -6352,7 +6363,7 @@ const composeUi = (() => {
   // wklejony adres → link (zaznaczony tekst → link z tym tekstem); wyłącznik w „Narzędziach edycji”
   const PASTE_AUTOLINK_KEY = "dwb-paste-autolink-v1";
   const pasteAutoLinkOn = () => { try { return localStorage.getItem(PASTE_AUTOLINK_KEY) !== "0"; } catch (_) { return true; } };
-  const pasteAutoLinkBox = document.getElementById("pasteAutoLink");
+  const pasteAutoLinkBox = /** @type {HTMLInputElement | null} */ (document.getElementById("pasteAutoLink"));
   if (pasteAutoLinkBox) {
     pasteAutoLinkBox.checked = pasteAutoLinkOn();
     pasteAutoLinkBox.addEventListener("change", () => {
@@ -6439,10 +6450,10 @@ const composeUi = (() => {
   });
   // Edycja: klik w nagłówek / stopkę strony w podglądzie = okienko nagłówka i stopki (jak dwuklik w Wordzie)
   docCanvasEl?.addEventListener("click", (e) => {
-    if (readOnlyMode || !e.target.closest?.(".docx-preview-host section.docx > header, .docx-preview-host section.docx > footer")) return;
-    if (e.target.closest("a")) return;
+    if (readOnlyMode || !/** @type {Element} */ (e.target).closest?.(".docx-preview-host section.docx > header, .docx-preview-host section.docx > footer")) return;
+    if (/** @type {Element} */ (e.target).closest("a")) return;
     // sekcja i rodzaj (pierwsza / parzysta strona) klikniętego nagłówka, nie ta z kursorem
-    openHeaderFooterForm({ type: e.target.closest("header, footer").dataset.dwbHf || "default", at: e.target.closest("section.docx").querySelector(":scope > article p[data-para-index]"), footer: !!e.target.closest("footer"), field: dwbFields.fieldAtPoint(e.target.closest("p"), e.clientX, e.clientY)?.token });
+    openHeaderFooterForm({ type: /** @type {HTMLElement} */ (/** @type {Element} */ (e.target).closest("header, footer")).dataset.dwbHf || "default", at: /** @type {Element} */ (e.target).closest("section.docx").querySelector(":scope > article p[data-para-index]"), footer: !!/** @type {Element} */ (e.target).closest("footer"), field: dwbFields.fieldAtPoint(/** @type {Element} */ (e.target).closest("p"), e.clientX, e.clientY)?.token });
   });
 
   // Ctrl/⌘+Alt+M = komentarz (jak w Wordzie; po e.code — Alt na Macu zmienia znak)
@@ -6537,7 +6548,7 @@ const composeUi = (() => {
   });
 
   dialog?.addEventListener("click", (e) => {
-    const card = e.target.closest(".newdoc-card");
+    const card = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(".newdoc-card"));
     if (card) { createNew(card.dataset.template); return; }
     if (e.target === dialog) dialog.close(); // klik w tło
   });

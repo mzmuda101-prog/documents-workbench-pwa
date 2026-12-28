@@ -24,7 +24,7 @@ const dwbPhoneBar = (() => {
   const DESC = { edit: "phModeEditDesc", suggest: "phModeSuggestDesc", read: "phModeReadDesc" };
 
   function mode() {
-    if (readModeEl?.checked) return "read";
+    if (/** @type {HTMLInputElement | null} */ (readModeEl)?.checked) return "read";
     return typeof dwbTrack !== "undefined" && dwbTrack.isOn() ? "suggest" : "edit";
   }
   function sync() {
@@ -41,7 +41,7 @@ const dwbPhoneBar = (() => {
     const safeN = Number.isFinite(parsedN) && parsedN > 0 ? parsedN : 1;
     status.textContent = m === "read" ? t(NAME.read) : [n ? t("phUnsaved", { n, w: countWord("unsaved", safeN) }) : "", t(NAME[m])].filter(Boolean).join(" · ");
     const src = $("undoBtn");
-    undo.disabled = !src || src.disabled;
+    /** @type {HTMLButtonElement} */ (undo).disabled = !src || /** @type {HTMLButtonElement} */ (src).disabled;
     if (islMode) {
       islMode.dataset.mode = m;
       islMode.querySelector(".ph-mode-ico").innerHTML = svg(ICONS[m]);
@@ -49,7 +49,7 @@ const dwbPhoneBar = (() => {
     }
     if (islSave) {
       islSave.classList.toggle("is-dirty", dirty);
-      const badge = islSave.querySelector(".ph-isl-n");
+      const badge = /** @type {HTMLElement | null} */ (islSave.querySelector(".ph-isl-n"));
       badge.hidden = !n;
       badge.textContent = n;
       islSave.setAttribute("aria-label", saveBtn?.getAttribute("aria-label") || t("save"));
@@ -83,7 +83,7 @@ const dwbPhoneBar = (() => {
     const cur = mode();
     composeUi.openMenu(anchor, ["edit", "suggest", "read"].map((m) => ({
       label: t(NAME[m]), desc: t(DESC[m]), icon: svg(ICONS[m], 16), checked: m === cur,
-      onPick: () => document.querySelector(`.mode-btn[data-mode="${m}"]`)?.click(),
+      onPick: () => /** @type {HTMLElement | null} */ (document.querySelector(`.mode-btn[data-mode="${m}"]`))?.click(),
     })));
   }
   // wyspa u dołu (prośba Mateusza 2026-11-17): Zapisz, widok i tryb pod kciukiem — górny pasek zwija się przy przewijaniu
@@ -109,7 +109,7 @@ const dwbPhoneBar = (() => {
   // W Edycji na telefonie. Polecenia to te same akcje co wstążka (dwbRibbon.run) albo kliknięcie
   // istniejącej kontrolki (click:#id); menu formatowania otwierają się przy przycisku telefonu
   // (composeUi.openMenuFor). Ikona: z przycisku wstążki, gdy ta sama funkcja tam jest.
-  const panel = document.querySelector(".doc-panel");
+  const panel = /** @type {HTMLElement | null} */ (document.querySelector(".doc-panel"));
   const ribbonRoot = $("ribbon");
   const IC = {
     undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-1"/>',
@@ -184,8 +184,8 @@ const dwbPhoneBar = (() => {
     '<div class="ph-strip"></div><button type="button" class="ph-hidekb"></button></div>' +
     '<div class="ph-sheet" hidden><div class="ph-sheet-h"><div class="ph-chips" role="tablist"></div><button type="button" class="ph-done"></button></div><div class="ph-sheet-b" role="tabpanel"></div></div>';
   panel?.append(bar);
-  const row = bar.querySelector(".ph-row"), tsw = bar.querySelector(".ph-tsw"), strip = bar.querySelector(".ph-strip"), hideKb = bar.querySelector(".ph-hidekb");
-  const sheet = bar.querySelector(".ph-sheet"), chips = bar.querySelector(".ph-chips"), done = bar.querySelector(".ph-done"), body = bar.querySelector(".ph-sheet-b");
+  const row = /** @type {HTMLElement | null} */ (bar.querySelector(".ph-row")), tsw = bar.querySelector(".ph-tsw"), strip = bar.querySelector(".ph-strip"), hideKb = /** @type {HTMLElement | null} */ (bar.querySelector(".ph-hidekb"));
+  const sheet = /** @type {HTMLElement | null} */ (bar.querySelector(".ph-sheet")), chips = bar.querySelector(".ph-chips"), done = bar.querySelector(".ph-done"), body = bar.querySelector(".ph-sheet-b");
   hideKb.innerHTML = svg(IC.down, 20);
   if (typeof attachOverflowFade === "function") { attachOverflowFade(strip); attachOverflowFade(chips); }
   let tab = "home";
@@ -229,14 +229,14 @@ const dwbPhoneBar = (() => {
     syncPressed();
   }
   function syncPressed() {
-    bar.querySelectorAll("[data-mirror]").forEach((b) => {
+    /** @type {NodeListOf<HTMLElement>} */ (bar.querySelectorAll("[data-mirror]")).forEach((b) => {
       const src = $(b.dataset.mirror);
       const on = !!src && (src.classList.contains("is-on") || src.getAttribute("aria-pressed") === "true");
       b.setAttribute("aria-pressed", String(on));
     });
     bar.querySelectorAll('[data-act="suggest"]').forEach((b) => b.setAttribute("aria-pressed", String(mode() === "suggest")));
     // aria-disabled zamiast disabled: przycisk nie gubi fokusu ani kursora w dokumencie
-    for (const id of ["undoBtn", "redoBtn"]) bar.querySelectorAll(`[data-act="click:#${id}"]`).forEach((b) => b.setAttribute("aria-disabled", String(!!$(id)?.disabled)));
+    for (const id of ["undoBtn", "redoBtn"]) bar.querySelectorAll(`[data-act="click:#${id}"]`).forEach((b) => b.setAttribute("aria-disabled", String(!!/** @type {HTMLButtonElement | null} */ ($(id))?.disabled)));
   }
 
   // arkusz w miejscu klawiatury: zaznaczenie zostaje (zapamiętane), klawiatura się chowa
@@ -245,7 +245,7 @@ const dwbPhoneBar = (() => {
       const sel = getSelection();
       savedRange = sel?.rangeCount && docCanvasEl?.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
       const a = document.activeElement;
-      if (a && docCanvasEl?.contains(a)) a.blur();
+      if (a && docCanvasEl?.contains(a)) /** @type {HTMLElement} */ (a).blur();
       if (savedRange) { sel.removeAllRanges(); sel.addRange(savedRange); }
     }
     sheet.hidden = !open;
@@ -272,9 +272,10 @@ const dwbPhoneBar = (() => {
   function styleMenu(anchor) {
     const sel = $("fmtParaStyle");
     if (!sel || typeof composeUi === "undefined") return;
-    const opts = Array.from(sel.options).filter((o) => o.value && !o.value.startsWith("act:") && !o.value.startsWith("plus:") && !o.dataset.plus && !o.dataset.cur && !o.disabled && !o.hidden);
-    const items = opts.map((o) => ({ label: o.textContent.trim(), checked: o.value === sel.value, onPick: () => composeUi.applyStyle(o.value) }));
-    const acts = Array.from(sel.options).filter((o) => o.value === "act:new" || o.value === "act:update");
+    const opts = Array.from(/** @type {HTMLSelectElement} */ (sel).options).filter((o) => o.value && !o.value.startsWith("act:") && !o.value.startsWith("plus:") && !o.dataset.plus && !o.dataset.cur && !o.disabled && !o.hidden);
+    /** @type {{ cap?: string, label?: string, checked?: boolean, onPick?: () => any }[]} */
+    const items = opts.map((o) => ({ label: o.textContent.trim(), checked: o.value === /** @type {HTMLInputElement} */ (sel).value, onPick: () => composeUi.applyStyle(o.value) }));
+    const acts = Array.from(/** @type {HTMLSelectElement} */ (sel).options).filter((o) => o.value === "act:new" || o.value === "act:update");
     if (acts.length) {
       items.push({ cap: t("styleActGroup") });
       acts.forEach((o) => items.push({ label: o.textContent.trim(), onPick: () => composeUi.applyStyle(o.value) }));
@@ -297,9 +298,9 @@ const dwbPhoneBar = (() => {
     if (typeof dwbRibbon !== "undefined" && dwbRibbon) dwbRibbon.run(act, btn);
     setTimeout(syncPressed, 120);
   }
-  bar.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); }); // kursor zostaje
+  bar.addEventListener("mousedown", (e) => { if (/** @type {Element} */ (e.target).closest("button")) e.preventDefault(); }); // kursor zostaje
   bar.addEventListener("click", (e) => {
-    const b = e.target.closest("button");
+    const b = /** @type {Element} */ (e.target).closest("button");
     if (!b) return;
     if (b === tsw) { openSheet(true); return; }
     if (b === done) { openSheet(false); return; }
@@ -323,7 +324,7 @@ const dwbPhoneBar = (() => {
     bar.classList.toggle("is-kb", kb);
     // ⌄ = koniec pisania (dawne „Gotowe”): przy klawiaturze ekranowej i przy pisaniu z zewnętrznej
     const a = document.activeElement;
-    hideKb.hidden = !(kb || (a && docCanvasEl?.contains(a) && a.isContentEditable));
+    hideKb.hidden = !(kb || (a && docCanvasEl?.contains(a) && /** @type {HTMLElement} */ (a).isContentEditable));
     // nad wyspą, gdy jest; przy pisaniu (wyspa schowana) — na dole obszaru dokumentu = nad klawiaturą
     const below = panel && docViewportEl ? Math.max(0, panel.getBoundingClientRect().bottom - docViewportEl.getBoundingClientRect().bottom) : 0;
     const inset = origInset();
@@ -362,9 +363,9 @@ const dwbPhoneBar = (() => {
   const ISLAND_KEY = "dwb-ph-island-v1";
   const islandBox = $("phIslandOpt");
   const islandOn = () => { try { return localStorage.getItem(ISLAND_KEY) !== "0"; } catch (_) { return true; } };
-  function syncIsland() { document.body.classList.toggle("ph-no-island", !islandOn()); if (islandBox) islandBox.checked = islandOn(); }
+  function syncIsland() { document.body.classList.toggle("ph-no-island", !islandOn()); if (islandBox) /** @type {HTMLInputElement} */ (islandBox).checked = islandOn(); }
   islandBox?.addEventListener("change", () => {
-    try { localStorage.setItem(ISLAND_KEY, islandBox.checked ? "1" : "0"); } catch (_) {}
+    try { localStorage.setItem(ISLAND_KEY, /** @type {HTMLInputElement} */ (islandBox).checked ? "1" : "0"); } catch (_) {}
     syncIsland();
   });
   syncIsland();

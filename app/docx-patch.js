@@ -1281,6 +1281,7 @@ async function buildPatchedDocx(bytes, edits, lastEditOpts = {}) {
   const xmlIn = xml;
   const commentRefsBefore = commentRefIds(xml);
   let total = 0;
+  /** @type {string | null} */
   let coreXml = null;
   for (let i = 0; i < list.length; i++) {
     let normalized = list[i].op ? list[i] : { ...list[i], op: "replace" };

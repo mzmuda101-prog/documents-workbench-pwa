@@ -16,11 +16,11 @@ function frJumpedMatch() {
 }
 let frOtherCount = 0; // trafienia poza treścią (nagłówki, stopki, przypisy)
 
-const frReplaceEl = document.getElementById("frReplace");
-const frRegexEl = document.getElementById("frRegex");
-const frMatchCaseEl = document.getElementById("frMatchCase");
-const frWholeWordEl = document.getElementById("frWholeWord");
-const frOtherPartsEl = document.getElementById("frOtherParts");
+const frReplaceEl = /** @type {HTMLInputElement | null} */ (document.getElementById("frReplace"));
+const frRegexEl = /** @type {HTMLInputElement | null} */ (document.getElementById("frRegex"));
+const frMatchCaseEl = /** @type {HTMLInputElement | null} */ (document.getElementById("frMatchCase"));
+const frWholeWordEl = /** @type {HTMLInputElement | null} */ (document.getElementById("frWholeWord"));
+const frOtherPartsEl = /** @type {HTMLInputElement | null} */ (document.getElementById("frOtherParts"));
 const frPrevBtn = document.getElementById("frPrevBtn");
 const frNextBtn = document.getElementById("frNextBtn");
 const frScanBtn = document.getElementById("frScanBtn");
@@ -177,7 +177,7 @@ function focusFrMatch(index, opts = {}) {
     m.el?.classList.add("search-hit", "search-hit-active");
     if (scroll) m.el?.scrollIntoView({ behavior: "auto", block: "center" });
   }
-  frPreviewEl?.querySelectorAll(".fr-preview-item").forEach((b) => b.classList.toggle("is-active", Number(b.dataset.index) === i));
+  frPreviewEl?.querySelectorAll(".fr-preview-item").forEach((/** @type {HTMLElement} */ b) => b.classList.toggle("is-active", Number(b.dataset.index) === i));
   syncFrStatus();
   if (searchCountEl) searchCountEl.textContent = frStatusEl ? "" : t("searchMatches", { count: frMatches.length });
 }

@@ -373,6 +373,7 @@ const dwbTabLeaders = (() => {
 
   // niezapisana zmiana z ◀ ▶ (zapis odroczony o chwilę) — od razu do pliku; Cofnij czeka na nią
   // (dawniej zapis odpalał w środku cofania i kasował „Ponów”; test chaos)
+  /** @type {Promise<any> | null} */
   let flushing = null;
   function flush() {
     if (!sel || sel.pos === sel.stop.pos) return flushing;

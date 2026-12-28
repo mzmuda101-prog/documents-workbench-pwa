@@ -45,6 +45,6 @@ lepiej trzy pewne niż dziesięć domysłów. Nie zgłaszaj tego, czego nie umie
 
 - Zmiana widoczna dla użytkownika powinna mieć wpis na górze `app/whats-new.js` (PL i EN)
   i podbitą wersję tylko wtedy, gdy to wydanie.
-- Nowy plik JS zaczyna się od `// @ts-check`.
+- Nowy plik JS przechodzi `scripts/ci/typy-scisle.mjs` bez dopisywania go do list wyjątków.
 - Wszystko, co da się wstawić do dokumentu (tabela, linia, pole, obraz), powinno mieć test
   pełnego cyklu: wstaw, usuń, Cofnij/Ponów, kopiuj/wklej, zapis i otwarcie.

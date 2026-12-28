@@ -349,7 +349,7 @@ function printDocument() {
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
   frame.onload = () => {
     setTimeout(() => {
-      try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (_) { toast(t("exportPrintFail"), "error"); }
+      try { const win = /** @type {Window} */ (frame.contentWindow); win.focus(); win.print(); } catch (_) { toast(t("exportPrintFail"), "error"); }
       setTimeout(() => frame.remove(), 60000);
     }, 250);
   };

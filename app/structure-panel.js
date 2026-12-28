@@ -8,17 +8,17 @@ let structurePageSize = Number(localStorage.getItem(STRUCTURE_PAGE_SIZE_KEY)) ||
 let structurePage = 0;
 let structureSelectionId = null;
 
-const structureFilterEl = document.getElementById("structureFilter");
-const structureSearchEl = document.getElementById("structureSearch");
-const structurePageSizeEl = document.getElementById("structurePageSize");
+const structureFilterEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("structureFilter"));
+const structureSearchEl = /** @type {HTMLInputElement | null} */ (document.getElementById("structureSearch"));
+const structurePageSizeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("structurePageSize"));
 const structurePageInfoEl = document.getElementById("structurePageInfo");
-const structurePrevPageBtn = document.getElementById("structurePrevPage");
-const structureNextPageBtn = document.getElementById("structureNextPage");
+const structurePrevPageBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("structurePrevPage"));
+const structureNextPageBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("structureNextPage"));
 const structureOutlineEl = document.getElementById("structureOutline");
 const structureQuickEditEl = document.getElementById("structureQuickEdit");
-const structureQuickEditTextEl = document.getElementById("structureQuickEditText");
-const structureQuickApplyBtn = document.getElementById("structureQuickApplyBtn");
-const structureQuickFocusBtn = document.getElementById("structureQuickFocusBtn");
+const structureQuickEditTextEl = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("structureQuickEditText"));
+const structureQuickApplyBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("structureQuickApplyBtn"));
+const structureQuickFocusBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("structureQuickFocusBtn"));
 
 if (structurePageSizeEl) structurePageSizeEl.value = String(structurePageSize);
 

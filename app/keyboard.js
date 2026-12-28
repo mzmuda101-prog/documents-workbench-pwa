@@ -19,7 +19,7 @@
 
 (() => {
   const isMac = /Mac|iPhone|iPad/.test(navigator.platform || "") || /Mac OS X/.test(navigator.userAgent);
-  const sidebar = document.querySelector(".sidebar");
+  const sidebar = /** @type {HTMLElement | null} */ (document.querySelector(".sidebar"));
   const chipsEl = document.getElementById("sectionChips");
 
   function inFormField(el) {
@@ -34,14 +34,14 @@
     // wstążka: obszar paneli to szyna (rail.js) — fokus na wybranym albo pierwszym panelu, Enter otwiera
     const rail = document.getElementById("rbRail");
     if (document.body.classList.contains("rb-on") && rail) {
-      (rail.querySelector('[aria-pressed="true"]') || rail.querySelector("button"))?.focus();
+      /** @type {HTMLElement | null} */ (rail.querySelector('[aria-pressed="true"]') || rail.querySelector("button"))?.focus();
       return;
     }
     if (!isSidebarOpen()) toggleSidebar();
     setTimeout(() => document.getElementById("sidebarFinder")?.focus(), 60);
   }
   function focusToolbar() {
-    const s = document.getElementById("searchQuery");
+    const s = /** @type {HTMLInputElement | null} */ (document.getElementById("searchQuery"));
     if (s && s.offsetParent) { s.focus(); s.select(); return; }
     document.getElementById("appMenuBtn")?.focus();
   }
@@ -71,7 +71,7 @@
       i = (i + dir + REGIONS.length) % REGIONS.length;
       const r = REGIONS[i];
       const el = r.el();
-      if (r.skip?.() || !el || (el !== sidebar && el !== toastBox && !el.offsetParent)) continue;
+      if (r.skip?.() || !el || (el !== sidebar && el !== toastBox && !/** @type {HTMLElement} */ (el).offsetParent)) continue;
       r.focus();
       return;
     }
@@ -161,7 +161,7 @@
       // poza tekstem — obszary ekranu (jak Ctrl/⌘+Alt+F: przypis w tekście, skupienie poza nim)
       const head = { Digit1: "h1", Numpad1: "h1", Digit2: "h2", Numpad2: "h2", Digit3: "h3", Numpad3: "h3" }[e.code];
       const sel = window.getSelection?.();
-      const inText = !readOnlyMode && sel?.rangeCount && (sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement)?.closest?.(".docx-editable-p") && docCanvasEl?.contains(document.activeElement);
+      const inText = !readOnlyMode && sel?.rangeCount && /** @type {Element | null} */ (sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement)?.closest?.(".docx-editable-p") && docCanvasEl?.contains(document.activeElement);
       if (head && inText && typeof composeUi !== "undefined") { e.preventDefault(); composeUi.applyStyle(head); return; }
       const fn = map[e.code];
       if (fn) { e.preventDefault(); fn(); }
@@ -172,9 +172,9 @@
     // wtedy historię — strona wychodzi na poprzedni adres i otwarty dokument znika bez pytania
     // (beforeunload z dialogiem da się przeklikać). W apce taki Backspace nic nie robi.
     if (e.key === "Backspace" && !e.altKey && !mod) {
-      const t = e.target?.nodeType === 1 ? e.target : a;
+      const t = /** @type {Node | null} */ (e.target)?.nodeType === 1 ? e.target : a;
       // lista (<select>, np. styl na pasku po Tab) nie ma tekstu do kasowania — też cofała historię
-      if (!t?.isContentEditable && (!inFormField(t) || t.tagName === "SELECT")) { e.preventDefault(); return; }
+      if (!/** @type {HTMLElement | null} */ (t)?.isContentEditable && (!inFormField(t) || /** @type {Element} */ (t).tagName === "SELECT")) { e.preventDefault(); return; }
     }
     if (!originalFileBytes) return;
 
@@ -245,7 +245,7 @@
   function syncChipTabindex() {
     const chips = chipList();
     const cur = chips.find((c) => c.classList.contains("is-current")) || chips[0];
-    chips.forEach((c) => { c.tabIndex = c === cur ? 0 : -1; });
+    chips.forEach((c) => { /** @type {HTMLElement} */ (c).tabIndex = c === cur ? 0 : -1; });
   }
   chipsEl?.addEventListener("keydown", (e) => {
     const chips = chipList();
@@ -258,8 +258,8 @@
     else if (e.key === "End") next = chips.length - 1;
     if (next < 0) return;
     e.preventDefault();
-    chips.forEach((c, k) => { c.tabIndex = k === next ? 0 : -1; });
-    chips[next].focus();
+    chips.forEach((c, k) => { /** @type {HTMLElement} */ (c).tabIndex = k === next ? 0 : -1; });
+    /** @type {HTMLElement} */ (chips[next]).focus();
   });
   if (chipsEl && typeof MutationObserver === "function") {
     new MutationObserver(syncChipTabindex).observe(chipsEl, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });

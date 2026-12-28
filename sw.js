@@ -202,7 +202,7 @@ function cacheNameForUrl(url) {
 // Teraz dogrywamy je po aktywacji, z opóźnieniem; gdyby SW został w międzyczasie
 // uśpiony — i tak trafią do cache przy pierwszym użyciu (handler fetch niżej).
 self.addEventListener("install", (event) => {
-  event.waitUntil(
+  /** @type {ExtendableEvent} */ (event).waitUntil(
     // Bez .catch: addAll jest „wszystko albo nic” — połknięty błąd (chwila bez sieci)
     // instalował wersję z PUSTĄ powłoką, a activate kasował poprzedni cache, więc
     // offline aplikacja już nie wstawała. Nieudana instalacja zostawia starą wersję
@@ -214,7 +214,7 @@ self.addEventListener("install", (event) => {
 });
 
 function precacheHeavyAssetsLater(delayMs = 8000) {
-  return new Promise((resolve) => {
+  return new Promise((/** @type {(value?: undefined) => void} */ resolve) => {
     setTimeout(async () => {
       try {
         const cache = await caches.open(HEAVY_CACHE);
@@ -237,7 +237,7 @@ function precacheHeavyAssetsLater(delayMs = 8000) {
 }
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
+  /** @type {ExtendableEvent} */ (event).waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
         keys
@@ -282,9 +282,9 @@ async function receiveSharedFile(request) {
 }
 
 self.addEventListener("fetch", (event) => {
-  const { request } = event;
+  const { request } = /** @type {FetchEvent} */ (event);
   if (request.method === "POST" && new URL(request.url).pathname.endsWith("/share-target")) {
-    event.respondWith(receiveSharedFile(request));
+    /** @type {FetchEvent} */ (event).respondWith(receiveSharedFile(request));
     return;
   }
   if (request.method !== "GET") return;
@@ -301,7 +301,7 @@ self.addEventListener("fetch", (event) => {
   // jak dawniej — inaczej po edycji widać by było starą stronę.
   const scopePath = new URL(self.registration.scope).pathname;
   if (request.mode === "navigate" && sameOrigin && !DEV_HOST && (reqUrl.pathname === scopePath || reqUrl.pathname === `${scopePath}index.html`)) {
-    event.respondWith(caches.open(APP_CACHE)
+    /** @type {FetchEvent} */ (event).respondWith(caches.open(APP_CACHE)
       .then((cache) => cache.match("./index.html"))
       .then((cached) => cached || fetch(request))
       .catch(() => fetch(request)));
@@ -320,7 +320,7 @@ self.addEventListener("fetch", (event) => {
       return response;
     });
     const fromCache = async () => (await caches.match(request)) || caches.match("./index.html");
-    event.respondWith(new Promise((resolve) => {
+    /** @type {FetchEvent} */ (event).respondWith(new Promise((resolve) => {
       let settled = false;
       const finish = (res) => { if (!settled && res) { settled = true; resolve(res); } };
       const timer = setTimeout(async () => {
@@ -335,13 +335,13 @@ self.addEventListener("fetch", (event) => {
           finish(cached || Response.error());
         });
     }));
-    event.waitUntil(network.catch(() => {}));
+    /** @type {ExtendableEvent} */ (event).waitUntil(network.catch(() => {}));
     return;
   }
 
   if (sameOrigin && isDocFont(reqUrl)) {
     // niezmienne pliki — z cache, sieć tylko gdy pliku jeszcze nie ma
-    event.respondWith(
+    /** @type {FetchEvent} */ (event).respondWith(
       caches.open(DOC_FONT_CACHE).then((cache) => cache.match(request, { ignoreSearch: true }).then((cached) => cached || fetch(request).then((response) => {
         if (response && response.ok) cache.put(request, response.clone()).catch(() => {});
         return response;
@@ -354,7 +354,7 @@ self.addEventListener("fetch", (event) => {
     // Plik z wersją w adresie (?v=…) nigdy się nie zmienia — nowa wersja apki to nowy
     // adres. Dawniej każdy start dopytywał sieć o ~25 takich plików; teraz z cache,
     // a sieć tylko gdy pliku w cache brak.
-    event.respondWith(
+    /** @type {FetchEvent} */ (event).respondWith(
       caches.match(request).then((cached) => cached || fetch(request).then((response) => {
         if (response && response.ok) {
           const copy = response.clone();
@@ -367,7 +367,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (sameOrigin && isStaticAsset(reqUrl)) {
-    event.respondWith(
+    /** @type {FetchEvent} */ (event).respondWith(
       caches.match(request).then((cached) => {
         const network = fetch(request)
           .then((response) => {

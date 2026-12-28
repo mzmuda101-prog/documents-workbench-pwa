@@ -22,6 +22,7 @@ const dwbNotes = (() => {
   let labels = new Map(); // klucz → numer jak w Wordzie („3”, „iv”, „*”)
   let nums = new Map(); // klucz → { n: numer kolejny, fmt } (lista przypisów bez numeru w treści)
   let texts = new Map(); // klucz → treść przypisu (dymek)
+  /** @type {{ footnote: Document | null, endnote: Document | null, document: Document | null } | null} */
   let parts = null; // { footnote, endnote, settings } — DOM części z pliku
 
   const wKids = (el, name) => Array.from(el?.childNodes || []).filter((n) => n.nodeType === 1 && n.namespaceURI === W_NS && (!name || n.localName === name));
@@ -30,6 +31,7 @@ const dwbNotes = (() => {
 
   // ── numeracja ──────────────────────────────────────────────────────────────
   function roman(n) {
+    /** @type {[number, string][]} */
     const table = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
     let s = "";
     for (const [v, r] of table) while (n >= v) { s += r; n -= v; }
@@ -299,8 +301,8 @@ const dwbNotes = (() => {
     const host = hostEl();
     refCount = bodyRefCount();
     if (!host || !parts) return;
-    host.querySelectorAll("ol.dwb-notes > li[data-dwb-note]").forEach((li) => {
-      const key = li.dataset.dwbNote;
+    /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("ol.dwb-notes > li[data-dwb-note]")).forEach((li) => {
+      const key = li.dataset.dwbNote || ""; // selektor wyżej bierze tylko <li> z numerem
       const label = labels.get(key) || "";
       // ten sam widok przygotowany drugi raz (Cofnij bez przerysowania, document.js): drugi numer blokował każdy przypis
       li.querySelectorAll("sup.note-mark").forEach((mark) => mark.remove());
@@ -314,6 +316,7 @@ const dwbNotes = (() => {
       const el = noteXml(kind, id);
       const xps = el ? wKids(el, "p") : [];
       const paras = noteParas(li);
+      /** @type {string | null} */
       let lock = null;
       if (!el || wKids(el).length !== xps.length || xps.length !== paras.length || li.querySelectorAll(":scope > :not(.dwb-page-gap, .dwb-page-gap-spacer)").length !== paras.length) lock = "lockNoteText";
       for (let i = 0; !lock && i < xps.length; i++) {
@@ -354,7 +357,7 @@ const dwbNotes = (() => {
     return `${short.replace(/\n/g, "/|")}/|/|${t(editable ? "noteHintJumpEdit" : "noteHintJumpRead")}`;
   }
   function paintHints(editable) {
-    hostEl()?.querySelectorAll("sup[data-dwb-note]").forEach((sup) => {
+    hostEl()?.querySelectorAll("sup[data-dwb-note]").forEach((/** @type {HTMLElement} */ sup) => {
       const text = hintText(sup.dataset.dwbNote, editable);
       if (!text) return;
       sup.dataset.hint = "";
@@ -452,7 +455,7 @@ const dwbNotes = (() => {
     if (!n) return;
     texts.set(key, plainOf(noteParas(n.li).map((p) => extractRunsFromPreviewParagraph(p))));
     const editable = !readOnlyMode;
-    hostEl()?.querySelectorAll(`sup[data-dwb-note="${CSS.escape(key)}"]`).forEach((sup) => {
+    hostEl()?.querySelectorAll(`sup[data-dwb-note="${CSS.escape(key)}"]`).forEach((/** @type {HTMLElement} */ sup) => {
       const text = hintText(key, editable);
       sup.dataset.hintPl = text;
       sup.dataset.hintEn = text;
@@ -577,11 +580,11 @@ const dwbNotes = (() => {
     const sel = window.getSelection();
     if (!sel?.rangeCount || !sel.isCollapsed) return;
     const node = sel.anchorNode;
-    const island = (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.('[data-cm-kind="note"]');
+    const island = /** @type {Element | null} */ (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.('[data-cm-kind="note"]');
     const p = island?.closest?.(".docx-editable-p");
     if (!island || !p || !docCanvasEl?.contains(p)) return;
     const range = document.createRange();
-    const atStart = sel.anchorOffset === 0 && (node === island || node === island.firstChild || node.parentElement === island && !node.previousSibling);
+    const atStart = sel.anchorOffset === 0 && (node === island || node === island.firstChild || node?.parentElement === island && !node.previousSibling);
     if (atStart) range.setStartBefore(island); else range.setStartAfter(island);
     range.collapse(true);
     sel.removeAllRanges();
@@ -614,15 +617,15 @@ async function applyNoteEditsInZip(zip, items) {
       const noteEl = Array.from(doc.getElementsByTagNameNS(W_NS, kind)).find((n) => n.getAttributeNS(W_NS, "id") === id);
       if (!noteEl || !it.paras?.length) return;
       const kids = Array.from(noteEl.childNodes).filter((n) => n.nodeType === 1);
-      const old = kids.filter((n) => n.namespaceURI === W_NS && n.localName === "p");
+      const old = kids.filter((n) => /** @type {Element} */ (n).namespaceURI === W_NS && /** @type {Element} */ (n).localName === "p");
       if (!old.length || old.length !== kids.length) return; // tabela itp. w przypisie — nie ruszamy
       const used = new Set();
       const next = it.paras.map(({ runs, src }) => {
         const base = old[Math.min(Math.max(0, src | 0), old.length - 1)];
         let p = base;
         if (used.has(base)) { // kolejny akapit z tego samego wzoru — kopia bez identyfikatorów Worda
-          p = base.cloneNode(true);
-          Array.from(p.attributes).filter((a) => /^(paraId|textId|rsidR|rsidRDefault|rsidP)$/.test(a.localName)).forEach((a) => p.removeAttributeNode(a));
+          p = /** @type {Element} */ (base.cloneNode(true));
+          Array.from(/** @type {Element} */ (p).attributes).filter((a) => /^(paraId|textId|rsidR|rsidRDefault|rsidP)$/.test(a.localName)).forEach((a) => /** @type {Element} */ (p).removeAttributeNode(a));
         }
         used.add(base);
         return { p, runs, fresh: p !== base };
@@ -704,7 +707,7 @@ async function noteEnsureStyles(zip, kind) {
     while (ids.has(id)) id += "1";
     ids.add(id);
     const frag = composeParse(`<w:styles xmlns:w="${W_NS}"><w:style w:type="${type}" w:styleId="${id}"><w:name w:val="${def.name}"/>${def.body}</w:style></w:styles>`);
-    doc.documentElement.appendChild(doc.importNode(frag.documentElement.firstChild, true));
+    doc.documentElement.appendChild(doc.importNode(/** @type {Element} */ (frag.documentElement.firstChild), true));
     out[key] = id;
   }
   zip.file("word/styles.xml", composeSerialize(doc));
@@ -736,6 +739,7 @@ async function noteXmlWriter(zip, kind) {
 }
 // Odkłada przypisy z pliku razem z tekstem wpisanym na ekranie, a jeszcze nie w pliku (edits). keys — te skopiowane: do schowka
 // idzie treść z tej chwili; bez keys (Cofnij / Ponów) tylko te, których jeszcze nie odłożono.
+/** @type {(bytes: any, edits: any[], gone: Map<string, any>, keys?: string[] | null) => Promise<any>} */
 async function rememberNotes(bytes, edits, gone, keys = null) {
   const mine = edits.filter((it) => it.note);
   const zip = mine.length ? await JSZip.loadAsync(bytes) : await loadDocxZipCached(bytes);
@@ -765,7 +769,7 @@ async function applyNoteInsertInZip(zip, xml, edit) {
   const id = Number.isInteger(edit.id) && edit.id >= nextId ? edit.id : nextId;
   const partDoc = composeParse(partXml);
   const noteFrag = composeParse(`<w:${kind}s xmlns:w="${W_NS}"><w:${kind} w:id="${id}"><w:p><w:pPr><w:pStyle w:val="${st.text}"/></w:pPr><w:r><w:rPr><w:rStyle w:val="${st.ref}"/></w:rPr><w:${kind}Ref/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p></w:${kind}></w:${kind}s>`);
-  partDoc.documentElement.appendChild(partDoc.importNode(noteFrag.documentElement.firstChild, true));
+  partDoc.documentElement.appendChild(partDoc.importNode(/** @type {Element} */ (noteFrag.documentElement.firstChild), true));
   zip.file(NOTE_PART[kind], composeSerialize(partDoc));
   // odnośnik w treści — „wyspa” w modelu akapitu (cały fragment z pliku wraca przy zapisie)
   const runs = extractRunsFromParagraphXml(p);
@@ -789,10 +793,10 @@ async function pruneOrphanNotesInZip(zip, docXml, { force = false, gone = dwbGon
     const clip = !force && typeof dwbClipNotes !== "undefined" ? dwbClipNotes : new Set();
     const xml = await file.async("string");
     const doc = composeParse(xml);
-    const orphans = Array.from(doc.getElementsByTagNameNS(W_NS, kind)).filter((n) => !n.getAttributeNS(W_NS, "type") && !used.has(n.getAttributeNS(W_NS, "id")) && !clip.has(`${kind}:${n.getAttributeNS(W_NS, "id")}`));
+    const orphans = Array.from(doc.getElementsByTagNameNS(W_NS, kind)).filter((n) => !n.getAttributeNS(W_NS, "type") && !used.has(n.getAttributeNS(W_NS, "id") || "") && !clip.has(`${kind}:${n.getAttributeNS(W_NS, "id")}`));
     if (!orphans.length) continue;
     const write = await noteXmlWriter(zip, kind);
-    orphans.forEach((n) => { const id = n.getAttributeNS(W_NS, "id"); if (id) gone.set(`${kind}:${id}`, write(n)); n.parentNode.removeChild(n); });
+    orphans.forEach((n) => { const id = n.getAttributeNS(W_NS, "id"); if (id) gone.set(`${kind}:${id}`, write(n)); n.remove(); });
     zip.file(NOTE_PART[kind], composeSerialize(doc));
   }
 }
@@ -832,10 +836,10 @@ async function dedupeNoteRefsInZip(zip, xml, gone = dwbGoneNotes) {
       const src = notes.find((n) => n.getAttributeNS(W_NS, "id") === id);
       if (!src) return m;
       const copy = src.cloneNode(true);
-      copy.setAttributeNS(W_NS, "w:id", String(next));
-      ["commentRangeStart", "commentRangeEnd", "commentReference"].forEach((tag) => Array.from(copy.getElementsByTagNameNS(W_NS, tag)).forEach((m) => m.remove())); // komentarz zostaje przy oryginale
-      Array.from(copy.getElementsByTagNameNS(W_NS, "p")).forEach((p) => { if (p.hasAttributeNS(COMPOSE_W14, "paraId")) p.setAttributeNS(COMPOSE_W14, "w14:paraId", composeParaId(paraIds)); });
-      src.parentNode.appendChild(copy);
+      /** @type {Element} */ (copy).setAttributeNS(W_NS, "w:id", String(next));
+      ["commentRangeStart", "commentRangeEnd", "commentReference"].forEach((tag) => Array.from(/** @type {Element} */ (copy).getElementsByTagNameNS(W_NS, tag)).forEach((m) => m.remove())); // komentarz zostaje przy oryginale
+      Array.from(/** @type {Element} */ (copy).getElementsByTagNameNS(W_NS, "p")).forEach((p) => { if (p.hasAttributeNS(COMPOSE_W14, "paraId")) p.setAttributeNS(COMPOSE_W14, "w14:paraId", composeParaId(paraIds)); });
+      src.parentElement?.appendChild(copy);
       return `${a}${next++}${b}`;
     });
     zip.file(NOTE_PART[kind], composeSerialize(ndoc));

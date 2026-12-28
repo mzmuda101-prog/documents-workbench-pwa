@@ -11,6 +11,7 @@ const metaApplyBtn = document.getElementById("metaApplyBtn");
 const metaScrubBtn = document.getElementById("metaScrubBtn");
 const metaStatusEl = document.getElementById("metaStatus");
 
+/** @type {Record<string, any> | null} */
 let metadataBaseline = null;
 
 function collectMetadataForm() {

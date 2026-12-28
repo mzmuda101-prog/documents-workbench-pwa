@@ -28,12 +28,14 @@ const dwbOpenDocs = (() => {
   // { id, name, handle, stamp:{name,size,lastModified}|null, file (czeka na wczytanie) | null,
   //   bytes (w tle) | null, dirty, draft:{id,stamp}|null, anchor, pdf }
   const docs = [];
+  /** @type {string | null} */
   let activeId = null;
   let seq = 0;
   /** @type {Promise<any>} */
   let job = Promise.resolve();
   const ingest = window.ingestFile; // samo wczytanie, bez kart
-  let tabsEl = null, rowEl = null, addBtn = null;
+  // _dwbFadeSync dopisuje attachOverflowFade (app-frame.js)
+  let /** @type {HTMLElement | null} */ tabsEl = null, /** @type {(HTMLElement & { _dwbFadeSync?: () => void }) | null} */ rowEl = null, /** @type {HTMLElement | null} */ addBtn = null;
   const deskMq = matchMedia("(min-width: 769px)"); // ten sam próg co wstążka (ribbon.js)
 
   const active = () => docs.find((d) => d.id === activeId) || null;
@@ -230,6 +232,7 @@ const dwbOpenDocs = (() => {
       const type = detectFileType(list[0].file.name, list[0].file.type);
       if (!OPENABLE.has(type)) return window.ingestFile(list[0].file); // komunikat „nieobsługiwany”
     }
+    /** @type {any} */
     let first = null;
     const waiting = [];
     let room = OPEN_DOCS_MAX - docs.length;
@@ -302,7 +305,7 @@ const dwbOpenDocs = (() => {
 
   // ── karty (UI) ─────────────────────────────────────────────────────────────
   function render() {
-    if (!tabsEl) return;
+    if (!tabsEl || !rowEl) return;
     const cur = active();
     // Tuż po podmianie na ekranie jest już NOWY plik, a karta na wierzchu to jeszcze
     // odłożony — nie przepisuj jej nazwy ani „niezapisane” ze stanu ekranu.
@@ -401,25 +404,27 @@ const dwbOpenDocs = (() => {
     rowEl = document.getElementById("docTabsRow");
     addBtn = document.getElementById("docTabAdd");
     if (!tabsEl || !rowEl) return;
+    const row = rowEl;
     if (typeof attachOverflowFade === "function") attachOverflowFade(rowEl);
     deskMq.addEventListener("change", renderSoon);
     rowEl.addEventListener("click", (e) => {
-      const wrap = e.target.closest(".doc-tab");
+      const wrap = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(".doc-tab"));
       if (!wrap) return;
-      if (e.target.closest(".doc-tab-close")) closeTab(wrap.dataset.tab);
+      if (/** @type {Element} */ (e.target).closest(".doc-tab-close")) closeTab(wrap.dataset.tab);
       else if (wrap.dataset.tab !== activeId) switchTo(wrap.dataset.tab);
     });
     // środkowy przycisk myszy zamyka kartę (jak w przeglądarce)
     rowEl.addEventListener("auxclick", (e) => {
-      const wrap = e.button === 1 && e.target.closest(".doc-tab");
-      if (wrap) { e.preventDefault(); closeTab(wrap.dataset.tab); }
+      const wrap = e.button === 1 && /** @type {Element} */ (e.target).closest(".doc-tab");
+      if (wrap) { e.preventDefault(); closeTab(/** @type {HTMLElement} */ (wrap).dataset.tab); }
     });
     // ←/→ między kartami (role=tablist), Delete zamyka
     rowEl.addEventListener("keydown", (e) => {
-      const wrap = e.target.closest(".doc-tab");
+      const wrap = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(".doc-tab"));
       if (!wrap) return;
-      const tabs = [...rowEl.querySelectorAll(".doc-tab")];
+      const tabs = [...row.querySelectorAll(".doc-tab")];
       const i = tabs.indexOf(wrap);
+      /** @type {Element | null} */
       let next = null;
       if (e.key === "ArrowRight") next = tabs[(i + 1) % tabs.length];
       else if (e.key === "ArrowLeft") next = tabs[(i - 1 + tabs.length) % tabs.length];
@@ -428,7 +433,7 @@ const dwbOpenDocs = (() => {
       else if (e.key === "Delete") { e.preventDefault(); closeTab(wrap.dataset.tab); return; }
       if (!next) return;
       e.preventDefault();
-      next.querySelector(".doc-tab-btn")?.focus();
+      /** @type {HTMLElement | null} */ (next.querySelector(".doc-tab-btn"))?.focus();
     });
     addBtn?.addEventListener("click", () => { if (typeof openFilePicker === "function") openFilePicker(); });
     placeTabs();
@@ -439,6 +444,7 @@ const dwbOpenDocs = (() => {
   // Węziej: osobny, niski rząd pod nagłówkiem (telefon: chowa się razem z nagłówkiem).
   // Bez chowania „do najechania myszką” — na tablecie/telefonie nie ma najechania.
   const HERO_TABS_MQ = "(min-width: 1024px)";
+  /** @type {Comment | null} */
   let tabsHome = null;
   function placeTabs() {
     const hero = document.querySelector(".hero");
@@ -452,13 +458,13 @@ const dwbOpenDocs = (() => {
     }
     const inHero = window.matchMedia(HERO_TABS_MQ).matches;
     if (inHero === (tabsEl.parentElement === hero)) return;
-    if (inHero) hero.insertBefore(tabsEl, right);
+    if (inHero) hero?.insertBefore(tabsEl, right);
     else tabsHome.after(tabsEl);
     tabsEl.classList.toggle("in-hero", inHero);
     if (!tabsEl.hidden) {
       if (typeof appFrame !== "undefined") appFrame.syncDock?.();
       if (typeof syncDocViewportHeight === "function") syncDocViewportHeight();
-      rowEl._dwbFadeSync?.();
+      rowEl?._dwbFadeSync?.();
     }
   }
 

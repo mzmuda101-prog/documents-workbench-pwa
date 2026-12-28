@@ -43,7 +43,7 @@ const dwbPrint = (() => {
     savedTitle = null;
   }
 
-  const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+  const frame = () => /** @type {Promise<void>} */ (new Promise((r) => requestAnimationFrame(() => r())));
 
   function rel(el, base) {
     const r = el.getBoundingClientRect();
@@ -195,6 +195,7 @@ const dwbPrint = (() => {
       // pola tekstowe (textboxes.js) — osobne warstwy w sekcji, nie bloki treści; jak w Wordzie stoją
       // na stronie akapitu kotwicy: względem akapitu przesuwają się z nim, względem strony/marginesu
       // zostają w swoim miejscu kartki. Poza oknem treści (pole na marginesie nie jest przycinane).
+      /** @type {{ el: any, box: any, flow: boolean, page: number, art?: boolean }[]} */
       const boxes = [...sec.querySelectorAll(":scope > .dwb-tb")].map((el) => {
         const v = el.__tb?.v || {};
         const flow = /^(paragraph|line)$/.test(v.rel) || v.align == null && v.off == null;
@@ -468,7 +469,7 @@ const dwbPrint = (() => {
     overlay.remove();
     overlay = null;
     state = null;
-    const app = document.querySelector(".app");
+    const app = /** @type {HTMLElement | null} */ (document.querySelector(".app"));
     if (app) app.inert = appWasInert; // przed oddaniem fokusu
     document.getElementById("ppPageStyle")?.remove();
     document.body.classList.remove("pp-open");
@@ -510,9 +511,9 @@ const dwbPrint = (() => {
     overlay.querySelector('[data-act="in"]').setAttribute("aria-label", t("zoomIn"));
     overlay.querySelector('[data-act="fit"]').setAttribute("aria-label", t("zoomFit"));
     overlay.querySelector(".pp-zone-toggle span").textContent = t("ppZone");
-    overlay.querySelector(".pp-zone-toggle").dataset.hint = "";
-    overlay.querySelector(".pp-zone-toggle").dataset.hintPl = I18N.pl.ppZoneHint.replace("{mm}", "6,35");
-    overlay.querySelector(".pp-zone-toggle").dataset.hintEn = I18N.en.ppZoneHint.replace("{mm}", "6.35");
+    /** @type {HTMLElement} */ (overlay.querySelector(".pp-zone-toggle")).dataset.hint = "";
+    /** @type {HTMLElement} */ (overlay.querySelector(".pp-zone-toggle")).dataset.hintPl = I18N.pl.ppZoneHint.replace("{mm}", "6,35");
+    /** @type {HTMLElement} */ (overlay.querySelector(".pp-zone-toggle")).dataset.hintEn = I18N.en.ppZoneHint.replace("{mm}", "6.35");
     overlay.querySelector(".pp-print").textContent = t(pdfMode ? "ppSavePdf" : "ppPrint");
     if (pdfMode) {
       const tip = document.createElement("div");
@@ -531,10 +532,10 @@ const dwbPrint = (() => {
     const pages = overlay.querySelector(".pp-pages");
     result.sheets.forEach((s) => pages.appendChild(s.sheet));
     if (result.risky.length) {
-      const w = overlay.querySelector(".pp-warn");
+      const w = /** @type {HTMLElement | null} */ (overlay.querySelector(".pp-warn"));
       w.hidden = false;
       w.textContent = t("ppWarn", { pages: rangesText(result.risky), mm: String(UNPRINTABLE_MM).replace(".", currentLang === "pl" ? "," : ".") });
-      overlay.querySelector('[data-act="zone"]').checked = true;
+      /** @type {HTMLInputElement} */ (overlay.querySelector('[data-act="zone"]')).checked = true;
       overlay.classList.add("pp-show-zone");
     }
     const style = document.createElement("style");
@@ -543,13 +544,13 @@ const dwbPrint = (() => {
     document.head.appendChild(style);
     state = { zoom: 1, fit: true, sheets: result.sheets, risky: result.risky };
     overlay.addEventListener("click", (e) => {
-      if (e.target.closest("a[href]")) e.preventDefault(); // link z dokumentu zastąpiłby całą aplikację
-      const act = e.target.closest("[data-act]")?.dataset.act;
+      if (/** @type {Element} */ (e.target).closest("a[href]")) e.preventDefault(); // link z dokumentu zastąpiłby całą aplikację
+      const act = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-act]"))?.dataset.act;
       if (act === "close") close();
       else if (act === "print") print();
       else if (act === "margins" && typeof composeUi !== "undefined") {
         // marginesy jak w Wordzie przy drukowaniu — po zmianie kartki układają się od nowa
-        composeUi.openPageSetup(e.target.closest("[data-act]"), () => { if (overlay) open({ pdf: pdfMode }); });
+        composeUi.openPageSetup(/** @type {Element} */ (e.target).closest("[data-act]"), () => { if (overlay) open({ pdf: pdfMode }); });
       }
       else if (act === "fit") { state.fit = true; applyZoom(); }
       else if (act === "in" || act === "out") {
@@ -558,14 +559,14 @@ const dwbPrint = (() => {
         applyZoom();
       }
     });
-    overlay.querySelector('[data-act="zone"]').addEventListener("change", (e) => overlay.classList.toggle("pp-show-zone", e.target.checked));
+    overlay.querySelector('[data-act="zone"]').addEventListener("change", (e) => overlay.classList.toggle("pp-show-zone", /** @type {HTMLInputElement} */ (e.target).checked));
     document.body.appendChild(overlay);
     document.body.classList.add("pp-open");
-    const app = document.querySelector(".app");
+    const app = /** @type {HTMLElement | null} */ (document.querySelector(".app"));
     if (app) { appWasInert = app.inert; app.inert = true; }
     window.addEventListener("resize", onResize);
     applyZoom();
-    overlay.querySelector(".pp-print").focus({ preventScroll: true });
+    /** @type {HTMLElement} */ (overlay.querySelector(".pp-print")).focus({ preventScroll: true });
   }
 
   async function print() {
@@ -602,7 +603,7 @@ const dwbPrint = (() => {
       await waitDocFontsSettled(src); // pomiary dopiero na właściwych krojach
       await frame();
       await frame();
-      const host = src.querySelector(".docx-preview-host");
+      const host = /** @type {HTMLElement | null} */ (src.querySelector(".docx-preview-host"));
       if (!host) throw new Error("render");
       if (typeof relayoutSectionWrapsInHost === "function") relayoutSectionWrapsInHost(host);
       if (typeof dwbNotes !== "undefined") await dwbNotes.numberRender(host, bytes); // numery przypisów jak w Edycji
@@ -610,15 +611,15 @@ const dwbPrint = (() => {
       // Przypisy dolne stoją na dole swoich stron (page-breaks.js: pageNotes) — ich lista na końcu
       // sekcji nie może spychać przypisów końcowych pod sobą (Word: końcowe zaraz za treścią).
       // Wyjęta z przepływu, z tą samą szerokością (wysokości przypisów dalej mierzalne).
-      host.querySelectorAll("section.docx > ol.dwb-notes-footnote").forEach((ol) => {
+      /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("section.docx > ol.dwb-notes-footnote")).forEach((ol) => {
         ol.style.width = `${ol.offsetWidth}px`;
         ol.style.position = "absolute";
       });
       // kartka docx-preview to kolumna flex z „margin-bottom: auto” na treści — przypisy końcowe
       // lądowały przy dole kartki; Word stawia je zaraz za tekstem (stopka zostaje na dole)
-      host.querySelectorAll("section.docx > ol.dwb-notes-endnote").forEach((ol) => {
+      /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("section.docx > ol.dwb-notes-endnote")).forEach((ol) => {
         const arts = ol.parentElement.querySelectorAll(":scope > article");
-        if (arts.length) arts[arts.length - 1].style.marginBottom = "0";
+        if (arts.length) /** @type {HTMLElement} */ (arts[arts.length - 1]).style.marginBottom = "0";
         ol.style.marginBottom = "auto";
       });
       if (typeof wordJustifyBreaks === "function") wordJustifyBreaks(host); // słowo wciągane ściskaniem — granica Worda
@@ -658,7 +659,7 @@ const dwbPrint = (() => {
       // Najpierw zapisujemy bieżące reguły z powrotem do tekstu.
       const styles = [...host.querySelectorAll(":scope > style")];
       styles.forEach((st) => {
-        try { const rules = st.sheet?.cssRules; if (rules) st.textContent = [...rules].map((r) => r.cssText).join("\n"); } catch (_) { /* arkusz niedostępny — zostaje tekst */ }
+        try { const rules = /** @type {HTMLStyleElement} */ (st).sheet?.cssRules; if (rules) st.textContent = [...rules].map((r) => r.cssText).join("\n"); } catch (_) { /* arkusz niedostępny — zostaje tekst */ }
       });
       if (lock && docMoved(serial)) return;
       showOverlay(styles, result);

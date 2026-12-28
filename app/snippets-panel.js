@@ -2,15 +2,15 @@
 
 let snippetScan = null;
 
-const snNameEl = document.getElementById("snName");
-const snBodyEl = document.getElementById("snBody");
+const snNameEl = /** @type {HTMLInputElement | null} */ (document.getElementById("snName"));
+const snBodyEl = /** @type {HTMLTextAreaElement | null} */ (document.getElementById("snBody"));
 const snSaveBtn = document.getElementById("snSaveBtn");
 const snScanBtn = document.getElementById("snScanBtn");
 const snExpandBtn = document.getElementById("snExpandBtn");
 const snInsertBtn = document.getElementById("snInsertBtn");
 const snInsertTriggerBtn = document.getElementById("snInsertTriggerBtn");
-const snExpandModeEl = document.getElementById("snExpandMode");
-const snScopeEl = document.getElementById("snScope");
+const snExpandModeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("snExpandMode"));
+const snScopeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("snScope"));
 const snStatusEl = document.getElementById("snStatus");
 const snExportBtn = document.getElementById("snExportBtn");
 const snImportBtn = document.getElementById("snImportBtn");
@@ -274,22 +274,22 @@ snImportBtn?.addEventListener("click", async () => {
       <div class="btn-row"><button type="button" class="btn sf-cancel"></button><button type="submit" class="btn primary sf-ok"></button></div>
     </form>`;
     dlg.querySelector("h3").textContent = t("snippetsFieldTitle");
-    dlg.querySelectorAll("[data-k]").forEach((el) => { el.textContent = t(el.dataset.k); });
-    const typeEl = dlg.querySelector(".sf-type");
-    TYPES.forEach(([v, key]) => typeEl.append(new Option(t(key), v)));
-    const fmt = dlg.querySelector(".sf-fmt");
+    /** @type {NodeListOf<HTMLElement>} */ (dlg.querySelectorAll("[data-k]")).forEach((el) => { el.textContent = t(el.dataset.k); });
+    const typeEl = /** @type {HTMLInputElement | null} */ (dlg.querySelector(".sf-type"));
+    TYPES.forEach(([v, key]) => typeEl.append(new Option(t(String(key)), String(v))));
+    const fmt = /** @type {HTMLSelectElement | null} */ (dlg.querySelector(".sf-fmt"));
     ["snippetsFieldDateShort", "snippetsFieldDateLong", "snippetsFieldDateIso"].forEach((k, i) => { fmt.options[i].textContent = t(k); });
     dlg.querySelector(".sf-form-hint").textContent = t("snippetsFieldFormHint");
     dlg.querySelector(".sf-cancel").textContent = t("cancel");
     dlg.querySelector(".sf-ok").textContent = t("snippetsFieldAdd");
-    const formEl = dlg.querySelector(".sf-form");
+    const formEl = /** @type {HTMLInputElement | null} */ (dlg.querySelector(".sf-form"));
     const sync = () => {
       const type = typeEl.value;
       const formOk = TYPES.find(([v]) => v === type)[2];
       if (!formOk) formEl.checked = false;
-      dlg.querySelector(".sf-opts-wrap").hidden = type !== "lista";
-      dlg.querySelector(".sf-fmt-wrap").hidden = type !== "data" || formEl.checked; // pole Worda ma własny format
-      dlg.querySelector(".sf-form-wrap").hidden = !formOk;
+      /** @type {HTMLElement} */ (dlg.querySelector(".sf-opts-wrap")).hidden = type !== "lista";
+      /** @type {HTMLElement} */ (dlg.querySelector(".sf-fmt-wrap")).hidden = type !== "data" || formEl.checked; // pole Worda ma własny format
+      /** @type {HTMLElement} */ (dlg.querySelector(".sf-form-wrap")).hidden = !formOk;
     };
     typeEl.addEventListener("change", sync);
     formEl.addEventListener("change", sync);
@@ -301,13 +301,13 @@ snImportBtn?.addEventListener("click", async () => {
     guardDialog(dlg, { title: t("snippetsFieldTitle"), close, changed: () => formState(dlg) !== start });
     dlg.querySelector("form").addEventListener("submit", (e) => {
       e.preventDefault();
-      const name = dlg.querySelector(".sf-name").value.trim().replace(/\s+/g, "_").replace(/[^\p{L}\p{N}_.-]/gu, "");
-      if (!name) { toast(t("snippetsFieldNameMissing"), "info"); dlg.querySelector(".sf-name").focus(); return; }
+      const name = /** @type {HTMLInputElement} */ (dlg.querySelector(".sf-name")).value.trim().replace(/\s+/g, "_").replace(/[^\p{L}\p{N}_.-]/gu, "");
+      if (!name) { toast(t("snippetsFieldNameMissing"), "info"); /** @type {HTMLElement} */ (dlg.querySelector(".sf-name")).focus(); return; }
       const type = typeEl.value;
       let spec = type === "tekst" && !formEl.checked ? "" : type;
       if (type === "lista") {
-        const items = dlg.querySelector(".sf-opts").value.split(/\r?\n/).map((x) => x.trim().replace(/[|{}]/g, "")).filter(Boolean);
-        if (!items.length) { toast(t("snippetsFieldListMissing"), "info"); dlg.querySelector(".sf-opts").focus(); return; }
+        const items = /** @type {HTMLInputElement} */ (dlg.querySelector(".sf-opts")).value.split(/\r?\n/).map((x) => x.trim().replace(/[|{}]/g, "")).filter(Boolean);
+        if (!items.length) { toast(t("snippetsFieldListMissing"), "info"); /** @type {HTMLElement} */ (dlg.querySelector(".sf-opts")).focus(); return; }
         spec += `=${items.join("|")}`;
       }
       if (type === "data" && fmt.value && !formEl.checked) spec += `=${fmt.value}`;
@@ -319,6 +319,6 @@ snImportBtn?.addEventListener("click", async () => {
       snBodyEl.setSelectionRange(selStart + token.length, selStart + token.length);
     });
     dlg.showModal();
-    dlg.querySelector(".sf-name").focus();
+    /** @type {HTMLElement} */ (dlg.querySelector(".sf-name")).focus();
   });
 })();

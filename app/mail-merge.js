@@ -11,13 +11,13 @@
 let mailMergeData = null; // { name, headers: [..], keys: [..], rows: [[..]] }
 
 const mmPickBtn = document.getElementById("mmPickBtn");
-const mmFileEl = document.getElementById("mmFile");
+const mmFileEl = /** @type {HTMLInputElement | null} */ (document.getElementById("mmFile"));
 const mmStatusEl = document.getElementById("mmStatus");
 const mmOptionsEl = document.getElementById("mmOptions");
-const mmNameColEl = document.getElementById("mmNameCol");
-const mmRowEl = document.getElementById("mmRow");
-const mmPreviewBtn = document.getElementById("mmPreviewBtn");
-const mmRunBtn = document.getElementById("mmRunBtn");
+const mmNameColEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("mmNameCol"));
+const mmRowEl = /** @type {HTMLInputElement | null} */ (document.getElementById("mmRow"));
+const mmPreviewBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("mmPreviewBtn"));
+const mmRunBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("mmRunBtn"));
 
 function mmFoldKey(s) {
   return String(s || "").trim().toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/\p{M}/gu, "")
@@ -232,7 +232,7 @@ async function mmPreviewRow() {
   if (docMoved(serial)) return;
   const values = mmValuesForRow(mailMergeData.rows[idx], map);
   let filled = 0;
-  document.querySelectorAll("#phForm input[data-ph-name]").forEach((input) => {
+  /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll("#phForm input[data-ph-name]")).forEach((input) => {
     if (Object.hasOwn(values, input.dataset.phName)) { input.value = values[input.dataset.phName]; filled++; }
   });
   toast(t("mmPreviewed", { row: idx + 1, n: filled }), "info");

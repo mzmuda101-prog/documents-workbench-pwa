@@ -146,8 +146,9 @@ function composeStyleDisplayName(name) {
 
 // Mapa klasa CSS akapitu (docx-preview) → klucz stylu — stan listy „Styl” na pasku.
 async function readComposeStyleClasses(bytes) {
+  /** @type {Map<any, any> & { quick?: Set<string> }} */
   const map = new Map();
-  map.quick = new Set(); // style pliku z galerii Worda (w:qFormat) — lista stylów pokazuje je zawsze
+  const quick = map.quick = new Set(); // style pliku z galerii Worda (w:qFormat) — lista stylów pokazuje je zawsze
   if (!bytes || !window.JSZip) return map;
   try {
     const zip = await loadDocxZipCached(bytes);
@@ -178,7 +179,7 @@ async function readComposeStyleClasses(bytes) {
       if (map.has(cls) || /^(list paragraph|akapit z listą|toc|spis treści)/i.test(name)) return;
       if (typeof docHeadingStyleClasses !== "undefined" && docHeadingStyleClasses.get?.(cls)) return;
       map.set(cls, `custom:${name}`);
-      if (composeDirectChild(st, "qFormat")) map.quick.add(`custom:${name}`); // galeria stylów Worda
+      if (composeDirectChild(st, "qFormat")) quick.add(`custom:${name}`); // galeria stylów Worda
     });
   } catch (_) { /* uszkodzony styles.xml — lista pokaże „Normalny” */ }
   return map;
@@ -226,7 +227,7 @@ async function composeEnsureStyle(zip, key, cache) {
     let body = def.body;
     body = normal ? body.replaceAll("{NORMAL}", normal) : body.replace(/<w:basedOn[^>]*\/>|<w:next[^>]*\/>/g, "");
     const frag = composeParse(`<w:styles xmlns:w="${W_NS}"><w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${def.label || def.name}"/>${body}</w:style></w:styles>`);
-    doc.documentElement.appendChild(doc.importNode(frag.documentElement.firstChild, true));
+    doc.documentElement.appendChild(doc.importNode(/** @type {Element} */ (frag.documentElement.firstChild), true));
     cache.stylesXml = composeSerialize(doc);
     cache.stylesDirty = true;
   }
@@ -483,6 +484,7 @@ async function applyParaFormatInZip(zip, xml, edit) {
   const paragraphs = collectParagraphElements(doc.documentElement, "all");
   const targets = (edit.indices || []).map((i) => paragraphs[i]).filter(Boolean);
   if (!targets.length) return { xml, count: 0 };
+  /** @type {Map<any, any> & { stylesDirty?: boolean, stylesXml?: string }} */
   const cache = new Map();
   let styleId;
   if (edit.style?.startsWith?.("custom:")) {
@@ -609,7 +611,7 @@ async function applyStyleInZip(zip, xml, edit) {
     let st = Array.from(root.getElementsByTagNameNS(W_NS, "style")).find((x) => x.getAttributeNS(W_NS, "styleId") === styleId);
     if (!st) {
       styleId = "Normal";
-      st = composeParse(`<w:styles xmlns:w="${W_NS}">${COMPOSE_NORMAL_STYLE}</w:styles>`).documentElement.firstChild;
+      st = /** @type {Element} */ (composeParse(`<w:styles xmlns:w="${W_NS}">${COMPOSE_NORMAL_STYLE}</w:styles>`).documentElement.firstChild);
       st = sdoc.importNode(st, true);
       root.appendChild(st);
     }
@@ -946,7 +948,7 @@ async function composeEnsureCharStyle(zip, name, id, body) {
     && (composeDirectChild(st, "name")?.getAttributeNS(W_NS, "val") || "").trim().toLowerCase() === name.toLowerCase());
   if (found) { zip.file("word/styles.xml", xml); return found.getAttributeNS(W_NS, "styleId"); }
   const frag = composeParse(`<w:styles xmlns:w="${W_NS}"><w:style w:type="character" w:styleId="${id}"><w:name w:val="${name}"/>${body}</w:style></w:styles>`);
-  doc.documentElement.appendChild(doc.importNode(frag.documentElement.firstChild, true));
+  doc.documentElement.appendChild(doc.importNode(/** @type {Element} */ (frag.documentElement.firstChild), true));
   zip.file("word/styles.xml", composeSerialize(doc));
   return id;
 }
@@ -1060,6 +1062,7 @@ function applyLinkInXml(xml, edit) {
   const paragraphs = collectParagraphElements(doc.documentElement, "all");
   const p = paragraphs[edit.index];
   if (!p) return { xml, count: 0 };
+  /** @type {string | null} */
   let link = null;
   if (!edit.remove) {
     // gotowa zakładka (Word: Miejsce w tym dokumencie → Zakładki) albo „_top” = Początek dokumentu
@@ -1151,7 +1154,7 @@ function applyBookmarkInXml(xml, edit) {
   if (!pFrom || !pTo) return { xml, count: 0 };
   composeRemoveBookmark(doc, name); // ta sama nazwa = przeniesienie
   const all = Array.from(doc.getElementsByTagNameNS(W_NS, "bookmarkStart"));
-  const id = String(all.reduce((m, b) => Math.max(m, parseInt(b.getAttributeNS(W_NS, "id"), 10) || 0), 0) + 1);
+  const id = String(all.reduce((m, b) => Math.max(m, parseInt(b.getAttributeNS(W_NS, "id") || "", 10) || 0), 0) + 1);
   const esc = escXml(name);
   if (edit.whole) {
     // akapit tylko do odczytu (pole, zmiany, …) — bez przepisywania: zakładka na całe akapity
@@ -1193,6 +1196,7 @@ function composeListName(kind, variant) {
   return `${COMPOSE_LIST_NAMES[kind]} ${kind === "bullet" ? variant.char : `${variant.fmt}${variant.punct}`}`;
 }
 
+/** @type {(kind: string, id: string | number, variant?: { fmt?: string, punct?: string, char?: string, legal?: boolean } | null) => string} */
 function composeAbstractNumXml(kind, id, variant = null) {
   const nsid = Math.floor(Math.random() * 0xffffffff).toString(16).toUpperCase().padStart(8, "0");
   let lvls = "";
@@ -1210,10 +1214,10 @@ function composeAbstractNumXml(kind, id, variant = null) {
         continue;
       }
       if (variant) {
-        if (i === 0) fmt = variant.fmt;
+        if (i === 0 && variant.fmt) fmt = variant.fmt;
         text = `%L${variant.punct}`;
       }
-      lvls += `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${text.replace("L", i + 1)}"/><w:lvlJc w:val="left"/>${ind}</w:lvl>`;
+      lvls += `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${text.replace("L", String(i + 1))}"/><w:lvlJc w:val="left"/>${ind}</w:lvl>`;
     }
   }
   return `<w:abstractNum w:abstractNumId="${id}"><w:nsid w:val="${nsid}"/><w:multiLevelType w:val="${variant?.legal ? "multilevel" : "hybridMultilevel"}"/><w:name w:val="${composeListName(kind, variant)}"/>${lvls}</w:abstractNum>`;
@@ -1379,7 +1383,7 @@ async function applyListInZip(zip, xml, edit) {
       if (pPr && composeDirectChild(pPr, "numPr")) {
         composeSetPPrChild(pPr, "numPr", null);
         n++;
-        if (edit.keepIndent) composeApplyLayout(p, pPr, { ind: { left: Math.max(0, layout.left || 0), hanging: 0 } }, null);
+        if (edit.keepIndent) composeApplyLayout(p, pPr, { ind: { left: Math.max(0, layout?.left || 0), hanging: 0 } }, null);
         else if (edit.toMargin) {
           // wcięcie, które zostałoby bez numeracji (styl, bezpośrednie w:ind)
           const rest = composeParaLayout(p, stylesDoc, numDoc);
@@ -1398,7 +1402,7 @@ async function applyListInZip(zip, xml, edit) {
   if (absId == null) {
     absId = String(Array.from(idx.abstracts.keys()).reduce((m, k) => Math.max(m, parseInt(k, 10) || 0), -1) + 1);
     const frag = composeParse(`<w:numbering xmlns:w="${W_NS}">${composeAbstractNumXml(kind, absId, variant)}</w:numbering>`);
-    composeNumberingInsert(root, numDoc.importNode(frag.documentElement.firstChild, true)); // abstractNum przed num (schemat)
+    composeNumberingInsert(root, numDoc.importNode(/** @type {Element} */ (frag.documentElement.firstChild), true)); // abstractNum przed num (schemat)
   }
   const newNum = (restart) => {
     const id = String(Array.from(idx.nums.keys()).reduce((m, k) => Math.max(m, parseInt(k, 10) || 0), 0) + 1);
@@ -1512,6 +1516,7 @@ async function applyTocInZip(zip, xml, edit) {
   const doc = composeParse(xml);
   const body = doc.getElementsByTagNameNS(W_NS, "body")[0];
   const paragraphs = collectParagraphElements(doc.documentElement, "all");
+  /** @type {Map<any, any> & { stylesDirty?: boolean, stylesXml?: string }} */
   const cache = new Map();
   const ids = {};
   for (const k of ["tocHeading", ...COMPOSE_TOC_KEYS]) ids[k] = await composeEnsureStyle(zip, k, cache);
@@ -1684,6 +1689,7 @@ function applyPageVAlignInXml(xml, edit) {
   const doc = composeParse(xml);
   const paragraphs = collectParagraphElements(doc.documentElement, "all");
   if (!["top", "center", "both", "bottom"].includes(edit.val)) return { xml, count: 0 };
+  /** @type {any} */
   let sect = null;
   for (let i = Math.max(0, edit.index | 0); i < paragraphs.length && !sect; i++) {
     const pPr = composeDirectChild(paragraphs[i], "pPr");
@@ -1950,6 +1956,7 @@ async function applyPasteBlocksInZip(zip, xml, edit) {
   const p = paragraphs[edit.index];
   const blocks = (edit.blocks || []).filter((b) => b && (b.type === "table" ? b.rows?.length : true));
   if (!p || !blocks.length) return { xml, count: 0 };
+  /** @type {Map<any, any> & { stylesDirty?: boolean, stylesXml?: string }} */
   const cache = new Map();
   const runs = extractRunsFromParagraphXml(p);
   const total = previewRunsToPlainText(runs).length;
@@ -1967,11 +1974,14 @@ async function applyPasteBlocksInZip(zip, xml, edit) {
     return np;
   };
   // listy: kolejne punkty (bez list kontrolnych) = jedna lista z numeracją od 1
+  /** @type {Document | null} */
   let numDoc = null;
+  /** @type {{ abstracts: Map<any, any>, nums: Map<any, any> } | null} */
   let numIdx = null;
   const numPath = "word/numbering.xml";
   const listNum = new Map(); // blok → numId
   const groups = [];
+  /** @type {any[] | null} */
   let g = null;
   blocks.forEach((b) => {
     if (b.type !== "li" || b.checked !== undefined) { g = null; return; }
@@ -1997,10 +2007,10 @@ async function applyPasteBlocksInZip(zip, xml, edit) {
         kinds.forEach((k, i) => {
           const ind = `<w:pPr><w:ind w:left="${720 * (i + 1)}" w:hanging="360"/></w:pPr>`;
           if (k === "b") lvls += `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="${COMPOSE_BULLETS[i % 3]}"/><w:lvlJc w:val="left"/>${ind}<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:hint="default"/></w:rPr></w:lvl>`;
-          else { const [fmt, text] = COMPOSE_NUMFMT[i % 3]; lvls += `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${text.replace("L", i + 1)}"/><w:lvlJc w:val="left"/>${ind}</w:lvl>`; }
+          else { const [fmt, text] = COMPOSE_NUMFMT[i % 3]; lvls += `<w:lvl w:ilvl="${i}"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${text.replace("L", String(i + 1))}"/><w:lvlJc w:val="left"/>${ind}</w:lvl>`; }
         });
         const frag = composeParse(`<w:numbering xmlns:w="${W_NS}"><w:abstractNum w:abstractNumId="${absId}"><w:nsid w:val="${nsid}"/><w:multiLevelType w:val="hybridMultilevel"/><w:name w:val="${name}"/>${lvls}</w:abstractNum></w:numbering>`);
-        composeNumberingInsert(root, numDoc.importNode(frag.documentElement.firstChild, true));
+        composeNumberingInsert(root, numDoc.importNode(/** @type {Element} */ (frag.documentElement.firstChild), true));
         numIdx.abstracts.set(absId, { el: null, name });
       }
       const numId = String(Array.from(numIdx.nums.keys()).reduce((m, k) => Math.max(m, parseInt(k, 10) || 0), 0) + 1);
@@ -2190,7 +2200,7 @@ async function applyTableInsertInZip(zip, xml, edit) {
   } else {
     p.parentNode.insertBefore(tbl, p.nextSibling);
     const next = composeEl(doc, "p");
-    tbl.parentNode.insertBefore(next, tbl.nextSibling);
+    tbl.after(next);
     composeMoveSectPr(p, next);
   }
   return { xml: composeSerialize(doc), count: 1 };
@@ -2204,7 +2214,7 @@ async function composeEnsureTableStyle(zip) {
   if (found) { zip.file("word/styles.xml", xml); return found.getAttributeNS(W_NS, "styleId"); }
   const b = (side) => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`;
   const frag = composeParse(`<w:styles xmlns:w="${W_NS}"><w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:uiPriority w:val="39"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:tblPr><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map(b).join("")}</w:tblBorders><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style></w:styles>`);
-  doc.documentElement.appendChild(doc.importNode(frag.documentElement.firstChild, true));
+  doc.documentElement.appendChild(doc.importNode(/** @type {Element} */ (frag.documentElement.firstChild), true));
   zip.file("word/styles.xml", composeSerialize(doc));
   return "TableGrid";
 }
@@ -2250,10 +2260,10 @@ function composeBlankCell(doc, tc) {
   const pPr = firstP && composeDirectChild(firstP, "pPr");
   let npPr = null;
   if (pPr) {
-    npPr = pPr.cloneNode(true);
-    Array.from(npPr.childNodes).filter((n) => ["sectPr", "numPr"].includes(n.localName)).forEach((n) => npPr.removeChild(n));
-    np.appendChild(npPr);
-    freshRevisionIds(npPr, doc);
+    const copy = npPr = pPr.cloneNode(true);
+    Array.from(copy.childNodes).filter((n) => ["sectPr", "numPr"].includes(n.localName)).forEach((n) => copy.removeChild(n));
+    np.appendChild(copy);
+    freshRevisionIds(copy, doc);
   }
   // Dziedziczenie kroju/rozmiaru/pogrubienia z poprzedniego wiersza (jak w Wordzie przy Tab / Wiersz poniżej):
   // jeśli wzorcowy akapit nie miał w:pPr/w:rPr, bierzemy w:rPr pierwszego przebiegu tekstu.
@@ -2667,7 +2677,7 @@ function composeTableSort(tbl, col, edit) {
     const type = ["text", "num", "date"].includes(k.type) ? k.type : composeSortGuess(texts);
     const parse = PARSE[type];
     const vals = texts.map((x) => (parse ? (x.trim() ? parse(x) : null) : x));
-    const cmp = (x, y) => (!parse ? coll.compare(x, y) : x == null || y == null ? (y == null) - (x == null) : x - y);
+    const cmp = (x, y) => (!parse ? coll.compare(x, y) : x == null || y == null ? Number(y == null) - Number(x == null) : x - y);
     return { vals, cmp, sign: k.order === "desc" ? -1 : 1 };
   });
   const order = body.map((r, i) => i).sort((i, j) => { // sort stabilny — remisy jak w pliku
@@ -2933,7 +2943,7 @@ async function composeDropMediaRel(zip, rid) {
   const rel = Array.from(rels.doc.documentElement.getElementsByTagName("Relationship")).find((r) => r.getAttribute("Id") === rid);
   if (!rel || !/\/image$/.test(rel.getAttribute("Type") || "") || rel.getAttribute("TargetMode") === "External") return;
   const target = rel.getAttribute("Target") || "";
-  rel.parentNode.removeChild(rel);
+  rel.remove();
   zip.file(rels.path, composeSerialize(rels.doc));
   const media = `word/${target.replace(/^\/?word\//, "").replace(/^\//, "")}`;
   const others = zip.file(/_rels\/.*\.rels$/).filter((f) => f.name !== rels.path);
@@ -2957,7 +2967,7 @@ async function applyImageInsertInZip(zip, xml, edit) {
   let cy = Math.round((edit.height || 400) * COMPOSE_EMU_PER_PX);
   if (cx > maxCx) { cy = Math.round(cy * maxCx / cx); cx = maxCx; }
   if (cy > maxCy) { cx = Math.round(cx * maxCy / cy); cy = maxCy; }
-  const ids = Array.from(doc.getElementsByTagNameNS(COMPOSE_NS.wp, "docPr")).map((d) => parseInt(d.getAttribute("id"), 10) || 0);
+  const ids = Array.from(doc.getElementsByTagNameNS(COMPOSE_NS.wp, "docPr")).map((d) => parseInt(d.getAttribute("id") || "", 10) || 0);
   const id = Math.max(0, ...ids) + 1;
   const runEl = doc.importNode(composeParse(composeDrawingXml({ rid, cx, cy, id, name: edit.name || name, descr: edit.descr || "" })).documentElement, true);
   const empty = !getParagraphText(p).trim() && !p.getElementsByTagNameNS(W_NS, "drawing").length && !p.getElementsByTagNameNS(W_NS, "sdt").length;
@@ -3295,6 +3305,7 @@ function applyRunStyleToParaRPr(p, edit) {
   const doc = p.ownerDocument;
   const pPr = composeEnsurePPr(p);
   const cur = typeof xmlRunStyle === "function" ? xmlRunStyle(pPr) : {};
+  /** @type {Record<string, any>} */
   const next = { ...cur };
   const touched = new Set();
   if (edit.color !== undefined) {
@@ -3569,8 +3580,8 @@ async function composeCloneComments(zip, pairs) {
       const ex = Array.from(exDoc.getElementsByTagNameNS(COMPOSE_W15, "commentEx")).find((e) => (e.getAttributeNS(COMPOSE_W15, "paraId") || "").toUpperCase() === lastOld);
       if (ex) {
         const exCopy = ex.cloneNode(false);
-        exCopy.setAttributeNS(COMPOSE_W15, "w15:paraId", lastNew);
-        ex.parentNode.insertBefore(exCopy, ex.nextSibling);
+        /** @type {Element} */ (exCopy).setAttributeNS(COMPOSE_W15, "w15:paraId", lastNew);
+        ex.after(exCopy);
       }
     }
     if (idsDoc && lastNew) {
@@ -3682,13 +3693,13 @@ async function applyCommentThreadInZip(zip, xml, edit) {
   const s = find("commentRangeStart");
   const e = find("commentRangeEnd");
   const ref = find("commentReference");
-  if (s) s.parentNode.insertBefore(composeEl(doc, "commentRangeStart", { id }), s.nextSibling);
-  if (e) e.parentNode.insertBefore(composeEl(doc, "commentRangeEnd", { id }), e.nextSibling);
-  const refRun = ref?.parentNode;
+  if (s) s.after(composeEl(doc, "commentRangeStart", { id }));
+  if (e) e.after(composeEl(doc, "commentRangeEnd", { id }));
+  const refRun = ref?.parentElement;
   if (refRun?.localName === "r") {
     const r = composeEl(doc, "r");
     r.appendChild(composeEl(doc, "commentReference", { id }));
-    refRun.parentNode.insertBefore(r, refRun.nextSibling);
+    refRun.after(r);
   }
   zip.file("word/comments.xml", composeSerialize(cDoc));
   zip.file("word/commentsExtended.xml", composeSerialize(exDoc));
@@ -3801,6 +3812,7 @@ async function composeReadHfPart(zip, rels, ref) {
 // textP — akapit, którego tekst widać w okienku; numPs — akapity z numerem strony;
 // mixed — w wierszu z numerem jest też inny tekst (okienko go nie pokazuje)
 function composeHfState(root) {
+  /** @type {{ text: string, align: string, complex: boolean, mixed: boolean, number: string | null, numAlign: string, textP: any, numPs: any[] }} */
   const st = { text: "", align: "left", complex: false, mixed: false, number: null, numAlign: "center", textP: null, numPs: [] };
   st.complex = ["tbl", "drawing", "pict", "sdt", "txbxContent"].some((tag) => root.getElementsByTagNameNS(W_NS, tag).length)
     || Array.from(root.childNodes).filter((n) => n.localName === "p").length > 2;
@@ -3857,7 +3869,7 @@ function composeFieldValues(was, now) {
 function composeSetHfText(p, text) {
   const shown = () => getParagraphText(p).replace(/\n/g, " ");
   const was = shown();
-  const now = was.match(/^\s*/)[0] + text + was.match(/\s*$/)[0]; // okienko oddaje tekst bez spacji na brzegach
+  const now = (was.match(/^\s*/)?.[0] ?? "") + text + (was.match(/\s*$/)?.[0] ?? ""); // okienko oddaje tekst bez spacji na brzegach
   const values = composeFieldValues(was, now);
   if (values) {
     const re = new RegExp(PLACEHOLDER_TOKEN_RE.source, "gu");
@@ -3924,7 +3936,7 @@ async function composeSetEvenOdd(zip, on) {
   if (old) root.removeChild(old);
   if (on) {
     const later = RL_SETTINGS_AFTER_TRACK.slice(RL_SETTINGS_AFTER_TRACK.indexOf("evenAndOddHeaders") + 1);
-    const at = Array.from(root.childNodes).find((n) => n.nodeType === 1 && later.includes(n.localName));
+    const at = Array.from(root.childNodes).find((n) => n.nodeType === 1 && later.includes(/** @type {Element} */ (n).localName));
     root.insertBefore(composeEl(doc, "evenAndOddHeaders"), at || null);
   }
   zip.file(path, composeSerialize(doc));
@@ -4141,7 +4153,7 @@ async function applyHeaderFooterInZip(zip, xml, edit) {
     const name = (r.getAttribute("Target") || "").replace(/^\/?word\//, "");
     zip.remove(`word/${name}`);
     ctXml = ctXml.replace(new RegExp(`<Override PartName="/word/${name.replace(/\./g, "\\.")}"[^>]*/>`), "");
-    r.parentNode.removeChild(r);
+    r.remove();
   });
   zip.file(relsInfo.path, composeSerialize(rels));
   if (ctXml) zip.file("[Content_Types].xml", ctXml);

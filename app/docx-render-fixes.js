@@ -467,8 +467,8 @@ function watchParagraphLayout(wrapper) {
     for (const m of list) {
       // przerwy stron (page-breaks.js) i znaczniki oblewania to nie pisanie — inaczej przeliczenia się nakręcały
       if (m.type === "childList" && [...m.addedNodes, ...m.removedNodes].every(own)) continue;
-      if (m.target?.nodeType === 1 && m.target.closest?.(".dwb-anchor-wrap, .dwb-wrap-hole")) continue;
-      const p = (m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest?.("p"); if (p) touched.add(p);
+      if (m.target?.nodeType === 1 && /** @type {Element} */ (m.target).closest?.(".dwb-anchor-wrap, .dwb-wrap-hole")) continue;
+      const p = /** @type {Element | null} */ (m.target.nodeType === 1 ? m.target : m.target.parentElement)?.closest?.("p"); if (p) touched.add(p);
     }
     if (pending) return;
     pending = true;
@@ -513,11 +513,13 @@ const PT_PX = 96 / 72;
 // odstęp między słowami = ¼ spacji kroju akapitu (--dwb-spw, em); wyjustowanie i tak rozciąga
 // linijkę do pełnej szerokości, więc łamanie jest jak w Wordzie, a wygląd linijek — bez zmian.
 const SPACE_EM = new Map();
+/** @type {CanvasRenderingContext2D | null} */
+let spaceEmCtx = null;
 function spaceEm(family) {
   if (SPACE_EM.has(family)) return SPACE_EM.get(family);
   let em = 0.25;
   try {
-    const c = (spaceEm.ctx ||= document.createElement("canvas").getContext("2d"));
+    const c = (spaceEmCtx ||= document.createElement("canvas").getContext("2d"));
     c.font = `100px ${family}`;
     em = c.measureText(" ").width / 100 || 0.25;
     // krój osadzony w pliku jeszcze się wczytuje (docx-preview ładuje go później): pomiar jest dla
@@ -1233,8 +1235,8 @@ function locateParaCaret(p, target) {
 function saveSectionSelection(sec) {
   const sel = window.getSelection?.();
   if (!sel || !sel.rangeCount || !sec) return null;
-  const aP = (sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement)?.closest?.("p");
-  const fP = (sel.focusNode?.nodeType === 1 ? sel.focusNode : sel.focusNode?.parentElement)?.closest?.("p");
+  const aP = /** @type {Element | null} */ (sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement)?.closest?.("p");
+  const fP = /** @type {Element | null} */ (sel.focusNode?.nodeType === 1 ? sel.focusNode : sel.focusNode?.parentElement)?.closest?.("p");
   if ((!aP || !sec.contains(aP)) && (!fP || !sec.contains(fP))) return null;
   return {
     aP: aP && sec.contains(aP) ? aP : null,

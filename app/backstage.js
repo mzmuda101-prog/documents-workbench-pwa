@@ -20,16 +20,16 @@ const dwbBackstage = (() => {
     if (r1) el.style.top = `${Math.round(r1.getBoundingClientRect().bottom)}px`;
   }
   function show(sec) {
-    if (!secs.some((s) => s.dataset.bsSec === sec)) sec = "new";
+    if (!secs.some((s) => /** @type {HTMLElement} */ (s).dataset.bsSec === sec)) sec = "new";
     current = sec;
-    secs.forEach((s) => { s.hidden = s.dataset.bsSec !== sec; });
-    nav.querySelectorAll("[data-bs-go]").forEach((b) => {
+    secs.forEach((s) => { /** @type {HTMLElement} */ (s).hidden = /** @type {HTMLElement} */ (s).dataset.bsSec !== sec; });
+    /** @type {NodeListOf<HTMLElement>} */ (nav.querySelectorAll("[data-bs-go]")).forEach((b) => {
       const on = b.dataset.bsGo === sec;
       b.classList.toggle("is-on", on);
       if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
     // panele przeniesione do sekcji: zawsze rozwinięte (nagłówek <summary> schowany w CSS)
-    secs.find((s) => s.dataset.bsSec === sec)?.querySelectorAll("details.panel").forEach((d) => { d.open = true; });
+    secs.find((s) => /** @type {HTMLElement} */ (s).dataset.bsSec === sec)?.querySelectorAll("details.panel").forEach((/** @type {HTMLDetailsElement} */ d) => { d.open = true; });
     if (sec === "new" && recentHost && typeof dwbComfort !== "undefined") dwbComfort.renderRecent(recentHost);
     // Statystyki i Metadane: details.open jest już true przy kolejnym otwarciu, więc zdarzenie „toggle” nie odpala się ponownie
     if (sec === "info") {
@@ -55,7 +55,7 @@ const dwbBackstage = (() => {
     cancelAnimationFrame(openFrame);
     openFrame = requestAnimationFrame(() => {
       el.classList.add("is-open");
-      (nav.querySelector(".is-on") || nav.querySelector("button"))?.focus({ preventScroll: true });
+      /** @type {HTMLElement | null} */ (nav.querySelector(".is-on") || nav.querySelector("button"))?.focus({ preventScroll: true });
     });
     return true;
   }
@@ -73,9 +73,9 @@ const dwbBackstage = (() => {
   }
 
   el.addEventListener("click", (e) => {
-    const go = e.target.closest("[data-bs-go]");
+    const go = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-bs-go]"));
     if (go) { show(go.dataset.bsGo); return; }
-    const d = e.target.closest("[data-bs-do]");
+    const d = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-bs-do]"));
     if (!d) return;
     const id = d.dataset.bsDo;
     if (id === "back") { close(); return; }
@@ -84,18 +84,18 @@ const dwbBackstage = (() => {
     document.getElementById(id)?.click();
   });
   el.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !e.target.closest("input, select, textarea, [contenteditable='true']")) {
+    if (e.key === "Escape" && !/** @type {Element} */ (e.target).closest("input, select, textarea, [contenteditable='true']")) {
       e.preventDefault();
       e.stopPropagation();
       close();
       return;
     }
     // strzałki w liście po lewej (jak w menu)
-    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && e.target.closest(".bs-nav")) {
-      const items = Array.from(nav.querySelectorAll("button:not([hidden])")).filter((b) => b.offsetParent);
-      const i = items.indexOf(document.activeElement);
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && /** @type {Element} */ (e.target).closest(".bs-nav")) {
+      const items = Array.from(/** @type {NodeListOf<HTMLElement>} */ (nav.querySelectorAll("button:not([hidden])"))).filter((b) => b.offsetParent);
+      const i = items.indexOf(/** @type {HTMLElement} */ (document.activeElement));
       e.preventDefault();
-      items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
+      /** @type {HTMLElement | null} */ (items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length])?.focus();
     }
   });
   // Tab nie ucieka pod ekran Plik; fokus w innym otwartym oknie albo w rzędzie kart zostaje w spokoju

@@ -38,45 +38,45 @@ document.documentElement.classList.toggle("low-power", IS_LOW_POWER);
 const rootEl = document.documentElement;
 const appShellEl = document.querySelector(".app");
 const logEl = document.getElementById("log");
-const statusEl = document.getElementById("status");
-const docViewportEl = document.getElementById("docViewport");
-const docCanvasEl = document.getElementById("docCanvas");
-const emptyStateEl = document.getElementById("emptyState");
-const emptyTitleEl = document.getElementById("emptyTitle");
-const emptySubEl = document.getElementById("emptySub");
+const statusEl = /** @type {HTMLElement} */ (document.getElementById("status"));
+const docViewportEl = /** @type {HTMLElement} */ (document.getElementById("docViewport")); // na stałe w index.html
+const docCanvasEl = /** @type {HTMLElement} */ (document.getElementById("docCanvas")); // na stałe w index.html
+const emptyStateEl = /** @type {HTMLElement} */ (document.getElementById("emptyState"));
+const emptyTitleEl = /** @type {HTMLElement} */ (document.getElementById("emptyTitle"));
+const emptySubEl = /** @type {HTMLElement} */ (document.getElementById("emptySub"));
 const DEFAULT_EMPTY_TITLE = emptyTitleEl?.textContent || "";
 const DEFAULT_EMPTY_SUB = emptySubEl?.textContent || "";
-const docPanelEl = document.querySelector(".doc-panel");
+const docPanelEl = /** @type {HTMLElement | null} */ (document.querySelector(".doc-panel"));
 
-const fileInput = document.getElementById("fileInput");
+const fileInput = /** @type {HTMLInputElement | null} */ (document.getElementById("fileInput"));
 const dropZone = document.getElementById("dropZone");
 const fileNameEl = document.getElementById("fileName");
 const fileNameTextEl = document.getElementById("fileNameText");
 const loadBtn = document.getElementById("loadBtn");
 const loadSampleBtn = document.getElementById("loadSampleBtn");
-const saveBtn = document.getElementById("saveBtn");
-const saveAsBtn = document.getElementById("saveAsBtn");
+const saveBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("saveBtn"));
+const saveAsBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("saveAsBtn"));
 
 const searchQueryEl = /** @type {HTMLInputElement | null} */ (document.getElementById("searchQuery"));
-const searchScopeEl = document.getElementById("searchScope");
+const searchScopeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("searchScope"));
 const searchHighlightBtn = document.getElementById("searchHighlightBtn");
 const searchCountEl = document.getElementById("searchCount");
 
 const structureSummaryEl = document.getElementById("structureSummary");
 
-const editOpEl = document.getElementById("editOp");
-const editFindEl = document.getElementById("editFind");
-const editReplaceEl = document.getElementById("editReplace");
-const editRegexEl = document.getElementById("editRegex");
-const editScopeEl = document.getElementById("editScope");
+const editOpEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("editOp"));
+const editFindEl = /** @type {HTMLInputElement | null} */ (document.getElementById("editFind"));
+const editReplaceEl = /** @type {HTMLInputElement | null} */ (document.getElementById("editReplace"));
+const editRegexEl = /** @type {HTMLInputElement | null} */ (document.getElementById("editRegex"));
+const editScopeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("editScope"));
 const editReplaceFieldsEl = document.getElementById("editReplaceFields");
 const editCaseFieldsEl = document.getElementById("editCaseFields");
-const editCaseModeEl = document.getElementById("editCaseMode");
+const editCaseModeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("editCaseMode"));
 const editTrimFieldsEl = document.getElementById("editTrimFields");
-const editTrimModeEl = document.getElementById("editTrimMode");
+const editTrimModeEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("editTrimMode"));
 const editAffixFieldsEl = document.getElementById("editAffixFields");
-const editPrefixEl = document.getElementById("editPrefix");
-const editSuffixEl = document.getElementById("editSuffix");
+const editPrefixEl = /** @type {HTMLInputElement | null} */ (document.getElementById("editPrefix"));
+const editSuffixEl = /** @type {HTMLInputElement | null} */ (document.getElementById("editSuffix"));
 const applyEditToolBtnEl = document.getElementById("applyEditToolBtn");
 
 const panelToggle = document.getElementById("panelToggle");
@@ -85,12 +85,12 @@ const sidebarScrim = document.getElementById("sidebarScrim");
 const themeToggle = document.getElementById("themeToggle");
 const brandRefresh = document.getElementById("brandRefresh");
 const closeDocBtn = document.getElementById("closeDocBtn");
-const appUpdateBtn = document.getElementById("appUpdateBtn");
+const appUpdateBtn = /** @type {HTMLButtonElement | null} */ (document.getElementById("appUpdateBtn"));
 const networkBadge = document.getElementById("networkBadge");
-const loadingOverlayEl = document.getElementById("loadingOverlay");
-const loadingTextEl = document.getElementById("loadingText");
+const loadingOverlayEl = /** @type {HTMLElement} */ (document.getElementById("loadingOverlay")); // na stałe w index.html
+const loadingTextEl = /** @type {HTMLElement} */ (document.getElementById("loadingText"));
 const toastContainerEl = document.getElementById("toastContainer");
-const zoomLevelEl = document.getElementById("zoomLevel");
+const zoomLevelEl = /** @type {HTMLInputElement | null} */ (document.getElementById("zoomLevel"));
 const zoomValueEl = document.getElementById("zoomValue");
 const readModeEl = /** @type {HTMLInputElement | null} */ (document.getElementById("readMode"));
 
@@ -100,13 +100,16 @@ const INTRO_PLAYED_KEY = "introPlayed";
 
 let currentFileName = "";
 let currentFileType = "";
+/** @type {Uint8Array<ArrayBuffer> | null} */
 let originalFileBytes = null;
 let pendingDocEdits = [];
+/** @type {any} */
 let fileHandle = null;
 // Dokument, którego nie ma jeszcze na dysku (nowy, z PDF-a/zdjęcia, wynik porównania) — „Zapisz
 // jako” proponuje samą nazwę, bez „_edited” (to tylko ochrona oryginału przy edycji pliku z dysku).
 let currentFileFresh = false;
 let hasUnsavedChanges = false;
+/** @type {Record<string, any> | null} */
 let documentStructure = null;
 let searchMatches = [];
 let activeSearchIndex = -1;
@@ -131,6 +134,7 @@ function log(msg, type = "info") {
 // osobno — każde niesie inną informację; tak samo dymek z opts.own (nie podmienia i nie jest podmieniany). Najechanie myszą wstrzymuje znikanie.
 const TOAST_MERGE_TYPES = new Set(["success", "info"]);
 const TOAST_MERGE_MS = 2000;
+/** @type {{ el: any, label: HTMLElement, type: string, at: number } | null} */
 let _lastMergeToast = null; // { el, label, type, at }
 
 const TOAST_MS = { info: 2800, success: 2800, warning: 5000, error: 5000 };
@@ -290,6 +294,7 @@ function showAppDialog({ opts, resolve }) {
     box.append(p);
   }
   if (opts.body) box.append(opts.body); // gotowa treść (np. lista w „Co nowego”)
+  /** @type {HTMLInputElement | null} */
   let inputEl = null;
   const secret = opts.input?.type === "password";
   const problem = document.createElement("p"); // odpowiedź opts.check pod polem
@@ -301,30 +306,30 @@ function showAppDialog({ opts, resolve }) {
       s.textContent = opts.input.label;
       lab.append(s);
     }
-    inputEl = document.createElement("input");
-    inputEl.type = secret ? "password" : "text";
-    inputEl.autocomplete = "off";
-    inputEl.enterKeyHint = secret ? "go" : "done";
-    inputEl.value = opts.input.value || "";
-    if (opts.input.placeholder) inputEl.placeholder = opts.input.placeholder;
-    if (!opts.input.label && opts.title) inputEl.setAttribute("aria-labelledby", titleId);
-    lab.append(inputEl);
+    const field = inputEl = document.createElement("input");
+    field.type = secret ? "password" : "text";
+    field.autocomplete = "off";
+    field.enterKeyHint = secret ? "go" : "done";
+    field.value = opts.input.value || "";
+    if (opts.input.placeholder) field.placeholder = opts.input.placeholder;
+    if (!opts.input.label && opts.title) field.setAttribute("aria-labelledby", titleId);
+    lab.append(field);
     box.append(lab);
     if (opts.check) {
       problem.className = "app-dialog-problem";
       problem.id = `${titleId}P`;
       problem.setAttribute("role", "alert");
-      inputEl.setAttribute("aria-describedby", problem.id);
+      field.setAttribute("aria-describedby", problem.id);
       box.append(problem);
     }
     if (secret) {
-      Object.assign(inputEl, { autocapitalize: "none", spellcheck: false });
-      inputEl.setAttribute("autocorrect", "off");
+      Object.assign(field, { autocapitalize: "none", spellcheck: false });
+      field.setAttribute("autocorrect", "off");
       const show = document.createElement("label");
       show.className = "app-dialog-show";
       const tick = document.createElement("input");
       tick.type = "checkbox";
-      tick.addEventListener("change", () => { inputEl.type = tick.checked ? "text" : "password"; });
+      tick.addEventListener("change", () => { field.type = tick.checked ? "text" : "password"; });
       show.append(tick, t("passShow"));
       box.append(show);
     }
@@ -350,13 +355,13 @@ function showAppDialog({ opts, resolve }) {
     if (done) return;
     done = true;
     vvEvents?.types.forEach((type) => vvEvents.target.removeEventListener(type, fitAboveKeyboard));
-    if (secret) inputEl.value = "";
+    if (secret && inputEl) inputEl.value = "";
     document.removeEventListener("keydown", trapTab, true);
     try { dlg.close(); } catch (_) {}
     dlg.remove();
     // fokus wraca tylko przy klawiaturze (na dotyku powrót do akapitu wysunąłby klawiaturę bez potrzeby)
-    if (lastInputModality === "keyboard" && returnTo?.isConnected && typeof returnTo.focus === "function") {
-      try { returnTo.focus({ preventScroll: true }); } catch (_) {}
+    if (lastInputModality === "keyboard" && returnTo?.isConnected && typeof /** @type {HTMLElement} */ (returnTo).focus === "function") {
+      try { /** @type {HTMLElement} */ (returnTo).focus({ preventScroll: true }); } catch (_) {}
     }
     resolve(value);
     if (!opts.nested) setTimeout(runNextAppDialog, 0);
@@ -377,8 +382,8 @@ function showAppDialog({ opts, resolve }) {
         const wrong = await opts.check(typed);
         box.removeAttribute("aria-busy");
         if (done) return; // Anuluj w trakcie sprawdzania
-        inputEl.setAttribute("aria-invalid", String(!!wrong));
-        if (wrong) { problem.textContent = wrong; inputEl.focus(); if (inputEl.value === typed) inputEl.select(); return; }
+        inputEl?.setAttribute("aria-invalid", String(!!wrong));
+        if (wrong) { problem.textContent = wrong; inputEl?.focus(); if (inputEl?.value === typed) inputEl?.select(); return; }
       }
       finish(inputEl ? typed : a.value);
     });
@@ -405,7 +410,7 @@ function showAppDialog({ opts, resolve }) {
     dlg.addEventListener("pointerdown", () => { early = dlg.classList.contains("is-fresh"); }, true);
     dlg.addEventListener("click", (e) => { if (early && e.detail > 0) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   }
-  dlg.addEventListener("click", (e) => { if (e.target === dlg && !(secret && inputEl.value)) leave(e); }); // stuknięcie w tło; wpisane hasło nie przepada
+  dlg.addEventListener("click", (e) => { if (e.target === dlg && !(secret && inputEl?.value)) leave(e); }); // stuknięcie w tło; wpisane hasło nie przepada
   // bezpieczna akcja: przy groźnej (danger) — Anuluj; inaczej główna
   const hasDanger = actions.some((a) => a.kind === "danger");
   const safe = (hasDanger ? btns.find((x) => x.a.value == null) : btns.find((x) => x.a.kind === "primary")) || btns[0];
@@ -416,13 +421,13 @@ function showAppDialog({ opts, resolve }) {
   else { dlg.tabIndex = -1; dlg.setAttribute("autofocus", ""); } // fokus na samym oknie — bez klawiatury ekranowej
   const trapTab = (e) => {
     if (e.key !== "Tab" || !dlg.open || [...document.querySelectorAll("dialog.app-dialog")].pop() !== dlg) return;
-    const list = [...dlg.querySelectorAll("button, input")].filter((x) => !x.disabled);
+    const list = [.../** @type {NodeListOf<HTMLButtonElement>} */ (dlg.querySelectorAll("button, input"))].filter((x) => !x.disabled);
     if (!list.length) return;
     const first = list[0];
     const lastEl = list[list.length - 1];
-    if (!dlg.contains(document.activeElement) || document.activeElement === dlg) { e.preventDefault(); (e.shiftKey ? lastEl : first).focus(); }
-    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); lastEl.focus(); }
-    else if (!e.shiftKey && document.activeElement === lastEl) { e.preventDefault(); first.focus(); }
+    if (!dlg.contains(document.activeElement) || document.activeElement === dlg) { e.preventDefault(); /** @type {HTMLElement} */ (e.shiftKey ? lastEl : first).focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); /** @type {HTMLElement} */ (lastEl).focus(); }
+    else if (!e.shiftKey && document.activeElement === lastEl) { e.preventDefault(); /** @type {HTMLElement} */ (first).focus(); }
   };
   document.addEventListener("keydown", trapTab, true);
   document.body.append(dlg);
@@ -477,11 +482,14 @@ const askOpenForm = () => formGuards.some((guard) => guard());
 // Okienko nad dokumentem: el() = otwarte okienko, pass(cel) = klik, który go nie dotyczy.
 function guardForm({ el, title, changed, close, pass = (_target) => false }) {
   let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
+  /** @type {HTMLElement | null} */
   let field = null;
+  /** @type {Range | null | undefined} */
   let range = null; // kursor w treści komentarza (pole input pamięta swój)
   const remember = (a = document.activeElement) => {
     field = a instanceof HTMLElement && el().contains(a) ? a : null;
-    range = field?.isContentEditable && getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null;
+    const sel = getSelection();
+    range = field?.isContentEditable && sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
   };
   let asking = false;
   async function ask(viaKey) {
@@ -494,7 +502,7 @@ function guardForm({ el, title, changed, close, pass = (_target) => false }) {
     if (el() !== form) return;
     if (answer === "discard") { close(viaKey); return; }
     back?.focus({ preventScroll: true });
-    if (caret) { const s = getSelection(); s.removeAllRanges(); s.addRange(caret); }
+    if (caret) { const s = getSelection(); s?.removeAllRanges(); s?.addRange(caret); }
   }
   const guard = (from) => { // from = pole, z którego uciekł fokus
     if (!el() || !changed()) return false;
@@ -517,7 +525,7 @@ function guardForm({ el, title, changed, close, pass = (_target) => false }) {
   document.addEventListener("mousedown", (e) => { if (pressedOutside) e.preventDefault(); }, true);
   document.addEventListener("pointerdown", (e) => {
     pressedOutside = false;
-    if (!el() || el().contains(e.target) || e.target.closest?.("#cmdPaletteBackdrop, .app-dialog") || pass(e.target)) return;
+    if (!el() || el().contains(e.target) || /** @type {Element} */ (e.target).closest?.("#cmdPaletteBackdrop, .app-dialog") || pass(e.target)) return;
     if (changed()) { pressedOutside = true; remember(); return; }
     tapOnlyCloses(e);
     close(false);
@@ -621,6 +629,7 @@ function hideEmptyState() {
 // nakładki „Renderowanie…” i skoku jest płynne przejście.
 // update może zwrócić Promise; czekamy najwyżej maxWait ms — przy bardzo dużym pliku
 // lepiej pokazać nakładkę z postępem niż zamrożony obraz bez znaku życia.
+/** @type {ViewTransition | null} */
 let activeViewTransition = null;
 function withViewTransition(update, { maxWait = 700 } = {}) {
   if (typeof document.startViewTransition !== "function" || activeViewTransition
@@ -731,7 +740,7 @@ function syncDocumentShellClass() {
   if (closePanelBtn) closePanelBtn.classList.toggle("hidden", !originalFileBytes);
   // Bez pliku szukanie i ↑ ↓ są wyszarzone i poza kolejnością Tab (miejsce zostaje — nic nie skacze).
   ["searchQuery", "frPrevBtn", "frNextBtn"].forEach((id) => {
-    const el = document.getElementById(id);
+    const el = /** @type {HTMLButtonElement | null} */ (document.getElementById(id));
     if (el) el.disabled = !originalFileBytes;
   });
   document.dispatchEvent(new CustomEvent("dwb:shell", { detail: { hasDocument: !!originalFileBytes } }));

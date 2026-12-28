@@ -148,7 +148,7 @@ function syncReflowOptions() {
   rootEl.classList.toggle("dwb-reflow-fill-one", reflowPref(REFLOW_FILL_KEY));
 }
 [["reflowShowHeaderFooter", REFLOW_HF_KEY], ["reflowFillOneLine", REFLOW_FILL_KEY]].forEach(([id, key]) => {
-  const box = document.getElementById(id);
+  const box = /** @type {HTMLInputElement | null} */ (document.getElementById(id));
   if (!box) return;
   box.checked = reflowPref(key);
   box.addEventListener("change", () => {
@@ -158,7 +158,7 @@ function syncReflowOptions() {
 });
 syncReflowOptions();
 (() => {
-  const box = document.getElementById("reflowKeepTables");
+  const box = /** @type {HTMLInputElement | null} */ (document.getElementById("reflowKeepTables"));
   if (!box) return;
   box.checked = reflowPref(REFLOW_TABLES_KEY);
   box.addEventListener("change", () => {
@@ -177,7 +177,7 @@ function autoEditZoomOn() {
   try { return localStorage.getItem(AUTO_EDIT_ZOOM_KEY) !== "0"; } catch (_) { return true; }
 }
 (() => {
-  const box = document.getElementById("autoEditZoomOpt");
+  const box = /** @type {HTMLInputElement | null} */ (document.getElementById("autoEditZoomOpt"));
   if (!box) return;
   box.checked = autoEditZoomOn();
   box.addEventListener("change", () => {
@@ -192,7 +192,7 @@ function pdfFormFieldsOn() {
   try { return localStorage.getItem(PDF_FIELDS_KEY) !== "0"; } catch (_) { return true; }
 }
 (() => {
-  const box = document.getElementById("pdfFormFields");
+  const box = /** @type {HTMLInputElement | null} */ (document.getElementById("pdfFormFields"));
   if (!box) return;
   box.checked = pdfFormFieldsOn();
   box.addEventListener("change", () => {
@@ -726,7 +726,7 @@ function ensureMobileReflowObserver() {
 
 // Szerokość najszerszej strony + boczne odstępy obszaru, przy zoomie 100%.
 function measureNaturalPageWidth() {
-  const host = docCanvasEl?.querySelector(".docx-preview-host");
+  const host = /** @type {HTMLElement | null} */ (docCanvasEl?.querySelector(".docx-preview-host"));
   if (!host) return 0;
   const prevZoom = docCanvasEl.style.getPropertyValue("--doc-zoom") || "1";
   docCanvasEl.style.setProperty("--doc-zoom", "1");
@@ -777,7 +777,7 @@ function syncPageScaleBox() {
   const cs = getComputedStyle(canvas);
   const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
   let pageW = 0;
-  host.querySelectorAll(".docx-wrapper > section.docx").forEach((sec) => { pageW = Math.max(pageW, sec.offsetWidth); });
+  /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll(".docx-wrapper > section.docx")).forEach((sec) => { pageW = Math.max(pageW, sec.offsetWidth); });
   const vpW = docViewportEl.clientWidth;
   const w = reflowT ? Math.floor(vpW / z) : Math.max(pageW + padX, Math.floor(vpW / z));
   if (canvas.style.width !== `${w}px`) canvas.style.width = `${w}px`;
@@ -970,7 +970,7 @@ function renderViewLayoutChoices(host) {
   note.className = "hint view-layout-note";
   note.textContent = t("viewLayoutRemembered", { ctx: t(VIEW_CONTEXT_KEYS[viewContext()]) });
   host.append(group, note);
-  if (hadFocus) group.querySelector('[aria-checked="true"]')?.focus();
+  if (hadFocus) /** @type {HTMLElement | null} */ (group.querySelector('[aria-checked="true"]'))?.focus();
 }
 
 // dolny pasek przy wstążce: te same trzy widoki co w dymku, same ikony (nazwa i opis w podpowiedzi)
@@ -1000,7 +1000,7 @@ function renderViewLayoutBar() {
     b.innerHTML = viewLayoutIcon(key);
     return b;
   }));
-  if (hadFocus) host.querySelector('[aria-checked="true"]')?.focus();
+  if (hadFocus) /** @type {HTMLElement | null} */ (host.querySelector('[aria-checked="true"]'))?.focus();
 }
 
 function bindViewLayoutChoices(host) {
@@ -1090,7 +1090,7 @@ function initViewLayoutSwitch() {
     setViewPopOpen(ensureViewPop().hidden, { focus: e.detail === 0 });
   });
   document.addEventListener("pointerdown", (e) => {
-    if (!viewPopEl || viewPopEl.hidden || viewPopEl.contains(e.target) || btn.contains(e.target)) return;
+    if (!viewPopEl || viewPopEl.hidden || viewPopEl.contains(/** @type {Node} */ (e.target)) || btn.contains(/** @type {Node} */ (e.target))) return;
     tapOnlyCloses(e);
     setViewPopOpen(false);
   });

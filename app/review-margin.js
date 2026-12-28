@@ -75,13 +75,13 @@ const dwbMargin = (() => {
     const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       if (n.nodeType === 3) out.push(n);
-      else if (n.tagName === "BR" && !n.dataset.dwbPh) out.push(n);
+      else if (/** @type {Element} */ (n).tagName === "BR" && !/** @type {HTMLElement} */ (n).dataset.dwbPh) out.push(n);
     }
     return out;
   }
   function rangeIn(p, start, expect, len = expect ? expect.length : 0) {
     const nodes = textNodes(p);
-    const text = nodes.map((n) => (n.nodeType === 3 ? n.data : "\n")).join("");
+    const text = nodes.map((n) => (n.nodeType === 3 ? /** @type {Text} */ (n).data : "\n")).join("");
     let at = Math.max(0, Math.min(start, text.length));
     if (expect && text.slice(at, at + expect.length) !== expect) {
       let best = -1;
@@ -93,7 +93,7 @@ const dwbMargin = (() => {
     const r = document.createRange();
     let pos = 0, set = false;
     for (const n of nodes) {
-      const l = n.nodeType === 3 ? n.data.length : 1;
+      const l = n.nodeType === 3 ? /** @type {Text} */ (n).data.length : 1;
       if (!set && at <= pos + l) {
         if (n.nodeType === 3) r.setStart(n, at - pos); else r.setStartBefore(n);
         set = true;
@@ -447,7 +447,7 @@ const dwbMargin = (() => {
     if (docMoved(serial)) return;
     if (n > 0) toastUndoable(t(action === "accept" ? "reviewAccepted" : "reviewRejected", { count: n }));
     else toast(t("editNothing"), "info");
-    if (typeof runReviewScan === "function" && document.getElementById("panel-review")?.open) runReviewScan();
+    if (typeof runReviewScan === "function" && /** @type {HTMLDetailsElement | null} */ (document.getElementById("panel-review"))?.open) runReviewScan();
   }
 
   // Usunięcie i wstawka w tym samym miejscu (ten sam autor) = jedna decyzja „Zamieniono: 14 → 30”
@@ -602,7 +602,7 @@ const dwbMargin = (() => {
         el.appendChild(foot);
       }
     }
-    el.addEventListener("mousedown", (e) => { if (e.target.closest("button")) e.preventDefault(); }); // fokus zostaje w dokumencie
+    el.addEventListener("mousedown", (e) => { if (/** @type {Element} */ (e.target).closest("button")) e.preventDefault(); }); // fokus zostaje w dokumencie
     el.addEventListener("click", () => focusItem(it.key, { reveal: true }));
     el.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === el) { e.preventDefault(); focusItem(it.key, { reveal: true }); } });
     el.addEventListener("pointerenter", () => { hover = it.key; paintFocus(); drawWire(); });
@@ -786,7 +786,7 @@ const dwbMargin = (() => {
     const c = items.find((it) => it.kind === "comment" && inRange(it.range));
     if (c) return c.key;
     const el = node.nodeType === 1 ? node : node.parentElement;
-    const p = el?.closest("p");
+    const p = /** @type {Element | null} */ (el)?.closest("p");
     const g = p && items.find((it) => it.kind !== "comment" && it.p === p);
     return g ? g.key : null;
   }
@@ -807,7 +807,7 @@ const dwbMargin = (() => {
     schedule();
   }
   function syncSeg() {
-    document.querySelectorAll("#rvMarkup [data-markup]").forEach((b) => {
+    /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("#rvMarkup [data-markup]")).forEach((b) => {
       const on = b.dataset.markup === mode;
       b.classList.toggle("is-on", on);
       b.setAttribute("aria-checked", String(on));
@@ -817,15 +817,15 @@ const dwbMargin = (() => {
   function init() {
     syncSeg();
     const seg = document.getElementById("rvMarkup");
-    seg?.addEventListener("click", (e) => { const b = e.target.closest("[data-markup]"); if (b) setMode(b.dataset.markup); });
+    seg?.addEventListener("click", (e) => { const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-markup]")); if (b) setMode(b.dataset.markup); });
     seg?.addEventListener("keydown", (e) => {
       if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
       const bs = [...seg.querySelectorAll("[data-markup]")];
-      const i = bs.findIndex((b) => b.dataset.markup === mode);
+      const i = bs.findIndex((b) => /** @type {HTMLElement} */ (b).dataset.markup === mode);
       const n = bs[(i + (e.key === "ArrowRight" ? 1 : bs.length - 1)) % bs.length];
       e.preventDefault();
-      setMode(n.dataset.markup);
-      n.focus();
+      setMode(/** @type {HTMLElement} */ (n).dataset.markup);
+      /** @type {HTMLElement} */ (n).focus();
     });
     const v = vp();
     v?.addEventListener("scroll", () => { if (!layer) return; cancelAnimationFrame(raf); raf = requestAnimationFrame(frame); }, { passive: true });
@@ -858,8 +858,8 @@ const dwbMargin = (() => {
     // w capture pointerdown nie przerywała startu zaznaczania przeciągnięciem (iPad/WebKit, AUDYT-MOBILE #14).
     document.addEventListener("pointerdown", (e) => {
       const it = items.find((x) => x.pop && x.key === active);
-      if (!it || it.el.contains(e.target) || e.target.closest?.(".mk-bar-hit") || e.target.closest?.(".compose-pop, .app-dialog")) return;
-      if (docCanvasEl?.contains(e.target)) requestAnimationFrame(() => { if (active === it.key) focusItem(null); });
+      if (!it || it.el.contains(e.target) || /** @type {Element} */ (e.target).closest?.(".mk-bar-hit") || /** @type {Element} */ (e.target).closest?.(".compose-pop, .app-dialog")) return;
+      if (docCanvasEl?.contains(/** @type {Node} */ (e.target))) requestAnimationFrame(() => { if (active === it.key) focusItem(null); });
       else focusItem(null);
     }, true);
     // Esc w dymku — z powrotem do dokumentu

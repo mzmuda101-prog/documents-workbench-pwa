@@ -80,7 +80,7 @@ const dwbAutoCorrect = (() => {
   function docLang(p) {
     const tagged = p?.closest?.("[lang]")?.getAttribute("lang");
     if (tagged) return tagged.toLowerCase().startsWith("pl") ? "pl" : "other";
-    const g = document.getElementById("grammarLang")?.value;
+    const g = /** @type {HTMLSelectElement | null} */ (document.getElementById("grammarLang"))?.value;
     return g && g !== "pl" ? "other" : "pl";
   }
 
@@ -93,8 +93,8 @@ const dwbAutoCorrect = (() => {
     // kursor za wstawionym fragmentem (<span> ze stylem) — ostatni tekst przed nim
     if (node?.nodeType === 1 && offset > 0) {
       let n = node.childNodes[offset - 1];
-      while (n?.nodeType === 1 && n.getAttribute("contenteditable") !== "false") n = n.lastChild;
-      if (n?.nodeType === 3) { node = n; offset = n.length; }
+      while (n?.nodeType === 1 && /** @type {Element} */ (n).getAttribute("contenteditable") !== "false") n = n.lastChild;
+      if (n?.nodeType === 3) { node = n; offset = /** @type {Text} */ (n).length; }
     }
     if (node?.nodeType !== 3) return null;
     const el = node.parentElement;
@@ -234,7 +234,7 @@ const dwbAutoCorrect = (() => {
     const ch = e.data || "";
     if (ch.length !== 1) return;
     const spot = caretSpot();
-    if (!spot || spot.offset < 1 || spot.node.data[spot.offset - 1] !== ch && !(ch === " " && spot.node.data[spot.offset - 1] === " ")) return;
+    if (!spot || spot.offset < 1 || /** @type {Text} */ (spot.node).data[spot.offset - 1] !== ch && !(ch === " " && /** @type {Text} */ (spot.node).data[spot.offset - 1] === " ")) return;
     const lang = docLang(spot.p);
     const after = charAfter(spot.p, spot.node, spot.offset);
     const edits = [];
@@ -249,13 +249,13 @@ const dwbAutoCorrect = (() => {
       edits.push({ start: spot.offset - 1, len: 1, text: q });
     }
     // „...” → „…” (przy trzeciej kropce, nie czwartej)
-    if (isOn("replace") && ch === "." && /(^|[^.])\.\.\.$/u.test(spot.node.data.slice(0, spot.offset))) {
+    if (isOn("replace") && ch === "." && /(^|[^.])\.\.\.$/u.test(/** @type {Text} */ (spot.node).data.slice(0, spot.offset))) {
       edits.push({ start: spot.offset - 3, len: 3, text: "…" });
       return void applyEdits(spot, edits);
     }
     // „(c)” → „©” przy nawiasie zamykającym
     if (isOn("replace") && ch === ")") {
-      const m = spot.node.data.slice(0, spot.offset).match(/\((c|r|tm|e)\)$/iu);
+      const m = /** @type {Text} */ (spot.node).data.slice(0, spot.offset).match(/\((c|r|tm|e)\)$/iu);
       if (m && SYMBOLS[m[0].toLowerCase()]) {
         edits.push({ start: spot.offset - m[0].length, len: m[0].length, text: SYMBOLS[m[0].toLowerCase()] });
         return void applyEdits(spot, edits);
@@ -264,7 +264,7 @@ const dwbAutoCorrect = (() => {
     if (!DELIM_RE.test(ch) || LETTER_RE.test(after)) return void applyEdits(spot, edits);
 
     // listy: „1. ” „a) ” „I. ” „* ” „> ”… na samym początku akapitu
-    if (isOn("lists") && /^[\s ]$/u.test(ch) && !spot.p.dataset.noteKey && !isListParagraph(spot.p)) {
+    if (isOn("lists") && /^[\s ]$/u.test(ch) && !/** @type {HTMLElement} */ (spot.p).dataset.noteKey && !isListParagraph(spot.p)) {
       const before = textBefore(spot.p, spot.node, spot.offset);
       const m = before.match(/^(.{1,2})[\s ]$/u);
       const list = m && listMarker(m[1]);
@@ -319,7 +319,7 @@ const dwbAutoCorrect = (() => {
     // sprawdzone pisaniem: „1.⇥” = lista numerowana, tabulator nie zostaje w tekście). Dawniej
     // zostawał tekst „1.⇥”, a kolejne „1.⇥” w akapicie pod nim dawały dziwnie wciętą listę.
     // (nie w komórce tabeli: tam Tab zawsze przechodzi do następnej komórki, jak w Wordzie)
-    if (e.key === "Tab" && !e.shiftKey && isOn("lists") && !spot.p.dataset.noteKey && !isListParagraph(spot.p) && !spot.p.closest("td, th")) {
+    if (e.key === "Tab" && !e.shiftKey && isOn("lists") && !/** @type {HTMLElement} */ (spot.p).dataset.noteKey && !isListParagraph(spot.p) && !spot.p.closest("td, th")) {
       const before = textBefore(spot.p, spot.node, spot.offset);
       const list = listMarker(before);
       if (list && !charAfter(spot.p, spot.node, spot.offset)) {
@@ -337,7 +337,7 @@ const dwbAutoCorrect = (() => {
 
   // ── wyłączniki (Narzędzia edycji → Autokorekta) ───────────────────────────
   function bindToggles() {
-    document.querySelectorAll("[data-autocorrect]").forEach((box) => {
+    /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll("[data-autocorrect]")).forEach((box) => {
       const k = box.dataset.autocorrect;
       box.checked = opts[k] !== false;
       box.addEventListener("change", () => {
@@ -349,7 +349,7 @@ const dwbAutoCorrect = (() => {
     syncToggles();
   }
   function syncToggles() {
-    document.querySelectorAll("[data-autocorrect]:not([data-autocorrect=on])").forEach((box) => {
+    /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll("[data-autocorrect]:not([data-autocorrect=on])")).forEach((box) => {
       box.disabled = !opts.on;
       box.closest("label")?.classList.toggle("is-disabled", !opts.on);
     });
@@ -358,6 +358,6 @@ const dwbAutoCorrect = (() => {
 
   return {
     get options() { return { ...opts }; },
-    set(k, v) { opts[k] = v; save(); document.querySelectorAll(`[data-autocorrect="${k}"]`).forEach((b) => { b.checked = v !== false; }); syncToggles(); },
+    set(k, v) { opts[k] = v; save(); /** @type {NodeListOf<HTMLInputElement>} */ (document.querySelectorAll(`[data-autocorrect="${k}"]`)).forEach((b) => { b.checked = v !== false; }); syncToggles(); },
   };
 })();

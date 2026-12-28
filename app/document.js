@@ -1,6 +1,7 @@
 // @ts-check
 // Document IO: lazy libs, load/save orchestration.
 
+/** @type {Promise<any> | null} */
 let _docLibsPromise = null;
 
 function _loadScriptOnce(src) {
@@ -157,6 +158,7 @@ async function ingestFileCore(file, options = {}) {
   }
 
   setLoading(true, t("loadingFile"));
+  /** @type {{ buffer: HTMLElement, view: string, parts: any[] } | null} */
   let drawn = null;
   try {
     const ok = await ensureDocLibs(true);
@@ -192,7 +194,7 @@ async function ingestFileCore(file, options = {}) {
       currentFileType = "docx";
       fileHandle = options.handle || null;
 
-      setFileUi(currentFileName, originalFileBytes.byteLength);
+      setFileUi(currentFileName, opened.byteLength);
       setDirtyState(false);
 
       if (typeof dwbWalk !== "undefined") dwbWalk.stop(); // przegląd zmian po kolei — dotyczył poprzedniego pliku
@@ -258,6 +260,7 @@ async function loadSampleDocument(name = "sample") {
 // pikseli pokazywała tekst o sumę odstępów niżej, a page-breaks zakotwiczał już przesunięty widok
 // (zgłoszenie Mateusza: po dodaniu komentarza strona „podjeżdża” i trzeba wrócić).
 // opts.anchor — miejsce zapamiętane wcześniej (np. stan Cofnij); null = bez przywracania.
+/** @type {{ anchor: any, until: number } | null} */
 let renderScrollAnchor = null; // { anchor, until } — dla pierwszego przeliczenia odstępów stron
 async function reloadFromBytes(bytes, opts = {}) {
   // stary widok zostaje na ekranie w trakcie renderu w tle — klawisze z tego czasu trzymamy i dopisujemy
@@ -338,7 +341,7 @@ function makeRenderBuffer() {
   // z widoku desktopowego) tekst 14,67 px mierzył się jako 20 px i zostawał w interlinii i numerach list.
   if (b.classList.contains("doc-reflow-mode")) b.style.setProperty("--doc-zoom", "1");
   b.setAttribute("aria-hidden", "true");
-  docCanvasEl.parentElement.appendChild(b);
+  /** @type {HTMLElement} */ (docCanvasEl.parentElement).appendChild(b);
   return b;
 }
 
@@ -378,7 +381,7 @@ async function renderCurrentDocument(opts = {}) {
   quietRenderOnce = false;
   loadingOverlayEl.classList.toggle("loading-quiet", quiet);
   setLoading(true, t("renderingDoc"));
-  const overlayTimer = quiet ? setTimeout(() => loadingOverlayEl.classList.remove("loading-quiet"), 400) : null;
+  const overlayTimer = quiet ? setTimeout(() => loadingOverlayEl.classList.remove("loading-quiet"), 400) : undefined;
   // Przerysowanie POKAZANEGO dokumentu (Cofnij, lista, linia, komentarz, nagłówek…) rysuje się w tle,
   // w niewidocznej kopii płótna (te same klasy, styl i szerokość, ten sam rodzic — te same reguły CSS
   // i pomiary). Stary widok zostaje na ekranie do końca; potem w jednym kroku (bez klatki pomiędzy):
@@ -560,6 +563,7 @@ function applyDocumentEdit(edit, xmlOpts = {}, serial = dwbDocSerial) {
   if (docMoved(serial) || !originalFileBytes) return Promise.resolve(0);
   return typeof holdTypingWhile === "function" ? holdTypingWhile(() => applyDocumentEditHeld(edit, xmlOpts, serial), -1) : applyDocumentEditHeld(edit, xmlOpts, serial);
 }
+/** @type {Uint8Array<ArrayBuffer> | null} */
 let docEditBaseBytes = null; // plik tuż przed operacją (po scaleniu pisania) — dla łatki z różnicy
 async function applyDocumentEditHeld(edit, xmlOpts, serial) {
   docEditBaseBytes = null;
@@ -873,6 +877,7 @@ async function applyDocumentEditNow(edit, xmlOpts, serial) {
   }
   // Akceptuj / Odrzuć wskazanych zmian w treści (nie znaków akapitu, wierszy ani przeniesień):
   // akapity, w których są — do przerysowania tylko ich (applyDocumentEditHeld)
+  /** @type {number[] | null} */
   let patch = null;
   if (normalized.op === "revisions" && (normalized.action === "accept" || normalized.action === "reject") && Array.isArray(normalized.ids) && normalized.ids.length && typeof scanDocxRevisions === "function") {
     const scan = await scanDocxRevisions(originalFileBytes).catch(() => null);

@@ -166,9 +166,11 @@ function scanDocxRevisions(bytes) {
 
 async function scanDocxRevisionsNow(bytes) {
   const zip = await loadDocxZipCached(bytes);
+  /** @type {{ changes: any[], comments: any[], notes: any[], authors: Map<string, number> }} */
   const result = { changes: [], comments: [], notes: [], authors: new Map() };
   const parts = Object.keys(zip.files).filter((n) => REV_PARTS_RE.test(n)).sort((a, b) => (a === "word/document.xml" ? -1 : b === "word/document.xml" ? 1 : a.localeCompare(b)));
   let docParaIndex = new Map();
+  /** @type {Document | null} */
   let docXml = null;
 
   for (const name of parts) {

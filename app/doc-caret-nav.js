@@ -292,7 +292,7 @@
         if (q) { node = q.offsetNode; offset = q.offset; }
       }
       if (node && p.contains(node)) {
-        const mark = (node.nodeType === 1 ? node : node.parentElement)?.closest(MARK_SEL);
+        const mark = /** @type {Element | null} */ (node.nodeType === 1 ? node : node.parentElement)?.closest(MARK_SEL);
         if (mark && p.contains(mark) && mark !== p) {
           const mb = mark.getBoundingClientRect();
           pos = cx > mb.left + mb.width / 2 ? afterNode(mark) : beforeNode(mark);

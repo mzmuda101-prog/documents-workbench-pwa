@@ -35,6 +35,7 @@ const dwbDrafts = (() => {
   const inLine = (/** @type {() => Promise<any>} */ fn) => (saving = saving.then(fn, fn));
   let storedBytes = null; // bajty, które już leżą w szkicu tej sesji
   let storedBase = null; // jw. plik „przed” z trybu Sugerowanie (track-changes.js)
+  /** @type {{ size: number, lastModified: number } | null} */
   let stamp = null; // { size, lastModified } oryginału na dysku, gdy szkic powstał
   let persistAsked = false;
   let suspended = 0; // >0 = trwa przywracanie (ingestFile nie kasuje szkicu)
@@ -45,6 +46,7 @@ const dwbDrafts = (() => {
   }
 
   // ── IndexedDB ──────────────────────────────────────────────────────────────
+  /** @type {Promise<IDBDatabase> | null} */
   let dbPromise = null;
   function db() {
     if (!dbPromise) {
@@ -118,6 +120,7 @@ const dwbDrafts = (() => {
   async function put(own, bytes, data, track, still) {
     const { id, lock } = own;
     if (!own.stamp && own.handle) {
+      /** @type {{ size: number, lastModified: number } | null} */
       let seen = null;
       try { const f = await dwbVersions.within(own.handle.getFile()); seen = { size: f.size, lastModified: f.lastModified }; } catch (_) { /* brak zgody — bez odcisku */ }
       if (!still()) return false;
@@ -194,11 +197,13 @@ const dwbDrafts = (() => {
   // Przełączenie na inną kartę: szkic bieżącego dokumentu zapisany TERAZ i odłożony (zostaje
   // w bazie pod swoim id), sesja dostaje nowe id. Powrót na kartę = unpark (dalsze zmiany
   // nadpisują ten sam wpis). Czysty dokument nie zostawia szkicu.
+  /** @type {() => any[]} */
   let heldIds = () => [];
   // whole — obietnica całego pliku (z wpisanym tekstem). Numer sesji zmienia się od razu, zapis idzie w tle.
   function park(whole) {
     clearTimeout(timer);
     timer = 0;
+    /** @type {ReturnType<typeof owner> | null} */
     let out = null;
     if (hasUnsavedChanges) {
       out = owner();
@@ -269,6 +274,7 @@ const dwbDrafts = (() => {
     }
     // biblioteki .docx dociągają się po starcie — szybkie „Przywróć” nie może ich wyprzedzić
     if (typeof ensureDocLibs === "function" && !(await ensureDocLibs(true))) return false;
+    /** @type {DocLock | null} */
     let lock = null;
     const serial = dwbDocSerial;
     if (rec.locked) {
@@ -332,6 +338,7 @@ const dwbDrafts = (() => {
     }
   }
   async function resumeCarried() {
+    /** @type {string | null} */
     let id = null;
     try { id = sessionStorage.getItem(CARRY_KEY); sessionStorage.removeItem(CARRY_KEY); } catch (_) {}
     if (!id || originalFileBytes) return false;

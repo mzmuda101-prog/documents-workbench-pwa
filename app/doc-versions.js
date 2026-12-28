@@ -161,6 +161,7 @@ const dwbVersions = (() => {
   // Zwalnia miejsce, aż done(razem, zwolnione). Kolejność: starsze kopie dokumentu, który właśnie rośnie,
   // potem starsze kopie innych, na końcu ostatnie kopie innych; zawsze od najstarszej. Najnowsza kopia
   // rosnącego zostaje. Zwraca inne dokumenty, które coś straciły.
+  /** @type {(docs: any[], b: IDBObjectStore, done: (total: number, freed: number) => boolean, growing?: any) => any[]} */
   function dropUntil(docs, b, done, growing = null) {
     const lost = new Set();
     const oldest = (min) => docs.filter((d) => d !== growing && d.list.length > min).sort((x, y) => x.list[0].storedAt - y.list[0].storedAt)[0];
@@ -191,6 +192,7 @@ const dwbVersions = (() => {
 
   // ── lista ──────────────────────────────────────────────────────────────────
   // docId = null: wszystkie kopie na urządzeniu
+  /** @type {(docId: string | null, keys?: any[] | null) => Promise<any>} */
   function removeVersions(docId, keys = null) {
     return enqueue(() => tx("readwrite", async (s, b) => {
       const docs = (await docsIn(s)).filter((d) => !docId || d.id === docId);
@@ -239,6 +241,7 @@ const dwbVersions = (() => {
     await compareWithFile(file, at >= 0 && at < doc.list.indexOf(v) ? "reference" : "current");
   }
   async function removeOne(doc, v, btn) {
+    if (!hostEl) return;
     const bytes = await tx("readonly", (_, b) => req(b.get(v.key)));
     const at = [...hostEl.querySelectorAll(".recent-del")].indexOf(btn);
     await removeVersions(doc.id, [v.key]);
@@ -252,6 +255,7 @@ const dwbVersions = (() => {
   }
   // Przycisk zniknął razem z wierszem: fokus zostaje w panelu, nie ucieka na początek strony
   function focusOr(target) {
+    if (!hostEl) return;
     hostEl.tabIndex = -1;
     (target || hostEl).focus({ preventScroll: true });
   }
@@ -291,7 +295,7 @@ const dwbVersions = (() => {
   function docFold(doc) {
     const box = /** @type {HTMLDetailsElement} */ (el("details", "ver-doc"));
     box.dataset.doc = doc.id;
-    box.open = !!hostEl.querySelector(`.ver-doc[data-doc="${doc.id}"][open]`); // po usunięciu kopii zostaje rozwinięty
+    box.open = !!hostEl?.querySelector(`.ver-doc[data-doc="${doc.id}"][open]`); // po usunięciu kopii zostaje rozwinięty
     const head = el("summary");
     const name = el("span", "ver-name", doc.name);
     name.dir = "auto";
