@@ -98,6 +98,7 @@ const dwbOpenDocs = (() => {
     d.anchor = typeof captureDocScrollAnchor === "function" ? captureDocScrollAnchor() : null;
     d.track = typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null; // śledzenie zmian tej karty
     d.versions = dwbVersions.snapshot(); // do którego dokumentu dokładać „Poprzednie wersje”
+    d.goneNotes = dwbGoneNotes; // przypisy ze schowka: po powrocie wkleją się dalej (doc-notes.js)
     d.lock = dwbPass.lock(); // hasło tej karty: w pamięci, razem z jej treścią
     d.reading = readOnlyMode;
     d.fresh = currentFileFresh;
@@ -164,7 +165,7 @@ const dwbOpenDocs = (() => {
         ...(d.handle ? { handle: d.handle } : {}),
       });
     } else if (d.bytes) {
-      ok = await ingest(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, guard: d.guard, lock: d.lock, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
+      ok = await ingest(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, guard: d.guard, goneNotes: d.goneNotes, lock: d.lock, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
       if (ok) {
         if (d.dirty) {
           if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);

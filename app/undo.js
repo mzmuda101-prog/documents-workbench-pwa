@@ -182,6 +182,8 @@ const dwbUndo = (() => {
     if (state.inline.length) {
       target = (await buildPatchedDocx(bytes, [{ op: "paragraphBatch", items: state.inline }])).bytes;
     }
+    // przypis, który zaraz zniknie, może czekać w schowku, a jego numeru nie może dostać inny (doc-notes.js)
+    await rememberNotes(originalFileBytes, dwbNotes.collectEdits(), dwbGoneNotes).catch((e) => log(`Cofnij: ${e.message || e}`, "warning"));
     if (serial !== dwbDocSerial) return false;
     pendingDocEdits = [];
     // syncInlineEditMode (po odświeżeniu bazy) ustawi kursor tam, gdzie był

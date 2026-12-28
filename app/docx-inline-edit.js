@@ -1562,7 +1562,8 @@ function onDocPaste(e) {
   if (!p) return;
   // nasz schowek (Kopiuj/Wytnij w tym dokumencie): formatowanie źródła, jak w Wordzie
   const clip = dwbClip.get(e.clipboardData?.getData("application/x-dwb-clip") || "");
-  if (clip && clip.doc === dwbDocSerial && !p.dataset.noteKey) {
+  const inNote = !!p.dataset.noteKey; // w treści przypisu nie może stać ani przypis, ani komentarz
+  if (clip && !inNote && clipFits(clip)) {
     if (clip.pPrs) {
       e.preventDefault();
       pasteClipParagraphs(p, clip);
@@ -1576,11 +1577,7 @@ function onDocPaste(e) {
     }
   }
   const fragment = dwbCommentFrags.get(e.clipboardData?.getData("application/x-dwb-comment-fragment") || "");
-  const hasNote = !!fragment && /data-dwb-note=/.test(fragment.html);
-  // Numery komentarzy i przypisów znaczą coś tylko w swoim dokumencie, a przypis nie może stać w przypisie. Po powrocie na tę samą
-  // kartę (tab) komentarz wkleja się dalej; przypis już nie, bo jego treść mogła zniknąć z pliku.
-  const usable = fragment && (hasNote ? fragment.doc === dwbDocSerial && !p.dataset.noteKey : fragment.doc === dwbDocSerial || fragment.tab === activeDocTab());
-  if (usable && insertInternalCommentFragment(fragment.html)) {
+  if (fragment && !inNote && clipFits(fragment) && insertInternalCommentFragment(fragment.html)) {
     e.preventDefault();
     onInlineParagraphInput();
     // CSS Highlight API trzyma obiekty Range, nie obserwuje wstawienia markerów do DOM.
@@ -1592,10 +1589,11 @@ function onDocPaste(e) {
   // Apple Notes, Markdown, strony WWW, Google Docs, Word: struktura i proste style (paste-rich.js).
   // Zwykły tekst bez formatowania — dalej niżej, jak dawniej.
   const from = clip || dwbCopied;
-  const own = from.doc === dwbDocSerial && (!!clip || from.text === clipLetters(e.clipboardData?.getData("text/plain")));
-  const cleaned = !own || (hasNote && p.dataset.noteKey) ? dwbPaste.withoutMarks(e.clipboardData) : null;
+  const own = clipFromHere(from) && (!!clip || from.text === clipLetters(e.clipboardData?.getData("text/plain")));
+  // dalej idzie już sam tekst: numer przypisu zostałby w nim zwykłą cyfrą
+  const cleaned = dwbPaste.withoutMarks(e.clipboardData);
   const data = cleaned || e.clipboardData;
-  if (cleaned?.what) toast(t(own ? "noteInNote" : `pasteForeign_${cleaned.what}`), "info");
+  if (cleaned?.what) toast(t(!own ? `pasteForeign_${cleaned.what}` : inNote && cleaned.what !== "comments" ? "noteInNote" : `pastePlain_${cleaned.what}`), "info");
   const rich = typeof dwbPaste !== "undefined" ? dwbPaste.parse(data) : null;
   if (rich) {
     e.preventDefault();
@@ -1648,11 +1646,17 @@ const dwbCommentFrags = new Map();
 const activeDocTab = () => dwbOpenDocs.list().find((d) => d.active)?.id;
 // Ostatnie Kopiuj/Wytnij w dokumencie: przycisk „Wklej” i zwykłe kopiowanie w Czytaniu znają tylko tekst i HTML, bez naszych kluczy
 const clipLetters = (s) => String(s || "").replace(/\s+/g, "");
+/** @type {{ doc: number, tab?: string, text: string }} */
 let dwbCopied = { doc: -1, text: "" };
-for (const type of ["copy", "cut"]) docCanvasEl?.addEventListener(type, () => { dwbCopied = { doc: dwbDocSerial, text: clipLetters(window.getSelection()) }; }, true);
-function rememberCommentFragment(html) {
+for (const type of ["copy", "cut"]) docCanvasEl?.addEventListener(type, () => { dwbCopied = { doc: dwbDocSerial, tab: activeDocTab(), text: clipLetters(window.getSelection()) }; }, true);
+// Numery komentarzy i przypisów znaczą coś tylko w swoim dokumencie. Po powrocie na jego kartę (tab) wklejka z nimi przechodzi, gdy
+// jej komentarze dalej są w tekście (wycięte zniknęły z pliku), a przypisy czekają odłożone (dwbGoneNotes).
+const clipFromHere = (rec) => rec.doc === dwbDocSerial || (!!rec.tab && rec.tab === activeDocTab());
+const clipFits = (rec) => rec.doc === dwbDocSerial || (clipFromHere(rec) && rec.marks.every((key) => (key.startsWith("comment:")
+  ? !!docCanvasEl.querySelector(`[data-cm-kind="ref"][data-cm-id="${CSS.escape(key.slice(8))}"]`) : dwbGoneNotes.has(key))));
+function rememberCommentFragment(html, marks) {
   const id = `cf-${crypto.getRandomValues(new Uint32Array(4)).join("-")}`;
-  dwbCommentFrags.set(id, { html, doc: dwbDocSerial, tab: activeDocTab() });
+  dwbCommentFrags.set(id, { html, marks, doc: dwbDocSerial, tab: activeDocTab() });
   while (dwbCommentFrags.size > 20) dwbCommentFrags.delete(dwbCommentFrags.keys().next().value);
   return id;
 }
@@ -1677,6 +1681,9 @@ function insertInternalCommentFragment(html, opts = {}) {
   // XML znacznika z fragmentu (doc-selection.js fragmentHtml); stary klucz tylko awaryjnie
   const xmlOf = (mark) => mark.dataset.cmXml || docIslandXml.get(mark.dataset.cm);
   if ((!marks.length && !opts.own) || marks.some((mark) => !xmlOf(mark))) return false;
+  return asUndoStep("undoOpPaste", () => placeInternalFragment(sel, template, marks, xmlOf, opts));
+}
+function placeInternalFragment(sel, template, marks, xmlOf, opts) {
   if (opts.own) {
     const p = docCaretParagraph(sel.anchorNode?.nodeType === 1 ? sel.anchorNode : sel.anchorNode?.parentElement);
     const r = sel.getRangeAt(0);

@@ -497,7 +497,7 @@ const dwbPaste = (() => {
       }
     }
     marks.forEach((x) => x.remove());
-    text = at < 0 ? fromHtml(doc.body.innerHTML).map((b) => plain(b.runs)).join("\n") : out + text.slice(at);
+    text = at < 0 ? fromHtml(doc.body.innerHTML).map((b) => (b.type === "table" ? textRows(b.rows, b.head).map(plain).join("\n") : plain(b.runs))).join("\n") : out + text.slice(at);
     const what = refs.length && comments ? "both" : refs.length ? "notes" : comments ? "comments" : "";
     return { what, getData: (/** @type {string} */ type) => (type === "text/html" ? doc.documentElement.outerHTML : type === "text/plain" ? text : "") };
   }

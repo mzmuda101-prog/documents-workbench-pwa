@@ -188,6 +188,14 @@ async function dwbSelfCheck(opts = {}) {
       const id = m.getAttributeNS(W, "id");
       if (!commentIds.has(id)) add("error", "COMMENT_ORPHAN", `${tag} id ${id}: nie ma komentarza w comments.xml`);
     });
+    // w przypisach: dodatkowo potrzebne jest powiązanie tej części z comments.xml
+    ["footnotes", "endnotes"].forEach((part) => {
+      const linked = [...(parts[`word/_rels/${part}.xml.rels`]?.getElementsByTagName("Relationship") || [])].some((r) => /\/comments$/.test(r.getAttribute("Type") || ""));
+      [...(parts[`word/${part}.xml`]?.getElementsByTagNameNS(W, tag) || [])].forEach((m) => {
+        const id = m.getAttributeNS(W, "id");
+        if (!linked || !commentIds.has(id)) add("error", "COMMENT_ORPHAN", `word/${part}.xml: ${tag} id ${id} bez komentarza`);
+      });
+    });
   });
 
   // ── przypisy ──
@@ -282,14 +290,18 @@ function relTargetPart(relsName, target) {
 // (buildPatchedDocx, dwbRedline) i pamiętamy tylko ubytek, którego ta zmiana nie miała prawa zrobić.
 // Ubytek idzie za bajtami (WeakMap), więc Cofnij do stanu sprzed straty sam go zdejmuje.
 const LOSS_KINDS = ["field", "nested", "ffData", "drawing", "vml", "control", "footnote", "endnote", "part"];
-const LOSS_TAGS = { "w:fldSimple": "field", "w:ffData": "ffData", "w:drawing": "drawing", "v:group": "vml", "w:pict": "vml", "w:control": "control", "w:object": "control",
-  "w:footnoteReference": "footnote", "w:endnoteReference": "endnote" }; // przypis = jego numer w tekście; numer bez treści to osobna wada (NOTE_ORPHAN)
+const LOSS_TAGS = { "w:fldSimple": "field", "w:ffData": "ffData", "w:drawing": "drawing", "v:group": "vml", "w:pict": "vml", "w:control": "control", "w:object": "control" };
+// Przypis = jego numer w tekście (numer bez treści to osobna wada, NOTE_ORPHAN). Porównujemy numery, a nie ich liczbę:
+// nowy przypis nie może zakryć zgubionego.
+const noteRefs = (xml) => [...xml.matchAll(/<w:(footnote|endnote)Reference\b[^>]*\bw:id="(-?\d+)"/g)].map((m) => `${m[1]}:${m[2]}`);
+const refsOf = (kind, keys) => keys.filter((key) => key.startsWith(`${kind}:`)).length;
+const NOTE_PARTS = /^word\/(footnotes|endnotes)\.xml$/;
 const noLoss = () => /** @type {Record<string, number>} */ (Object.fromEntries(LOSS_KINDS.map((k) => [k, 0])));
 
 function countObjects(xml) {
   const n = noLoss();
   let depth = 0;
-  for (const m of xml.matchAll(/<(w:fldSimple|w:ffData|w:drawing|v:group|w:pict|w:control|w:object|w:footnoteReference|w:endnoteReference)[\s>/]|<w:fldChar\b[^>]*\bw:fldCharType="(begin|end)"/g)) {
+  for (const m of xml.matchAll(/<(w:fldSimple|w:ffData|w:drawing|v:group|w:pict|w:control|w:object)[\s>/]|<w:fldChar\b[^>]*\bw:fldCharType="(begin|end)"/g)) {
     if (m[1]) n[LOSS_TAGS[m[1]]]++;
     else if (m[2] === "end") depth = Math.max(0, depth - 1);
     else { n.field++; if (depth++) n.nested++; }
@@ -306,7 +318,7 @@ const KEEPING_OPS = new Set(["replace", "case", "trim", "affix", "clearOcrMarks"
 const keepsAll = (edit) => KEEPING_OPS.has(edit.op || "replace") && !(edit.op === "image" && edit.action === "delete");
 
 const dwbGuard = (() => {
-  const cache = new WeakMap(); // bajty → { names, parts: Map(nazwa → { crc, n }) }
+  const cache = new WeakMap(); // bajty → { names, parts: Map(nazwa → { crc, n, refs }) }
   const lostSoFar = new WeakMap(); // bajty → ubytki, których nikt nie zlecił
   /** @type {Promise<any>} */
   let tracing = Promise.resolve();
@@ -329,18 +341,22 @@ const dwbGuard = (() => {
     const parts = new Map();
     for (const e of entries.filter((x) => SELF_CHECK_STORY.test(x.name))) {
       const same = like?.parts.get(e.name);
-      parts.set(e.name, same?.crc === e.crc ? same : { crc: e.crc, n: countObjects(await partText(bytes, e.name)) });
+      if (same?.crc === e.crc) { parts.set(e.name, same); continue; }
+      const xml = await partText(bytes, e.name);
+      parts.set(e.name, { crc: e.crc, n: countObjects(xml), refs: noteRefs(xml) });
     }
-    const out = { names: new Set(entries.map((e) => e.name)), parts };
+    const out = { names: new Set(entries.map((e) => e.name)), parts, refs: new Set([...parts.values()].flatMap((x) => x.refs)) };
     cache.set(bytes, out);
     return out;
   }
-  function lossBetween(a, b) {
+  function lossBetween(a, b, only = /./) {
     const lost = noLoss();
     LOSS_KINDS.forEach((k) => {
-      const sum = (side) => [...side.parts.values()].reduce((n, x) => n + x.n[k], 0);
+      const sum = (side) => [...side.parts].reduce((n, [name, x]) => n + (only.test(name) ? x.n[k] : 0), 0);
       lost[k] = Math.max(0, sum(a) - sum(b));
     });
+    const refs = [...a.refs].filter((key) => !b.refs.has(key));
+    for (const k of ["footnote", "endnote"]) lost[k] = refsOf(k, refs);
     if (b.names.size) lost.part = [...a.names].filter((name) => !b.names.has(name)).length;
     return lost;
   }
@@ -349,13 +365,13 @@ const dwbGuard = (() => {
   const addUp = (a, b) => Object.fromEntries(LOSS_KINDS.map((k) => [k, a[k] + b[k]]));
   // Zawartość przypisów i komentarzy, które zniknęły razem z odnośnikiem. typed = człowiek pisał w tekście; inaczej liczy się
   // tylko odnośnik skasowany wcześniej (wycięty przypis czeka w schowku i znika z pliku przy którejś następnej zmianie).
-  async function askedInNotes(before, after, typed) {
+  async function askedInNotes(before, after, typed, kinds = ["footnote", "endnote", "comment"]) {
     const refs = (xml, kind) => new Set([...xml.matchAll(new RegExp(`<w:${kind}Reference\\b[^>]*\\bw:id="(-?\\d+)"`, "g"))].map((m) => m[1]));
     const notes = (xml, kind) => new Map([...new DOMParser().parseFromString(xml, "application/xml").getElementsByTagNameNS(SELF_CHECK_W, kind)].map((n) => [n.getAttributeNS(SELF_CHECK_W, "id"), n]));
     const [was, now] = [await partText(before, "word/document.xml"), await partText(after, "word/document.xml")];
     const names = (await objectsIn(before)).names;
     let sum = noLoss();
-    for (const kind of ["footnote", "endnote", "comment"]) {
+    for (const kind of kinds) {
       const part = `word/${kind}s.xml`;
       if (!names.has(part)) continue;
       const [had, has, left, stay] = [refs(was, kind), refs(now, kind), notes(await partText(before, part), kind), notes(await partText(after, part), kind)];
@@ -374,12 +390,18 @@ const dwbGuard = (() => {
     const doc = new DOMParser().parseFromString(await partText(before, "word/document.xml"), "application/xml");
     const paras = collectParagraphElements(doc.documentElement, "all");
     const touched = e.items ? e.items.filter((it) => Array.isArray(it.runs)).map((it) => it.index) : e.op === "mergeParagraph" ? [e.index - 1, e.index] : [e.index];
-    const islands = (runs) => countObjects(runs.map((r) => r.island || "").join(""));
-    const had = islands(touched.flatMap((i) => (paras[i] ? extractRunsFromParagraphXml(paras[i]) : [])));
-    const has = islands(given(e).flat());
-    const asked = addUp(await askedInNotes(before, after, true), Object.fromEntries(LOSS_KINDS.map((k) => [k, Math.max(0, had[k] - has[k])])));
-    // pisanie w treści przypisu: co z niej zniknęło, tu nie wiadomo, ale numerów w tekście dokumentu nie rusza
-    return e.items?.some((it) => it.note) ? { ...lost, footnote: asked.footnote, endnote: asked.endnote } : asked;
+    const islands = (runs) => runs.map((r) => r.island || "").join("");
+    const was = islands(touched.flatMap((i) => (paras[i] ? extractRunsFromParagraphXml(paras[i]) : [])));
+    const now = islands(given(e).flat());
+    const [had, has, kept] = [countObjects(was), countObjects(now), new Set(noteRefs(now))];
+    const mine = Object.fromEntries(LOSS_KINDS.map((k) => [k, Math.max(0, had[k] - has[k])]));
+    const [a, b] = [await objectsIn(before), await objectsIn(after)];
+    const refs = [...new Set(noteRefs(was))].filter((key) => !kept.has(key) && !b.refs.has(key));
+    for (const k of ["footnote", "endnote"]) mine[k] = refsOf(k, refs);
+    // pisanie w treści przypisu: co z niej zniknęło, tu nie wiadomo, więc oddajemy ubytek samych przypisów, a nie całego pliku
+    if (!e.items?.some((it) => it.note)) return addUp(mine, await askedInNotes(before, after, true));
+    const inNotes = { ...lossBetween(a, b, NOTE_PARTS), footnote: 0, endnote: 0, part: 0 };
+    return addUp(addUp(mine, inNotes), await askedInNotes(before, after, true, ["comment"]));
   }
   function trace(before, after, edits) {
     if (before === after || !before || !after) return;

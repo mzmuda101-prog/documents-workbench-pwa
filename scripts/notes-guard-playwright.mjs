@@ -1,7 +1,9 @@
 // @ts-check
 // Przypisy dolne i końcowe: strażnik zapisu widzi przypis zgubiony po cichu, a zwykłe czynności nie budzą go nigdy; wklejka
 // z innego dokumentu zostawia sam tekst i komunikat, a w tym samym dokumencie przenosi przypis z jego treścią.
-// SEEDS=1,7 — ziarna losowych czynności, STEPS=40, ENGINE=webkit, DEVICE=telefon, ONLY=słowo, SHOTS=folder — zrzuty komunikatu.
+// SEEDS=1,7 — ziarna losowych czynności, STEPS=40, ENGINE=webkit, DEVICE=telefon, ONLY=słowo, SHOTS=folder — zrzuty komunikatu,
+// SAVED=folder — zapisane pliki (dla scripts/ooxml-validate.js).
+import { writeFileSync } from "node:fs";
 import JSZip from "jszip";
 import { sample, suite } from "./bez-strat-helpers.mjs";
 
@@ -62,7 +64,13 @@ const SHELL = `(() => {
 await suite("straznik-przypisy", async ({ engine, device, page, js, until, idle, pick, ready, edit, type, undoKey, tab, test }) => {
   const calm = async () => { await page.waitForTimeout(520); await idle(); await page.waitForTimeout(60); await idle(); }; // przypis bez odnośnika znika po 450 ms
   const open = async (/** @type {string} */ name, /** @type {any} */ file = sample("notes-sample.docx")) => { await pick(name, file); await ready(name); await js(SHELL); await edit(); };
-  const save = async () => { await idle(); return js(`__save()`); };
+  let nr = 0;
+  const save = async () => {
+    await idle();
+    const r = await js(`__save()`);
+    if (process.env.SAVED && r.written) writeFileSync(`${process.env.SAVED}/${engine}-${device}-${++nr}.docx`, Buffer.from(await js(`(() => { let s = ""; new Uint8Array(__h.written).forEach((x) => { s += String.fromCharCode(x); }); return btoa(s); })()`), "base64"));
+    return r;
+  };
   const quiet = (/** @type {any} */ r) => r.written && !r.alarms.length && !r.bad.length;
 
   // ── 1. zgubiony przypis ──
@@ -183,7 +191,124 @@ await suite("straznik-przypisy", async ({ engine, device, page, js, until, idle,
     return [quiet(r) && r.footnote.length === 3 && !r.footnoteXml.some((/** @type {string} */ x) => /noteReference /.test(x)), { ...r, endnoteXml: 0 }];
   });
 
-  // ── 4. losowe czynności: zero alarmów, numer zawsze ma treść, Cofnij + Ponów wraca do tego samego ──
+  // ── 4. po recenzji ──
+  const insert = async (/** @type {string} */ kind, /** @type {number} */ para, /** @type {string} */ text) => { await js(`(async () => { focusParagraphAtOffset(${para}, 4); await composeUi.insertNote("${kind}"); })()`); await calm(); await type(text); };
+  const undoTo = async (/** @type {string} */ kind, /** @type {number} */ count) => { for (let i = 0; i < 6 && (await js(`__notes()`))[kind].length > count; i++) { await undoKey(); await calm(); } };
+  const short = (/** @type {any} */ r) => ({ ...r, footnoteXml: 0, endnoteXml: 0, text: 0 });
+  const once = (/** @type {string[]} */ list, /** @type {string} */ text) => list.filter((x) => x === text).length === 1;
+  for (const kind of /** @type {("footnote" | "endnote")[]} */ (["footnote", "endnote"])) for (const other of [false, true]) await test(`po recenzji 1: ${kind} skopiowany, cofnięty i wklejony${other ? " po wstawieniu innego" : ""}`, async () => {
+    await open("umowa.docx");
+    const had = (await js(`__notes()`))[kind].length;
+    await insert(kind, 3, "PIERWSZY");
+    await js(`(() => { __pick(3); __copy(); })()`); // bez czekania: treść przypisu jest jeszcze tylko na ekranie
+    await undoTo(kind, had);
+    if (other) { await insert(kind, 2, "DRUGI"); await calm(); }
+    await js(`(() => { focusParagraphAtOffset(5, 0); __paste(); })()`); await calm();
+    const r = await save();
+    return [quiet(r) && r[kind].length === had + (other ? 2 : 1) && once(r[kind], "PIERWSZY") && (!other || once(r[kind], "DRUGI")), short(r)];
+  });
+  const onlyComment = await notesFile({ comment: 3 });
+  await test("po recenzji 1: przypis z linkiem wraca z działającym adresem", async () => {
+    const z = await JSZip.loadAsync(sample("notes-sample.docx"));
+    const x = await /** @type {any} */ (z.file("word/footnotes.xml")).async("string");
+    z.file("word/footnotes.xml", x.replace(/(<w:footnote w:id="1"[\s\S]*?)<\/w:p>/, '$1<w:hyperlink xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rIdLink9"><w:r><w:t>LINK</w:t></w:r></w:hyperlink></w:p>'));
+    const rels = z.file("word/_rels/footnotes.xml.rels") ? await /** @type {any} */ (z.file("word/_rels/footnotes.xml.rels")).async("string") : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>';
+    z.file("word/_rels/footnotes.xml.rels", rels.replace("</Relationships>", '<Relationship Id="rIdLink9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/link" TargetMode="External"/></Relationships>'));
+    await open("umowa.docx", await z.generateAsync({ type: "nodebuffer" }));
+    await js(`(() => { __pick(1); __copy(); })()`); await page.keyboard.press("Delete"); await calm();
+    await js(`(() => { focusParagraphAtOffset(3, 5); __paste(); })()`); await calm();
+    const r = await save();
+    const link = r.footnoteXml?.find((/** @type {string} */ y) => y.includes("LINK")) || "";
+    return [quiet(r) && r.footnote.length === 3 && /<w:hyperlink [^>]*r:id="/.test(link) && !link.includes("dwb-href"), { link, ...short(r) }];
+  });
+  for (const kind of ["footnote", "endnote"]) await test(`po recenzji 2: komentarz wklejony w treść przypisu (${kind}) zostawia sam tekst`, async () => {
+    await open("umowa.docx", onlyComment);
+    await js(`(() => { __pick(3); __copy(); __toasts.length = 0; placeCaret(dwbNotes.paras("${kind}:" + (("${kind}" === "footnote") ? 2 : 1))[0], 5); __paste(); })()`); await calm();
+    const toasts = await js(`__toasts.slice()`);
+    const r = await save();
+    return [quiet(r) && r.comments === 1 && ![...r.footnoteXml, ...r.endnoteXml].some((x) => /<w:comment/.test(x)) && r[kind].some((/** @type {string} */ x) => /Akapit bez przypisu/.test(x)) && toasts.some((/** @type {string} */ x) => /^Wklejono sam tekst\. Pominięto komentarze\.$/.test(x)), { toasts, ...short(r) }];
+  });
+  await test("po recenzji 2: strażnik widzi komentarz w treści przypisu", async () => {
+    await open("umowa.docx", onlyComment);
+    const codes = await js(`(async () => { const z = await JSZip.loadAsync(originalFileBytes), x = await z.file("word/footnotes.xml").async("string"); z.file("word/footnotes.xml", x.replace(/<\\/w:p>(?![\\s\\S]*<\\/w:p>)/, '<w:r><w:commentReference w:id="0"/></w:r></w:p>')); return (await dwbSelfCheck({ bytes: await z.generateAsync({ type: "uint8array" }) })).problems.map((p) => p.code); })()`);
+    return [codes.includes("COMMENT_ORPHAN"), codes];
+  });
+  for (const [name, file, gone] of /** @type {[string, any, string][]} */ ([["komentarz z przypisem", src, ""], ["sam przypis", sample("notes-sample.docx"), ""], ["sam przypis, skasowany oryginał", sample("notes-sample.docx"), "del"], ["wycięty komentarz z przypisem", src, "cut"]])) await test(`po recenzji 3: powrót na tę samą kartę, ${name}`, async () => {
+    await open("umowa.docx", file);
+    const was = await js(`__notes()`);
+    await js(`(() => { __pick(1); __copy(${gone === "cut" ? '"cut"' : ""}); })()`);
+    if (gone === "del") await page.keyboard.press("Delete");
+    await calm();
+    await open("inny.docx", sample("sample.docx"));
+    await tab("umowa.docx"); await js(`appFrame.setReadOnly(false)`); await edit();
+    await js(`(() => { __toasts.length = 0; focusParagraphAtOffset(3, 5); __paste(); })()`); await calm();
+    const toasts = await js(`__toasts.slice()`);
+    const r = await save();
+    // wyciętego komentarza nie ma już w pliku karty: wkleja się sam tekst, bez uszkodzonego pliku
+    const [f, c] = gone === "cut" ? [2, 0] : gone ? [3, 0] : [4, was.comments * 2];
+    return [quiet(r) && r.footnote.length === f && r.comments === c && !toasts.some((/** @type {string} */ x) => /innego dokumentu/.test(x)), { toasts, ...short(r) }];
+  });
+  for (const kind of /** @type {("footnote" | "endnote")[]} */ (["footnote", "endnote"])) await test(`po recenzji 4: strata (${kind}) przy wstawianiu nowego przypisu tego samego rodzaju wstrzymuje zapis`, async () => {
+    await open("umowa.docx");
+    await js(`(async () => { const add = applyNoteInsertInZip; window.applyNoteInsertInZip = async (...a) => { window.applyNoteInsertInZip = add; const r = await add(...a); const xml = r.xml.replace(/<w:${kind}Reference[^>]*w:id="1"[^>]*\\/>/, ""); if (xml === r.xml) throw new Error("nic nie zgubiono"); return { ...r, xml }; }; focusParagraphAtOffset(3, 4); await composeUi.insertNote("${kind}"); })()`); await calm();
+    const r = await save();
+    return [!r.written && r.alarms.length === 1 && names[kind].test(r.alarms[0]), short(r)];
+  });
+  for (const only of [null, ["text/html", "text/plain"]]) await test(`po recenzji 5: przypis wklejony w treść przypisu${only ? " przyciskiem" : ""} nie zostawia cyfry`, async () => {
+    await open("umowa.docx");
+    await js(`(() => { __pick(1); __copy(); __toasts.length = 0; placeCaret(dwbNotes.paras("footnote:2")[0], 5); __paste(${JSON.stringify(only)}); })()`); await calm();
+    const said = await js(`__toasts.includes(t("noteInNote"))`);
+    const r = await save();
+    return [quiet(r) && said && r.footnote.length === 3 && r.footnote.some((/** @type {string} */ x) => /Plan zakupów —/.test(x)) && !r.footnote.some((/** @type {string} */ x) => /zakupów\d/.test(x)), { said, ...short(r) }];
+  });
+  await test("po recenzji 5: tekst skopiowany z przypisu wkleja się bez jego numeru", async () => {
+    await open("umowa.docx");
+    await js(`(() => { const p = dwbNotes.paras("footnote:1")[0], r = document.createRange(); docEditRoot().focus(); r.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(r); window.__with = !!r.cloneContents().querySelector("sup.note-mark"); })()`);
+    await page.keyboard.press("Meta+c"); await page.keyboard.press("Control+c");
+    await js(`(() => { __copy(); const s = getSelection().getRangeAt(0), b = document.createElement("div"); b.append(s.cloneContents()); if (!__dt.getData("text/html")) { __dt.setData("text/html", b.innerHTML); __dt.setData("text/plain", getSelection().toString()); } focusParagraphAtOffset(3, 0); __toasts.length = 0; __paste(); })()`); await calm();
+    const [withMark, toasts] = await js(`[__with, __toasts.slice()]`);
+    const r = await save();
+    const line = r.text?.split("\n").find((/** @type {string} */ x) => /Brak ujęcia/.test(x)) || "";
+    return [withMark && quiet(r) && /^\s*Brak ujęcia/.test(line) && !toasts.length, { withMark, toasts, line, ...short(r) }];
+  });
+  await test("po recenzji 5: tekst skopiowany w Czytaniu wkleja się bez cyfry przypisu", async () => {
+    await open("umowa.docx");
+    await js(`appFrame.setReadOnly(true)`); await idle();
+    await js(`(() => { const p = __paras()[1], r = document.createRange(), b = document.createElement("div"); r.selectNodeContents(p); getSelection().removeAllRanges(); getSelection().addRange(r); b.append(r.cloneContents()); window.__dt = new DataTransfer(); p.dispatchEvent(new ClipboardEvent("copy", { clipboardData: __dt, bubbles: true, cancelable: true })); if (!__dt.getData("text/html")) { __dt.setData("text/html", b.innerHTML); __dt.setData("text/plain", getSelection().toString()); } })()`);
+    await edit();
+    await js(`(() => { __toasts.length = 0; focusParagraphAtOffset(3, 0); __paste(["text/html", "text/plain"]); })()`); await calm();
+    const toasts = await js(`__toasts.slice()`);
+    const r = await save();
+    return [quiet(r) && !/zakupów\d/.test(r.text) && r.text.split("Plan zakupów").length === 3 && toasts.includes("Wklejono sam tekst. Pominięto przypisy."), { toasts, ...short(r), text: r.text }];
+  });
+  for (const [name, file, c] of /** @type {[string, any, number][]} */ ([["przypisem", sample("notes-sample.docx"), 0], ["przypisem i komentarzem", src, 1]])) await test(`po recenzji 6: wklejony w środku akapitu fragment z ${name} to jeden krok Cofnij`, async () => {
+    await open("umowa.docx", file);
+    await js(`focusParagraphAtOffset(3, 0)`); await type("AAA"); await calm();
+    const was = await js(`__notes()`);
+    await js(`(() => { __pick(1); const r = getSelection().getRangeAt(0); if (!${c}) r.setStart(document.createTreeWalker(__paras()[1], NodeFilter.SHOW_TEXT).nextNode(), 2); __copy(); focusParagraphAtOffset(3, 5); __paste(); })()`); await calm();
+    const pasted = await js(`__notes()`);
+    await undoKey(); await calm();
+    const back = await js(`__notes()`);
+    await undoKey(true); await calm();
+    const again = await save();
+    const sig = (/** @type {any} */ x) => JSON.stringify([x.text, x.footnote, x.endnote, x.comments]);
+    return [pasted.footnote.length === 4 && sig(back) === sig(was) && /AAA/.test(back.text) && quiet(again) && sig(again) === sig(pasted), { was: sig(was), pasted: short(pasted), back: sig(back), again: short(again) }];
+  });
+  await test("po recenzji 7: pisanie w przypisie nie zakrywa pola zgubionego z tekstu", async () => {
+    await open("umowa.docx");
+    await js(`(async () => { const z = await JSZip.loadAsync(originalFileBytes), x = await z.file("word/document.xml").async("string"); z.file("word/document.xml", x.replace(/<\\/w:p>/, '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>')); const out = await z.generateAsync({ type: "base64" }); window.__file64 = out; })()`);
+    await open("pole.docx", Buffer.from(await js(`__file64`), "base64"));
+    await js(`(() => { const apply = applyNoteEditsInZip; window.applyNoteEditsInZip = async (zip, items) => { window.applyNoteEditsInZip = apply; window.__lose = true; return apply(zip, items); }; const fin = finalizeComposeParts; window.finalizeComposeParts = async (zip, xml) => { const y = await fin(zip, xml); if (!window.__lose) return y; window.finalizeComposeParts = fin; return y.replace(/<w:fldSimple[\\s\\S]*?<\\/w:fldSimple>/, ""); }; placeCaret(dwbNotes.paras("footnote:1")[0], 5); })()`);
+    await type("abc");
+    const r = await save();
+    return [!r.written && r.alarms.length === 1 && /pola/.test(r.alarms[0]), short(r)];
+  });
+  await test("po recenzji 7: zwykły tekst wklejki z tabelą nie gubi komórek", async () => {
+    const text = await js(`(() => { const dt = new DataTransfer(); dt.setData("text/html", '<table><tr><td>Komórka A<sup class="note-mark">1</sup></td><td>Komórka B</td></tr></table><p>Pod tabelą</p>'); dt.setData("text/plain", "zupełnie co innego"); return dwbPaste.withoutMarks(dt).getData("text/plain"); })()`);
+    return [/Komórka A[\s\S]*Komórka B[\s\S]*Pod tabelą/.test(text) && !/A1/.test(text), text];
+  });
+
+  // ── 5. losowe czynności: zero alarmów, numer zawsze ma treść, Cofnij + Ponów wraca do tego samego ──
   for (const seed of SEEDS) await test(`losowo: ziarno ${seed}`, async () => {
     let x = seed * 7919 + device.length;
     const rnd = (/** @type {number} */ n) => { x = (x * 1103515245 + 12345) % 2147483648; return Math.floor((x / 2147483648) * n); };

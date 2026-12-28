@@ -456,12 +456,13 @@ const dwbSel = (() => {
     if (clipId) e.clipboardData?.setData("application/x-dwb-clip", clipId);
     if (box.querySelector(COMMENT_MARKS)) {
       // Typ działa tylko w naszej aplikacji; zewnętrzne programy dalej dostają zwykły HTML/tekst.
-      e.clipboardData?.setData("application/x-dwb-comment-fragment", rememberCommentFragment(fragmentHtml(box)));
+      e.clipboardData?.setData("application/x-dwb-comment-fragment", rememberCommentFragment(fragmentHtml(box), marksIn(box)));
       // treść komentarza czeka w pliku na wklejenie (docx-inline-edit.js, dwbClipComments)
       /** @type {NodeListOf<HTMLElement>} */ (box.querySelectorAll("[data-cm-kind='ref']")).forEach((ref) => dwbClipComments.add(ref.dataset.cmId));
     }
     // przypis wycięty razem z odnośnikiem czeka na wklejenie (doc-notes.js pruneOrphanNotesInZip)
     noteIdsIn(box).forEach((key) => dwbClipNotes.add(key));
+    keepNotes(box);
     if (typingHeld()) { hold([{ run: () => { sendClipboard("cut", new DataTransfer()); }, erase: true }]); return; } // schowek już ma tekst, z dokumentu zniknie po przerysowaniu
     // inteligentne wycinanie (Word): całe słowo znika razem z jedną spacją obok (smartCutRange),
     // a cały zaznaczony akapit znika razem ze swoim znacznikiem (bez pustej linijki — sprawdzone
@@ -509,7 +510,8 @@ const dwbSel = (() => {
     e.clipboardData?.setData("text/plain", window.getSelection().toString());
     e.clipboardData?.setData("text/html", box.innerHTML);
     if (clipId) e.clipboardData?.setData("application/x-dwb-clip", clipId);
-    if (box.querySelector(COMMENT_MARKS)) e.clipboardData?.setData("application/x-dwb-comment-fragment", rememberCommentFragment(fragmentHtml(box)));
+    if (box.querySelector(COMMENT_MARKS)) e.clipboardData?.setData("application/x-dwb-comment-fragment", rememberCommentFragment(fragmentHtml(box), marksIn(box)));
+    keepNotes(box);
   }
 
   // Rekord schowka: akapity zaznaczenia z formatowaniem. Jeden akapit bez jego znacznika (kawałek
@@ -554,7 +556,7 @@ const dwbSel = (() => {
       after.setEnd(b, b.childNodes.length);
       const sb = !WORD.test(before.toString().replace(/\uFEFF/g, "").slice(-1));
       const eb = !WORD.test(after.toString().replace(/\uFEFF/g, "").slice(0, 1));
-      const rec = { doc: dwbDocSerial, cut, paras, sb, eb };
+      const rec = { doc: dwbDocSerial, tab: activeDocTab(), marks: marksIn(box), cut, paras, sb, eb };
       if (paras.length === 1 && !paras[0].mark) rec.html = fragmentHtml(box);
       else {
         // w:pPr z pliku w stanie z chwili kopiowania: po Enterach jeszcze w kolejce, przed
@@ -629,6 +631,13 @@ const dwbSel = (() => {
   }
 
   // „footnote:N” / „endnote:N” odnośników przypisów we fragmencie (wyspy z XML-em)
+  /** Komentarze i przypisy, których potrzebuje wklejka: „comment:0”, „footnote:3”. @param {HTMLElement} box */
+  const marksIn = (box) => [...noteIdsIn(box), .../** @type {NodeListOf<HTMLElement>} */ (box.querySelectorAll("[data-cm-kind='ref']"))].map((x) => (typeof x === "string" ? x : `comment:${x.dataset.cmId}`));
+  // treść skopiowanych przypisów z tej chwili: Cofnij, skasowanie oryginału albo inna karta nie zabiorą jej wklejce
+  function keepNotes(box) {
+    const keys = noteIdsIn(box);
+    if (keys.length) rememberNotes(originalFileBytes, dwbNotes.collectEdits(), dwbGoneNotes, keys).catch((e) => log(`Schowek: ${e.message || e}`, "error"));
+  }
   function noteIdsIn(box) {
     const out = [];
     box.querySelectorAll("[data-cm]").forEach((el) => {
