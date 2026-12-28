@@ -152,16 +152,22 @@ const dwbPageBreaks = (() => {
   let offTimer = 0;
   /** @type {{ host: any, bytes: any, edits: string }} */
   let offDone = { host: null, bytes: null, edits: "" };
-  function numberOffscreen(h) {
+  const paged = () => enabled() && gapsOn() && !shouldUseMobileReflow(); // strony widać na ekranie
+  const BUSY_TRIES = 75; // ok. minuty czekania na otwierany podgląd wydruku; potem dopiero po następnej zmianie
+  function numberOffscreen(h, tries = 0) {
     clearTimeout(offTimer);
     offTimer = setTimeout(async () => {
-      if (h !== host() || !dwbNotes.perPage(h) || (enabled() && gapsOn() && !shouldUseMobileReflow())) return;
-      const serial = dwbDocSerial, bytes = originalFileBytes, edits = JSON.stringify(collectInlineParagraphEdits());
-      if (offDone.host === h && offDone.bytes === bytes && offDone.edits === edits) return;
-      const pages = await dwbPrint.refPages().catch((e) => { log(`Przypisy: ${e.message || e}`, "error"); return null; });
+      if (h !== host() || !dwbNotes.perPage(h) || paged()) return;
+      const serial = dwbDocSerial, now = { host: h, bytes: originalFileBytes, edits: JSON.stringify(collectInlineParagraphEdits()) };
+      if (offDone.host === h && offDone.bytes === now.bytes && offDone.edits === now.edits) return;
+      let pages = null, failed = false;
+      try { pages = await dwbPrint.refPages(); } catch (e) { failed = true; log(`Przypisy: ${/** @type {any} */ (e)?.message || e}`, "error"); }
       if (serial !== dwbDocSerial || h !== host()) return;
-      if (!pages) { numberOffscreen(h); return; } // akurat otwiera się podgląd wydruku
-      offDone = { host: h, bytes, edits };
+      if (!pages && !failed) { if (tries < BUSY_TRIES) numberOffscreen(h, tries + 1); return; }
+      // w trakcie liczenia treść się zmieniła: ten wynik jest już stary
+      if (originalFileBytes !== now.bytes || JSON.stringify(collectInlineParagraphEdits()) !== now.edits) { numberOffscreen(h); return; }
+      offDone = now; // także po błędzie: ta sama treść da ten sam błąd, następna próba po zmianie
+      if (!pages) return;
       lastRefs = { serial, pages };
       h.querySelectorAll(FOOT_REFS).forEach((sup) => { const page = pages.get(sup.dataset.dwbNote); if (page) pageOfRef.set(sup, page); });
       dwbNotes.numberByPages(h, () => {});
@@ -678,10 +684,15 @@ const dwbPageBreaks = (() => {
           return { id: el.dataset.dwbNote, el, y: unshiftY(((r.top + r.bottom) / 2 - secRect.top) / scale) };
         }).filter((r) => noteH.has(r.id));
         const used = new Set();
+        // wiersz podzielony między strony (splitRowsAtPages) ma kilka części: odnośnik należy do tej, na której wysokości stoi
+        const rowParts = new Map();
+        u.forEach((x) => { if (x.row && x.el.dataset.ppSplit) rowParts.set(x.el, [...(rowParts.get(x.el) || []), x]); });
+        const off = (x, y) => Math.max(x.top - y, y - x.bottom, 0);
+        const inRow = (x, y) => { const all = rowParts.get(x.el); return !all || all.every((o) => off(x, y) <= off(o, y)); };
         u.forEach((x) => {
-          const own = refs.filter((r) => !used.has(r) && (x.els || [x.el]).some((el) => el.contains(r.el)) && (x.row || (r.y >= x.top - 1 && r.y <= x.bottom + 1)));
+          const own = refs.filter((r) => !used.has(r) && (x.els || [x.el]).some((el) => el.contains(r.el)) && (x.row ? inRow(x, r.y) : r.y >= x.top - 1 && r.y <= x.bottom + 1));
           own.forEach((r) => used.add(r));
-          x.refs = own.map((r) => r.el);
+          x.refs = own;
           x.notes = [...new Set(own.map((r) => r.id))].filter((id) => !out.tail.has(id));
         });
         // Linijka razem ze swoimi przypisami nie zmieści się nawet na pustej stronie → przypisy pod tekst.
@@ -789,7 +800,9 @@ const dwbPageBreaks = (() => {
       } else {
         // jedna rzecz wyższa niż strona (duży obraz, wysoki wiersz) — granica w środku niej
         let firstCut = true;
+        u[k].inside = []; // granice w środku: strona odnośnika zależy od jego wysokości
         while (nextBodyH > 1 && u[k].bottom > limit + 1) {
+          u[k].inside.push(limit);
           out.cuts.push({ y: limit, top: limit });
           if (noteH) out.pageNotes.push(firstCut ? notesOf(first, k + 1) : []);
           firstCut = false;
@@ -803,7 +816,7 @@ const dwbPageBreaks = (() => {
     if (noteH) {
       out.refPages = new Map(); // odnośnik → strona kartki, na której stoi jego linijka
       let page = 0;
-      u.forEach((x, i) => { while (firsts[page + 1] <= i) page++; x.refs?.forEach((el) => out.refPages.set(el, page)); });
+      u.forEach((x, i) => { while (firsts[page + 1] <= i) page++; x.refs?.forEach((r) => out.refPages.set(r.el, page + (x.inside || []).filter((y) => y <= r.y).length)); });
       out.pageNotes.push(notesOf(first, u.length));
       // odnośnik poza linijkami treści (np. w polu tekstowym): przypis też nie może zniknąć
       const placed = new Set(out.pageNotes.flat());
@@ -944,13 +957,13 @@ const dwbPageBreaks = (() => {
 
   // Wszystkie kartki podglądu po kolei (podgląd wydruku liczy na osobnym, niewidocznym renderze).
   async function paginate(h, opts) {
-    if (timer) { clearTimeout(timer); await compute(); }
+    if (timer && paged()) { clearTimeout(timer); await compute(); }
     await ensureKeepInfo();
     const tailOf = (sec) => [...sec?.querySelectorAll(":scope > ol.dwb-notes-tail > li") || []].map((li) => li.dataset.dwbNote);
     const sections = (root) => [...root?.querySelectorAll(".docx-wrapper > section.docx") || []];
     // przypis, który mieści się na styk, Edycja i wydruk rozstrzygały osobno (ułamek piksela) i miały inną liczbę
-    // stron — wydruk przejmuje przypisy pod tekstem z Edycji
-    const live = sections(host()).map(tailOf);
+    // stron — wydruk przejmuje przypisy pod tekstem z Edycji (w widoku bez stron ich nie ma)
+    const live = paged() ? sections(host()).map(tailOf) : [];
     const run = () => sections(h).map((sec, i) => {
       const own = new Set([...sec.querySelectorAll(":scope > ol.dwb-notes-footnote > li[data-dwb-note]")].map((li) => li.dataset.dwbNote));
       return paginateNotes(sec, { ...opts, tail: new Set([...tailOf(sec), ...(live[i] || [])].filter((id) => own.has(id))) }).res;

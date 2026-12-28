@@ -46,15 +46,15 @@ const letters = (/** @type {number} */ n) => String.fromCharCode(96 + n);
 /** Numer każdego odnośnika powinien być kolejnym na swojej stronie. @param {any[]} refs @param {(n: number) => string} f */
 const byPage = (refs, f = String) => { const c = new Map(); return refs.map(([, page]) => { c.set(page, (c.get(page) || 0) + 1); return f(c.get(page)); }); };
 const labels = (/** @type {any[]} */ refs) => refs.map((r) => r[2]);
-/** Etykiety na liście (numer albo własny znak na początku treści), w kolejności dokumentu. */
+/** Etykiety na liście (numer albo własny znak na początku treści), po jednej na przypis, w kolejności odnośników. */
 const listLabels = (/** @type {any} */ page, root = ".docx-preview-host ol.dwb-notes > li") => page.evaluate((/** @type {string} */ root) => {
-  const out = new Map();
+  const out = new Map(), order = [...document.querySelectorAll(`${root.startsWith(".pp") ? ".pp-sheet" : ".docx-preview-host"} article sup[data-dwb-note]`)].map((/** @type {any} */ x) => x.dataset.dwbNote);
   document.querySelectorAll(root).forEach((/** @type {any} */ li) => {
     const text = li.textContent.replace(/[﻿\s]+/g, " ").trim(), m = /^(.*?) ?([a-h]\d{3})/.exec(text);
     const native = getComputedStyle(li).listStyleType !== "none" && li.classList.contains("dwb-note-native") ? `lista:${li.value}` : "";
-    if (m && !li.closest(".pp-dup")) out.set(m[2], native + m[1]);
+    if (m && !li.closest(".pp-dup")) out.set(li.dataset.dwbNote, native + m[1]);
   });
-  return [...out].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map((x) => x[1]);
+  return [...out].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map((x) => x[1]);
 }, root);
 const supTexts = (/** @type {any} */ page, root = ".docx-preview-host article") => page.evaluate((/** @type {string} */ root) => [...document.querySelectorAll(`${root} sup[data-dwb-note]`)].map((s) => (s.textContent || "").trim()), root);
 
@@ -87,6 +87,16 @@ async function until(/** @type {() => Promise<string[]>} */ read, /** @type {str
   let now = await read();
   while (now.join() !== want.join() && Date.now() < end) { await new Promise((r) => setTimeout(r, 200)); now = await read(); }
   return now;
+}
+/** Numery odnośników z podglądu wydruku pliku otwartego od nowa (każdy przypis raz). */
+async function printLabels(/** @type {any} */ page, /** @type {Buffer} */ bytes) {
+  await page.goto(APP_URL, { waitUntil: "load" });
+  await page.evaluate(() => document.getElementById("heroSplash")?.remove());
+  await load(page, "wzor", bytes);
+  await H.openPrint(page);
+  const out = labels((await H.noteFacts(page, true)).refs.filter((/** @type {any} */ r, /** @type {number} */ i, /** @type {any[]} */ all) => all.findIndex((x) => x[0] === r[0]) === i));
+  await page.close();
+  return out;
 }
 const saveBytes = async (/** @type {any} */ page) => Buffer.from(await page.evaluate(`buildDocumentForSave().then((b) => { let s = ""; b.forEach((x) => { s += String.fromCharCode(x); }); return btoa(s); })`), "base64");
 const part = async (/** @type {Buffer} */ bytes, name = "document") => (await JSZip.loadAsync(bytes)).file(`word/${name}.xml`)?.async("string") || "";
@@ -165,12 +175,13 @@ const TESTS = [
       for (let i = 0; i < 46; i++) await page.keyboard.press("Enter");
       await ready(page);
       const text = await page.evaluate("collectPreviewParagraphElements(document.querySelector('.docx-preview-host')).length");
-      await page.waitForTimeout(2500); await ready(page);
-      const moved = await supTexts(page);
+      const fresh = await context.newPage(); // wzór: ten sam zapisany plik otwarty od nowa, numery z wydruku
+      const target = await printLabels(fresh, await saveBytes(page));
+      const moved = await until(() => supTexts(page), target);
       await H.openPrint(page);
       // na telefonie kartki są pomniejszone: odnośnik przy samej krawędzi noteFacts widzi na dwóch kartkach, liczymy go raz
       const print = labels((await H.noteFacts(page, true)).refs.filter((r, i, all) => all.findIndex((x) => x[0] === r[0]) === i));
-      check(`${name}: po dopisaniu akapitów numery dalej jak na wydruku`, text === 156 && print.join() === moved.join() && print.join() !== want.join(), { text, moved, print, want });
+      check(`${name}: po dopisaniu akapitów numery dalej jak na wydruku`, text === 156 && print.join() === moved.join() && target.join() === moved.join() && print.join() !== want.join(), { text, moved, print, want });
       check(`${name}: bez błędów strony`, !errors.length, errors);
       await context.close();
     }
@@ -267,7 +278,7 @@ const TESTS = [
     // ponowne otwarcie
     await load(page, "ponownie", two); await H.settle(page);
     check("po otwarciu: 1, *, 2, **, 3, *", (await supTexts(page)).join() === "1,*,2,**,3,*", await supTexts(page));
-    check("po otwarciu: lista", (await listLabels(page)).join() === "1,*,*,2,**,3" || (await listLabels(page)).join() === "1,*,2,**,3", await listLabels(page));
+    check("po otwarciu: lista", (await listLabels(page)).join() === "1,*,2,**,3,*", await listLabels(page));
     check("bez błędów strony", !errors.length, errors);
     await context.close();
   }],
@@ -280,6 +291,118 @@ const TESTS = [
     const print = await H.noteFacts(page, true);
     check("wydruk: to samo", JSON.stringify(print.refs) === JSON.stringify(refs), print.refs);
     check("wydruk: lista", (await listLabels(page, ".pp-page-notes > li")).join() === "1,*,2,*,1,2", await listLabels(page, ".pp-page-notes > li"));
+    await context.close();
+  }],
+  ["widok bez stron: błąd i edycja w trakcie liczenia", async () => {
+    const phone = await open("blad", await eachPageDoc(), { device: PHONE });
+    const { page } = phone;
+    await until(async () => (await supTexts(page)).slice(2, 3), ["1"]);
+    // układ wydruku stale pada: jedna próba na zmianę treści, nie pętla co 800 ms
+    await page.evaluate(`(() => { window.__real = renderDocxPreview; window.__runs = 0; renderDocxPreview = (b, el, o) => { if (!el?.classList.contains("dwb-pp-src")) return __real(b, el, o); __runs++; return Promise.reject(new Error("proba")); }; })()`);
+    await caret(page, 0, 3); await page.keyboard.type("Q");
+    await page.waitForFunction(() => /** @type {any} */ (window).__runs > 0, null, { timeout: 15000 });
+    await page.waitForTimeout(3500); // pętla dałaby tu 4 próby
+    check("błąd układu wydruku: jedna próba, bez pętli", await page.evaluate("window.__runs") === 1, await page.evaluate("window.__runs"));
+    // potem układ działa, ale pierwszy wynik jest wstrzymany, a w tym czasie dochodzi 46 akapitów
+    await page.evaluate(`(() => { window.__runs = 0; renderDocxPreview = async (b, el, o) => { if (el?.classList.contains("dwb-pp-src") && !__runs++) await new Promise((r) => { window.__go = r; }); return __real(b, el, o); }; })()`);
+    await caret(page, 0, 3); await page.keyboard.type("Q");
+    await page.waitForFunction(() => /** @type {any} */ (window).__go, null, { timeout: 15000 });
+    for (let i = 0; i < 46; i++) await page.keyboard.press("Enter");
+    await ready(page); await page.waitForTimeout(1500); // zapis akapitów i kolejne przeliczenie trafiają na trwające liczenie
+    await page.evaluate("window.__go()");
+    const fresh = await phone.context.newPage();
+    const want = await printLabels(fresh, await saveBytes(page)), got = await until(() => supTexts(page), want);
+    check("edycja w trakcie liczenia: numery dla nowej treści", got.join() === want.join(), { got, want });
+    check("edycja w trakcie liczenia: lista", (await listLabels(page)).join() === want.join(), await listLabels(page));
+    await page.waitForTimeout(2500);
+    check("edycja w trakcie liczenia: jedno świeże przeliczenie", await page.evaluate("window.__runs") === 2, await page.evaluate("window.__runs"));
+    check("bez błędów strony", !phone.errors.length, phone.errors);
+    await phone.context.close();
+  }],
+  ["eachPage: inny dokument otwarty w trakcie liczenia", async () => {
+    const bytes = await eachPageDoc(), other = await doc(short(60, { 1: H.ref(1), 2: H.ref(2), 3: H.ref(3), 50: H.ref(4) }), ["a001 x", "a002 x", "a003 x", "a004 x"], SET(EACH));
+    const { context, page } = await open("pierwszy", bytes, { device: PHONE });
+    await page.evaluate(`(() => { const real = renderDocxPreview; let n = 0; renderDocxPreview = async (b, el, o) => { if (el?.classList.contains("dwb-pp-src") && !n++) await new Promise((r) => { window.__go = r; }); return real(b, el, o); }; })()`);
+    await caret(page, 0, 3); await page.keyboard.type("Q");
+    await page.waitForFunction(() => /** @type {any} */ (window).__go, null, { timeout: 15000 });
+    await load(page, "drugi", other);
+    await page.waitForTimeout(1500);
+    await page.evaluate("window.__go()");
+    const got = await until(() => supTexts(page), ["1", "2", "3", "1"]);
+    check("drugi dokument ma numery ze swoich stron", got.join() === "1,2,3,1", got);
+    await context.close();
+  }],
+  ["eachPage: wiersz tabeli dzielony między strony", async () => {
+    const table = (/** @type {string} */ inner) => `<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid><w:tr>${H.cell(inner).replace("4500", "9000")}</w:tr></w:tbl>`;
+    // dolna połowa wiersza i akapit pod tabelą na tej samej stronie; drugi: jedna komórka na trzy strony
+    for (const [name, body, n, want] of /** @type {[string, string[], number, string][]} */ ([
+      ["na granicy strony", [...short(50, { 1: H.ref(1) }), table(short(20, { 17: H.ref(2) }, "Komorka").join("")), H.para("Pod tabela", H.ref(3))], 3, "0:1,2:1,2:2"],
+      ["wyższy niż strona", [table(short(90, { 3: H.ref(1), 40: H.ref(2), 70: H.ref(3), 85: H.ref(4) }, "Komorka").join("")), H.para("Pod tabela")], 4, "0:1,1:1,2:1,2:2"],
+    ])) {
+      const { context, page, errors } = await open("wiersz", await doc(body, Array.from({ length: n }, (_, i) => `a00${i + 1} x`), SET(EACH)));
+      const edit = (await H.noteFacts(page, false)).refs;
+      await H.openPrint(page);
+      const facts = await H.noteFacts(page, true), print = facts.refs.map((/** @type {any} */ r) => `${r[1]}:${r[2]}`).join();
+      check(`wydruk, wiersz ${name}: numery od nowa na stronie`, print === want, { print, edit });
+      check(`wydruk, wiersz ${name}: numery na liście jak odnośniki`, n === new Set(facts.nums.map((x) => x[0])).size && facts.nums.every((x) => x[1] === facts.refs.find((r) => r[0] === x[0])?.[2]), facts.nums);
+      const state = await H.printState(page);
+      check(`wydruk, wiersz ${name}: każdy przypis raz, bez nachodzenia`, !state.bad.length && state.seen.join() === [...new Set(state.seen)].join() && state.seen.length === n, state);
+      if (ENGINE === "chromium" && name.startsWith("na")) {
+        const { texts } = await H.pdfTokens(browser, page);
+        check("PDF, wiersz na granicy strony: 1, 2 na trzeciej stronie", /1\.? a002.*2\.? a003/.test((texts[2] || "").replace(/\s+/g, " ")), texts[2]?.slice(-200));
+      }
+      check(`wiersz ${name}: bez błędów strony`, !errors.length, errors);
+      await context.close();
+    }
+  }],
+  ["eachPage: numer w treści przypisu z własnym znakiem", async () => {
+    // znak w tekście bez zmian, a numer z <w:footnoteRef/> w treści zależy od strony: 1 na stronie 1, na stronie 2 znowu 1
+    const bytes = await doc(short(60, { 2: H.ref(1), 45: own(2, T("*")) }), ["a001 x", "a002 x"], SET(EACH));
+    for (const [name, opts] of /** @type {[string, any][]} */ ([["komputer", {}], ["telefon 390", { device: PHONE }]])) {
+      const { context, page } = await open("numer-w-tresci", bytes, { ...opts, edit: false });
+      const list = () => listLabels(page);
+      check(`${name}: Czytanie`, (await until(list, ["1", "1"])).join() === "1,1" && (await supTexts(page)).join() === "1,*", await list());
+      await page.evaluate("appFrame.setReadOnly(false)"); await ready(page);
+      check(`${name}: Edycja`, (await until(list, ["1", "1"])).join() === "1,1", await list());
+      check(`${name}: nic nie wygląda na zmienione`, await page.evaluate("collectInlineParagraphEdits().length") === 0, "zmiany");
+      await H.openPrint(page);
+      check(`${name}: wydruk`, (await listLabels(page, ".pp-page-notes > li")).join() === "1,1", await listLabels(page, ".pp-page-notes > li"));
+      await context.close();
+    }
+  }],
+  ["eksport: własny znak w osobnym fragmencie i znaki specjalne", async () => {
+    const apart = (/** @type {number} */ id, /** @type {string} */ m) => `<w:r>${SUP}<w:footnoteReference w:customMarkFollows="1" w:id="${id}"/></w:r><w:r>${SUP}<w:t>${m}</w:t></w:r>`;
+    const all = async (/** @type {any} */ bytes) => {
+      const { context, page } = await open("eksport", bytes);
+      const out = await page.evaluate(`ensureLazyFeature("export").catch(() => {}).then(() => { const m = buildExportModel(); return { md: exportToMarkdown(m), txt: exportToTxt(m), html: exportToHtmlBody(m) }; })`);
+      await context.close();
+      return out;
+    };
+    const a = await all(await doc([H.para("Raz", H.ref(1)), H.para("Osobno", apart(2, "#") + H.run(" reszta")), H.para("Dwa", H.ref(3))], ["a001 x", [T("#"), "a002 x"], "a003 x"]));
+    check("TXT: znak raz w tekście i na liście", a.txt.includes("Osobno[#] reszta") && a.txt.includes("[#] a002 x") && a.txt.includes("[2] a003 x"), a.txt);
+    check("Markdown: odnośnik i przypis połączone", a.md.includes("Osobno[^#] reszta") && a.md.includes("[^#]: a002 x"), a.md);
+    check("HTML: znak raz w tekście i na liście", a.html.includes("Osobno<sup>#</sup> reszta") && a.html.includes("# a002 x"), a.html);
+    const b = await all(await doc([H.para("Raz", own(1, T("[1]"))), H.para("Dwa", H.ref(2)), H.para("Koniec")], [[T("[1]"), "a001 x"], "a002 x"]));
+    check("Markdown: znak z nawiasem dostaje bezpieczny numer", /Raz\[\^1\]\n/.test(b.md) && /Dwa\[\^2\]\n/.test(b.md) && b.md.includes("[^1]: a001 x") && b.md.includes("[^2]: a002 x"), b.md);
+    // pusty przypis nie może wskazać cudzej treści: strona 1 = 1, 2 (pusty), strona 2 = 1; i odwrotnie: pusty jako jedyny powtórzony
+    for (const [name, list, want] of /** @type {[string, (string | [string, string])[], number[]][]} */ ([["pusty w środku", ["a001 x", ["", ""], "a003 x"], [1, 3]], ["pusty na drugiej stronie", ["a001 x", "a002 x", ["", ""]], [1, 2]]])) {
+      const { md } = await all(await doc(short(60, { 2: H.ref(1), 5: H.ref(2), 45: H.ref(3) }), list, SET(EACH)));
+      const refs = [2, 5, 45].map((i) => new RegExp(`Akapit ${i}\\[\\^([^\\]]+)\\]`).exec(md)?.[1]), defs = [...md.matchAll(/^\[\^([^\]]+)\]: a00(\d)/gm)].map((m) => [m[1], +m[2]]);
+      check(`Markdown, ${name}: każdy odnośnik ma swój znacznik`, new Set(refs).size === 3 && refs.every(Boolean) && JSON.stringify(defs) === JSON.stringify(want.map((n) => [refs[n - 1], n])), { refs, defs });
+    }
+  }],
+  ["treść przypisu z symbolem: pisanie i zapis", async () => {
+    const sym = '<w:sym w:font="Symbol" w:char="F02A"/>';
+    const { context, page, errors } = await open("symbol", await doc([H.para("Raz", own(1, sym)), H.para("Dwa", H.ref(2)), H.para("Koniec")], [[sym, "a001 x"], "a002 x"]));
+    const p = `document.querySelector('ol.dwb-notes > li[data-dwb-note="footnote:1"] p')`;
+    check("treść przypisu da się edytować", await page.evaluate(`${p}.isContentEditable`), "zablokowana");
+    await page.evaluate(`placeCaret(${p}, 9999)`); await page.keyboard.type(" WW"); await page.waitForTimeout(300);
+    const bytes = await saveBytes(page); keep("symbol", bytes);
+    const fn = await part(bytes, "footnotes");
+    check("zapis: symbol i dopisany tekst", fn.includes(sym) && fn.includes("a001 x WW") && fn.split(sym).length === 2, fn);
+    await load(page, "ponownie", bytes); await H.settle(page);
+    check("po otwarciu: treść z symbolem raz", (await page.evaluate(`${p}.textContent`)).replace(/[\uFEFF\s]+/g, " ").trim() === "\uF02A a001 x WW", await page.evaluate(`${p}.textContent`));
+    check("bez błędów strony", !errors.length, errors);
     await context.close();
   }],
   ["eksport: powtórzone numery nie mieszają przypisów", async () => {
@@ -299,7 +422,7 @@ const TESTS = [
     for (let x = queue.shift(); x; x = queue.shift()) { const [name, fn] = x; try { await fn(); } catch (e) { check(name, false, String(e).slice(0, 600)); } }
   }));
   await browser.close();
-  if (saved.length && available()) for (const r of validate(saved)) check(`struktura pliku: ${path.basename(r.file)}`, r.ok || !(r.errors || []).length, (r.errors || r.error));
+  if (saved.length && available()) for (const r of validate(saved)) check(`struktura pliku: ${path.basename(r.file)}`, r.ok === true, r.error || r.errors);
   const bad = results.filter((r) => !r).length;
   console.log(`\n[${ENGINE}] ${results.length - bad}/${results.length} OK`);
   process.exit(bad ? 1 : 0);

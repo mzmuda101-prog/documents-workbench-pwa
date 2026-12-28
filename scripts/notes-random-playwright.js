@@ -20,8 +20,11 @@ const metrics = (seed) => { const part = (k) => ((seed * k) % 101) / 100; return
 const EACHPAGE = process.env.EACHPAGE === "1";
 const NUM = EACHPAGE ? '<w:footnotePr><w:numRestart w:val="eachPage"/></w:footnotePr>' : "";
 const pageFaults = (refs) => {
-  const first = refs.filter((r, i) => refs.findIndex((x) => x[0] === r[0]) === i), count = new Map();
-  return first.filter(([, page, label]) => { count.set(page, (count.get(page) || 0) + 1); return label !== String(count.get(page)); }).map(([id, page, label]) => `${id} na stronie ${page + 1} ma numer ${label}`);
+  const count = new Map(), want = new Map();
+  return refs.filter(([id, page, label]) => {
+    if (!want.has(id)) { count.set(page, (count.get(page) || 0) + 1); want.set(id, String(count.get(page))); }
+    return label !== want.get(id);
+  }).map(([id, page, label]) => `${id} na stronie ${page + 1} ma numer ${label}`);
 };
 
 /** @param {number} seed */

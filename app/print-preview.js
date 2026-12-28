@@ -642,23 +642,21 @@ const dwbPrint = (() => {
     return { host, sections };
   }
 
-  // Strona każdego przypisu dolnego na wydruku (page-breaks.js: numery w widokach bez stron). null = trwa otwieranie podglądu.
-  /** @type {Promise<Map<string, string> | null> | null} */
-  let measuring = null;
-  function refPages() {
-    if (building) return Promise.resolve(null);
-    if (!measuring) measuring = (async () => {
-      const src = hiddenCanvas();
-      try {
-        const { sections } = await layoutPages(await buildDocumentForSave(), src);
-        return dwbPageBreaks.markRefPages(sections);
-      } finally {
-        if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(src);
-        src.remove();
-        measuring = null;
-      }
-    })();
-    return measuring;
+  // Strona każdego przypisu dolnego na wydruku (page-breaks.js: numery w widokach bez stron).
+  // null = zajęte (otwiera się podgląd albo trwa poprzednie liczenie, może dla starszej treści).
+  let measuring = false;
+  async function refPages() {
+    if (building || measuring) return null;
+    measuring = true;
+    const src = hiddenCanvas();
+    try {
+      const { sections } = await layoutPages(await buildDocumentForSave(), src);
+      return dwbPageBreaks.markRefPages(sections);
+    } finally {
+      if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(src);
+      src.remove();
+      measuring = false;
+    }
   }
 
   async function open(opts = {}) {

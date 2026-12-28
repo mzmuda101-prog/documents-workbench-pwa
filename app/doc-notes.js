@@ -100,10 +100,12 @@ const dwbNotes = (() => {
           continue;
         }
         if (n.namespaceURI === W_NS && n.localName === "sectPr") {
-          if (n.parentNode.localName === "pPr" || n.parentNode === body) sects.push(n);
+          if (n.parentNode === body) sects.push(n);
           continue;
         }
         walk(n);
+        // akapit z sectPr należy do sekcji, którą kończy — sekcja zamyka się dopiero za jego odnośnikami
+        if (n.namespaceURI === W_NS && n.localName === "p") sects.push(...wKids(n, "pPr").flatMap((pr) => wKids(pr, "sectPr")));
       }
     };
     walk(body);
@@ -193,7 +195,7 @@ const dwbNotes = (() => {
   function numberByPages(host, relayout) {
     const plan = plans.get(host);
     if (!plan?.perPage) return;
-    const sign = (res) => [...res.labels].join("|");
+    const sign = (res) => `${[...res.labels].join("|")}#${[...res.marks].join("|")}`; // marks: numer w treści przypisu z własnym znakiem
     let at = sign(plan.drawn);
     const seen = new Map([[at, plan.drawn]]);
     const draw = (sig, res) => { at = sig; drawRefs(host, plan, res); relayout(); };
@@ -408,6 +410,7 @@ const dwbNotes = (() => {
         paras.forEach((p, i) => {
           const mark = stampMark(xps[i], p, nextKey, label);
           if (mark) hasMark = true;
+          stampSymbolIslands(xps[i], p, nextKey); // niezgodność z plikiem łapie porównanie niżej
           stampCommentMarks(xps[i], p, nextKey, mark ? [label.length] : []);
         });
         // zgodność podglądu z plikiem: ten sam tekst (bez tego zapis mógłby zgubić np. tabulator)

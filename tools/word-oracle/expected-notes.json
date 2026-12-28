@@ -668,6 +668,60 @@
    "N05": "5"
   }
  },
+ "sekcja-konczy-sie-odnosnikiem": {
+  "refs": {
+   "R01": "I",
+   "R02": "II",
+   "R03": "c",
+   "R04": "d"
+  },
+  "notes": {
+   "N01": "I",
+   "N02": "II",
+   "N03": "c",
+   "N04": "d"
+  }
+ },
+ "sekcja-konczy-sie-odnosnikiem-eachSect": {
+  "refs": {
+   "R01": "4",
+   "R02": "5",
+   "R03": "1",
+   "R04": "2",
+   "R05": "5"
+  },
+  "notes": {
+   "N01": "4",
+   "N02": "5",
+   "N03": "1",
+   "N04": "2",
+   "N05": "5"
+  }
+ },
+ "eachPage-wysoki-wiersz": {
+  "refs": {
+   "R01": "1",
+   "R02": "1",
+   "R03": "1",
+   "R04": "2"
+  },
+  "notes": {
+   "N01": "1",
+   "N02": "1",
+   "N03": "1",
+   "N04": "2"
+  }
+ },
+ "eachPage-wiersz-na-granicy": {
+  "refs": {
+   "R01": "1",
+   "R02": "2"
+  },
+  "notes": {
+   "N01": "1",
+   "N02": "2"
+  }
+ },
  "fmt-zero-wiodace": {
   "refs": {
    "R01": "1",
