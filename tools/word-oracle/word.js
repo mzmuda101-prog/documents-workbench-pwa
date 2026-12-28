@@ -5,7 +5,8 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 
-const DIR = path.resolve(__dirname, "../../output/word-oracle");
+// WORD_DIR: folder, na który Word ma już zgodę (inny worktree = nowa ścieżka = okno zgody, na którym skrypt wisi)
+const DIR = path.resolve(process.env.WORD_DIR || path.join(__dirname, "../../output/word-oracle"));
 fs.mkdirSync(DIR, { recursive: true });
 const IN = path.join(DIR, "_in.docx");
 const esc = (s) => s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');

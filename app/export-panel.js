@@ -56,9 +56,11 @@ function extractExportRuns(rootEl, opts = {}) {
   const baseBold = baseStyle.fontWeight === "bold" || parseInt(baseStyle.fontWeight, 10) >= 600;
   const baseItalic = baseStyle.fontStyle === "italic";
   const raw = [];
+  let markNext = ""; // własny znak przypisu zapisany w następnym fragmencie: idzie do odnośnika, nie drugi raz do tekstu
   const walk = (node, bold, italic) => {
     if (node.nodeType === 3) {
-      const s = (node.nodeValue || "").replace(/\uFEFF/g, "").replace(/[\t\r\n ]+/g, " ");
+      let s = (node.nodeValue || "").replace(/\uFEFF/g, "").replace(/[\t\r\n ]+/g, " ");
+      if (s && markNext) { if (s.startsWith(markNext)) s = s.slice(markNext.length); markNext = ""; }
       if (s) raw.push({ text: s, bold, italic });
       return;
     }
@@ -71,7 +73,8 @@ function extractExportRuns(rootEl, opts = {}) {
       return;
     }
     if (el.tagName === "SUP" && el.dataset?.dwbNote) {
-      const num = (el.textContent || "").replace(/\uFEFF/g, "").trim();
+      const inside = (el.textContent || "").replace(/\uFEFF/g, "").trim(), num = inside || el.dataset.dwbNoteNum || "";
+      if (!inside) markNext = num;
       if (num) raw.push({ noteRef: num, noteKey: el.dataset.dwbNote });
       return;
     }
@@ -134,8 +137,8 @@ function collectExportFootnotes() {
   list.forEach((li) => {
     const key = li.getAttribute("data-dwb-note") || "";
     if (key && seen.has(key)) return;
-    const refSup = key ? host.querySelector(`sup[data-dwb-note="${CSS.escape(key)}"]`) : null;
-    const num = (li.getAttribute("data-dwb-note-num") || refSup?.textContent || String(items.length + 1)).replace(/\uFEFF/g, "").trim();
+    const refSup = key ? /** @type {HTMLElement | null} */ (host.querySelector(`sup[data-dwb-note="${CSS.escape(key)}"]`)) : null;
+    const num = (li.getAttribute("data-dwb-note-num") || refSup?.textContent || refSup?.dataset.dwbNoteNum || String(items.length + 1)).replace(/\uFEFF/g, "").trim();
     const runs = exportJoinedRuns(li, { skipNoteMark: true });
     // Usuń powtórzony numer przypisu na samym początku treści, jeśli jest
     if (runs[0] && !runs[0].br && !runs[0].noteRef && num) {
@@ -149,7 +152,7 @@ function collectExportFootnotes() {
     const text = exportRunsText(runs);
     if (!text) return;
     if (key) seen.add(key);
-    items.push({ num, text, runs });
+    items.push({ num, text, runs, key });
   });
   return items;
 }
@@ -202,14 +205,14 @@ function mdEscapeBlockStarts(s) {
     .replace(/(^|\n)([ \t]*)>/g, "$1$2\\>");
 }
 
-function mdRuns(runs, fallbackText, opts = {}) {
+function mdRunsWith(runs, fallbackText, opts = {}) {
   const brStr = opts.oneLine ? "<br>" : "  \n";
   if (!Array.isArray(runs) || !runs.length) return mdEscape(fallbackText || "").replace(/\n/g, brStr);
   const isWord = (ch) => !!ch && /[\p{L}\p{N}]/u.test(ch);
   const isPunct = (ch) => !!ch && /[\p{P}\p{S}]/u.test(ch);
   return runs.map((r, idx) => {
     if (r.br) return brStr;
-    if (r.noteRef) return `[^${r.noteRef}]`;
+    if (r.noteRef) return `[^${opts.ids?.get(r.noteKey) || r.noteRef}]`;
     const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(r.text || "");
     const pre = m ? m[1] : "";
     const core = m ? m[2] : "";
@@ -235,6 +238,14 @@ function mdRuns(runs, fallbackText, opts = {}) {
 
 function exportToMarkdown(model) {
   const out = [];
+  // Markdown łączy przypis z odnośnikiem po znaczniku: gdy numery się powtarzają (od nowa na stronie, dwa „*”) albo własny
+  // znak psuje składnię („[1]”), idą kolejne liczby. Liczą się też odnośniki do pustych przypisów, których nie ma na liście.
+  const notes = model.flatMap((b) => (b.kind === "footnotes" ? b.items : []));
+  const runs = model.flatMap((b) => (b.kind === "table" ? b.rows.flat() : b.kind === "footnotes" ? b.items : [b])).flatMap((x) => x.runs || []);
+  const nums = new Map([...notes.map((n) => [n.key, n.num]), ...runs.filter((r) => r.noteRef).map((r) => [r.noteKey, r.noteRef])]);
+  const all = [...nums.values()];
+  const ids = new Map(new Set(all).size < all.length || all.some((n) => /[\s[\]^\\|`<>]/.test(n)) ? [...nums.keys()].map((key, i) => [key, String(i + 1)]) : []);
+  const mdRuns = (runs, text, opts = {}) => mdRunsWith(runs, text, { ...opts, ids });
   model.forEach((b, i) => {
     if (b.kind === "heading") out.push(`${"#".repeat(Math.min(6, b.level))} ${mdRuns(b.runs, b.text, { oneLine: true })}`);
     else if (b.kind === "li") {
@@ -249,7 +260,7 @@ function exportToMarkdown(model) {
       const line = (r) => `| ${Array.from({ length: width }, (_, c) => (r[c] ? mdRuns(r[c].runs, r[c].text, { oneLine: true }) : "")).join(" | ")} |`;
       out.push([line(b.rows[0]), `|${" --- |".repeat(width)}`, ...b.rows.slice(1).map(line)].join("\n"));
     } else if (b.kind === "footnotes") {
-      out.push(b.items.map((n) => `[^${n.num}]: ${mdRuns(n.runs, n.text)}`).join("\n"));
+      out.push(b.items.map((n) => `[^${ids.get(n.key) || n.num}]: ${mdRuns(n.runs, n.text)}`).join("\n"));
     } else out.push(mdEscapeBlockStarts(mdRuns(b.runs, b.text)));
   });
   return `${out.join("\n\n")}\n`;
@@ -283,7 +294,7 @@ function exportToHtmlBody(model) {
     } else if (b.kind === "footnotes") {
       out.push("<hr>", '<ol class="footnotes">', ...b.items.map((n) => (/^\d+$/.test(n.num)
         ? `<li value="${n.num}">${htmlRuns(n.runs, n.text)}</li>`
-        : `<li style="list-style:none">${escHtml(n.num)}. ${htmlRuns(n.runs, n.text)}</li>`)) /* końcowe: i, ii… */, "</ol>");
+        : `<li style="list-style:none">${escHtml(n.num)}${/[\p{L}\p{N}]$/u.test(n.num) ? "." : ""} ${htmlRuns(n.runs, n.text)}</li>`)) /* końcowe: i, ii… */, "</ol>");
     } else out.push(`<p>${htmlRuns(b.runs, b.text)}</p>`);
   });
   if (inList) out.push("</ul>");

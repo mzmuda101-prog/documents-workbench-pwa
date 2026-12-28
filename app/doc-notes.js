@@ -2,7 +2,8 @@
 //
 //   - numer jak w Wordzie: docx-preview liczył od 1 na każdej stronie podglądu (łatka nr 5
 //     w scripts/vendor-libs.mjs), tu numer, format (1, i, a, *…), początek i restart (sekcja,
-//     strona) z ustawień sekcji odnośnika — reguły Worda niżej przy sectNoteProps,
+//     strona) z ustawień sekcji odnośnika — reguły Worda niżej przy sectNoteProps; własny znak
+//     (w:customMarkFollows: „*”, „†”) zostaje znakiem z pliku i nie zajmuje numeru,
 //   - dymek z treścią przypisu po najechaniu na odnośnik (na dotyku: przytrzymanie palca),
 //   - skok do przypisu: klik w odnośnik (Czytanie) / dwuklik albo Ctrl/⌘+klik (Edycja) + „↩ Wróć”;
 //     klik w numer przypisu na dole strony wraca do odnośnika,
@@ -20,6 +21,7 @@ const dwbNotes = (() => {
   // klucz „footnote:2” → { li, editable, lock, base: [runs akapitu], mark: wzór numeru na początku }
   let notes = new Map();
   let labels = new Map(); // klucz → numer jak w Wordzie („3”, „iv”, „*”)
+  let marks = new Map(); // klucz → numer na początku treści przypisu (przy własnym znaku inny niż odnośnik)
   let nums = new Map(); // klucz → { n: numer kolejny, fmt } (lista przypisów bez numeru w treści)
   let texts = new Map(); // klucz → treść przypisu (dymek)
   /** @type {{ footnote: Document | null, endnote: Document | null, document: Document | null } | null} */
@@ -56,7 +58,8 @@ const dwbNotes = (() => {
   // w settings.xml Word pomija (numFmt, numStart, numRestart); sekcja bez własnych ustawień NIE
   // dziedziczy po poprzedniej (domyślnie dolne 1, 2, 3…, końcowe i, ii, iii…). Numer = numStart
   // sekcji + liczba wcześniejszych przypisów w zakresie: cały dokument (continuous), sekcja
-  // (eachSect) albo strona (eachPage — u nas kartka podglądu, czyli strona z jawnym podziałem).
+  // (eachSect) albo strona (eachPage: prawdziwa strona z page-breaks.js; liczą się na niej tylko
+  // przypisy z sekcji, które też mają eachPage). Własny znak (w:customMarkFollows) nie zajmuje numeru.
   function sectNoteProps(sect, kind) {
     const pr = sect ? wKids(sect, `${kind}Pr`)[0] : null;
     const val = (name) => { const el = pr ? wKids(pr, name)[0] : null; return el ? getWVal(el) : null; };
@@ -68,29 +71,45 @@ const dwbNotes = (() => {
       restart: restart === "eachSect" || (restart === "eachPage" && kind === "footnote") ? restart : "continuous",
     };
   }
+  // Własny znak przypisu stoi za odnośnikiem, w tym samym fragmencie (tak zapisuje Word) albo w następnym.
+  // inRun: znak należy do fragmentu odnośnika, więc rysujemy go w miejscu numeru.
+  function customMark(ref) {
+    if (!/^(1|true|on)$/i.test(ref.getAttributeNS(W_NS, "customMarkFollows") || "")) return null;
+    const text = (nodes) => nodes.map((n) => (n.localName === "t" ? n.textContent : n.localName === "sym" ? symRunText({ childNodes: [n] }) : "")).join("");
+    const run = wKids(ref.parentNode), after = run.slice(run.indexOf(ref) + 1);
+    const inRun = after.some((n) => /^(t|sym)$/.test(n.localName));
+    const next = ref.parentNode.nextElementSibling;
+    return { inRun, text: inRun ? text(after) : next?.localName === "r" ? /^\S{0,10}/.exec(text(wKids(next)))?.[0] || "" : "" };
+  }
   // odnośnik („footnote:3”) → numer sekcji; sekcje = sectPr w pPr po kolei + sectPr na końcu body
   function refSections(doc) {
     const body = doc?.getElementsByTagNameNS(W_NS, "body")[0];
     const sects = [];
     const refSect = new Map();
-    if (!body) return { sects, refSect };
+    const custom = new Map(); // odnośnik → własny znak
+    if (!body) return { sects, refSect, custom };
     const walk = (node) => {
       for (const n of node.childNodes) {
         if (n.nodeType !== 1) continue;
         if (n.namespaceURI === W_NS && (n.localName === "footnoteReference" || n.localName === "endnoteReference")) {
           const key = `${n.localName === "footnoteReference" ? "footnote" : "endnote"}:${n.getAttributeNS(W_NS, "id")}`;
-          if (!refSect.has(key)) refSect.set(key, sects.length);
+          if (refSect.has(key)) continue;
+          refSect.set(key, sects.length);
+          const own = customMark(n);
+          if (own) custom.set(key, own);
           continue;
         }
         if (n.namespaceURI === W_NS && n.localName === "sectPr") {
-          if (n.parentNode.localName === "pPr" || n.parentNode === body) sects.push(n);
+          if (n.parentNode === body) sects.push(n);
           continue;
         }
         walk(n);
+        // akapit z sectPr należy do sekcji, którą kończy — sekcja zamyka się dopiero za jego odnośnikami
+        if (n.namespaceURI === W_NS && n.localName === "p") sects.push(...wKids(n, "pPr").flatMap((pr) => wKids(pr, "sectPr")));
       }
     };
     walk(body);
-    return { sects, refSect };
+    return { sects, refSect, custom };
   }
   async function readParts(bytes) {
     const zip = await loadDocxZipCached(bytes);
@@ -111,37 +130,91 @@ const dwbNotes = (() => {
     return runsList.map((runs) => previewRunsToPlainText(runs)).join("\n").replace(/[ \t]+/g, " ").trim();
   }
 
-  // Numery odnośników w renderze `host` (podgląd albo osobny render wydruku) — wpisane w <sup>
-  // i w data-dwb-note-num; docx-preview daje same 1, 2, 3 bez formatu i restartów z pliku.
-  function numberRefs(host, documentDoc) {
-    const labelsOut = new Map();
-    const numsOut = new Map();
-    const { sects, refSect } = refSections(documentDoc);
+  // Zasady numeracji z pliku: sekcja, ustawienia i własny znak każdego odnośnika. Zostają przy renderze (plans),
+  // bo numery „od nowa na każdej stronie” liczymy ponownie po każdym ułożeniu stron.
+  const plans = new WeakMap(); // host → { propsOf, sectOf, custom, perPage, drawn }
+  function numbering(documentDoc) {
+    const { sects, refSect, custom } = refSections(documentDoc);
     const props = { footnote: [], endnote: [] };
     const propsOf = (kind, si) => props[kind][si] || (props[kind][si] = sectNoteProps(sects[si], kind));
-    const pages = Array.from(host.querySelectorAll("section.docx"));
+    const sectOf = (key) => refSect.get(key) ?? Math.max(0, sects.length - 1);
+    const perPage = [...refSect].some(([key, si]) => key.startsWith("footnote:") && propsOf("footnote", si).restart === "eachPage");
+    return { propsOf, sectOf, custom, perPage, drawn: null };
+  }
+  // Numery odnośników w renderze `host` (podgląd albo osobny render wydruku); docx-preview daje
+  // same 1, 2, 3 bez formatu i restartów z pliku.
+  function countRefs(host, plan) {
+    const out = { labels: new Map(), marks: new Map(), nums: new Map() };
+    const sheets = Array.from(host.querySelectorAll("section.docx"));
     const count = { footnote: { all: 0, sect: new Map(), page: new Map() }, endnote: { all: 0, sect: new Map(), page: new Map() } };
     host.querySelectorAll("sup[data-dwb-note]").forEach((sup) => {
       const key = sup.dataset.dwbNote;
-      if (labelsOut.has(key)) { sup.textContent = labelsOut.get(key); sup.dataset.dwbNoteNum = labelsOut.get(key); return; } // ten sam przypis drugi raz
+      if (out.labels.has(key)) return; // ten sam przypis drugi raz
       const kind = key.split(":")[0] === "endnote" ? "endnote" : "footnote";
-      const si = refSect.has(key) ? refSect.get(key) : Math.max(0, sects.length - 1);
-      const f = propsOf(kind, si);
-      const pg = pages.indexOf(sup.closest("section.docx"));
+      const si = plan.sectOf(key);
+      const f = plan.propsOf(kind, si);
+      const pg = dwbPageBreaks.refPage(sup) ?? sheets.indexOf(sup.closest("section.docx")); // strony jeszcze nieułożone: kartka
       const c = count[kind];
       const before = f.restart === "eachSect" ? (c.sect.get(si) || 0) : f.restart === "eachPage" ? (c.page.get(pg) || 0) : c.all;
-      c.all += 1;
-      c.sect.set(si, (c.sect.get(si) || 0) + 1);
-      c.page.set(pg, (c.page.get(pg) || 0) + 1);
       const n = f.start + before;
       const label = formatNum(n, f.fmt);
-      sup.textContent = label;
-      sup.dataset.dwbNoteNum = label;
-      labelsOut.set(key, label);
-      numsOut.set(key, { n, fmt: f.fmt });
+      out.marks.set(key, label); // własny znak, a w treści <w:footnoteRef/>: Word pisze tam numer, który byłby następny
+      const own = plan.custom.get(key);
+      if (own) { out.labels.set(key, own.text); return; }
+      c.all += 1;
+      c.sect.set(si, (c.sect.get(si) || 0) + 1);
+      if (f.restart === "eachPage") c.page.set(pg, (c.page.get(pg) || 0) + 1);
+      out.labels.set(key, label);
+      out.nums.set(key, { n, fmt: f.fmt });
     });
-    return { labels: labelsOut, nums: numsOut };
+    return out;
   }
+  // Wpisanie numerów w <sup> i data-dwb-note-num, a gdy lista ma już swoje, to także na liście.
+  function drawRefs(host, plan, res) {
+    plan.drawn = res;
+    host.querySelectorAll("sup[data-dwb-note]").forEach((sup) => {
+      const key = sup.dataset.dwbNote, label = res.labels.get(key), own = plan.custom.get(key);
+      sup.dataset.dwbNoteNum = label;
+      if (!own) { if (sup.textContent !== label) sup.textContent = label; return; }
+      if (sup.dataset.dwbNoteOwn) return;
+      sup.dataset.dwbNoteOwn = "1";
+      const rest = []; // znak narysowany obok (ten sam fragment pliku) wchodzi na miejsce numeru
+      if (own.inRun) for (let n = sup.nextSibling; n; n = n.nextSibling) rest.push(n);
+      if (rest.length || !own.inRun) sup.replaceChildren(...rest); // wklejony odnośnik ma już znak w środku
+    });
+    host.querySelectorAll("ol.dwb-notes > li[data-dwb-note]").forEach((li) => {
+      const label = res.marks.get(li.dataset.dwbNote), mark = li.querySelector("sup.note-mark");
+      if (mark && label && mark.textContent !== label) mark.textContent = label;
+      else if (li.classList.contains("dwb-note-native")) li.value = res.nums.get(li.dataset.dwbNote)?.n || li.value;
+    });
+    if (host === hostEl()) ({ labels, marks, nums } = res);
+  }
+  // „Od nowa na każdej stronie”: page-breaks.js woła to po ułożeniu stron. Nowy numer bywa węższy albo szerszy i sam
+  // przesuwa tekst, więc po zmianie strony układają się jeszcze raz (relayout), aż numery się ustalą. Gdy układ i numery
+  // zmieniają się w kółko, zostaje zawsze ten sam z tych stanów (inaczej ekran migałby przy każdym przeliczeniu).
+  function numberByPages(host, relayout) {
+    const plan = plans.get(host);
+    if (!plan?.perPage) return;
+    const sign = (res) => `${[...res.labels].join("|")}#${[...res.marks].join("|")}`; // marks: numer w treści przypisu z własnym znakiem
+    let at = sign(plan.drawn);
+    const seen = new Map([[at, plan.drawn]]);
+    const draw = (sig, res) => { at = sig; drawRefs(host, plan, res); relayout(); };
+    while (seen.size < 12) {
+      const next = countRefs(host, plan), sig = sign(next);
+      if (sig === at) return;
+      if (seen.has(sig)) {
+        const all = [...seen.keys()], pick = all.slice(all.indexOf(sig)).sort()[0];
+        if (pick !== at) draw(pick, seen.get(pick));
+        return;
+      }
+      seen.set(sig, next);
+      draw(sig, next);
+    }
+  }
+  // Przypis z własnym znakiem ma go w treści jako zwykły tekst: numeru nie dokładamy, chyba że plik sam o niego prosi.
+  const livePlan = () => { const host = hostEl(); return host ? plans.get(host) : undefined; };
+  const listLabel = (key, el) => (livePlan()?.custom.has(key) && !hasNoteRef(el) ? "" : marks.get(key) || "");
+  const hasNoteRef = (el) => !!el && ["footnoteRef", "endnoteRef"].some((tag) => el.getElementsByTagNameNS(W_NS, tag).length);
 
   // Osobny render wydruku (print-preview.js): numery odnośników jak w Edycji, numer na początku
   // treści przypisu (z <w:footnoteRef/> — docx-preview go nie rysuje), a przypis bez numeru
@@ -150,7 +223,11 @@ const dwbNotes = (() => {
   async function numberRender(host, bytes) {
     if (!host?.querySelector("sup[data-dwb-note], ol.dwb-notes")) return;
     const own = await readParts(bytes);
-    const { labels: lab, nums: num } = numberRefs(host, own.document);
+    const plan = numbering(own.document);
+    plans.set(host, plan);
+    const drawn = countRefs(host, plan);
+    drawRefs(host, plan, drawn);
+    const { marks: lab, nums: num } = drawn;
     const xmlOf = (kind, id) => own[kind] && Array.from(own[kind].getElementsByTagNameNS(W_NS, kind)).find((n) => n.getAttributeNS(W_NS, "id") === id);
     host.querySelectorAll("ol.dwb-notes > li[data-dwb-note]").forEach((li) => {
       const key = li.dataset.dwbNote;
@@ -158,6 +235,7 @@ const dwbNotes = (() => {
       const [kind, id] = key.split(":");
       const el = xmlOf(kind, id);
       const first = noteParas(li)[0];
+      if (plan.custom.has(key) && !hasNoteRef(el)) { li.dataset.dwbNoteOwn = "1"; return; } // znak jest w treści
       if (!label || !first || first.querySelector("sup.note-mark")) return;
       if (el && el.getElementsByTagNameNS(W_NS, `${kind}Ref`).length) {
         const sup = document.createElement("sup");
@@ -180,14 +258,17 @@ const dwbNotes = (() => {
   async function prepare(bytes) {
     notes = new Map();
     labels = new Map();
+    marks = new Map();
     nums = new Map();
     texts = new Map();
     parts = null;
     const host = hostEl();
     const sups = host ? Array.from(host.querySelectorAll("sup[data-dwb-note]")) : [];
-    if (!sups.length && !host?.querySelector("ol.dwb-notes")) return;
+    if (!host || !sups.length && !host.querySelector("ol.dwb-notes")) return;
     parts = await readParts(bytes);
-    ({ labels, nums } = numberRefs(host, parts.document));
+    const plan = numbering(parts.document);
+    plans.set(host, plan);
+    drawRefs(host, plan, countRefs(host, plan));
     parts.document = null; // duży DOM treści niepotrzebny po policzeniu numerów
     labels.forEach((_, key) => {
       const [kind, id] = key.split(":");
@@ -203,10 +284,12 @@ const dwbNotes = (() => {
     if (!refs.length) return null;
     const xmlParts = paragraphXmlParts(xp);
     const runs = xmlParts.filter((r) => noteRunKind(r) === "ref");
-    // odnośnik w zwykłym fragmencie akapitu (nie w linku, polu, śledzonej zmianie), sam — bez tekstu obok
-    const plain = runs.length === refs.length && runs.every((r) => r.parentNode === xp
-      && wKids(r).every((n) => ["rPr", "footnoteReference", "endnoteReference"].includes(n.localName))
-      && wKids(r).filter((n) => /noteReference$/.test(n.localName)).length === 1);
+    // odnośnik w zwykłym fragmencie akapitu (nie w linku, polu, śledzonej zmianie), sam — bez tekstu obok (poza własnym znakiem za nim)
+    const plain = runs.length === refs.length && runs.every((r) => {
+      const kids = wKids(r).filter((n) => n.localName !== "rPr"), own = /noteReference$/.test(kids[0].localName) && customMark(kids[0]);
+      return r.parentNode === xp && kids.every((n) => /noteReference$/.test(n.localName) || own && /^(t|sym)$/.test(n.localName))
+        && kids.filter((n) => /noteReference$/.test(n.localName)).length === 1;
+    });
     const sups = Array.from(el.querySelectorAll("sup[data-dwb-note]"));
     if (!plain || sups.length !== runs.length) return "lockNote";
     for (let i = 0; i < runs.length; i++) {
@@ -303,7 +386,9 @@ const dwbNotes = (() => {
     if (!host || !parts) return;
     /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("ol.dwb-notes > li[data-dwb-note]")).forEach((li) => {
       const key = li.dataset.dwbNote || ""; // selektor wyżej bierze tylko <li> z numerem
-      const label = labels.get(key) || "";
+      const [kind, id] = key.split(":");
+      const el = noteXml(kind, id);
+      const label = listLabel(key, el);
       // ten sam widok przygotowany drugi raz (Cofnij bez przerysowania, document.js): drugi numer blokował każdy przypis
       li.querySelectorAll("sup.note-mark").forEach((mark) => mark.remove());
       if (notes.has(key)) { // ten sam przypis drugi raz — tylko do odczytu, z tym samym numerem
@@ -312,8 +397,6 @@ const dwbNotes = (() => {
         if (notes.get(key).native) nativeNumber(li, key, label); else plainMark(li, label);
         return;
       }
-      const [kind, id] = key.split(":");
-      const el = noteXml(kind, id);
       const xps = el ? wKids(el, "p") : [];
       const paras = noteParas(li);
       /** @type {string | null} */
@@ -327,6 +410,7 @@ const dwbNotes = (() => {
         paras.forEach((p, i) => {
           const mark = stampMark(xps[i], p, nextKey, label);
           if (mark) hasMark = true;
+          stampSymbolIslands(xps[i], p, nextKey); // niezgodność z plikiem łapie porównanie niżej
           stampCommentMarks(xps[i], p, nextKey, mark ? [label.length] : []);
         });
         // zgodność podglądu z plikiem: ten sam tekst (bez tego zapis mógłby zgubić np. tabulator)
@@ -447,7 +531,10 @@ const dwbNotes = (() => {
     if (!n?.markHtml || !first || n.li.querySelector("sup.note-mark")) return;
     const tpl = document.createElement("template");
     tpl.innerHTML = n.markHtml;
-    first.insertBefore(tpl.content.firstChild, first.firstChild);
+    const mark = tpl.content.firstChild;
+    if (!mark) return;
+    mark.textContent = marks.get(key) || mark.textContent; // numer mógł się zmienić razem ze stroną
+    first.insertBefore(mark, first.firstChild);
   }
 
   function refreshText(key) {
@@ -598,7 +685,12 @@ const dwbNotes = (() => {
     docCanvasEl?.addEventListener("dblclick", onDblClick);
   });
 
-  return { paras: (key) => noteParas(notes.get(key)?.li), watchRefs, prepare, numberRender, stampRefs, refLabelLengths, setupList, sync, collectEdits, rebase, keydown, hasEditable: () => [...notes.values()].some((n) => !n.lock && !n.extra) };
+  // numer do odsyłacza (compose-ui.js), gdy samo liczenie przypisów po kolei daje inny niż na ekranie: własny znak albo „od nowa na każdej stronie”
+  const specialLabel = (key) => {
+    const plan = livePlan();
+    return plan?.custom.has(key) || plan?.perPage && key.startsWith("footnote:") ? labels.get(key) ?? null : null;
+  };
+  return { numberByPages, perPage: (host) => !!plans.get(host)?.perPage, isCustom: (key) => !!livePlan()?.custom.has(key), specialLabel, paras: (key) => noteParas(notes.get(key)?.li), watchRefs, prepare, numberRender, stampRefs, refLabelLengths, setupList, sync, collectEdits, rebase, keydown, hasEditable: () => [...notes.values()].some((n) => !n.lock && !n.extra) };
 })();
 
 // ── zapis: zmiany przypisów do footnotes.xml / endnotes.xml (buildPatchedDocx) ──

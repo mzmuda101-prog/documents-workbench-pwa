@@ -7,6 +7,7 @@
 
 const pw = require("playwright");
 const { APP_URL } = require("./docx-test-helpers");
+const { settle, openPrint, noteFacts } = require("./notes-doc-helpers");
 const { buildDocx } = require("../tools/word-oracle/build-docx");
 const { CASES, toDocx } = require("../tools/word-oracle/cases-notes");
 const EXPECTED = require("../tools/word-oracle/expected-notes.json");
@@ -30,7 +31,13 @@ async function run() {
     await page.locator("#fileInput").setInputFiles({ name: `${c.name}.docx`, mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: await buildDocx(toDocx(c)) });
     await page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && document.querySelector(".docx-preview-host ol.dwb-notes p sup.note-mark"), null, { timeout: 30000 });
     await page.waitForTimeout(150);
-    const a = await page.evaluate(() => {
+    if (c.sections.some((x) => /[PT]\d/.test(x.items))) await settle(page); // strona kończy się sama: numery po ułożeniu stron
+    let a;
+    if (c.view === "print") {
+      await openPrint(page);
+      const { refs, nums } = await noteFacts(page, true), no = (key) => key.split(":")[1].padStart(2, "0");
+      a = { refs: Object.fromEntries(refs.map((r) => [`R${no(r[0])}`, r[2]])), notes: Object.fromEntries(nums.map((n) => [`N${no(n[0])}`, n[1]])) };
+    } else a = await page.evaluate(() => {
       const out = { refs: {}, notes: {} };
       const clean = (s) => s.replace(/[﻿​]/g, "").replace(/[\s ]+/g, " ").trim();
       document.querySelectorAll(".docx-preview-host p").forEach((p) => {

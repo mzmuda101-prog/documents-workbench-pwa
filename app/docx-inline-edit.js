@@ -211,7 +211,7 @@ function stampSymbolIslands(xp, el, nextKey) {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const sp = n.parentElement;
-    if (sp && sp !== el && sp.childNodes.length === 1 && sp.style?.fontFamily && !sp.dataset.cm) spans.push(sp);
+    if (sp && sp !== el && sp.childNodes.length === 1 && sp.style?.fontFamily && !sp.dataset.cm && !sp.closest("sup[data-dwb-note]")) spans.push(sp);
   }
   let at = 0;
   for (const r of runs) {

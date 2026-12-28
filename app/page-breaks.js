@@ -124,6 +124,57 @@ const dwbPageBreaks = (() => {
     }
     return { res, moved };
   }
+  // ── strona każdego odnośnika do przypisu (numeracja „od nowa na każdej stronie”, doc-notes.js) ──
+  // pageOfRef: z ostatniego ułożenia stron; lastRefs: to samo po kluczu przypisu, żeby świeży render (Cofnij,
+  // telefon) miał dobre numery od razu, zanim strony ułożą się od nowa.
+  const pageOfRef = new WeakMap();
+  let lastRefs = { serial: -1, pages: new Map() };
+  const FOOT_REFS = "sup[data-dwb-note^='footnote:']";
+  function refPage(sup) {
+    return pageOfRef.get(sup) ?? (lastRefs.serial === dwbDocSerial ? lastRefs.pages.get(sup.dataset.dwbNote) : undefined);
+  }
+  /** @param {any[]} results */
+  function markRefPages(results) {
+    const pages = new Map();
+    results.forEach((res, si) => {
+      let page = 0; // odnośnik poza linijkami treści (ukryty tekst, pole tekstowe): strona poprzedniego
+      res.sec.querySelectorAll(FOOT_REFS).forEach((sup) => {
+        page = res.refPages?.get(sup) ?? page;
+        pageOfRef.set(sup, `${si}:${page}`);
+        if (!pages.has(sup.dataset.dwbNote)) pages.set(sup.dataset.dwbNote, `${si}:${page}`);
+      });
+    });
+    return pages;
+  }
+  // Widok bez stron (telefon, wyłączony podział) i „Ukryj biały obszar” (kreski bez miejsca na przypisy): stron nie ma
+  // na ekranie, a numery mają być takie jak na wydruku. Strony liczy wtedy osobny, niewidoczny układ wydruku.
+  // shortcut: rysuje cały dokument po każdej przerwie w pisaniu, ale tylko w pliku z taką numeracją; gdy będzie za wolno na długich plikach, liczyć od zmienionej strony.
+  let offTimer = 0;
+  /** @type {{ host: any, bytes: any, edits: string }} */
+  let offDone = { host: null, bytes: null, edits: "" };
+  const paged = () => enabled() && gapsOn() && !shouldUseMobileReflow(); // strony widać na ekranie
+  const BUSY_TRIES = 75; // ok. minuty czekania na otwierany podgląd wydruku; potem dopiero po następnej zmianie
+  function numberOffscreen(h, tries = 0) {
+    clearTimeout(offTimer);
+    offTimer = setTimeout(async () => {
+      if (h !== host() || !dwbNotes.perPage(h) || paged()) return;
+      const serial = dwbDocSerial, now = { host: h, bytes: originalFileBytes, edits: JSON.stringify(collectInlineParagraphEdits()) };
+      if (offDone.host === h && offDone.bytes === now.bytes && offDone.edits === now.edits) return;
+      let pages = null, failed = false;
+      try { pages = await dwbPrint.refPages(); } catch (e) { failed = true; log(`Przypisy: ${/** @type {any} */ (e)?.message || e}`, "error"); }
+      if (serial !== dwbDocSerial || h !== host()) return;
+      if (!pages && !failed) { if (tries < BUSY_TRIES) numberOffscreen(h, tries + 1); return; }
+      // w trakcie liczenia treść się zmieniła: ten wynik jest już stary
+      if (originalFileBytes !== now.bytes || JSON.stringify(collectInlineParagraphEdits()) !== now.edits) { numberOffscreen(h); return; }
+      offDone = now; // także po błędzie: ta sama treść da ten sam błąd, następna próba po zmianie
+      if (!pages) return;
+      lastRefs = { serial, pages };
+      h.querySelectorAll(FOOT_REFS).forEach((sup) => { const page = pages.get(sup.dataset.dwbNote); if (page) pageOfRef.set(sup, page); });
+      dwbNotes.numberByPages(h, () => {});
+      contentMo?.takeRecords();
+    }, 800);
+  }
+
   // WebKit nie podaje prostokąta samego kursora — wtedy ostatni wiersz przed nim
   function caretTop(r, p) {
     const own = r.getBoundingClientRect();
@@ -633,9 +684,15 @@ const dwbPageBreaks = (() => {
           return { id: el.dataset.dwbNote, el, y: unshiftY(((r.top + r.bottom) / 2 - secRect.top) / scale) };
         }).filter((r) => noteH.has(r.id));
         const used = new Set();
+        // wiersz podzielony między strony (splitRowsAtPages) ma kilka części: odnośnik należy do tej, na której wysokości stoi
+        const rowParts = new Map();
+        u.forEach((x) => { if (x.row && x.el.dataset.ppSplit) rowParts.set(x.el, [...(rowParts.get(x.el) || []), x]); });
+        const off = (x, y) => Math.max(x.top - y, y - x.bottom, 0);
+        const inRow = (x, y) => { const all = rowParts.get(x.el); return !all || all.every((o) => off(x, y) <= off(o, y)); };
         u.forEach((x) => {
-          const own = refs.filter((r) => !used.has(r) && (x.els || [x.el]).some((el) => el.contains(r.el)) && (x.row || (r.y >= x.top - 1 && r.y <= x.bottom + 1)));
+          const own = refs.filter((r) => !used.has(r) && (x.els || [x.el]).some((el) => el.contains(r.el)) && (x.row ? inRow(x, r.y) : r.y >= x.top - 1 && r.y <= x.bottom + 1));
           own.forEach((r) => used.add(r));
+          x.refs = own;
           x.notes = [...new Set(own.map((r) => r.id))].filter((id) => !out.tail.has(id));
         });
         // Linijka razem ze swoimi przypisami nie zmieści się nawet na pustej stronie → przypisy pod tekst.
@@ -669,6 +726,7 @@ const dwbPageBreaks = (() => {
     if (noteH) out.pageNotes = [];
     let limit = pageH - bottomZone; // dół treści pierwszej strony
     let first = 0; // indeks pierwszej linijki bieżącej strony
+    const firsts = [0]; // to samo dla każdej strony
     for (let k = 0; k < u.length; k++) {
       const extra = noteExtra(u[k]);
       const lim = limit - pageNoteH - extra + 0.5;
@@ -733,6 +791,7 @@ const dwbPageBreaks = (() => {
         out.cuts.push({ y, top: u[b].top, h: u[b].bottom - u[b].top, block, line, el: u[b].el, header, prev: over ? u[b - 1].el : null, prevBottom });
         if (noteH) { out.pageNotes.push(notesOf(first, b)); pageNotes = new Set(); pageNoteH = 0; }
         first = b;
+        firsts.push(b);
         limit = u[b].top + nextBodyH - (header?.h || 0);
         k = b - 1; // od nowej strony sprawdzamy jeszcze raz
       } else if (extra && u[k].bottom <= limit + 0.5) {
@@ -741,10 +800,13 @@ const dwbPageBreaks = (() => {
       } else {
         // jedna rzecz wyższa niż strona (duży obraz, wysoki wiersz) — granica w środku niej
         let firstCut = true;
+        u[k].inside = []; // granice w środku: strona odnośnika zależy od jego wysokości
         while (nextBodyH > 1 && u[k].bottom > limit + 1) {
+          u[k].inside.push(limit);
           out.cuts.push({ y: limit, top: limit });
           if (noteH) out.pageNotes.push(firstCut ? notesOf(first, k + 1) : []);
           firstCut = false;
+          firsts.push(k + 1);
           limit += nextBodyH;
         }
         if (noteH) { pageNotes = new Set(); pageNoteH = 0; }
@@ -752,6 +814,9 @@ const dwbPageBreaks = (() => {
       }
     }
     if (noteH) {
+      out.refPages = new Map(); // odnośnik → strona kartki, na której stoi jego linijka
+      let page = 0;
+      u.forEach((x, i) => { while (firsts[page + 1] <= i) page++; x.refs?.forEach((r) => out.refPages.set(r.el, page + (x.inside || []).filter((y) => y <= r.y).length)); });
       out.pageNotes.push(notesOf(first, u.length));
       // odnośnik poza linijkami treści (np. w polu tekstowym): przypis też nie może zniknąć
       const placed = new Set(out.pageNotes.flat());
@@ -892,20 +957,26 @@ const dwbPageBreaks = (() => {
 
   // Wszystkie kartki podglądu po kolei (podgląd wydruku liczy na osobnym, niewidocznym renderze).
   async function paginate(h, opts) {
-    if (timer) { clearTimeout(timer); await compute(); }
+    if (timer && paged()) { clearTimeout(timer); await compute(); }
     await ensureKeepInfo();
     const tailOf = (sec) => [...sec?.querySelectorAll(":scope > ol.dwb-notes-tail > li") || []].map((li) => li.dataset.dwbNote);
     const sections = (root) => [...root?.querySelectorAll(".docx-wrapper > section.docx") || []];
     // przypis, który mieści się na styk, Edycja i wydruk rozstrzygały osobno (ułamek piksela) i miały inną liczbę
-    // stron — wydruk przejmuje przypisy pod tekstem z Edycji
-    const live = sections(host()).map(tailOf);
+    // stron — wydruk przejmuje przypisy pod tekstem z Edycji (w widoku bez stron ich nie ma)
+    const live = paged() ? sections(host()).map(tailOf) : [];
     const run = () => sections(h).map((sec, i) => {
       const own = new Set([...sec.querySelectorAll(":scope > ol.dwb-notes-footnote > li[data-dwb-note]")].map((li) => li.dataset.dwbNote));
       return paginateNotes(sec, { ...opts, tail: new Set([...tailOf(sec), ...(live[i] || [])].filter((id) => own.has(id))) }).res;
     }).filter(Boolean);
-    let res = run();
-    // wydruk: wiersze tabel dzielone między strony jak w Wordzie (zmienia render — tylko na kopii)
-    if (opts?.splitRows) for (let guard = 0; guard < 200 && splitRowsAtPages(res); guard++) res = run();
+    let res;
+    const layout = () => {
+      res = run();
+      // wydruk: wiersze tabel dzielone między strony jak w Wordzie (zmienia render — tylko na kopii)
+      if (opts?.splitRows) for (let guard = 0; guard < 200 && splitRowsAtPages(res); guard++) res = run();
+      markRefPages(res);
+    };
+    layout();
+    dwbNotes.numberByPages(h, layout);
     return res;
   }
 
@@ -924,6 +995,7 @@ const dwbPageBreaks = (() => {
       clear(h);
       if (document.activeElement !== active) restoreNoteCaret(caret);
       h.querySelectorAll(".dwb-col-break, .dwb-col-fill").forEach((b) => b.remove()); relayoutTextboxes(h); if (typeof relayoutAnchoredDrawings === "function") relayoutAnchoredDrawings(h);
+      if (!on) numberOffscreen(h);
       return;
     }
     await ensureKeepInfo();
@@ -931,17 +1003,25 @@ const dwbPageBreaks = (() => {
     let page = 1;
     const editable = !!h.querySelector(".docx-edit-root");
     const gaps = gapsOn();
-    const plan = [];
-    const decided = new WeakMap();
+    let plan = [];
+    let decided = new WeakMap();
     const noteCaret = captureNoteCaret(h); // przed przenoszeniem przypisów
     const seen = viewportAnchor(h); // liczenie stron też rusza układem (kolumny, przypisy pod tekst)
     let tailMoved = false;
-    h.querySelectorAll(".docx-wrapper > section.docx").forEach((sec) => {
-      if (!gaps && arrangeTail(sec, new Set(), false)) tailMoved = true;
-      const { res, moved } = paginateNotes(sec, { includeNotes: gaps, blockBreaks: gaps, decided }, true);
-      if (moved) tailMoved = true;
-      if (res) plan.push(res);
-    });
+    const layout = () => {
+      plan = [];
+      decided = new WeakMap();
+      h.querySelectorAll(".docx-wrapper > section.docx").forEach((sec) => {
+        if (!gaps && arrangeTail(sec, new Set(), false)) tailMoved = true;
+        const { res, moved } = paginateNotes(sec, { includeNotes: gaps, blockBreaks: gaps, decided }, true);
+        if (moved) tailMoved = true;
+        if (res) plan.push(res);
+      });
+      if (gaps) lastRefs = { serial: dwbDocSerial, pages: markRefPages(plan) };
+    };
+    layout();
+    if (gaps) dwbNotes.numberByPages(h, layout); // przypis przeszedł na inną stronę: numery i układ od nowa
+    else numberOffscreen(h);
     lastFit = decided;
     // co powinno stać w kartkach: odstępy (przed którym blokiem, jaka wysokość), pasy, kreski, przypisy stron
     const want = [];
@@ -1449,5 +1529,5 @@ const dwbPageBreaks = (() => {
 
   // prepare: ustawienia stylów pliku (razem z następnym, wdowy) wczytane z góry — document.js woła je
   // w trakcie renderu w tle, żeby compute() po podmianie nie czekało na plik (bez klatki pośredniej)
-  return { schedule, compute, enabled, paginate, gapsOn, setGaps, prepare: ensureKeepInfo };
+  return { schedule, compute, enabled, paginate, refPage, markRefPages, gapsOn, setGaps, prepare: ensureKeepInfo };
 })();

@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.29",
+    pl: [
+      "Przypisy numerowane „od nowa na każdej stronie” liczą teraz prawdziwe strony, tak jak w Wordzie: w Czytaniu, w Edycji, w podglądzie wydruku i w PDF. Gdy dopiszesz tekst i przypis przejdzie na następną stronę, numery poprawią się same.",
+      "Przypis z własnym znakiem (np. * albo †) pokazuje swój znak w tekście i na liście przypisów, a kolejne zwykłe przypisy nie przeskakują o numer. Znak zostaje po edycji, Cofnij, wklejeniu i zapisie do pliku .docx.",
+    ],
+    en: [
+      "Footnotes that restart on each page now follow the real pages, as in Word: in Reading, Editing, print preview and PDF. When you add text and a footnote moves to the next page, the numbers update by themselves.",
+      "A footnote with its own mark (such as * or †) shows that mark in the text and in the note list, and the ordinary footnotes after it no longer skip a number. The mark survives editing, Undo, pasting and saving to .docx.",
+    ],
+  },
+  {
     v: "v1.02.28",
     pl: [
       "Przyciski „Narzędzia edycji”, „Gotowe teksty”, „Pola do uzupełnienia” i „Formularz” podświetlają się, gdy ich panel jest otwarty, a drugie kliknięcie go zamyka. „Plik” i przełącznik Czytanie/Edycja też pokazują, że są otwarte.",
