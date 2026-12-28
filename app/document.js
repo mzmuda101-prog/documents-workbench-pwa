@@ -182,6 +182,7 @@ async function ingestFileCore(file, options = {}) {
     await dwbOpenDocs.handOver(() => {
       window.dwbPdfViewer?.cleanup?.();
       documentReplaced(opened, lock);
+      if (options.goneNotes) dwbGoneNotes = options.goneNotes;
       if (typeof reviewNoticePending !== "undefined") reviewNoticePending = true;
       if (typeof dwbClipComments !== "undefined") dwbClipComments.clear(); // schowek komentarzy dotyczył poprzedniego pliku
       if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();

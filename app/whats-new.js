@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.27",
+    pl: [
+      "Zapis pilnuje teraz także przypisów dolnych i końcowych. Gdyby przez błąd aplikacji zniknął przypis, którego nikt nie usuwał, zobaczysz ostrzeżenie, zanim plik zostanie nadpisany.",
+      "Tekst z przypisem wklejony z innego dokumentu nie miesza już przypisów. Wkleja się sam tekst, a komunikat mówi, że przypisy albo komentarze z innego dokumentu pominięto. Dotąd wklejony numer mógł wskazywać cudzy przypis.",
+      "W tym samym dokumencie przypis wycięty przed zapisem wraca po wklejeniu razem ze swoją treścią. To samo dotyczy skopiowanego przypisu, którego oryginał skasowano albo cofnięto, także po przejściu na inną kartę i z powrotem. Wklejkę z przypisem można cofnąć jednym krokiem.",
+    ],
+    en: [
+      "Saving now watches footnotes and endnotes too. If an app error made a note disappear that nobody removed, you get a warning before the file is overwritten.",
+      "Text with a note pasted from another document no longer mixes up notes. Only the text is pasted, and a message says that notes or comments from the other document were left out. The pasted number could point to someone else's note before.",
+      "Within the same document, a note that was cut before saving comes back with its text when you paste it. The same goes for a copied note whose original was deleted or undone, even after switching to another tab and back. Pasting text with a note can be undone in one step.",
+    ],
+  },
+  {
     v: "v1.02.26",
     pl: [
       "Gdy plik Worda (.docx) jest uszkodzony i nie da się go otworzyć, dokument, w którym piszesz, zostaje na miejscu: z niezapisanym tekstem, kursorem i ostrzeżeniem przy zamykaniu. Dotąd potrafiła zostać pusta karta.",

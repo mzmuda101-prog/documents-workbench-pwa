@@ -710,10 +710,45 @@ async function noteEnsureStyles(zip, kind) {
   zip.file("word/styles.xml", composeSerialize(doc));
   return out;
 }
-function noteNextId(partXml, kind) {
-  let max = 0;
+// Przypisy skopiowane, wycięte, cofnięte i te, które zniknęły z pliku razem z numerem („footnote:3” → XML): wklejka oddaje je
+// z powrotem. Ich numerów nie dostaje żaden nowy przypis, bo wklejka wskazałaby cudzą treść. Karta w tle ma swoje (open-docs.js).
+let dwbGoneNotes = new Map();
+document.addEventListener("dwb:doc-replaced", () => { dwbGoneNotes = new Map(); });
+function noteNextId(partXml, kind, gone = dwbGoneNotes) {
+  let max = Math.max(0, ...[...gone.keys()].filter((key) => key.startsWith(`${kind}:`)).map((key) => parseInt(key.split(":")[1], 10) || 0));
   for (const m of String(partXml || "").matchAll(new RegExp(`<w:${kind}\\b[^>]*\\bw:id="(-?\\d+)"`, "g"))) max = Math.max(max, parseInt(m[1], 10));
   return max + 1;
+}
+// Linki w odłożonym przypisie mają adres (dwb-href), a nie numer powiązania: po Cofnij tego numeru może nie być w pliku.
+async function noteXmlWriter(zip, kind) {
+  const rels = await zip.file(`word/_rels/${kind}s.xml.rels`)?.async("string");
+  const urls = new Map(rels ? Array.from(composeParse(rels).getElementsByTagName("Relationship")).filter((r) => r.getAttribute("Type") === COMPOSE_REL_HYPERLINK && r.getAttribute("TargetMode") === "External").map((r) => [r.getAttribute("Id"), r.getAttribute("Target")]) : []);
+  return (note) => {
+    const copy = note.cloneNode(true);
+    Array.from(copy.getElementsByTagNameNS(W_NS, "hyperlink")).forEach((h) => {
+      const url = urls.get(h.getAttributeNS(R_NS, "id"));
+      if (url == null) return;
+      h.removeAttributeNS(R_NS, "id");
+      h.setAttribute("dwb-href", url);
+    });
+    return new XMLSerializer().serializeToString(copy);
+  };
+}
+// Odkłada przypisy z pliku razem z tekstem wpisanym na ekranie, a jeszcze nie w pliku (edits). keys — te skopiowane: do schowka
+// idzie treść z tej chwili; bez keys (Cofnij / Ponów) tylko te, których jeszcze nie odłożono.
+async function rememberNotes(bytes, edits, gone, keys = null) {
+  const mine = edits.filter((it) => it.note);
+  const zip = mine.length ? await JSZip.loadAsync(bytes) : await loadDocxZipCached(bytes);
+  if (mine.length) await applyNoteEditsInZip(zip, mine);
+  for (const kind of ["footnote", "endnote"]) {
+    const file = zip.file(NOTE_PART[kind]);
+    if (!file) continue;
+    const write = await noteXmlWriter(zip, kind);
+    Array.from(composeParse(await file.async("string")).getElementsByTagNameNS(W_NS, kind)).forEach((n) => {
+      const id = n.getAttributeNS(W_NS, "id"), key = `${kind}:${id}`;
+      if (id && !n.getAttributeNS(W_NS, "type") && (keys ? keys.includes(key) : !gone.has(key))) gone.set(key, write(n));
+    });
+  }
 }
 async function applyNoteInsertInZip(zip, xml, edit) {
   const kind = edit.kind === "endnote" ? "endnote" : "footnote";
@@ -745,7 +780,7 @@ async function applyNoteInsertInZip(zip, xml, edit) {
 // Przypisy bez odnośnika w treści (odnośnik usunięty razem z tekstem) — usuwane z pliku jak
 // w Wordzie; separatory (w:type) zostają.
 // force — przy zapisie (buildDocumentForSave): też przypisy wycięte do schowka i niewklejone
-async function pruneOrphanNotesInZip(zip, docXml, { force = false } = {}) {
+async function pruneOrphanNotesInZip(zip, docXml, { force = false, gone = dwbGoneNotes } = {}) {
   for (const kind of ["footnote", "endnote"]) {
     const file = zip.file(NOTE_PART[kind]);
     if (!file) continue;
@@ -756,15 +791,31 @@ async function pruneOrphanNotesInZip(zip, docXml, { force = false } = {}) {
     const doc = composeParse(xml);
     const orphans = Array.from(doc.getElementsByTagNameNS(W_NS, kind)).filter((n) => !n.getAttributeNS(W_NS, "type") && !used.has(n.getAttributeNS(W_NS, "id")) && !clip.has(`${kind}:${n.getAttributeNS(W_NS, "id")}`));
     if (!orphans.length) continue;
-    orphans.forEach((n) => n.parentNode.removeChild(n));
+    const write = await noteXmlWriter(zip, kind);
+    orphans.forEach((n) => { const id = n.getAttributeNS(W_NS, "id"); if (id) gone.set(`${kind}:${id}`, write(n)); n.parentNode.removeChild(n); });
     zip.file(NOTE_PART[kind], composeSerialize(doc));
+  }
+}
+
+// Wklejony odnośnik do przypisu, którego treść zniknęła już z pliku (zapis po Wytnij, skasowany oryginał) — treść wraca.
+async function restoreGoneNotesInZip(zip, docXml, gone) {
+  for (const kind of ["footnote", "endnote"]) {
+    const file = gone.size ? zip.file(NOTE_PART[kind]) : null;
+    if (!file) continue;
+    const doc = composeParse(await file.async("string"));
+    const have = new Set(Array.from(doc.getElementsByTagNameNS(W_NS, kind)).map((n) => n.getAttributeNS(W_NS, "id")));
+    const back = [...new Set([...String(docXml).matchAll(new RegExp(`<w:${kind}Reference\\b[^>]*\\bw:id="(\\d+)"`, "g"))].map((m) => m[1]))].filter((id) => !have.has(id) && gone.has(`${kind}:${id}`));
+    if (!back.length) continue;
+    back.forEach((id) => doc.documentElement.appendChild(doc.importNode(composeParse(gone.get(`${kind}:${id}`)).documentElement, true)));
+    zip.file(NOTE_PART[kind], await finalizeNoteLinks(zip, composeSerialize(doc), kind));
   }
 }
 
 // Odnośnik do tego samego przypisu dwa razy w treści (Kopiuj/Wklej tekstu z przypisem) — błąd
 // pliku dla Worda. Word przy kopii tworzy NOWY przypis z tą samą treścią — tak samo tu: kolejne
 // odnośniki dostają nowe numery i kopie przypisów (nowe w14:paraId).
-async function dedupeNoteRefsInZip(zip, xml) {
+async function dedupeNoteRefsInZip(zip, xml, gone = dwbGoneNotes) {
+  await restoreGoneNotesInZip(zip, xml, gone);
   for (const kind of ["footnote", "endnote"]) {
     const re = new RegExp(`(<w:${kind}Reference\\b[^>]*\\bw:id=")(-?\\d+)(")`, "g");
     const ids = [...String(xml).matchAll(re)].map((m) => m[2]);
@@ -774,7 +825,7 @@ async function dedupeNoteRefsInZip(zip, xml) {
     const ndoc = composeParse(await file.async("string"));
     const notes = Array.from(ndoc.getElementsByTagNameNS(W_NS, kind));
     const paraIds = new Set(Array.from(ndoc.getElementsByTagNameNS(W_NS, "p")).map((p) => (p.getAttributeNS(COMPOSE_W14, "paraId") || "").toUpperCase()).filter(Boolean));
-    let next = Math.max(0, ...notes.map((n) => parseInt(n.getAttributeNS(W_NS, "id"), 10) || 0)) + 1;
+    let next = noteNextId(await file.async("string"), kind, gone);
     const seen = new Set();
     xml = String(xml).replace(re, (m, a, id, b) => {
       if (!seen.has(id)) { seen.add(id); return m; }
@@ -782,6 +833,7 @@ async function dedupeNoteRefsInZip(zip, xml) {
       if (!src) return m;
       const copy = src.cloneNode(true);
       copy.setAttributeNS(W_NS, "w:id", String(next));
+      ["commentRangeStart", "commentRangeEnd", "commentReference"].forEach((tag) => Array.from(copy.getElementsByTagNameNS(W_NS, tag)).forEach((m) => m.remove())); // komentarz zostaje przy oryginale
       Array.from(copy.getElementsByTagNameNS(W_NS, "p")).forEach((p) => { if (p.hasAttributeNS(COMPOSE_W14, "paraId")) p.setAttributeNS(COMPOSE_W14, "w14:paraId", composeParaId(paraIds)); });
       src.parentNode.appendChild(copy);
       return `${a}${next++}${b}`;
