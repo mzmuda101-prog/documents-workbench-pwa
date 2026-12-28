@@ -56,6 +56,8 @@ const SHELL = `(() => {
     if (init.dataTransfer && !e.dataTransfer) Object.defineProperty(e, "dataTransfer", { value: init.dataTransfer });
     return at().dispatchEvent(e);
   };
+  // litera z Option albo AltGr (ą, ł…): Playwright wstawia ją bez klawisza, a prawdziwa klawiatura go wysyła. Całość naraz, jak w przeglądarce.
+  window.__letter = (c) => { if (at().dispatchEvent(new KeyboardEvent("keydown", { key: c, altKey: true, bubbles: true, cancelable: true })) && __soft("insertText", c)) document.execCommand("insertText", false, c); };
   window.__select = (i, from, to) => { focusParagraphAtOffset(i, from); const s = getSelection(), a = s.getRangeAt(0).cloneRange(); focusParagraphAtOffset(i, to); const b = s.getRangeAt(0); a.setEnd(b.startContainer, b.startOffset); s.removeAllRanges(); s.addRange(a); };
   window.__toasts = [];
   new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => n.querySelector && __toasts.push(n.querySelector(".toast-msg")?.textContent)))).observe(document.getElementById("toastContainer"), { childList: true, subtree: true });
@@ -99,7 +101,7 @@ export async function suite(title, body, devices = ["komputer"]) {
       await js(`__release()`); await until(`window.__done`); await idle();
     };
     const damaged = async (/** @type {string} */ how) => Buffer.from(await js(`__damage(${JSON.stringify(how)}).then((b) => { let s = ""; b.forEach((x) => { s += String.fromCharCode(x); }); return btoa(s); })`), "base64");
-    const type = (/** @type {string} */ text, delay = 2) => page.keyboard.type(text, { delay });
+    const type = async (/** @type {string} */ text, delay = 2) => { for (const part of text.match(/[\x00-\x7f]+|[^]/gu) || []) if (part > "\x7f") await js(`__letter(${JSON.stringify(part)})`); else await page.keyboard.type(part, { delay }); };
     const undoKey = (redo = false) => page.keyboard.press(redo ? "Control+Shift+z" : "Control+z");
     const tab = async (/** @type {string} */ name) => { await js(`dwbOpenDocs.switchTo(dwbOpenDocs.list().find((d) => d.name === ${JSON.stringify(name)}).id)`); await idle(); };
     const test = async (/** @type {string} */ name, /** @type {() => Promise<[any, unknown]>} */ fn) => {

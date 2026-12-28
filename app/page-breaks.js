@@ -204,7 +204,8 @@ const dwbPageBreaks = (() => {
   // strony liczony od niej zostawiał pas „str. N” w środku obrazu (zgłoszenie 2026-10-06).
   // (opakowanie wyspy [contenteditable=false] to span — jego prostokąt ma wysokość linijki, nie
   // obrazu; liczymy też to, co w środku: obraz, blok inline-block)
-  const ATOMS = "img, svg, canvas, video, object, iframe, math, [contenteditable=false], [contenteditable=false] > *";
+  const ATOMS = "img, svg, canvas, video, object, iframe, math, [contenteditable=false]";
+  const IN_ATOM = "[contenteditable=false] > *";
   function textLines(el, range = document.createRange()) {
     // interlinia „dokładnie” z równaniem: wzór wystaje z wiersza (jak w Wordzie, styles/app.css
     // p.dwb-exact math) — linijki z wysokości wiersza, ale z rzeczywistą górą/dołem wzorów,
@@ -227,7 +228,9 @@ const dwbPageBreaks = (() => {
     }
     range.selectNodeContents(el);
     const rects = [...range.getClientRects()];
-    el.querySelectorAll(ATOMS).forEach((a) => {
+    // :scope — tylko wyspy WEWNĄTRZ akapitu: zablokowany akapit (przypis w Czytaniu i zanim da się w nim pisać)
+    // sam jest contenteditable=false i jego tekst liczył się jako jedna linijka wyższa niż strona
+    el.querySelectorAll(`${ATOMS}, :scope ${IN_ATOM}`).forEach((a) => {
       if (a.closest(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-anchor-abs, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-slot")) return; // obraz postawiony na kartce nie jest linijką akapitu
       const r = a.getBoundingClientRect();
       if (r.height > 0 && r.width > 0) rects.push(r);
@@ -805,7 +808,7 @@ const dwbPageBreaks = (() => {
       let at = null;
       for (let n = walker.nextNode(); n && !at; n = walker.nextNode()) {
         if (n.nodeType === 1) {
-          if (n.matches(ATOMS) && Y(n.getBoundingClientRect().top) >= ln.top - 1) at = { node: n };
+          if (n.matches(`${ATOMS}, ${IN_ATOM}`) && Y(n.getBoundingClientRect().top) >= ln.top - 1) at = { node: n };
           continue;
         }
         for (let i = 0; i < n.data.length; i++) {
@@ -914,7 +917,15 @@ const dwbPageBreaks = (() => {
     if (!h) return;
     const on = enabled() && !(typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow());
     rootEl.classList.toggle("page-breaks-on", on);
-    if (!on || docCanvasEl.classList.contains("hidden")) { clear(h); h.querySelectorAll(".dwb-col-break, .dwb-col-fill").forEach((b) => b.remove()); relayoutTextboxes(h); if (typeof relayoutAnchoredDrawings === "function") relayoutAnchoredDrawings(h); return; }
+    if (!on || docCanvasEl.classList.contains("hidden")) {
+      // układ telefonu / podział stron wyłączony w trakcie pisania: przypis wraca spod tekstu na swoją listę,
+      // a przeniesienie elementu zabiera kursor — kolejne litery szły donikąd
+      const active = document.activeElement, caret = captureNoteCaret(h);
+      clear(h);
+      if (document.activeElement !== active) restoreNoteCaret(caret);
+      h.querySelectorAll(".dwb-col-break, .dwb-col-fill").forEach((b) => b.remove()); relayoutTextboxes(h); if (typeof relayoutAnchoredDrawings === "function") relayoutAnchoredDrawings(h);
+      return;
+    }
     await ensureKeepInfo();
     if (myRun !== run) return; // w międzyczasie zaczęło się nowsze liczenie
     let page = 1;

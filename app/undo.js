@@ -219,7 +219,10 @@ const dwbUndo = (() => {
   // własny krok. Dawniej trafiały do akapitu, który zaraz był podmieniany, i ginęły.
   // Kolejne Cofnij / Ponów staje w tej samej kolejce co litery: dawniej wciśnięte w trakcie kroku przepadało.
   function step(direction) {
-    if (typingHeld()) return new Promise((resolve) => { holdAction(() => resolve(step(direction)), () => resolve(false)); });
+    if (typingHeld() && !heldTyping.length && !canStep(direction)) return Promise.resolve(false); // nie ma czego cofać: zaznaczenie zostaje
+    if (typingHeld()) return new Promise((resolve) => { hold([{ run: () => { resolve(step(direction)); }, cancel: () => resolve(false) }], null); });
+    // kursor stanie tam, gdzie cofnięta zmiana: klawisze wciśnięte zaraz po Cofnij nie dotyczą już zaznaczenia ze starego widoku
+    if (canStep(direction) && heldSelection()) window.getSelection().collapseToStart();
     running = direction;
     const mine = holdTypingWhile(() => stepNow(direction), -1).finally(() => { if (busy === mine) { busy = null; running = ""; } sync(); });
     busy = mine;

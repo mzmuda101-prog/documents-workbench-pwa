@@ -2,10 +2,13 @@
 // Plik otwarty przy innym otwartym pliku wygląda tak samo jak otwarty osobno (interlinia, wysokości, liczba stron), a dokument,
 // w którym człowiek jeszcze pisze, nie zmienia wyglądu, gdy obok rysuje się następny. ONLY=słowo, ENGINE=webkit.
 import { suite, sample } from "../bez-strat-helpers.mjs";
+import notesDoc from "../notes-doc-helpers.js";
 
 await suite("bez-strat-wyglad", async ({ page, js, until, idle, pick, ready, open, tab, test }) => {
   // przewodnik ma inne style niż reszta: to po nim widać było cudzą interlinię
-  const LOOK = `(() => ({ strony: docCanvasEl.querySelectorAll(".dwb-page-gap").length, wysokosc: docCanvasEl.scrollHeight, akapity: collectPreviewParagraphElements(docCanvasEl.querySelector(".docx-preview-host")).map((p) => { const c = getComputedStyle(p), s = getComputedStyle(p.querySelector("span") || p); return [Math.round(p.offsetHeight), c.lineHeight, c.marginTop, c.marginBottom, c.textIndent, s.fontSize, s.fontFamily, s.color].join("|"); }) }))()`;
+  // Wysokości bez odstępów stron: odstęp stoi w środku dzielonego akapitu i wlicza się do niego, a apka celowo nie poprawia go
+  // o ułamek piksela (page-breaks.js, „same”), więc na wolnym komputerze ten sam akapit miał raz 289, raz 290 px.
+  const LOOK = `(() => { const gaps = [...docCanvasEl.querySelectorAll(".dwb-page-gap, .dwb-page-gap-spacer")], was = gaps.map((g) => g.style.display); const out = { strony: docCanvasEl.querySelectorAll(".dwb-page-gap").length, wysokosc: docCanvasEl.scrollHeight, akapity: (gaps.forEach((g) => { g.style.display = "none"; }), collectPreviewParagraphElements(docCanvasEl.querySelector(".docx-preview-host")).map((p) => { const c = getComputedStyle(p), s = getComputedStyle(p.querySelector("span") || p); return [Math.round(p.offsetHeight), c.lineHeight, c.marginTop, c.marginBottom, c.textIndent, s.fontSize, s.fontFamily, s.color].join("|"); })) }; gaps.forEach((g, i) => { g.style.display = was[i]; }); return out; })()`;
   const settled = async () => { await idle(); await page.waitForTimeout(700); return js(LOOK); };
   const diff = (/** @type {any} */ a, /** @type {any} */ b) => {
     const at = a.akapity.findIndex((/** @type {string} */ x, /** @type {number} */ i) => x !== b.akapity[i]);
@@ -27,6 +30,14 @@ await suite("bez-strat-wyglad", async ({ page, js, until, idle, pick, ready, ope
     await tab("stary.docx"); await tab("dlugi.docx");
     const back = diff(alone, await settled());
     return [alone.strony > 5 && after.same && back.same, { stron: alone.strony, after, back }];
+  });
+  // plik otwiera się w Czytaniu: zablokowany akapit przypisu liczył się jako jedna linijka wyższa niż strona i brakowało strony
+  await test("długi przypis pod tekstem w kolumnach ma w Czytaniu tyle samo stron co w Edycji", async () => {
+    const { buildDocx, lines, ref, notesPart, words } = notesDoc;
+    await pick("kolumny.docx", await buildDocx({ body: lines(10, "k", { 5: ref(1), 8: ref(2) }), sectPr: '<w:cols w:num="2" w:space="708"/>', extraParts: notesPart([words("a", 190), "b000 krótki"]) })); await ready("kolumny.docx");
+    const pages = async (/** @type {boolean} */ read) => { await js(`appFrame.setReadOnly(${read})`); await idle(); await js(`waitDocFontsSettled(docCanvasEl)`); await js(`dwbPageBreaks.compute()`); return js(`[docCanvasEl.querySelectorAll(".dwb-page-gap-band").length + 1, docCanvasEl.querySelectorAll(".dwb-page-break").length].join("/")`); };
+    const czytanie = await pages(true), edycja = await pages(false);
+    return [czytanie === edycja && edycja === "3/0", { czytanie, edycja }];
   });
   await test("wzory z różnymi stylami: po otwarciu przy innym pliku wyglądają jak osobno", async () => {
     const bad = [];

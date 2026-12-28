@@ -15,8 +15,8 @@ await suite("bez-strat-kolejka", async ({ engine, page, js, until, idle, pick, r
   const commit = (/** @type {string} */ text) => cdp.send("Input.insertText", { text });
   // klawiatura składająca słowo w WebKit (Playwright nie umie jej włączyć): litery wchodzą do dokumentu bez pytania apki
   const composeByHand = (/** @type {string} */ word) => js(`(() => {
-    const el = document.activeElement, r = getSelection().getRangeAt(0), fire = (type, data) => el.dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
-    fire("compositionstart", ""); const n = document.createTextNode(""); r.insertNode(n);
+    const el = document.activeElement, r = getSelection().getRangeAt(0).cloneRange(), fire = (type, data) => el.dispatchEvent(new CompositionEvent(type, { data, bubbles: true }));
+    fire("compositionstart", ""); r.deleteContents(); const n = document.createTextNode(""); r.insertNode(n);
     for (let i = 1; i <= ${word.length}; i++) { n.data = ${JSON.stringify(word)}.slice(0, i); getSelection().collapse(n, i); fire("compositionupdate", n.data); el.dispatchEvent(new InputEvent("input", { inputType: "insertCompositionText", data: n.data, isComposing: true, bubbles: true })); }
     fire("compositionend", ${JSON.stringify(word)});
   })()`);
@@ -42,6 +42,14 @@ await suite("bez-strat-kolejka", async ({ engine, page, js, until, idle, pick, r
     ["Enter z klawiatury ekranowej", async () => { await type("a"); await soft("insertParagraph"); await type("b "); }, (z) => `Raz. a\nb ${z}`],
     ["potrząśnięcie telefonem (Cofnij)", async () => { await type("a "); await soft("historyUndo"); await type("b "); }, (z) => `Raz. b ${z}`],
     ["wklejenie na zaznaczenie, które zdążyło zniknąć po Cofnij", async () => { await js(`__select(0, 0, 5)`); await undoKey(); await paste("WKLEJ "); }, (z) => `WKLEJ ${z}`],
+    ["litery zastępują zaznaczenie", async () => { await js(`__select(0, 0, 5)`); await type("Nowe "); }, (z) => `Nowe ${z}`],
+    ["litera na zaznaczeniu i Backspace", async () => { await js(`__select(0, 0, 5)`); await type("x"); await key("Backspace"); }, (z) => z],
+    ["Enter na zaznaczeniu", async () => { await js(`__select(0, 0, 5)`); await key("Enter"); await type("b "); }, (z) => `\nb ${z}`],
+    ["dyktowanie na zaznaczeniu", async () => { await js(`__select(0, 0, 5)`); await soft("insertFromDictation", "dyktando "); }, (z) => `dyktando ${z}`],
+    ["składane słowo na zaznaczeniu", async () => { await js(`__select(0, 0, 5)`); await composeByHand("zdanie"); await type(" b "); }, (z) => `zdanie b ${z}`],
+    ["kasowanie słowa, gdy jest zaznaczenie", async () => { await js(`__select(0, 1, 5)`); await soft("deleteWordBackward"); }, (z) => `R${z}`],
+    ["Cofnij przy zaznaczeniu, potem litery", async () => { await js(`__select(0, 7, 9)`); await undoKey(); await type("b "); }, (z) => `b ${z}`],
+    ["autokorekta słowa w innym akapicie niż kursor", async () => { await type("a"); await key("Enter"); await type("b "); await soft("insertReplacementText", "Trzydzieści", [0, 3]); await type("c "); }, (z) => `Trzydzieści. a\nb c ${z}`],
     ["polecenie zaraz po wklejeniu", async () => { await paste("X1\nX2"); await undoKey(); await type("b "); }, (z) => `Raz. b ${z}`],
   ];
   for (const [name, go, want] of CASES) await test(`w trakcie zmiany układu: ${name}`, async () => {
@@ -55,6 +63,22 @@ await suite("bez-strat-kolejka", async ({ engine, page, js, until, idle, pick, r
     const run = async (/** @type {any} */ go) => { await scene(); await go(async () => { await type("a"); await key("Shift+Enter"); await type("b "); }); await idle(); return js(`[__screen(), collectPreviewParagraphElements(docCanvasEl.querySelector(".docx-preview-host")).length].join("|")`); };
     const want = await run((/** @type {any} */ act) => act()), got = await run(duringLayout);
     return [got === want && want.includes("a"), { got: got.slice(0, 60), want: want.slice(0, 60) }];
+  });
+
+  for (const [name, at, word, text, want] of /** @type {[string, number, [number, number], string, (z: string) => string][]} */ ([
+    ["za kursorem", 0, [0, 3], "Trzydzieści", (z) => `!Trzydzieści. ${z}`],
+    ["w którym stoi kursor", 1, [0, 3], "Trzy", (z) => `Trzy!. ${z}`],
+  ])) await test(`w trakcie zmiany układu: autokorekta słowa ${name}`, async () => {
+    const zero = await scene();
+    await js(`focusParagraphAtOffset(0, ${at})`);
+    await duringLayout(async () => { await soft("insertReplacementText", text, word); await type("!"); });
+    const s = await state();
+    return [s.ekran === want(zero) && s.plik === s.ekran, { ekran: s.ekran.slice(0, 80), want: want(zero).slice(0, 80) }];
+  });
+  for (const k of ["Tab", "Shift+Enter"]) await test(`w trakcie zmiany układu: ${k} na zaznaczeniu jak przy zwykłym pisaniu`, async () => {
+    const run = async (/** @type {any} */ go) => { await scene(); await go(async () => { await js(`__select(0, 0, 5)`); await key(k); await type("b "); }); await idle(); return js(`__screen()`); };
+    const want = await run((/** @type {any} */ act) => act()), got = await run(duringLayout);
+    return [got === want && !want.startsWith("Raz. "), { got: got.slice(0, 60), want: want.slice(0, 60) }];
   });
 
   // te same rzeczy w trakcie Cofnij i w trakcie polecenia, które przerysowuje dokument
@@ -121,6 +145,40 @@ await suite("bez-strat-kolejka", async ({ engine, page, js, until, idle, pick, r
     const saved = await js(`${NOTE}.textContent`);
     const want = `${zero} Raz. Trzy. Cztery.`;
     return [s.przypis === want && !/Raz\.|Trzy\.|Cztery\./.test(s.tresc) && saved === want, { przypis: s.przypis.slice(-60), tresc: s.tresc.slice(0, 60), saved: saved.slice(-60), want: want.slice(-60) }];
+  });
+
+  // wolne urządzenie: układ telefonu jest już wybrany, a przerysowanie dopiero się zacznie. Przypis wraca wtedy spod tekstu na swoją
+  // listę i przeglądarka gubiła kursor: dalsze litery szły donikąd (WebKit na GitHubie).
+  await test("pisanie w długim przypisie, gdy zmiana układu zaczyna się z opóźnieniem", async () => {
+    await js(`setViewLayoutPref("desktop")`); await pick("przypisy.docx", await longNote()); await ready("przypisy.docx"); await edit(); await page.waitForTimeout(1200);
+    const NOTE = `dwbNotes.paras("footnote:1").at(-1)`, zero = await js(`${NOTE}.textContent`);
+    await js(`(() => { const real = document.startViewTransition; if (real) document.startViewTransition = (fn) => { document.startViewTransition = real; return real.call(document, async () => { await new Promise((r) => { window.__go = r; }); return fn(); }); }; })()`);
+    await js(`placeCaret(${NOTE}, 1e6)`); await type(" Raz.");
+    await js(`(() => { window.__done = false; Promise.resolve(setViewLayoutPref("mobile")).then(() => { window.__done = true; }); })()`);
+    await type(" Dwa."); await js(`dwbPageBreaks.compute()`); await type(" Trzy.");
+    await js(`(async () => { while (document.startViewTransition && !window.__go) await new Promise((r) => setTimeout(r, 10)); window.__go?.(); })()`);
+    await until(`window.__done`); await type(" Cztery."); await idle();
+    const got = await js(`${NOTE}.textContent`);
+    return [got === `${zero} Raz. Dwa. Trzy. Cztery.`, got.slice(-60)];
+  });
+  // apka uznawała za zapisane to, co na ekranie po zapisie, a nie to, co trafiło do pliku
+  await test("litery dopisane w przypisie w trakcie zapisu zostają niezapisane i trafiają do następnego", async () => {
+    await open("przypisy.docx", "notes-sample.docx");
+    const NOTE = `docCanvasEl.querySelector("p[data-note-key]")`, zero = await js(`${NOTE}.textContent`);
+    await js(`(() => { focusDocParagraph(${NOTE}); placeCaret(${NOTE}, 1e6); })()`); await type(" Raz.");
+    await js(`__hold("buildPatchedDocx")`); await js(`(() => { window.__merge = mergeInlineEditsIntoBytes(); })()`); await until(`window.__at`);
+    await type(" Dwa."); await key("Enter"); await type("Trzy."); await js(`__release()`); await js(`window.__merge.then(() => 0)`);
+    const left = await js(`collectInlineParagraphEdits().length`);
+    await js(`rerenderKeepingEdits()`); await idle();
+    const got = await js(`dwbNotes.paras(${NOTE}.dataset.noteKey).map((p) => p.textContent).join("|")`);
+    return [left === 1 && got === `${zero} Raz. Dwa.|Trzy.`, { left, got: got.slice(-60) }];
+  });
+  await test("Cofnij po zapisie nie blokuje przypisów i nie dokłada drugiego numeru", async () => {
+    await open("przypisy.docx", "notes-sample.docx");
+    const NOTE = `docCanvasEl.querySelector("p[data-note-key]")`, zero = await js(`${NOTE}.textContent`);
+    await type("Raz. "); await js(`mergeInlineEditsIntoBytes()`); await js(`dwbUndo.breakTyping()`); await undoKey(); await idle();
+    const s = await js(`({ numerow: ${NOTE}.querySelectorAll("sup.note-mark").length, pisanie: ${NOTE}.isContentEditable, tekst: ${NOTE}.textContent })`);
+    return [s.numerow === 1 && s.pisanie && s.tekst === zero, s];
   });
 
   // ── wolny telefon i duży plik: przygotowanie dokumentu trwa dłużej niż 5 s ──

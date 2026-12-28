@@ -314,7 +314,8 @@ async function withSavedFile(write, serial, guard) {
     const gen = inlineStructuralGen;
     const shot = dwbGuard.shot(); // ta sama chwila, w której budowa zbiera zmiany z ekranu
     dwbUndo.breakTyping(); // dopisane w trakcie zapisu to osobny krok: Cofnij zabierze tylko to, czego nie ma na dysku
-    forgetPristine(collectInlineParagraphEdits());
+    const inlineEdits = collectInlineParagraphEdits(); // to samo, co za chwilę weźmie budowa pliku
+    forgetPristine(inlineEdits);
     const bytes = await buildDocumentForSaveNow();
     if (docMoved(serial) || !bytes) return;
     res.disk = typeof dwbTrack !== "undefined" ? await dwbTrack.bytesForDisk(bytes) : bytes;
@@ -334,7 +335,7 @@ async function withSavedFile(write, serial, guard) {
     originalFileBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     await refreshBaselineIfUnmoved(originalFileBytes, gen);
     if (serial !== dwbDocSerial) return;
-    if (typeof dwbNotes !== "undefined") dwbNotes.rebase();
+    if (typeof dwbNotes !== "undefined") dwbNotes.rebase(inlineEdits);
     const changedSince = gen !== inlineStructuralGen || collectInlineParagraphEdits().length > 0;
     setDirtyState(changedSince);
     if (changedSince) dwbUndo.unsaved(originalFileBytes);
