@@ -13,8 +13,10 @@
 // i formaty, których nie znamy, zostają przy rysunku docx-preview.
 
 const dwbListNum = (() => {
+  /** @type {{ abs: Map<any, any>, nums: Map<any, any>, paraLangs: any[], tabPt: number, lang: any } | null} */
   let model = null; // { abs: Map, nums: Map, lang }
   let modelBytes = null;
+  /** @type {any} */
   let loading = null;
 
   // ── definicje z numbering.xml ──────────────────────────────────────────────
@@ -76,8 +78,8 @@ const dwbListNum = (() => {
   }
 
   function levelDef(numId, ilvl) {
-    const num = model.nums.get(numId);
-    if (!num) return null;
+    const num = model?.nums.get(numId);
+    if (!model || !num) return null;
     const ov = num.overrides.get(ilvl);
     if (ov?.lvl) return ov.lvl;
     const a = model.abs.get(num.abs);
@@ -213,20 +215,21 @@ const dwbListNum = (() => {
   }
   // język akapitu (słownie / porządkowo): znak akapitu, potem pierwszy fragment, potem dokument
   function paraLang(i) {
-    return model.paraLangs[i] || model.lang;
+    return model?.paraLangs[i] || model?.lang;
   }
 
   function compute(host) {
-    if (!model || !host) return 0;
+    const m0 = model;
+    if (!m0 || !host) return 0;
     const state = new Map(); // abstractNumId → wartości poziomów (undefined = jeszcze nie liczony)
     const seen = new Set();
     let n = 0;
     // tabulator po numerze listy bez wcięcia wiszącego → do domyślnego tabulatora (styles/app.css)
-    host.style.setProperty("--dwb-tab-stop", `${model.tabPt}pt`);
+    host.style.setProperty("--dwb-tab-stop", `${m0.tabPt}pt`);
     bodyParagraphs(host).forEach((p, i) => {
       if (p.closest(".dwb-notes")) return;
       const m = NUM_CLASS.exec(p.className || "");
-      const num = m && model.nums.get(m[1]);
+      const num = m && m0.nums.get(m[1]);
       const def = num && levelDef(m[1], +m[2]);
       if (!def || def.fmt === "bullet" || def.text == null) {
         if (p.hasAttribute("data-dwb-num")) p.removeAttribute("data-dwb-num");
@@ -267,7 +270,7 @@ const dwbListNum = (() => {
         const v = vals[k] === undefined ? lv.start : vals[k];
         const fmt = def.isLgl && lv.fmt !== "none" ? "decimal" : lv.fmt; // numeracja prawnicza: same cyfry (Word: „1.1.”, nie „1.a.”)
         if (fmt === "bullet") { ok = false; return ""; }
-        const s = formatValue(v, fmt, fmt === "ordinal" || /Text$/.test(fmt) ? paraLang(i) : model.lang);
+        const s = formatValue(v, fmt, fmt === "ordinal" || /Text$/.test(fmt) ? paraLang(i) : m0.lang);
         if (s == null) ok = false;
         return s ?? "";
       });
@@ -312,8 +315,9 @@ const dwbListNum = (() => {
 
   // numer w podglądzie, którego definicji jeszcze nie znamy (nowa lista z panelu) → model z bieżącego pliku
   function refresh(host) {
-    if (!model) return;
-    const unknown = bodyParagraphs(host).some((p) => { const m = NUM_CLASS.exec(p.className || ""); return m && !model.nums.has(m[1]); });
+    const known = model;
+    if (!known) return;
+    const unknown = bodyParagraphs(host).some((p) => { const m = NUM_CLASS.exec(p.className || ""); return m && !known.nums.has(m[1]); });
     if (unknown && typeof originalFileBytes !== "undefined" && originalFileBytes && originalFileBytes !== modelBytes) {
       ensureModel(originalFileBytes).then((ok) => { if (ok) compute(host); });
       return;

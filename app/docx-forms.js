@@ -530,12 +530,13 @@ async function writeFormBinding(zip, binding, raw) {
   if (!file) return false;
   const xdoc = new DOMParser().parseFromString(await file.async("string"), "application/xml");
   const ns = parsePrefixMappings(binding.prefix);
+  /** @type {Node | null} */
   let node = null;
   try {
     node = xdoc.evaluate(binding.xpath, xdoc, (pfx) => ns[pfx] || null, XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;
   } catch (_) { return false; }
   if (!node) return false;
-  if (node.nodeType === 2) /** @type {HTMLInputElement} */ (node).value = raw; else node.textContent = raw;
+  if (node.nodeType === 2) /** @type {Attr} */ (node).value = raw; else node.textContent = raw;
   zip.file(part, new XMLSerializer().serializeToString(xdoc));
   return true;
 }
@@ -590,9 +591,11 @@ async function applyFormFillInZip(zip, xml, edit) {
 }
 
 // ── stan dla UI ──────────────────────────────────────────────────────────────
+/** @type {Record<string, any> | null} */
 let formScan = null; // { bytes, fields, protection }
 let docFormCounts = { fields: 0, empty: 0 };
 let formNoticePending = false;
+/** @type {{ byPara: Map<any, any>, ranges: Map<any, any>, pop: HTMLElement | null, start: string, panelBytes: any }} */
 const formUi = { byPara: new Map(), ranges: new Map(), pop: null, start: "", panelBytes: null };
 
 function formMainFields() {
@@ -1137,7 +1140,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // fokus poszedł gdzie indziej (np. Wstaw → Pole tekstowe przy otwartym okienku): okienko znika —
   // inaczej zostawało pod spodem i zjadało Esc pisaniu w polu tekstowym (edytor nie kończył się).
   // Wpisany tekst (F6, Ctrl/⌘+F, Tab za okienko) najpierw pyta.
-  document.addEventListener("focusin", (e) => { if (formUi.pop && !formUi.pop.contains(e.target) && !/** @type {Element} */ (e.target).closest?.(".app-dialog") && !leave(e.relatedTarget)) closeFormPop(); }, true);
+  document.addEventListener("focusin", (e) => { if (formUi.pop && !formUi.pop.contains(/** @type {Node | null} */ (e.target)) && !/** @type {Element} */ (e.target).closest?.(".app-dialog") && !leave(e.relatedTarget)) closeFormPop(); }, true);
   // Edycja ↔ Czytanie przerysowuje dokument — okienko zostawało przy starym polu (test chaos)
   if (typeof readModeEl !== "undefined") readModeEl?.addEventListener("change", () => closeFormPop());
   docViewportEl?.addEventListener("scroll", () => { if (formUi.pop && !formUi.pop.contains(document.activeElement) && !changed()) closeFormPop(); }, { passive: true });

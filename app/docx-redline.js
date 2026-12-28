@@ -89,6 +89,7 @@ function rlCanon(n, side, fmt = true) {
 // Dzieci po kolei; sąsiednie w:r o tym samym formacie = jeden ciąg
 function rlCanonKids(box, side, fmt) {
   const out = [];
+  /** @type {string | null} */
   let run = null;
   Array.from(box.childNodes).forEach((n) => {
     if (!rlIs(n, "r")) { const s = rlCanon(n, side, fmt); if (s) { out.push(s); run = null; } return; }
@@ -279,6 +280,7 @@ function rlMarkParagraph(state, p, kind) {
 
 // Cała treść pojemnika (akapit, link…) jako moja wstawka / usunięcie
 function rlWrapInline(state, box, kind) {
+  /** @type {any} */
   let group = null;
   Array.from(box.childNodes).forEach((n) => {
     if (n.nodeType !== 1 || rlIs(n, "pPr") || (rlIs(n) && (RL_MARKS.has(n.localName) || /Pr$/.test(n.localName)))) return;
@@ -380,6 +382,7 @@ function rlAdopt(state, oldNode) {
 function rlAtoms(p, side) {
   const out = [];
   const walk = (box, ctx) => {
+    /** @type {any} */
     let field = null, depth = 0;
     for (const n of rlAllKids(box)) {
       if (field) {
@@ -448,6 +451,7 @@ function rlRewriteParagraph(state, newP, oldP) {
   try { was = rlTokens(rlAtoms(oldP, state.was)); now = rlTokens(rlAtoms(newP, state.now)); } catch (_) { return false; }
   const { doc } = state;
   const items = []; // { kind, link, rev, plain?, nodes }
+  /** @type {any} */
   let cur = null;
   const rPrOf = (r) => rlKid(r, "rPr");
   // kawałek w:r: kopia jego formatu + treść; kolejne z tego samego w:r i tej samej poprawki — razem
@@ -512,7 +516,7 @@ function rlRewriteParagraph(state, newP, oldP) {
   // akapit z listy: link → cudza wstawka → moja poprawka → fragment
   Array.from(newP.childNodes).filter((n) => !rlIs(n, "pPr")).forEach((n) => newP.removeChild(n));
   const shell = (el, old) => { const c = old ? rlAdopt(state, el.cloneNode(false)) : el.cloneNode(false); return c; };
-  let link = null, linkKey = "", rev = null, revKey = "", wrap = null;
+  let /** @type {any} */ link = null, linkKey = "", /** @type {any} */ rev = null, revKey = "", /** @type {any} */ wrap = null;
   items.forEach((it) => {
     if (it.linkKey !== linkKey) { link = it.link ? newP.appendChild(shell(it.link, it.linkOld)) : null; linkKey = it.linkKey; rev = wrap = null; revKey = ""; }
     if (it.revKey !== revKey) { rev = it.rev ? (link || newP).appendChild(shell(it.rev, it.linkOld)) : null; revKey = it.revKey; wrap = null; }
@@ -572,6 +576,7 @@ function rlPairParagraph(state, oldP, newP) {
 // Bloki pojemnika; pole na kilka akapitów (spis treści) = jeden blok, żeby nie powstało pół pola
 function rlBlocks(box) {
   const out = [];
+  /** @type {{ type: string, nodes: any[] } | null} */
   let group = null, depth = 0;
   rlAllKids(box).forEach((n) => {
     if (!group && rlIs(n) && (RL_MARKS.has(n.localName) || /^(tcPr|sectPr|sdtPr|sdtEndPr)$/.test(n.localName))) return;
@@ -737,6 +742,7 @@ const RL_NOTE_KINDS = ["footnote", "endnote"];
 const RL_HF_RE = /^word\/(header|footer)\d*\.xml$/;
 async function rlSide(zip) {
   const read = async (name) => (zip.file(name) ? rlParse(await zip.file(name).async("string")) : null);
+  /** @type {Record<string, any>} */
   const side = { zip, doc: await read("word/document.xml"), notes: {}, hf: new Map(), comments: await read("word/comments.xml"), bookmarks: new Map() };
   for (const k of RL_NOTE_KINDS) side.notes[k] = await read(`word/${k}s.xml`);
   for (const name of Object.keys(zip.files).filter((n) => RL_HF_RE.test(n))) side.hf.set(name, await read(name));
@@ -986,7 +992,7 @@ function rlUniqueIds(state) {
 // → { bytes, stats: { changed, added, removed }, untracked: null | powód, coarse: całe bloki zamiast słów }
 async function dwbRedline(oldBytes, newBytes, opts = {}) {
   const [oldZip, cleanZip] = await Promise.all([JSZip.loadAsync(oldBytes), JSZip.loadAsync(newBytes), window.DwbWasm?.ready?.()]);
-  let state = null, ok = false, newZip = null, dirtyNew = null;
+  let /** @type {any} */ state = null, ok = false, /** @type {any} */ newZip = null, /** @type {Set<string>} */ dirtyNew = new Set();
   for (const coarse of [false, true]) {
     newZip = await JSZip.loadAsync(newBytes);
     dirtyNew = new Set();

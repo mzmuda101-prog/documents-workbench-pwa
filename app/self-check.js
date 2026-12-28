@@ -334,6 +334,7 @@ const dwbGuard = (() => {
     if (typeof fast === "string") return fast;
     return (await (await JSZip.loadAsync(bytes)).file(name)?.async("string")) || ""; // nie loadDocxZipCached: wypchnąłby z pamięci bieżący plik
   }
+  /** @type {(bytes: any, like?: any) => Promise<any>} */
   async function objectsIn(bytes, like = null) {
     const known = cache.get(bytes);
     if (known) return known;
@@ -448,7 +449,7 @@ const dwbGuard = (() => {
     try {
       await tracing;
       const res = await dwbSelfCheck({ bytes: disk, clean, shot });
-      const problems = await fresh(res, shot ? shot.length - res.stats.paragraphs : 0);
+      const problems = await fresh(res, shot ? shot.length - (res.stats.paragraphs ?? 0) : 0);
       problems.forEach((p) => log(`Strażnik spójności [${p.code}]: ${p.msg}`, p.level === "error" ? "error" : "warning"));
       const errors = problems.filter((p) => p.level === "error");
       const lost = lostSoFar.get(disk);
@@ -487,7 +488,7 @@ const dwbGuard = (() => {
     const shown = collectPreviewParagraphElements(docCanvasEl.querySelector(".docx-preview-host")).length;
     const now = { files: [bytes], counts: null, gap: 0 };
     base = options?.guard?.base || now;
-    if (options?.guard?.lost) lostSoFar.set(bytes, options.guard.lost);
+    if (bytes && options?.guard?.lost) lostSoFar.set(bytes, options.guard.lost);
     // w kolejce, na którą czeka zapis: różnica ma być policzona przed pierwszym sprawdzeniem
     tracing = tracing.then(async () => {
       const doc = await getDocumentXmlDom(bytes);

@@ -79,8 +79,10 @@ const dwbUndo = (() => {
   let redoStack = [];
   let savedPos = 0; // długość undoStack w chwili zapisu/wczytania; -1 = stan zapisany nieosiągalny
   let applying = false;
+  /** @type {Promise<any> | null} */
   let busy = null; // trwa cofanie/ponawianie — kolejne kliknięcia czekają
   let running = ""; // "undo" / "redo" trwającego kroku: drugi kierunek zaraz będzie możliwy
+  /** @type {{ lastAt: number } | null} */
   let burst = null; // { lastAt } — trwający krok „Pisanie”
 
   function limit() {
@@ -221,10 +223,10 @@ const dwbUndo = (() => {
   // własny krok. Dawniej trafiały do akapitu, który zaraz był podmieniany, i ginęły.
   // Kolejne Cofnij / Ponów staje w tej samej kolejce co litery: dawniej wciśnięte w trakcie kroku przepadało.
   function step(direction) {
-    if (typingHeld() && !heldTyping.length && !canStep(direction)) return Promise.resolve(false); // nie ma czego cofać: zaznaczenie zostaje
+    if (typingHeld() && !heldTyping?.length && !canStep(direction)) return Promise.resolve(false); // nie ma czego cofać: zaznaczenie zostaje
     if (typingHeld()) return new Promise((resolve) => { hold([{ run: () => { resolve(step(direction)); }, cancel: () => resolve(false) }], null); });
     // kursor stanie tam, gdzie cofnięta zmiana: klawisze wciśnięte zaraz po Cofnij nie dotyczą już zaznaczenia ze starego widoku
-    if (canStep(direction) && heldSelection()) window.getSelection().collapseToStart();
+    if (canStep(direction) && heldSelection()) window.getSelection()?.collapseToStart();
     running = direction;
     const mine = holdTypingWhile(() => stepNow(direction), -1).finally(() => { if (busy === mine) { busy = null; running = ""; } sync(); });
     busy = mine;
@@ -297,13 +299,11 @@ const dwbUndo = (() => {
     const nextRedo = redoStack[redoStack.length - 1];
     if (undoBtn) {
       /** @type {HTMLButtonElement} */ (undoBtn).disabled = !has || !canStep("undo");
-      undoBtn.setAttribute("aria-label", nextUndo ? t("undoWhat", { what: t(nextUndo.label) }) : t("undoLabel"));
-      undoBtn.dataset.hint = undoBtn.getAttribute("aria-label"); // cursor-hint: ten sam, żywy opis
+      undoBtn.setAttribute("aria-label", undoBtn.dataset.hint = nextUndo ? t("undoWhat", { what: t(nextUndo.label) }) : t("undoLabel")); // hint dla cursor-hint: ten sam, żywy opis
     }
     if (redoBtn) {
       /** @type {HTMLButtonElement} */ (redoBtn).disabled = !has || !canStep("redo");
-      redoBtn.setAttribute("aria-label", nextRedo ? t("redoWhat", { what: t(nextRedo.label) }) : t("redoLabel"));
-      redoBtn.dataset.hint = redoBtn.getAttribute("aria-label");
+      redoBtn.setAttribute("aria-label", redoBtn.dataset.hint = nextRedo ? t("redoWhat", { what: t(nextRedo.label) }) : t("redoLabel"));
     }
     if (typeof appFrame !== "undefined") appFrame.syncSave();
   }
@@ -318,6 +318,7 @@ const dwbUndo = (() => {
 
   // Ekranu nie ma na dysku w żadnym zapamiętanym kroku (karta albo szkic z niezapisaną pracą, litery dopisane w trakcie
   // zapisu): Cofnij do końca nie może ogłosić „zapisane”. onDisk — bajty z dysku, jeśli je znamy.
+  /** @param {Uint8Array<ArrayBuffer> | null} [onDisk] */
   function unsaved(onDisk = null) { endBurst(); savedPos = -1; cleanBytes = onDisk; sync(); }
 
   // ── punkty zaczepienia ─────────────────────────────────────────────────────
@@ -371,6 +372,7 @@ const dwbUndo = (() => {
   docCanvasEl?.addEventListener("pointerdown", endBurst, true);
 
   // Zapis/wczytanie: setDirtyState(false) poza cofaniem = „ten stan jest zapisany”.
+  /** @type {Uint8Array<ArrayBuffer> | null} */
   let cleanBytes = null; // bajty pliku w chwili zapisu/wczytania (bez poprawek w podglądzie)
   document.addEventListener("dwb:dirty", (e) => {
     if (!/** @type {CustomEvent} */ (e).detail?.dirty && !applying) { savedPos = undoStack.length; endBurst(); cleanBytes = originalFileBytes; }

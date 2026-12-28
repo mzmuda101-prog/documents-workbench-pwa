@@ -230,6 +230,7 @@ function mathParseLinear(input) {
         return { kind: "frac", num, den };
       }
       if (name === "sqrt") {
+        /** @type {any[] | null} */
         let deg = null;
         if (peek()?.type === "[") {
           next();

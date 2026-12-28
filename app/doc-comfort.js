@@ -292,8 +292,10 @@ const dwbComfort = (() => {
   const RECENT_OLDER_MAX = 3; // starszych wersji pliku o tej samej nazwie (lista je zwija)
   const RECENT_MAX_BYTES = 15 * 1024 * 1024;
   const RECENT_TOTAL_BYTES = 60 * 1024 * 1024; // ponad to starsze wersje wypadają pierwsze
+  /** @type {Promise<IDBDatabase> | null} */
   let recentDb = null;
   let recentBlocked = false; // starsze okno apki trzyma bazę
+  /** @returns {Promise<IDBDatabase>} */
   function rdb() {
     if (!recentDb) {
       recentDb = new Promise((resolve, reject) => {

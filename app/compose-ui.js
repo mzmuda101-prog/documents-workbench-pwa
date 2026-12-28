@@ -3947,7 +3947,7 @@ const composeUi = (() => {
       handles.style.width = `${r.width}px`; handles.style.height = `${r.height}px`;
     };
     handles.addEventListener("pointerdown", (e) => {
-      const h = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(".img-h"));
+      const h = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(".img-h"));
       if (!h || !imgCard || imgCard.el !== el || e.button > 0) return;
       e.preventDefault();
       e.stopPropagation();
@@ -6453,7 +6453,7 @@ const composeUi = (() => {
     if (readOnlyMode || !/** @type {Element} */ (e.target).closest?.(".docx-preview-host section.docx > header, .docx-preview-host section.docx > footer")) return;
     if (/** @type {Element} */ (e.target).closest("a")) return;
     // sekcja i rodzaj (pierwsza / parzysta strona) klikniętego nagłówka, nie ta z kursorem
-    openHeaderFooterForm({ type: /** @type {Element} */ /** @type {HTMLElement} */ (/** @type {Element} */ (e.target).closest("header, footer")).dataset.dwbHf || "default", at: /** @type {Element} */ (e.target).closest("section.docx").querySelector(":scope > article p[data-para-index]"), footer: !!/** @type {Element} */ (e.target).closest("footer"), field: dwbFields.fieldAtPoint(/** @type {Element} */ (e.target).closest("p"), e.clientX, e.clientY)?.token });
+    openHeaderFooterForm({ type: /** @type {HTMLElement} */ (/** @type {Element} */ (e.target).closest("header, footer")).dataset.dwbHf || "default", at: /** @type {Element} */ (e.target).closest("section.docx").querySelector(":scope > article p[data-para-index]"), footer: !!/** @type {Element} */ (e.target).closest("footer"), field: dwbFields.fieldAtPoint(/** @type {Element} */ (e.target).closest("p"), e.clientX, e.clientY)?.token });
   });
 
   // Ctrl/⌘+Alt+M = komentarz (jak w Wordzie; po e.code — Alt na Macu zmienia znak)
@@ -6548,7 +6548,7 @@ const composeUi = (() => {
   });
 
   dialog?.addEventListener("click", (e) => {
-    const card = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(".newdoc-card"));
+    const card = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(".newdoc-card"));
     if (card) { createNew(card.dataset.template); return; }
     if (e.target === dialog) dialog.close(); // klik w tło
   });

@@ -2,6 +2,7 @@
 
 let baselineParagraphTexts = [];
 let baselineParagraphRuns = [];
+/** @type {{ paraIndex: number, offset: any, note?: any } | null} */
 let pendingInlineCursor = null;
 let inlineKeyboardBound = false;
 let activeTypingStyle = null;
@@ -2766,6 +2767,7 @@ function dropDeadCommentMarks(runs) {
 let heldTypingDone = Promise.resolve(); // spełniona, gdy trzymane znaki są już w dokumencie
 /** @typedef {{ run: () => void, cancel?: () => void, text?: string, erase?: boolean, keepCaret?: boolean }} HeldAction text: litera do pokazania, gdy nie ma jej gdzie wpisać; erase: tylko kasuje; keepCaret: kursor zostaje, gdzie był; cancel: gdy dokumentu już nie ma */
 /** @type {(string | HeldAction)[] | null} */
+/** @type {any[] | null} */
 let heldTyping = null; // null = nie trzymamy; inaczej znaki, klawisze (HELD_KEYS) i czynności w kolejności wciśnięcia
 const HELD_KEYS = { Enter: "\n", Backspace: "\b", Tab: "\t", Delete: "\x7f" };
 const SOFT_ENTER = "\v";

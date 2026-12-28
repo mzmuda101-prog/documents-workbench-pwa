@@ -82,6 +82,7 @@ function collectPreviewBlobUrls(root) {
   return urls;
 }
 
+/** @param {Element | Set<string>} rootOrSet @param {Set<string> | null} [keepSet] */
 function revokePreviewBlobUrls(rootOrSet, keepSet = null) {
   const urls = rootOrSet instanceof Set ? rootOrSet : collectPreviewBlobUrls(rootOrSet);
   if (!urls.size) return;

@@ -545,7 +545,7 @@ const dwbPrint = (() => {
     state = { zoom: 1, fit: true, sheets: result.sheets, risky: result.risky };
     overlay.addEventListener("click", (e) => {
       if (/** @type {Element} */ (e.target).closest("a[href]")) e.preventDefault(); // link z dokumentu zastąpiłby całą aplikację
-      const act = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-act]"))?.dataset.act;
+      const act = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-act]"))?.dataset.act;
       if (act === "close") close();
       else if (act === "print") print();
       else if (act === "margins" && typeof composeUi !== "undefined") {

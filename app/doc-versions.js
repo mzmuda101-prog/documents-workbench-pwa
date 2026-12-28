@@ -17,7 +17,7 @@ const dwbVersions = (() => {
   const limits = { perDoc: 20, total: 100 * MB, file: 25 * MB };
   const READ_MS = 1500; // dysk sieciowy / plik w chmurze może nie odpowiedzieć
   const GONE = "gone";
-  const hostEl = document.getElementById("verBody");
+  const hostEl = /** @type {HTMLElement} */ (document.getElementById("verBody"));
   /** @typedef {{ bytes?: Uint8Array, file?: File, at: number, name: string, fp?: string }} Base */
   /** @type {{ id?: string, base?: Base | null }} */
   let state = {}; // dokument na wierzchu; karty w tle i szkice noszą swój (snapshot)
@@ -161,6 +161,7 @@ const dwbVersions = (() => {
   // Zwalnia miejsce, aż done(razem, zwolnione). Kolejność: starsze kopie dokumentu, który właśnie rośnie,
   // potem starsze kopie innych, na końcu ostatnie kopie innych; zawsze od najstarszej. Najnowsza kopia
   // rosnącego zostaje. Zwraca inne dokumenty, które coś straciły.
+  /** @type {(docs: any[], b: IDBObjectStore, done: (total: number, freed: number) => boolean, growing?: any) => any[]} */
   function dropUntil(docs, b, done, growing = null) {
     const lost = new Set();
     const oldest = (min) => docs.filter((d) => d !== growing && d.list.length > min).sort((x, y) => x.list[0].storedAt - y.list[0].storedAt)[0];
@@ -191,6 +192,7 @@ const dwbVersions = (() => {
 
   // ── lista ──────────────────────────────────────────────────────────────────
   // docId = null: wszystkie kopie na urządzeniu
+  /** @type {(docId: string | null, keys?: any[] | null) => Promise<any>} */
   function removeVersions(docId, keys = null) {
     return enqueue(() => tx("readwrite", async (s, b) => {
       const docs = (await docsIn(s)).filter((d) => !docId || d.id === docId);

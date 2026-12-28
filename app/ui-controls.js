@@ -45,6 +45,7 @@ async function requestCloseDocument() {
 // zapisywało motyw na stałe i apka przestawała iść za systemem (audyt D9).
 const themeMq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 function getThemePref() {
+  /** @type {string | null} */
   let v = null;
   try { v = localStorage.getItem(THEME_KEY); } catch (_) {}
   return v === "dark" || v === "light" ? v : "system";
@@ -70,7 +71,7 @@ function setThemePref(pref) {
 function initTheme() {
   applyThemePref();
   document.getElementById("themeSeg")?.addEventListener("click", (e) => {
-    const b = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-theme-pref]"));
+    const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-theme-pref]"));
     if (b) setThemePref(b.dataset.themePref);
   });
   const onSys = () => { if (getThemePref() === "system") applyThemePref(); };
@@ -99,7 +100,7 @@ function initIntroSplash() {
   // co wyglądało jak przycinanie (zgłoszenie Mateusza). Tempo niżej zostaje jako zabezpieczenie
   // dla dłuższego pliku. Gdyby ładowanie trwało dłużej, zostaje ostatnia klatka aż do gotowości.
   const INTRO_MS = 2000;
-  const introRate = () => (vid?.duration > 0 && Number.isFinite(vid.duration) ? Math.min(4, Math.max(1, (vid.duration * 1000) / INTRO_MS)) : 2.8);
+  const introRate = () => (vid && vid.duration > 0 && Number.isFinite(vid.duration) ? Math.min(4, Math.max(1, (vid.duration * 1000) / INTRO_MS)) : 2.8);
   const INTRO_MAX_MS = 15000; // bezpiecznik: nigdy nie wisi na intro
   let videoDone = !vid;
   let appReady = false;
@@ -275,6 +276,7 @@ async function saveDocument({ force = false } = {}) {
     overwriteConfirmedFor = handle;
   }
   setLoading(true, t("savingFile"));
+  /** @type {{ what: string[] } | null} */
   let found = null;
   try {
     const before = await dwbVersions.beforeOverwrite(handle);
@@ -409,6 +411,7 @@ async function saveDocumentAs({ copy = false } = {}) {
     }
     if (docMoved(serial)) return; // w oknie wyboru wskazano plik dla poprzedniego dokumentu
     if (handle) {
+      /** @type {Record<string, any> | null} */
       let res = null;
       const before = await dwbVersions.beforeOverwrite(handle); // Chrome czyści istniejący plik już w oknie wyboru, wtedy null
       try {
@@ -578,7 +581,7 @@ async function hardRefreshApp() {
       const waiting = registrations.map((r) => r.waiting).filter(Boolean);
       if (waiting.length) {
         const took = new Promise((resolve) => navigator.serviceWorker.addEventListener("controllerchange", resolve, { once: true }));
-        waiting.forEach((w) => w.postMessage({ type: "SKIP_WAITING" }));
+        waiting.forEach((w) => w?.postMessage({ type: "SKIP_WAITING" }));
         await Promise.race([took, new Promise((r) => setTimeout(r, 3000))]);
       }
     }
@@ -597,6 +600,7 @@ async function hardRefreshApp() {
 
 function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
+  /** @type {ServiceWorker | null} */
   let waitingServiceWorker = null;
   let refreshingForUpdate = false;
 

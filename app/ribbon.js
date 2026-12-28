@@ -409,7 +409,7 @@ const dwbRibbon = (() => {
     if (!ev.defaultPrevented) document.execCommand("insertText", false, dt.getData("text/plain"));
   }
   root.addEventListener("click", (e) => {
-    const b = /** @type {Element} */ /** @type {HTMLButtonElement | null} */ (/** @type {Element} */ (e.target).closest("[data-rb-act]"));
+    const b = /** @type {HTMLButtonElement | null} */ (/** @type {Element} */ (e.target).closest("[data-rb-act]"));
     if (!b || b.disabled) return;
     run(b.dataset.rbAct, b);
   });
@@ -512,9 +512,9 @@ const dwbRibbon = (() => {
       ...SHOWS.map((v) => ({ label: t(KEYS[v][0]), desc: t(KEYS[v][1]), icon: icon(v), checked: prefs.show === v, onPick: () => setShow(v) })),
     ]);
   });
-  document.getElementById("rbShowSeg")?.addEventListener("click", (e) => { const b = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-rb-show]")); if (b) setShow(b.dataset.rbShow); });
-  document.getElementById("rbLayoutSeg")?.addEventListener("click", (e) => { const b = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-rb-layout]")); if (b) setLayout(b.dataset.rbLayout); });
-  document.getElementById("rbDensSeg")?.addEventListener("click", (e) => { const b = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-rb-dens]")); if (b) setDens(b.dataset.rbDens); });
+  document.getElementById("rbShowSeg")?.addEventListener("click", (e) => { const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-rb-show]")); if (b) setShow(b.dataset.rbShow); });
+  document.getElementById("rbLayoutSeg")?.addEventListener("click", (e) => { const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-rb-layout]")); if (b) setLayout(b.dataset.rbLayout); });
+  document.getElementById("rbDensSeg")?.addEventListener("click", (e) => { const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-rb-dens]")); if (b) setDens(b.dataset.rbDens); });
   // Ctrl/⌘+F1: tylko karty ↔ zawsze (jak w Wordzie)
   document.addEventListener("keydown", (e) => {
     if (!on) return;

@@ -17,15 +17,18 @@
 const dwbTrack = (() => {
   const AUTHOR_KEY = "dwb.authorName";
   // author "" = jeszcze nie wiadomo, kto poprawia: pytanie dopiero przy pierwszej zmianie
+  /** @type {{ on: boolean, baseline: Uint8Array<ArrayBuffer> | null, author: string, baseKeys: string[] | null, baking: any, warned: any, live?: any[] }} */
   const state = { on: false, baseline: null, author: "", baseKeys: null, baking: null, warned: null };
   const toggleEl = () => document.getElementById("rvTrack");
   const infoEl = () => document.getElementById("rvTrackInfo");
+  const setInfo = (text) => { const el = infoEl(); if (el) el.textContent = text; };
   const showBtn = () => document.getElementById("rvTrackShowBtn");
   const statusEl = () => document.getElementById("statusTrack");
 
   // Imię autora — raz, we własnym okienku (systemowy prompt() na iOS przykrywał klawiaturę, audyt D15);
   // to samo imię podpisuje komentarze (pole „Autor” w okienku komentarza — tam też je zmienisz).
   // Bez imienia (Anuluj) poprawki podpisuje „Autor”; o ten sam dokument nie pytamy drugi raz.
+  /** @type {Promise<void> | null} */
   let asking = null;
   function ensureAuthor() {
     if (!state.author) state.author = authorNameCached();
@@ -39,7 +42,7 @@ const dwbTrack = (() => {
     return asking;
   }
   // Pierwsza zmiana: pytanie, gdy pisanie na chwilę ustanie (okienko nie przerywa słowa)
-  let askTimer = null;
+  let askTimer = 0;
   function askAuthorSoon() {
     clearTimeout(askTimer);
     if (!state.author && !asking) askTimer = setTimeout(() => { if (state.on) ensureAuthor(); }, 900);
@@ -59,7 +62,7 @@ const dwbTrack = (() => {
     document.documentElement.classList.toggle("track-on", state.on);
     document.dispatchEvent(new CustomEvent("dwb:track", { detail: { on: state.on } })); // przełącznik trybu (app-frame.js)
     if (!state.on) {
-      if (infoEl()) infoEl().textContent = t("trackOffHint");
+      setInfo(t("trackOffHint"));
       clearMarks();
       if (typeof dwbMargin !== "undefined") dwbMargin.schedule();
     } else scheduleMarks();
@@ -90,7 +93,7 @@ const dwbTrack = (() => {
   }
 
   // Poprawki do dokumentu w aplikacji (jeden krok Cofnij). keepOn — śledzenie trwa dalej od tego stanu.
-  async function bake({ keepOn = false, patch = null } = {}) {
+  async function bake({ keepOn = false, patch = null } = /** @type {{ keepOn?: boolean, patch?: number[] | null }} */ ({})) {
     if (!state.on || !state.baseline) return 0;
     const serial = dwbDocSerial;
     await ensureChangedAuthor();
@@ -149,8 +152,8 @@ const dwbTrack = (() => {
       if (!r || r.toString() !== old) { if (!wasOn) await bake({ keepOn: false }); toast(t("suggestOnePara"), "info"); return; }
       focusDocParagraph(q);
       const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(r);
+      sel?.removeAllRanges();
+      sel?.addRange(r);
       if (val) { if (!document.execCommand("insertText", false, val)) insertTextAtCaret(val); }
       else document.execCommand("delete");
       onInlineParagraphInput();
@@ -264,7 +267,7 @@ const dwbTrack = (() => {
     bar.style.left = `${Math.max(2, textX - 14)}px`;
     sec.appendChild(bar);
   }
-  let markTimer = null;
+  let markTimer = 0;
   function scheduleMarks() {
     clearTimeout(markTimer);
     markTimer = setTimeout(paintMarks, 350);
@@ -283,12 +286,13 @@ const dwbTrack = (() => {
     const typed = new Set(collectInlineParagraphEdits().map((e) => e.index));
     const touched = originalFileBytes !== state.baseline || typed.size > 0;
     if (!touched && keys.length === state.baseKeys.length) state.baseKeys = keys;
-    const rows = rlAlign(state.baseKeys, keys);
+    const baseKeys = state.baseKeys;
+    const rows = rlAlign(baseKeys, keys);
     clearMarks();
     let changed = 0, gapNext = false, removedText = [];
     const live = [];
     rows.forEach((r) => {
-      if (r.kind === "removed") { gapNext = true; changed++; removedText.push(state.baseKeys[r.o] ?? ""); return; }
+      if (r.kind === "removed") { gapNext = true; changed++; removedText.push(baseKeys[r.o] ?? ""); return; }
       const p = r.n != null ? paras[r.n] : null;
       if (!p) return;
       const a = r.o != null ? was[r.o] : null, b = now.length === paras.length ? now[r.n] : null;
@@ -301,7 +305,7 @@ const dwbTrack = (() => {
       if (r.kind === "changed" || r.kind === "added" || lost.length || look) {
         p.classList.add("dwb-tracked");
         changed++;
-        const d = r.kind === "added" ? { ins: keys[r.n] ? [{ start: 0, end: keys[r.n].length }] : [], dels: [], added: true } : r.kind === "same" ? { ins: [], dels: [] } : liveDiff(state.baseKeys[r.o] ?? "", keys[r.n]);
+        const d = r.kind === "added" ? { ins: keys[r.n] ? [{ start: 0, end: keys[r.n].length }] : [], dels: [], added: true } : r.kind === "same" ? { ins: [], dels: [] } : liveDiff(baseKeys[r.o] ?? "", keys[r.n]);
         live.push({ n: r.n, p, ...d, dels: [...d.dels, ...lost], look });
       }
       if (gapNext) {
@@ -319,7 +323,7 @@ const dwbTrack = (() => {
     state.live = live;
     if (touched) askAuthorSoon();
     docCanvasEl?.querySelectorAll("p.dwb-tracked").forEach(placeBar);
-    if (infoEl()) infoEl().textContent = t("trackOnInfo", { name: author(), n: changed });
+    setInfo(t("trackOnInfo", { name: author(), n: changed }));
     if (typeof dwbMargin !== "undefined") dwbMargin.schedule();
   }
   // Różnica słów w akapicie (to samo cięcie co docx-redline.js) → wstawione zakresy w tekście
@@ -376,7 +380,7 @@ const dwbTrack = (() => {
       const s = f ? new DOMParser().parseFromString(await f.async("string"), "application/xml") : null;
       const el = /** @type {Element | undefined} */ (s && Array.from(s.documentElement.childNodes).find((n) => n.nodeType === 1 && /** @type {Element} */ (n).localName === "trackRevisions"));
       const val = el && (el.getAttributeNS(W_NS, "val") || el.getAttribute("w:val") || "");
-      if (el && !/^(0|false|off)$/i.test(val) && serial === dwbDocSerial) {
+      if (el && !/^(0|false|off)$/i.test(val || "") && serial === dwbDocSerial) {
         if (await start({ silent: true })) toast(t("trackAutoOn"), "info");
       }
     } catch (_) {}

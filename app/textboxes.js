@@ -697,6 +697,7 @@ const dwbTextbox = (() => {
     let card = null;
     let editor = null; // { ta, el, text0, finish }
     let pendingSelect = null; // { index, nth, edit, char }
+    /** @type {Promise<any> | null} */
     let committing = null; // zapis tekstu pola w toku (Cofnij czeka — undo.js)
     const guideLayer = snap().createGuideLayer();
 

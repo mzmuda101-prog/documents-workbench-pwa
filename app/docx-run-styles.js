@@ -714,6 +714,7 @@ function applyRunsToParagraphXml(pEl, runs) {
   });
   clearParagraphRuns(pEl);
   const doc = pEl.ownerDocument;
+  /** @type {(Element & { _dwbRev?: string, _dwbLink?: string }) | null} */
   let hl = null;
   (runs || []).forEach((run) => {
     if (run.island) {
@@ -756,7 +757,7 @@ function applyRunsToParagraphXml(pEl, runs) {
     }
     if (!run.link) { hl = null; pEl.appendChild(runFromOriginal(doc, run, originals) || createRunElement(doc, run)); return; }
     if (!hl || hl._dwbRev || hl._dwbLink !== run.link) {
-      hl = createHyperlinkElement(doc, run.link, linkAttrs.get(run.link));
+      hl = /** @type {Element & { _dwbLink?: string }} */ (createHyperlinkElement(doc, run.link, linkAttrs.get(run.link)));
       hl._dwbLink = run.link;
       pEl.appendChild(hl);
     }
@@ -891,7 +892,7 @@ function caretStyleSourceNode(rootEl, container, offset) {
   const at = document.createRange();
   at.setStart(container, offset);
   const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
-  let before = null, beforeCh = "", after = null, afterCh = "";
+  let /** @type {any} */ before = null, beforeCh = "", /** @type {any} */ after = null, afterCh = "";
   if (container.nodeType === 3 && real(container)) {
     if (offset > 0 && lastChar(container, offset)) { before = container; beforeCh = lastChar(container, offset); }
     if (firstChar(container, offset)) { after = container; afterCh = firstChar(container, offset); }
@@ -925,8 +926,8 @@ function insertStyledTextAtCaret(text, style, rootEl, opts = {}) {
   // z pełnym formatem miejsca (krój, rozmiar, kolor) poza wyłączoną cechą
   if (opts.turnOff && styleTurnsOff(opts.turnOff)) {
     const sc0 = range.startContainer;
-    const prev0 = sc0.nodeType === 1 ? sc0.childNodes[range.startOffset - 1] : null;
-    if (!(/** @type {Element | null} */ (prev0)?.localName === "span" && /** @type {Element} */ (prev0).getAttribute("style") === css && prev0.lastChild?.nodeType === 3)) {
+    const prev0 = /** @type {Element | null} */ (sc0.nodeType === 1 ? sc0.childNodes[range.startOffset - 1] : null);
+    if (!(prev0?.localName === "span" && prev0.getAttribute("style") === css && prev0.lastChild?.nodeType === 3)) {
       const para = rootEl || range.startContainer.parentElement?.closest("p");
       const marker = breakOutOfRunsAtCaret(range, para);
       range.setStartBefore(marker);
@@ -941,7 +942,7 @@ function insertStyledTextAtCaret(text, style, rootEl, opts = {}) {
         probe.textContent = "x";
         para.appendChild(probe);
         const cs = getComputedStyle(probe);
-        const deco = (() => { let d = ""; for (let a = probe; a && a !== para.parentElement; a = a.parentElement) d += " " + (getComputedStyle(a).textDecorationLine || ""); return d; })();
+        const deco = (() => { let d = ""; for (let a = /** @type {HTMLElement | null} */ (probe); a && a !== para.parentElement; a = a.parentElement) d += " " + (getComputedStyle(a).textDecorationLine || ""); return d; })();
         const flags = { bold: cs.fontWeight === "bold" || parseInt(cs.fontWeight, 10) >= 600, italic: /italic|oblique/.test(cs.fontStyle), underline: /underline/.test(deco), strike: /line-through/.test(deco) };
         probe.remove();
         const style2 = { ...style };
@@ -957,12 +958,12 @@ function insertStyledTextAtCaret(text, style, rootEl, opts = {}) {
   // kolejna litera tuż za fragmentem w tym samym stylu — dopisz do niego (dawniej każda litera
   // dostawała własny <span>; zapis i tak je sklejał, ale podgląd puchł przy dłuższym pisaniu)
   const sc = range.startContainer;
-  const prevEl = sc.nodeType === 1 ? sc.childNodes[range.startOffset - 1]
-    : sc.nodeType === 3 && range.startOffset === /** @type {Text} */ (sc).length && sc.parentElement?.localName === "span" && !sc.nextSibling ? sc.parentElement : null;
-  if (css && /** @type {Element | null} */ (prevEl)?.localName === "span" && /** @type {Element} */ (prevEl).getAttribute("style") === css && prevEl.lastChild?.nodeType === 3) {
-    const tn = prevEl.lastChild;
-    /** @type {Text} */ (tn).appendData(text);
-    range.setStart(tn, /** @type {Text} */ (tn).length);
+  const prevEl = /** @type {Element | null} */ (sc.nodeType === 1 ? sc.childNodes[range.startOffset - 1]
+    : sc.nodeType === 3 && range.startOffset === /** @type {Text} */ (sc).length && sc.parentElement?.localName === "span" && !sc.nextSibling ? sc.parentElement : null);
+  if (css && prevEl?.localName === "span" && prevEl.getAttribute("style") === css && prevEl.lastChild?.nodeType === 3) {
+    const tn = /** @type {Text} */ (prevEl.lastChild);
+    tn.appendData(text);
+    range.setStart(tn, tn.length);
     range.collapse(true);
     sel.removeAllRanges();
     sel.addRange(range);

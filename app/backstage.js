@@ -73,9 +73,9 @@ const dwbBackstage = (() => {
   }
 
   el.addEventListener("click", (e) => {
-    const go = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-bs-go]"));
+    const go = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-bs-go]"));
     if (go) { show(go.dataset.bsGo); return; }
-    const d = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-bs-do]"));
+    const d = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-bs-do]"));
     if (!d) return;
     const id = d.dataset.bsDo;
     if (id === "back") { close(); return; }

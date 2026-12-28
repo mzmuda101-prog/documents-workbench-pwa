@@ -817,7 +817,7 @@ const dwbMargin = (() => {
   function init() {
     syncSeg();
     const seg = document.getElementById("rvMarkup");
-    seg?.addEventListener("click", (e) => { const b = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-markup]")); if (b) setMode(b.dataset.markup); });
+    seg?.addEventListener("click", (e) => { const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-markup]")); if (b) setMode(b.dataset.markup); });
     seg?.addEventListener("keydown", (e) => {
       if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
       const bs = [...seg.querySelectorAll("[data-markup]")];

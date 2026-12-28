@@ -60,7 +60,7 @@ const dwbRail = (() => {
     open(ITEMS[item][0]);
   }
   rail.addEventListener("click", (e) => {
-    const b = /** @type {Element} */ /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-rail]"));
+    const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest("[data-rail]"));
     if (b) toggle(b.dataset.rail);
   });
   // panel otwarty skądkolwiek (details.open = true) staje się tym pokazanym; „toggle” nie bąbelkuje,
