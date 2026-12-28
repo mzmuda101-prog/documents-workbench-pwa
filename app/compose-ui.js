@@ -1045,6 +1045,7 @@ const composeUi = (() => {
     if (readOnlyMode) return;
     const ctx = linkContext();
     if (!ctx || askOpenForm()) return;
+    if (anchor && pop?.anchor === anchor) { closePop(); return; } // drugi klik w ten sam przycisk = zamknij
     hideLinkCard();
     closePop();
     openPop(anchor || insertBtn, (el) => {
@@ -1324,6 +1325,7 @@ const composeUi = (() => {
     if (readOnlyMode) return;
     const where = bookmarkRange();
     if (!where || askOpenForm()) return;
+    if (anchor && pop?.anchor === anchor) { closePop(); return; } // drugi klik w ten sam przycisk = zamknij
     hideLinkCard();
     closePop();
     openPop(anchor || insertBtn, (el) => {
@@ -5373,6 +5375,7 @@ const composeUi = (() => {
     const editing = !!opts.editId;
     const ctx = opts.replyTo || editing ? null : selectionInParagraph();
     if ((!opts.replyTo && !editing && !ctx) || askOpenForm()) return;
+    if (anchor && pop?.anchor === anchor) { closePop(); return; } // drugi klik w ten sam przycisk = zamknij
     hideCommentCard();
     closePop();
     const capKey = editing ? "commentEditTitle" : opts.replyTo ? "commentReply" : "insertComment";
@@ -5772,10 +5775,11 @@ const composeUi = (() => {
     if (docMoved(serial)) return; // w trakcie czytania otwarto inny plik
     if (opts.pageNumber && !st.footer.number) { st.footer.number = "n"; st.footer.numAlign = "center"; }
     if (askOpenForm()) return;
+    if (opts.anchor && pop?.anchor === opts.anchor) { closePop(); return; } // drugi klik w ten sam przycisk = zamknij
     hideImageCard();
     closePop();
     let fieldIn = null; // klik w {{pole}} w nagłówku strony: okienko otwiera się z tym polem zaznaczonym
-    openPop(insertBtn, (el) => {
+    openPop(opts.anchor || insertBtn, (el) => {
       el.classList.add("compose-pop-form", "compose-pop-hf");
       el.setAttribute("role", "dialog");
       el.setAttribute("aria-label", t("hfTitle"));

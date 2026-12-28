@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.28",
+    pl: [
+      "Przyciski „Narzędzia edycji”, „Gotowe teksty”, „Pola do uzupełnienia” i „Formularz” podświetlają się, gdy ich panel jest otwarty, a drugie kliknięcie go zamyka. „Plik” i przełącznik Czytanie/Edycja też pokazują, że są otwarte.",
+      "Drugie kliknięcie w „Link”, „Komentarz”, „Zakładka” albo „Nagłówek i stopka” zamyka okienko, zamiast otwierać je od nowa. Nagłówek i stopka po zamknięciu klawiszem Esc oddaje kursor do dokumentu.",
+      "Po zamknięciu okna otwartego z menu ⋯ na telefonie fokus klawiatury wraca na przycisk menu.",
+    ],
+    en: [
+      "The Editing tools, Snippets, Placeholders and Form buttons are highlighted while their panel is open, and a second click closes it. File and the Reading/Editing switch also show that they are open.",
+      "A second click on Link, Comment, Bookmark or Header and footer closes the popup instead of reopening it. After closing Header and footer with Esc the cursor returns to the document.",
+      "After closing a window opened from the ⋯ menu on a phone, keyboard focus returns to the menu button.",
+    ],
+  },
+  {
     v: "v1.02.27",
     pl: [
       "Zapis pilnuje teraz także przypisów dolnych i końcowych. Gdyby przez błąd aplikacji zniknął przypis, którego nikt nie usuwał, zobaczysz ostrzeżenie, zanim plik zostanie nadpisany.",

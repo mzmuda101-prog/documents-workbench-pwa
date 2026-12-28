@@ -286,6 +286,10 @@ const appFrame = (() => {
       if (next) { e.preventDefault(); next.focus(); }
     });
     window.addEventListener("resize", () => { if (!menuEl.hidden) placeMenu(); }, { passive: true });
+    // okno otwarte z menu po zamknięciu oddaje fokus temu, co miało go przed nim — ma to być ⋯, nie schowana pozycja
+    menuEl.addEventListener("click", (e) => {
+      if (e.target.closest(".app-menu-item") && menuEl.contains(document.activeElement)) menuBtn.focus({ preventScroll: true });
+    }, true);
     // Akcje w menu (odśwież, zamknij dokument, link) — menu niech się zamknie.
     menuEl.querySelectorAll(".app-menu-item").forEach((el) => el.addEventListener("click", () => setMenuOpen(false)));
   }

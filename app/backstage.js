@@ -49,6 +49,7 @@ const dwbBackstage = (() => {
     place();
     clearTimeout(hideTimer); // zegar niedawnego zamknięcia schowałby ekran, zanim dostanie „is-open”
     el.hidden = false;
+    document.querySelector(".rb-file")?.setAttribute("aria-expanded", "true");
     show(sec);
     document.body.classList.add("bs-open");
     cancelAnimationFrame(openFrame);
@@ -65,6 +66,7 @@ const dwbBackstage = (() => {
     cancelAnimationFrame(openFrame); // zamknięte, zanim zdążyło wjechać: spóźnione „is-open” zostawiało ekran na wierzchu
     el.classList.remove("is-open");
     document.body.classList.remove("bs-open");
+    document.querySelector(".rb-file")?.setAttribute("aria-expanded", "false");
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => { if (!el.classList.contains("is-open")) el.hidden = true; }, 300);
     if (refocus) (opener?.isConnected ? opener : document.querySelector(".rb-file"))?.focus?.({ preventScroll: true });
