@@ -7,6 +7,25 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.30",
+    pl: [
+      "Kilka wklejonych wierszy zwykłego tekstu dostaje format, który pokazują przyciski (np. pogrubienie), także wtedy, gdy tuż przed wklejeniem skasujesz cały tekst. Dotąd format gubił się od drugiego wiersza.",
+      "Tekst wpisany albo wklejony na końcu linku nie staje się już częścią linku. Z włączonym „B” jest po prostu pogrubiony, bez niebieskiego koloru i podkreślenia, jak w Wordzie.",
+      "Pogrubienie, krój, rozmiar i inne formaty włączone w pustym akapicie zostają, gdy przejdziesz gdzie indziej i wrócisz, a także po Enterze i po ponownym otwarciu pliku.",
+      "Na telefonie „Cofnij” jest czynne od pierwszej litery wpisanej w polu tekstowym. Dotąd zostawało szare aż do wyjścia z pola.",
+      "Stuknięcie w akapit, którego nie da się edytować (np. z podziałem strony w środku), od razu mówi dlaczego. Dotąd litery po prostu się nie pojawiały.",
+      "W podglądzie wydruku menu „Marginesy” otwiera się nad kartkami, a nie pod nimi.",
+    ],
+    en: [
+      "Several pasted lines of plain text take the format shown on the buttons (such as bold), also right after you delete all the text. Until now the format was lost from the second line on.",
+      "Text typed or pasted at the end of a link no longer becomes part of the link. With B turned on it is simply bold, without the blue colour and underline, as in Word.",
+      "Bold, font, size and other formats turned on in an empty paragraph stay when you go elsewhere and come back, and also after Enter and after reopening the file.",
+      "On a phone, Undo is available from the first letter typed in a text box. Until now it stayed grey until you left the box.",
+      "Tapping a paragraph that cannot be edited (for example one with a page break inside) tells you why straight away. Until now the letters simply did not appear.",
+      "In print preview the Margins menu opens above the pages instead of underneath them.",
+    ],
+  },
+  {
     v: "v1.02.29",
     pl: [
       "Przypisy numerowane „od nowa na każdej stronie” liczą teraz prawdziwe strony, tak jak w Wordzie: w Czytaniu, w Edycji, w podglądzie wydruku i w PDF. Gdy dopiszesz tekst i przypis przejdzie na następną stronę, numery poprawią się same.",
