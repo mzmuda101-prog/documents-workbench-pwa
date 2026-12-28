@@ -964,6 +964,34 @@ function setTypingStyle(props) {
   typingStyleAt = caretPoint();
 }
 
+// Zmiana formatu znaku akapitu (w:pPr/w:rPr) z formatu dalszego pisania: null zdejmuje cechę. Podgląd akapitu od razu,
+// zwracany kształt idzie do pliku (applyRunStyleToParaRPr).
+/** @param {HTMLElement} p @param {Record<string, any>} props */
+function patchParaMark(p, props) {
+  const keep = withoutIdleOffs(props, p);
+  const patch = Object.fromEntries(Object.keys(props).map((k) => [k, keep[k] ?? null]));
+  if ("underline" in patch && !patch.underline) patch.uStyle = null;
+  const next = { ...paraRprOf(p), ...patch };
+  Object.keys(next).forEach((k) => { if (next[k] == null) delete next[k]; });
+  if (Object.keys(next).length) p.dataset.dwbParaRpr = JSON.stringify(next);
+  else delete p.dataset.dwbParaRpr;
+  const { color, highlight, ...font } = patch;
+  return { font, color, highlight };
+}
+
+// Format przełączony bez zaznaczenia. W pustym akapicie dostaje go też znak akapitu (jak w Wordzie): format jest po powrocie
+// kursora, po Enterze i w pliku. stepped: krok Cofnij już jest.
+/** @param {Record<string, any>} props @param {{ stepped?: boolean }} [opts] */
+function setTypingFormat(props, { stepped = false } = {}) {
+  setTypingStyle(props);
+  const p = paragraphOfNode(typingStyleAt?.node);
+  const index = p && !p.textContent.replace(/\uFEFF/g, "") && !p.dataset.lock && !p.dataset.noteKey && !imeComposing() ? resolveParaIndex(p) : -1;
+  if (index < 0) return;
+  const patch = () => patchParaMark(p, props);
+  const mark = stepped ? patch() : asUndoStep("undoOpFormat", patch);
+  applyInlineStructuralEdit({ op: "runStyle", ranges: [], emptyIndices: [index], ...mark });
+}
+
 function clearTypingStyle() {
   activeTypingStyle = null;
   typingStyleAt = null;
@@ -2354,6 +2382,7 @@ async function handleInlineEnter(p, paraIndex, e) {
   const afterRuns = extractRunsFromPreviewParagraph(newP);
   // Enter na końcu nagłówka → dalej zwykły tekst (docx-compose.js)
   const nextNormal = !previewRunsToPlainText(afterRuns) && typeof composeStripNextStyle === "function" && composeStripNextStyle(newP);
+  const mark = typing && !newP.textContent.replace(/\uFEFF/g, "") ? patchParaMark(newP, typing) : null; // włączony format zostaje też po odejściu i powrocie
   pristineParas.delete(p); // w pliku ten akapit będzie już inny niż przy renderze
   mirrorBaseline(paraIndex, 1, beforeRuns, afterRuns);
   await applyInlineStructuralEdit({
@@ -2364,6 +2393,7 @@ async function handleInlineEnter(p, paraIndex, e) {
     beforeRuns,
     afterRuns,
     nextNormal,
+    mark,
   });
 }
 
@@ -3138,7 +3168,7 @@ function execInlineFormat(command) {
   }
   if (range?.collapsed && (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p")) {
     const on = formatFlagsAt(range)[command];
-    setTypingStyle({ [command]: !on });
+    setTypingFormat({ [command]: !on }, { stepped: true });
     syncFormatIndicators();
     return;
   }
@@ -3302,7 +3332,7 @@ function applyRunFormat(props) {
   if (range.collapsed) {
     const p = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p");
     if (!p) return false;
-    setTypingStyle(typeof props === "function" ? props(null) : props);
+    setTypingFormat(typeof props === "function" ? props(null) : props);
     syncFormatIndicators();
     return true;
   }
@@ -3448,7 +3478,7 @@ function toggleVertAlign(kind) {
     const src = caretStyleSourceNode(p, range.startContainer, range.startOffset);
     const pending = currentTypingStyle()?.vertAlign;
     const cur = pending || (src?.nodeType === 3 ? vertAlignOfNode(src) : "baseline");
-    setTypingStyle({ vertAlign: cur === kind ? "baseline" : kind });
+    setTypingFormat({ vertAlign: cur === kind ? "baseline" : kind });
     syncFormatIndicators();
     return true;
   }

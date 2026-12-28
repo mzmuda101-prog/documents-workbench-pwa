@@ -23,10 +23,11 @@ const START = [
   { text: "" }, { text: "abc def" }, { text: "", list: true }, { text: "punkt", list: true },
   { text: "", cell: 1 }, { text: "w komórce", cell: 2 }, { text: "gruby", f: { ...N, b: true } }, { text: "koniec" },
   { text: "Zobacz ", link: "strona" }, // link na końcu akapitu
+  { text: "znak", f: { ...N, b: true }, mark: true }, // gruby jest też znak akapitu, inaczej niż w „gruby”
 ];
-const [EMPTY, PLAIN, LIST, , CELL, , BOLD, , LINK] = START.keys();
+const [EMPTY, PLAIN, LIST, , CELL, , BOLD, , LINK, MARK] = START.keys();
 const LINKED = { ...N, u: true, a: true };
-const para = ({ text, f, link }) => `<w:p>${text ? `<w:r>${f?.b ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t xml:space="preserve">${text}</w:t></w:r>` : ""}${link ? `<w:hyperlink w:anchor="cel"><w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t>${link}</w:t></w:r></w:hyperlink>` : ""}</w:p>`;
+const para = ({ text, f, link, mark }) => `<w:p>${mark ? "<w:pPr><w:rPr><w:b/></w:rPr></w:pPr>" : ""}${text ? `<w:r>${f?.b ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t xml:space="preserve">${text}</w:t></w:r>` : ""}${link ? `<w:hyperlink w:anchor="cel"><w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t>${link}</w:t></w:r></w:hyperlink>` : ""}</w:p>`;
 const cells = START.filter((p) => p.cell);
 const BODY = START.map((p) => (p.cell === 1 ? `<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid>${"<w:gridCol w:w=\"3000\"/>".repeat(2)}</w:tblGrid><w:tr>${cells.map((c) => `<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>${para(c)}</w:tc>`).join("")}</w:tr></w:tbl>` : p.cell ? "" : para(p))).join("");
 
@@ -327,6 +328,7 @@ async function play(phone, start, blank, nextStep) {
     cofnij: async (exact) => { if (!(await phone.look()).undo) { if (exact != null) fail("Cofnij jest nieczynne"); return; } m.redo.push(m.snap()); await page.evaluate(() => dwbUndo.undo()); await afterUndo(null, exact); },
     ponów: async () => { if (!m.redo.length) return; const want = m.redo.pop(); if (!(await phone.look()).redo) fail("Ponów jest nieczynne"); await page.evaluate(() => dwbUndo.redo()); await afterUndo(want); },
     zapis: checkFile,
+    jest: (k = "") => { if (key(m.cur) !== k) fail(`przyciski pokazują „${key(m.cur)}”, ma być „${k}”`); },
   };
   for (let n = 0, step; (step = nextStep(m, n)); n++) {
     const [name, ...args] = step;
@@ -385,6 +387,16 @@ const CASES = [
   ...PLACES.map(([place, p, blank]) => [`kilka wierszy po skasowaniu, ${place}`, p, blank, "B I U Ala <3 [wklej:raz\ndwa\ntrzy] x B y [zapis] [cofnij] B z"]),
   ["kilka wierszy w środku i na końcu grubego", BOLD, false, `[wklej:raz\ndwa] x [stuknij:${BOLD}:2] kolor krój [wklej:jeden\n\ntrzy] y`],
   ["kilka wierszy po wyłączeniu B i koloru", PLAIN, false, "_ B kolor tło ab B kolor tło [wklej:raz\ndwa] x"],
+  // wzorzec: tools/word-oracle/probe-enter-format.js (prawdziwy Word)
+  ...[["pusty akapit", EMPTY], ["punkt listy", LIST], ["komórka", CELL]].map(([place, p]) => [`format opróżnionego akapitu po powrocie, ${place}`, p, false, `B I Ala <3 [stuknij:${PLAIN}:7] x [stuknij:${p}:0] [jest:bi] y [wszystko] [stuknij:${PLAIN}:7] [stuknij:${p}:0] B [stuknij:${PLAIN}:7] [stuknij:${p}:0] [jest:i] z`]),
+  ["każdy format w pustym akapicie po powrocie", EMPTY, false, `${EACH.join(" ")} [stuknij:${PLAIN}:7] x [stuknij:${EMPTY}:0] y [jest:biusrhgz]`],
+  ["Cofnij zdejmuje format ze znaku akapitu", EMPTY, false, `B [cofnij:] [stuknij:${PLAIN}:7] [stuknij:${EMPTY}:0] [jest] x`],
+  ["włączony format przechodzi przez Enter i zostaje po powrocie", PLAIN, false, `_ B I gruby [enter] [stuknij:${EMPTY}:0] a [stuknij:${PLAIN + 1}:0] [jest:bi] y [enter] [enter] [stuknij:${EMPTY}:0] [stuknij:${PLAIN + 3}:0] [jest:bi] z`],
+  ["Enter po grubym tekście z pliku: dalej zwykły", BOLD, false, `[enter] [jest] x <1 [stuknij:${EMPTY}:0] a [stuknij:${BOLD + 1}:0] [jest] y`],
+  ["Enter po grubym tekście i grubym znaku akapitu", MARK, false, `[enter] [jest:b] x <1 [stuknij:${EMPTY}:0] a [stuknij:${MARK + 1}:0] [jest:b] y`],
+  ["B wyłączone przed Enterem", MARK, false, `B [enter] [jest] [stuknij:${EMPTY}:0] a [stuknij:${MARK + 1}:0] [jest] y`],
+  ["opróżniony gruby tekst z pliku po powrocie", BOLD, false, `<5 x <1 [stuknij:${EMPTY}:0] a [stuknij:${BOLD}:0] [jest] y`],
+  ["opróżniony tekst z grubym znakiem akapitu po powrocie", MARK, false, `<4 x <1 [stuknij:${EMPTY}:0] a [stuknij:${MARK}:0] [jest:b] y`],
   ["koniec linku: pisanie", LINK, false, `[stuknij:${LINK}:13] ab B c <1 [zapis] d`],
   ["koniec linku: B i pisanie", LINK, false, `[stuknij:${LINK}:13] B ab B c`],
   ["koniec linku: wklejenie bez B", LINK, false, `[stuknij:${LINK}:13] [wklej:raz] x`],
@@ -401,7 +413,7 @@ function randomSteps(seed) {
   const R = mulberry(seed * 7919);
   const pick = (l) => l[Math.floor(R() * l.length)];
   const weigh = (o) => { const e = Object.entries(o); let x = R() * e.reduce((s, [, w]) => s + w, 0); return e.find(([, w]) => (x -= w) < 0)[0]; };
-  const start = pick([EMPTY, EMPTY, PLAIN, LIST, CELL, BOLD, LINK]);
+  const start = pick([EMPTY, EMPTY, PLAIN, LIST, CELL, BOLD, LINK, MARK]);
   return [start, false, (m, n) => {
     if (n >= STEPS) return null;
     const { chars, list, made } = m.para, at = m.caret.o;

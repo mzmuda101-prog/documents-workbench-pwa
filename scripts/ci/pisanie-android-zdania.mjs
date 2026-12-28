@@ -225,7 +225,8 @@ async function openPhone(file) {
       return {
         paras, caret: { p, o, range: !s.isCollapsed }, on: { b: on("fmtBold"), i: on("fmtItalic"), u: on("fmtUnderline") },
         undo: !document.getElementById("undoBtn").disabled, redo: !document.getElementById("redoBtn").disabled,
-        still: JSON.stringify([docPreviewHost().innerHTML, docCanvasEl.scrollTop, docCanvasEl.scrollLeft, scrollY, getDocZoom(), document.activeElement.className]),
+        // znak pustego akapitu ma pamiętać włączony format (atrybut, jak w Wordzie); węzły i tekst pod klawiaturą zostają nietknięte
+        still: JSON.stringify([docPreviewHost().innerHTML.replace(/ data-dwb-para-rpr="[^"]*"/g, ""), docCanvasEl.scrollTop, docCanvasEl.scrollLeft, scrollY, getDocZoom(), document.activeElement.className]),
       };
     }),
     saved: () => page.evaluate(async () => {

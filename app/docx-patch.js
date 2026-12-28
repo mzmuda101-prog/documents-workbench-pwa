@@ -119,7 +119,7 @@ function freshRevisionIds(el, doc) {
   mine.forEach((n) => n.setAttributeNS(W_NS, "w:id", String(++next)));
 }
 
-function splitParagraphInXml(xml, index, beforeText, afterText, beforeRuns, afterRuns, nextNormal) {
+function splitParagraphInXml(xml, index, beforeText, afterText, beforeRuns, afterRuns, nextNormal, mark) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(xml, "application/xml");
   const paragraphs = collectParagraphElements(doc.documentElement, "all");
@@ -166,6 +166,7 @@ function splitParagraphInXml(xml, index, beforeText, afterText, beforeRuns, afte
     Array.from(nPr.childNodes).filter((n) => n.nodeType === 1 && drop.includes(/** @type {Element} */ (n).localName)).forEach((n) => nPr.removeChild(n));
     if (!nPr.firstChild) newP.removeChild(nPr);
   }
+  if (mark) applyRunStyleToParaRPr(newP, mark);
   return { xml: new XMLSerializer().serializeToString(doc), count: 1 };
 }
 
@@ -1031,7 +1032,7 @@ function applyEditToXml(xml, edit, opts = {}) {
   if (edit.op === "paragraphBatch") return applyParagraphBatchInXml(xml, edit.items);
   if (edit.op === "placeholderFill") return applyPlaceholderFillInXml(xml, edit.values, scope, { allowEmpty: !!edit.allowEmpty });
   if (edit.op === "snippetExpand") return applySnippetExpandInXml(xml, edit.snippets, scope);
-  if (edit.op === "splitParagraph") return splitParagraphInXml(xml, edit.index, edit.before, edit.after, edit.beforeRuns, edit.afterRuns, edit.nextNormal);
+  if (edit.op === "splitParagraph") return splitParagraphInXml(xml, edit.index, edit.before, edit.after, edit.beforeRuns, edit.afterRuns, edit.nextNormal, edit.mark);
   if (edit.op === "pageBreak") return applyPageBreakInXml(xml, edit);
   if (edit.op === "columnBreak") return applyColumnBreakInXml(xml, edit);
   if (edit.op === "sectionBreak") return applySectionBreakInXml(xml, edit);

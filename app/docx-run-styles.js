@@ -949,6 +949,7 @@ function mergeRunStyles(base, extra) {
 // Format bez zbędnych „nie”: wyłączona cecha zostaje jawna tylko wtedy, gdy ma ją sam styl akapitu.
 /** @param {Record<string, any>} style @param {Element} para */
 function withoutIdleOffs(style, para) {
+  if (!Object.values(style).some((v) => v === false || v === "auto" || v === "none" || v === "baseline")) return style; // bez ruszania akapitu pod klawiaturą telefonu
   // format „gołego” fragmentu w tym akapicie: docx-preview daje styl akapitu fragmentom
   // (.styl span), nie samemu <p> — próbny pusty <span> pokazuje, co dostałby zwykły tekst
   const probe = document.createElement("span");

@@ -4723,18 +4723,6 @@ const composeUi = (() => {
     const col = HIGHLIGHT_HEX[lastHighlight()] || "#FFFF00";
     /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".rb-hl-bar")).forEach((el) => { el.style.background = col; });
   }
-  function patchParaRpr(p, patch) {
-    if (!p) return;
-    let cur = {};
-    if (p.dataset.dwbParaRpr) { try { cur = JSON.parse(p.dataset.dwbParaRpr); } catch (_) { cur = {}; } }
-    Object.entries(patch || {}).forEach(([k, v]) => {
-      if (v == null || v === "" || (k === "color" && v === "auto") || (k === "highlight" && v === "none")) delete cur[k];
-      else cur[k] = v;
-    });
-    if (Object.keys(cur).length) p.dataset.dwbParaRpr = JSON.stringify(cur);
-    else delete p.dataset.dwbParaRpr;
-  }
-
   // Zaznaczenie w akapicie z kursorem (przycięte do akapitu) jako przesunięcia w jego tekście.
   // Zaznaczenie niezależnie od kierunku (zgłoszenie 2026-10-13: kolor działał przy zaznaczaniu od
   // prawej do lewej, od lewej do prawej zwykle nie). Dawniej akapit brany był z KOŃCA zaznaczenia
@@ -4814,21 +4802,9 @@ const composeUi = (() => {
     const css = kind === "color" ? (value ? `#${value}` : "auto") : (value ? (value.length === 6 && /^[0-9A-F]+$/i.test(value) ? `#${value}` : value.toLowerCase()) : "");
     const typingVal = kind === "color" ? css : (css || "none");
     if (ctx.rangeCollapsed) {
-      // bez zaznaczenia — kolor/wyróżnienie dla dalszego pisania (jak w Wordzie);
-      // w pustym akapicie / pustej komórce zapisujemy także w <w:pPr><w:rPr>, żeby kolor
-      // został po przejściu Tabem, powrocie i zapisie pliku
+      // bez zaznaczenia — kolor/wyróżnienie dla dalszego pisania (jak w Wordzie)
       restoreDocCaret();
-      if (!plainLen(ctx.p) && ctx.emptyIndices.length === 1 && !ctx.p.dataset.lock) {
-        const update = () => patchParaRpr(ctx.p, { [kind]: typingVal });
-        if (typeof asUndoStep === "function") asUndoStep("undoOpFormat", update); else update();
-        setTypingStyle({ [kind]: typingVal });
-        if (typeof syncBiuButtons === "function") syncBiuButtons();
-        const edit = { op: "runStyle", ranges: [], emptyIndices: [ctx.index] };
-        edit[kind] = kind === "color" ? css : css;
-        await applyInlineStructuralEdit(edit);
-        return;
-      }
-      setTypingStyle({ [kind]: typingVal }); // obowiązuje w tym miejscu kursora (docx-inline-edit.js)
+      setTypingFormat({ [kind]: typingVal });
       if (typeof syncBiuButtons === "function") syncBiuButtons();
       return;
     }
@@ -5011,17 +4987,7 @@ const composeUi = (() => {
       if (!ctx) return;
       if (ctx.rangeCollapsed) {
         restoreDocCaret();
-        const typing = {};
-        Object.entries(font).forEach(([k, val]) => { typing[k] = val == null ? undefined : val; });
-        if (!plainLen(ctx.p) && ctx.emptyIndices.length === 1 && !ctx.p.dataset.lock) {
-          const update = () => patchParaRpr(ctx.p, font);
-          if (typeof asUndoStep === "function") asUndoStep("undoOpFormat", update); else update();
-          setTypingStyle(typing);
-          await applyInlineStructuralEdit({ op: "runStyle", ranges: [], emptyIndices: [ctx.index], font });
-          if (typeof syncFormatIndicators === "function") syncFormatIndicators();
-          return;
-        }
-        setTypingStyle(typing);
+        setTypingFormat(font);
         if (typeof syncFormatIndicators === "function") syncFormatIndicators();
         return;
       }
