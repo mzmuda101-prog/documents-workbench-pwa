@@ -6335,32 +6335,6 @@ const composeUi = (() => {
     const hit = autoLinkAtCaret(0);
     if (hit) wrapAutoLink(hit);
   }, true);
-  // pisanie na krawędzi linku: tekst obok <a>, nie w nim
-  docCanvasEl?.addEventListener("beforeinput", (e) => {
-    if (readOnlyMode || e.isComposing || e.inputType !== "insertText" || !e.data) return;
-    const sel = window.getSelection();
-    if (!sel?.isCollapsed || !sel.rangeCount) return;
-    const node = sel.focusNode;
-    const a = /** @type {Element | null} */ (node?.nodeType === 1 ? node : node?.parentElement)?.closest?.("a[href]");
-    if (!a || a.classList.contains("doc-xref") || !a.closest(".docx-editable-p")) return;
-    const r = document.createRange();
-    r.selectNodeContents(a);
-    const atEnd = sel.getRangeAt(0).compareBoundaryPoints(Range.END_TO_END, r) >= 0;
-    const atStart = sel.getRangeAt(0).compareBoundaryPoints(Range.START_TO_START, r) <= 0;
-    if (!atEnd && !atStart) return;
-    e.preventDefault();
-    const side = atEnd ? a.nextSibling : a.previousSibling;
-    let tn = side?.nodeType === 3 ? /** @type {Text} */ (side) : null;
-    if (!tn) { tn = document.createTextNode(""); a.parentNode.insertBefore(tn, atEnd ? a.nextSibling : a); }
-    const at = atEnd ? 0 : tn.length;
-    tn.insertData(at, e.data);
-    const c = document.createRange();
-    c.setStart(tn, at + e.data.length);
-    c.collapse(true);
-    sel.removeAllRanges();
-    sel.addRange(c);
-    tn.parentElement?.closest(".docx-editable-p")?.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: e.data }));
-  });
   // wklejony adres → link (zaznaczony tekst → link z tym tekstem); wyłącznik w „Narzędziach edycji”
   const PASTE_AUTOLINK_KEY = "dwb-paste-autolink-v1";
   const pasteAutoLinkOn = () => { try { return localStorage.getItem(PASTE_AUTOLINK_KEY) !== "0"; } catch (_) { return true; } };

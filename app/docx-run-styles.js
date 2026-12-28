@@ -883,6 +883,17 @@ function getInheritedRunStyleAtCaret(rootEl, at = null) {
 // spacja w innym formacie (klik w lewą połowę pierwszej litery) — liczy się słowo, w które kliknięto,
 // i tak samo dostaje format to, co się dopisze przed nim. W środku i na końcu słowa — znak przed.
 function caretStyleSourceNode(rootEl, container, offset) {
+  const { before, beforeCh, after, afterCh } = caretNeighbors(rootEl, container, offset);
+  const src = before && after && after !== before && /\s/.test(beforeCh) && /\S/.test(afterCh) ? after : before || after;
+  // na brzegu linku pisze się poza nim, więc bez jego koloru i podkreślenia (jak w Wordzie)
+  const a = linkOfNode(src);
+  if (!a || (linkOfNode(before) === a && linkOfNode(after) === a)) return src || container;
+  return src === after && before ? before : a.parentElement;
+}
+
+// Prawdziwy tekst akapitu tuż przed kursorem i tuż za nim (węzły i znaki), bez wysp i U+FEFF.
+/** @param {Element} rootEl @param {Node} container @param {number} offset */
+function caretNeighbors(rootEl, container, offset) {
   const real = (n) => {
     if (!/[^\uFEFF]/.test(n.data)) return false;
     const island = n.parentElement?.closest('[contenteditable="false"]');
@@ -890,7 +901,6 @@ function caretStyleSourceNode(rootEl, container, offset) {
   };
   const lastChar = (n, end) => n.data.slice(0, end).replace(/\uFEFF/g, "").slice(-1);
   const firstChar = (n, start) => n.data.slice(start).replace(/\uFEFF/g, "").charAt(0);
-  // znak przed kursorem i znak za nim (z węzłami)
   const at = document.createRange();
   at.setStart(container, offset);
   const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
@@ -907,12 +917,53 @@ function caretStyleSourceNode(rootEl, container, offset) {
       break;
     }
   }
-  if (before && after && after !== before && /\s/.test(beforeCh) && /\S/.test(afterCh)) return after;
-  return before || after || container;
+  return { before, beforeCh, after, afterCh };
+}
+
+/** @param {Node | null} n @returns {Element | null} */
+const linkOfNode = (n) => /** @type {Element | null} */ (n?.nodeType === 1 ? n : n?.parentElement)?.closest("a[href]:not(.doc-xref)") || null;
+
+// Link, na którego brzegu stoi kursor: tuż za jego tekstem albo na początku akapitu tuż przed nim (null: w środku linku albo z dala od niego).
+/** @param {Element} rootEl @param {Range} range */
+function linkEdgeAt(rootEl, range) {
+  if (!range.collapsed || !rootEl.querySelector("a[href]")) return null;
+  const { before, after } = caretNeighbors(rootEl, range.startContainer, range.startOffset);
+  const [a, b] = [linkOfNode(before), linkOfNode(after)];
+  return a === b ? null : a || (!before || linkOfNode(range.startContainer) === b ? b : null);
+}
+
+// Kursor stojący na brzegu WEWNĄTRZ linku wychodzi obok niego: dopisany tekst nie jest częścią linku (jak w Wordzie).
+/** @param {Range} range */
+function caretOutOfLink(range) {
+  const a = linkOfNode(range.startContainer);
+  const p = a?.closest("p");
+  if (!a || !p || linkEdgeAt(p, range) !== a) return;
+  if (linkOfNode(caretNeighbors(p, range.startContainer, range.startOffset).before) === a) range.setStartAfter(a); else range.setStartBefore(a);
+  range.collapse(true);
 }
 
 function mergeRunStyles(base, extra) {
   return { ...base, ...Object.fromEntries(Object.entries(extra || {}).filter(([, v]) => v != null && v !== "")) };
+}
+
+// Format bez zbędnych „nie”: wyłączona cecha zostaje jawna tylko wtedy, gdy ma ją sam styl akapitu.
+/** @param {Record<string, any>} style @param {Element} para */
+function withoutIdleOffs(style, para) {
+  // format „gołego” fragmentu w tym akapicie: docx-preview daje styl akapitu fragmentom
+  // (.styl span), nie samemu <p> — próbny pusty <span> pokazuje, co dostałby zwykły tekst
+  const probe = document.createElement("span");
+  probe.textContent = "x";
+  para.appendChild(probe);
+  const cs = getComputedStyle(probe);
+  const deco = (() => { let d = ""; for (let a = /** @type {HTMLElement | null} */ (probe); a && a !== para.parentElement; a = a.parentElement) d += " " + (getComputedStyle(a).textDecorationLine || ""); return d; })();
+  const flags = { bold: cs.fontWeight === "bold" || parseInt(cs.fontWeight, 10) >= 600, italic: /italic|oblique/.test(cs.fontStyle), underline: /underline/.test(deco), strike: /line-through/.test(deco) };
+  probe.remove();
+  const style2 = { ...style };
+  for (const k of ["bold", "italic", "underline", "strike"]) if (style2[k] === false && !flags[k]) delete style2[k];
+  if (style2.vertAlign === "baseline") delete style2.vertAlign; // poza indeksem — zwykły tekst
+  if (style2.color === "auto") delete style2.color; // kolor ze stylu akapitu (np. nagłówek), bez #000000
+  if (style2.highlight === "none") delete style2.highlight; // poza wyróżnieniem — zwykłe tło
+  return style2;
 }
 
 // opts.turnOff — format WYŁĄCZONY przez użytkownika (Ctrl/⌘+B bez zaznaczenia): tekst wychodzi
@@ -922,6 +973,7 @@ function insertStyledTextAtCaret(text, style, rootEl, opts = {}) {
   if (!sel?.rangeCount) return false;
   const range = sel.getRangeAt(0);
   if (rootEl && !rootEl.contains(range.startContainer)) return false;
+  caretOutOfLink(range);
   range.deleteContents();
   let css = runStyleToCss(style || {});
   // wyłączony format (bez zaznaczenia: Ctrl/⌘+B w pogrubionym słowie) — tekst poza fragmentem,
@@ -938,21 +990,7 @@ function insertStyledTextAtCaret(text, style, rootEl, opts = {}) {
       // poza fragmentami decyduje styl akapitu: jawne „nie” tylko, gdy akapit SAM ma tę cechę
       // (pogrubiony nagłówek) — inaczej każdy dalszy tekst niósłby w pliku zbędne w:b w:val="0"
       if (para) {
-        // format „gołego” fragmentu w tym akapicie: docx-preview daje styl akapitu fragmentom
-        // (.styl span), nie samemu <p> — próbny pusty <span> pokazuje, co dostałby zwykły tekst
-        const probe = document.createElement("span");
-        probe.textContent = "x";
-        para.appendChild(probe);
-        const cs = getComputedStyle(probe);
-        const deco = (() => { let d = ""; for (let a = /** @type {HTMLElement | null} */ (probe); a && a !== para.parentElement; a = a.parentElement) d += " " + (getComputedStyle(a).textDecorationLine || ""); return d; })();
-        const flags = { bold: cs.fontWeight === "bold" || parseInt(cs.fontWeight, 10) >= 600, italic: /italic|oblique/.test(cs.fontStyle), underline: /underline/.test(deco), strike: /line-through/.test(deco) };
-        probe.remove();
-        const style2 = { ...style };
-        for (const k of ["bold", "italic", "underline", "strike"]) if (style2[k] === false && !flags[k]) delete style2[k];
-        if (style2.vertAlign === "baseline") delete style2.vertAlign; // poza indeksem — zwykły tekst
-        if (style2.color === "auto") delete style2.color; // kolor ze stylu akapitu (np. nagłówek), bez #000000
-        if (style2.highlight === "none") delete style2.highlight; // poza wyróżnieniem — zwykłe tło
-        style = style2;
+        style = withoutIdleOffs(style, para);
         css = runStyleToCss(style);
       }
     }

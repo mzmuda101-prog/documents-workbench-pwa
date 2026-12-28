@@ -777,14 +777,7 @@ function replaceWordFromInput(e, p) {
   e.preventDefault();
   sel.removeAllRanges();
   sel.addRange(range);
-  // format jak u początku zamienianego słowa (nie spacji przed nim)
-  const at = range.cloneRange();
-  at.collapse(true);
-  sel.removeAllRanges();
-  sel.addRange(at);
-  const style = getInheritedRunStyleAtCaret(p);
-  sel.removeAllRanges();
-  sel.addRange(range);
+  const style = getInheritedRunStyleAtCaret(p); // zaznaczone słowo: format jego pierwszego znaku, nie spacji przed nim
   if (runStyleHasProps(style)) insertStyledTextAtCaret(text, style, p);
   else insertTextAtCaret(text);
   onInlineParagraphInput();
@@ -853,7 +846,7 @@ function unwrapParaWrapKeepingCaret(p) {
 }
 
 function onParagraphBeforeInput(e) {
-  if (readOnlyMode || e.defaultPrevented) return; // już obsłużone (np. pisanie na krawędzi linku — compose-ui.js)
+  if (readOnlyMode || e.defaultPrevented) return; // już obsłużone
   // zaznaczenie przez kilka akapitów, Backspace na granicy akapitów itp. (doc-selection.js)
   if (typeof dwbSel !== "undefined" && dwbSel.beforeInput(e)) return;
   if (e.isComposing) return;
@@ -922,18 +915,25 @@ function typeStyledText(p, text) {
   const inherited = getInheritedRunStyleAtCaret(p);
   const typing = currentTypingStyle();
   const style = mergeRunStyles(inherited, typing);
-  if (!runStyleHasProps(style)) return false;
-  insertStyledTextAtCaret(text, style, p, { turnOff: typing });
+  if (runStyleHasProps(style)) insertStyledTextAtCaret(text, style, p, { turnOff: typing });
+  else if (caretAtLinkEdge(p) || (!hasOwnText(p) && window.getSelection()?.anchorNode === p)) insertTextAtCaret(text); // przeglądarka dopisałaby go do linku albo do pustego fragmentu po skasowanym tekście
+  else return false;
   if (activeTypingStyle) typingStyleAt = caretPoint(); // kursor poszedł za wpisaną literą — format dalej obowiązuje
   onInlineParagraphInput();
   announceTypedChar(p, text);
   return true;
 }
 
+/** @param {Element} p */
+function caretAtLinkEdge(p) {
+  const sel = window.getSelection();
+  return !!sel?.rangeCount && !!linkEdgeAt(p, sel.getRangeAt(0));
+}
+
 // Zwykły tekst z panelu albo schowka. Chromium przy execCommand nie wysyła „beforeinput”, więc ominąłby go włączony format
 // i format pustego akapitu.
 function insertPlainText(p, text) {
-  return ((!!currentTypingStyle() || !hasOwnText(p)) && typeStyledText(p, text)) || document.execCommand("insertText", false, text);
+  return ((!!currentTypingStyle() || !hasOwnText(p) || caretAtLinkEdge(p)) && typeStyledText(p, text)) || document.execCommand("insertText", false, text);
 }
 
 // Znak wstawiony przez nas (preventDefault w beforeinput) — przeglądarka nie wyśle „input”.
@@ -976,7 +976,7 @@ function clearTypingStyle() {
 // przełączony przed skasowaniem ostatniej litery akapitu zostaje przełączony (Word wraca do formatu skasowanej litery).
 // Format, akapit, z którego pochodzi, i łamania wiersza sprzed skasowania trzymamy razem. Zeruje je następne „beforeinput”,
 // zużycie (keepDeletedFormat) i forgetImeWord (nowe składane słowo, inny dokument).
-/** @typedef {{ look: any, pending: any, p: Element | null, ime: boolean, brs: Set<Element> }} DeletedFormat */
+/** @typedef {{ look: any, link: boolean, pending: any, p: Element | null, ime: boolean, brs: Set<Element> }} DeletedFormat */
 /** @type {DeletedFormat | null} */
 let deletedFormat = null;
 
@@ -1006,7 +1006,7 @@ function formatOfDeleted(range) {
   const at = typingStyleAt;
   const here = activeTypingStyle && r && p?.contains(at?.node) && textOffsetIn(p, at.node, at.offset) === textOffsetIn(p, r.endContainer, r.endOffset);
   const from = paragraphOfNode(node) || p;
-  return { look: node && !link ? painterLookOf(node) : null, pending: here ? activeTypingStyle : null, p: from, ime: false, brs: new Set(from?.querySelectorAll("br:not([data-dwb-ph])")) };
+  return { look: node && !link ? painterLookOf(node) : null, link: !!link, pending: here ? activeTypingStyle : null, p: from, ime: false, brs: new Set(from?.querySelectorAll("br:not([data-dwb-ph])")) };
 }
 
 /** @param {DeletedFormat | null} format */
@@ -1036,7 +1036,7 @@ function keepDeletedFormat(format) {
   if (own && (empty || format.ime)) Object.assign(keep, format.pending);
   clearTypingStyle();
   scheduleFormatSync();
-  if (!empty && !Object.keys(keep).length && !format?.ime) return; // skasowana litera wyglądała jak tekst obok
+  if (!empty && !Object.keys(keep).length && !format?.ime && !format?.link) return; // skasowana litera wyglądała jak tekst obok
   sel.removeAllRanges(); // przeglądarka zapomina format skasowanego tekstu
   sel.addRange(caret);
   if (Object.keys(keep).length) setTypingStyle(keep);
@@ -1115,14 +1115,14 @@ function onImeBeforeInput(e) {
   const p = docCaretParagraph(e.target);
   const sel = window.getSelection();
   const r = p && sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-  if (!r || !p.contains(r.endContainer) || !(activeTypingStyle || imeWord || paraRprOf(p))) return;
+  if (!r || !p.contains(r.endContainer) || !(activeTypingStyle || imeWord || paraRprOf(p) || caretAtLinkEdge(p))) return;
   const start = textOffsetIn(p, r.startContainer, r.startOffset);
   r.collapse(false); // zaznaczone jest całe zaczęte słowo
   const end = textOffsetIn(p, r.endContainer, r.endOffset);
   if (!imeWordValid() || imeWord.p !== p || end !== imeWord.len - imeWord.tail) imeWord = null;
   const at = typingStyleAt;
   const typing = activeTypingStyle && p.contains(at?.node) && textOffsetIn(p, at.node, at.offset) === end ? activeTypingStyle : null;
-  if (imeWord ? !typing || typing === imeWord.zones.at(-1).typing : !typing && !paraRprOf(p)) return;
+  if (imeWord ? !typing || typing === imeWord.zones.at(-1).typing : !typing && !paraRprOf(p) && !linkEdgeAt(p, r)) return;
   if (!imeWord) {
     const len = p.textContent.length;
     imeWord = { p, start, tail: len - end, len, zones: [], previews: [] };
@@ -2007,6 +2007,7 @@ function insertTextAtCaret(text) {
   const sel = window.getSelection();
   if (!sel?.rangeCount) return false;
   const range = sel.getRangeAt(0);
+  caretOutOfLink(range);
   range.deleteContents();
   range.insertNode(document.createTextNode(text));
   range.collapse(false);

@@ -529,6 +529,7 @@ const dwbPaste = (() => {
   function insertInline(p, runs) {
     const sel = window.getSelection();
     if (!sel?.rangeCount) return false;
+    caretOutOfLink(sel.getRangeAt(0));
     const base = {};
     const at = typeof getInheritedRunStyleAtCaret === "function" ? getInheritedRunStyleAtCaret(p) : {};
     ["fontFamily", "fontSize", "color"].forEach((k) => { if (at[k]) base[k] = at[k]; });
@@ -606,6 +607,7 @@ const dwbPaste = (() => {
     // komórka tabeli: tabelę z wklejki wpisujemy tekstem (tabela w tabeli — nie)
     if (p.closest("td, th")) blocks = blocks.map((b) => (b.type === "table" ? { type: "p", runs: textRows(b.rows, b.head).flatMap((r, i) => (i ? [{ break: true }, ...r] : r)) } : b));
     const range = sel.getRangeAt(0);
+    caretOutOfLink(range);
     if (!range.collapsed) { range.deleteContents(); onInlineParagraphInput(); }
     const pre = document.createRange();
     pre.selectNodeContents(p);
