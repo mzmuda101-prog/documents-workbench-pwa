@@ -461,12 +461,7 @@ const dwbNotes = (() => {
           p.contentEditable = "false";
           p.classList.remove("docx-editable-p", "docx-editable-list");
           p.classList.toggle("docx-locked-p", editable);
-          if (editable) {
-            p.dataset.hint = "";
-            p.dataset.hintPl = I18N.pl[lock];
-            p.dataset.hintEn = I18N.en[lock];
-            p.dataset.hintTouch = "on";
-          } else ["hint", "hintPl", "hintEn", "hintTouch"].forEach((k) => delete p.dataset[k]);
+          setLockHint(p, editable ? lock : null);
           return;
         }
         if (editable) prepareEditableParagraph(p);

@@ -1531,6 +1531,29 @@ function lockedDocCaret() {
   return lastDocCaret?.p?.isConnected && lastDocCaret.p.classList.contains("docx-locked-p") ? lastDocCaret.p : null;
 }
 
+// Wyjaśnienie przy akapicie tylko do odczytu: po najechaniu myszą, a na dotyku już po stuknięciu (dawniej dopiero po długim
+// przytrzymaniu, więc na telefonie klawiatura „nie działała” bez słowa). null zdejmuje je.
+/** @param {HTMLElement} p @param {string | null | undefined} lock */
+function setLockHint(p, lock) {
+  ["hint", "hintPl", "hintEn", "hintTouch", "hintTap", "hintDuration"].forEach((k) => delete p.dataset[k]);
+  if (!lock) return;
+  Object.assign(p.dataset, { hint: "", hintPl: I18N.pl[lock], hintEn: I18N.en[lock], hintTouch: lock === "lockForm" ? "off" : "on" });
+  if (lock === "lockForm") return; // pola formularza działają normalnie
+  p.dataset.hintTap = "";
+  if (matchMedia("(any-pointer: coarse)").matches) p.dataset.hintDuration = "5"; // zdanie do przeczytania, nie nazwa przycisku
+}
+
+// Pisanie z kursorem w takim akapicie: powiedz, czemu litery nie wchodzą.
+document.addEventListener("keydown", (e) => {
+  if (readOnlyMode || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.key.length === 1 || ["Enter", "Backspace", "Delete"].includes(e.key))) return;
+  const el = /** @type {HTMLElement} */ (e.target);
+  if (el !== document.body && (!docCanvasEl?.contains(el) || el.matches("input, textarea, select, button"))) return;
+  const lock = lockedDocCaret()?.dataset.lock;
+  if (!lock || lock === "lockForm") return;
+  if (e.key === "Backspace") e.preventDefault(); // poza polem edycji WebKit cofa nim stronę w przeglądarce
+  if (!document.querySelector(".cursor-hint.is-visible")) toast(t(lock), "info"); // widoczna podpowiedź mówi to samo
+});
+
 // Akapit z kursorem: bieżący, a gdy fokus uciekł do panelu — ostatni zapamiętany (przywrócony).
 function restoreDocCaret(opts) {
   if (readOnlyMode) return null;
@@ -4059,16 +4082,14 @@ function syncInlineEditMode() {
     if (locked) {
       p.contentEditable = "false";
       p.classList.remove("docx-editable-p", "docx-editable-list");
-      p.dataset.hint = "";
-      p.dataset.hintPl = I18N.pl[p.dataset.lock];
-      p.dataset.hintEn = I18N.en[p.dataset.lock];
-      p.dataset.hintTouch = p.dataset.lock === "lockForm" ? "off" : "on";
+      setLockHint(p, p.dataset.lock);
       if (p.dataset.lock === "lockPageBreakOnly") p.dataset.pbLabel = t("pageBreakOnlyLabel");
       p.dataset.lockHint = "1";
       return;
     }
     if (p.dataset.lockHint) { // blokada zdjęta (np. zmiany zaakceptowane) albo tryb Czytanie
-      ["hint", "hintPl", "hintEn", "hintTouch", "lockHint"].forEach((k) => delete p.dataset[k]);
+      setLockHint(p, null);
+      delete p.dataset.lockHint;
     }
     p.removeAttribute("contenteditable"); // edytowalność z pojemnika dokumentu
     p.classList.toggle("docx-editable-p", editable);
@@ -4086,12 +4107,7 @@ function syncInlineEditMode() {
   /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("p[data-dwb-cont]")).forEach((p) => {
     p.contentEditable = "false";
     p.classList.toggle("docx-locked-p", editable);
-    if (editable && p.dataset.lock) {
-      p.dataset.hint = "";
-      p.dataset.hintPl = I18N.pl[p.dataset.lock];
-      p.dataset.hintEn = I18N.en[p.dataset.lock];
-      p.dataset.hintTouch = "on";
-    } else ["hint", "hintPl", "hintEn", "hintTouch"].forEach((k) => delete p.dataset[k]);
+    setLockHint(p, editable ? p.dataset.lock : null);
   });
   if (typeof dwbNotes !== "undefined") dwbNotes.sync(editable);
   docCanvasEl?.classList.toggle("edit-mode", editable);
