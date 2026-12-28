@@ -94,7 +94,7 @@ scripts/check.sh          # szybka bramka przed PR (lint Biome, tsc, build, wybr
 npm test                  # selektywne uruchomienie testów dla bieżących zmian (np. npm test -- wheel pdf)
 npm run test:all          # pełny zestaw testów + stress-test (przed większym wydaniem)
 npm run lint              # Biome lint
-npm run check             # kontrola typów TypeScript (// @ts-check)
+npm run check             # kontrola typów TypeScript w całym app/ (bez kompilacji)
 npm run ooxml:validate    # walidacja struktury OOXML zapisanych plików .docx
 npm run word:compare      # porównanie renderowania z prawdziwym Microsoft Wordem (macOS)
 npm run pdf:score         # pomiar jakości importu PDF na puli testowej

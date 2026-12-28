@@ -62,5 +62,7 @@ test `scripts/toast-gesture-playwright.js`), IDENTYCZNY w obu aplikacjach, na ty
 
 ## Sprawdzanie kodu
 
-- `npm run check` (TypeScript) sprawdza pliki z `// @ts-check` na górze; nowe pliki zaczynaj od tej linii, żeby błędy typów wychodziły przed wdrożeniem.
+- `npm run check` (TypeScript, `checkJs`) sprawdza całe `app/` i `sw.js`; `// @ts-check` na górze pliku nie jest już potrzebne.
+- `node scripts/ci/typy-scisle.mjs` (krok bramki) pilnuje ostrzej, bo zwykły `check` nie widzi możliwego `null`: kluczowe moduły (zapis, łatanie DOCX, otwieranie) muszą przejść sprawdzenie null/undefined, a każdy nowy plik także opis typów parametrów w JSDoc. Listy wyjątków w tym pliku mają tylko maleć. Gdy `tsc` coś zgłasza, popraw kod albo opisz typ; `@ts-ignore` i `@ts-nocheck` bramka odrzuca.
+- Typy wspólne dla wielu plików są w `globals.d.ts`, bo pliki apki to zwykłe skrypty ze wspólnymi zmiennymi globalnymi.
 - `npm run lint` (Biome) łapie tylko reguły na prawdziwe błędy.
