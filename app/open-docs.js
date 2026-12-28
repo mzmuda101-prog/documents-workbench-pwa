@@ -34,8 +34,8 @@ const dwbOpenDocs = (() => {
   /** @type {Promise<any>} */
   let job = Promise.resolve();
   const ingest = window.ingestFile; // samo wczytanie, bez kart
-  // rowEl ma dopisane pole _dwbFadeSync
-  let /** @type {any} */ tabsEl = null, /** @type {any} */ rowEl = null, /** @type {HTMLElement | null} */ addBtn = null;
+  // _dwbFadeSync dopisuje attachOverflowFade (app-frame.js)
+  let /** @type {HTMLElement | null} */ tabsEl = null, /** @type {(HTMLElement & { _dwbFadeSync?: () => void }) | null} */ rowEl = null, /** @type {HTMLElement | null} */ addBtn = null;
   const deskMq = matchMedia("(min-width: 769px)"); // ten sam próg co wstążka (ribbon.js)
 
   const active = () => docs.find((d) => d.id === activeId) || null;
@@ -305,7 +305,7 @@ const dwbOpenDocs = (() => {
 
   // ── karty (UI) ─────────────────────────────────────────────────────────────
   function render() {
-    if (!tabsEl) return;
+    if (!tabsEl || !rowEl) return;
     const cur = active();
     // Tuż po podmianie na ekranie jest już NOWY plik, a karta na wierzchu to jeszcze
     // odłożony — nie przepisuj jej nazwy ani „niezapisane” ze stanu ekranu.
@@ -404,6 +404,7 @@ const dwbOpenDocs = (() => {
     rowEl = document.getElementById("docTabsRow");
     addBtn = document.getElementById("docTabAdd");
     if (!tabsEl || !rowEl) return;
+    const row = rowEl;
     if (typeof attachOverflowFade === "function") attachOverflowFade(rowEl);
     deskMq.addEventListener("change", renderSoon);
     rowEl.addEventListener("click", (e) => {
@@ -421,9 +422,9 @@ const dwbOpenDocs = (() => {
     rowEl.addEventListener("keydown", (e) => {
       const wrap = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest(".doc-tab"));
       if (!wrap) return;
-      const tabs = [...rowEl.querySelectorAll(".doc-tab")];
+      const tabs = [...row.querySelectorAll(".doc-tab")];
       const i = tabs.indexOf(wrap);
-      /** @type {any} */
+      /** @type {Element | null} */
       let next = null;
       if (e.key === "ArrowRight") next = tabs[(i + 1) % tabs.length];
       else if (e.key === "ArrowLeft") next = tabs[(i - 1 + tabs.length) % tabs.length];
@@ -432,7 +433,7 @@ const dwbOpenDocs = (() => {
       else if (e.key === "Delete") { e.preventDefault(); closeTab(wrap.dataset.tab); return; }
       if (!next) return;
       e.preventDefault();
-      next.querySelector(".doc-tab-btn")?.focus();
+      /** @type {HTMLElement | null} */ (next.querySelector(".doc-tab-btn"))?.focus();
     });
     addBtn?.addEventListener("click", () => { if (typeof openFilePicker === "function") openFilePicker(); });
     placeTabs();
@@ -463,7 +464,7 @@ const dwbOpenDocs = (() => {
     if (!tabsEl.hidden) {
       if (typeof appFrame !== "undefined") appFrame.syncDock?.();
       if (typeof syncDocViewportHeight === "function") syncDocViewportHeight();
-      rowEl._dwbFadeSync?.();
+      rowEl?._dwbFadeSync?.();
     }
   }
 

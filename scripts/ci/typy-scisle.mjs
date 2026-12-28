@@ -33,19 +33,26 @@ const BEZ_NULL = list(`
 /** Błędy tsc pogrupowane po pliku. @param {string[]} flags */
 const errors = (...flags) => {
   const run = spawnSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', 'jsconfig.json', '--pretty', 'false', ...flags], { encoding: 'utf8', maxBuffer: 1 << 28 }); // wynik ma ponad 1 MB, domyślny bufor ucinał go po cichu
-  const found = run.stdout.split('\n').filter((l) => /error TS\d+/.test(l));
+  /** @type {{ file: string, line: string }[]} */
+  const found = [];
+  for (const line of run.stdout.split('\n')) {
+    if (/error TS\d+/.test(line)) found.push({ file: line.split('(')[0], line });
+    else if (/^\s+\S/.test(line) && found.length) found[found.length - 1].line += `\n${line}`; // wcięty ciąg dalszy: powód błędu
+  }
   assert.ok(!run.error && (run.status === 0 || found.length), `tsc nie ruszył: ${run.error || run.stderr || run.stdout}`);
-  return found.map((line) => ({ file: line.split('(')[0], line }));
+  return found;
 };
 
 const listed = [...BEZ_JSDOC, ...BEZ_NULL];
 assert.equal(new Set(listed).size, listed.length, 'plik jest tylko na jednej liście i raz');
 assert.deepEqual(listed.filter((f) => !existsSync(f)), [], 'na listach są tylko istniejące pliki');
 
-const files = [...readdirSync('app', { recursive: true }).map((f) => `app/${f}`).filter((f) => f.endsWith('.js')), 'sw.js'];
-// pdfjs-polyfills to łatka na brakujące funkcje starszych przeglądarek: podmienia wbudowane typy, więc zostaje bez sprawdzania.
-const muted = files.filter((f) => f !== 'app/pdfjs-polyfills.js' && /@ts-(ignore|nocheck)/.test(readFileSync(f, 'utf8')));
-assert.deepEqual(muted, [], 'bez wyciszania sprawdzania przez @ts-ignore i @ts-nocheck');
+// Bez sprawdzania zostają dwa pliki: łatki dla pdf.js podmieniają wbudowane typy, a jego worker importuje z `?v=...`, czego tsc nie rozumie.
+const POMINIETE = ['app/pdfjs-polyfills.js', 'app/pdfjs-worker.mjs'];
+const files = [...readdirSync('app', { recursive: true }).map((f) => `app/${f}`).filter((f) => /\.m?js$/.test(f)), 'sw.js'].filter((f) => !POMINIETE.includes(f));
+// Tylko komentarze (także ///, /** */ i kolejne linie bloku), nie napis "@ts-ignore" w kodzie.
+const muted = files.filter((f) => /(?:\/\/|\/\*|^)[\s*/]*@ts-(?:ignore|nocheck|expect-error)\b/im.test(readFileSync(f, 'utf8')));
+assert.deepEqual(muted, [], 'bez wyciszania sprawdzania przez @ts-ignore, @ts-expect-error i @ts-nocheck');
 
 const nulls = errors('--strictNullChecks');
 const bad = [

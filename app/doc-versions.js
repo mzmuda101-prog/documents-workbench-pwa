@@ -17,7 +17,7 @@ const dwbVersions = (() => {
   const limits = { perDoc: 20, total: 100 * MB, file: 25 * MB };
   const READ_MS = 1500; // dysk sieciowy / plik w chmurze może nie odpowiedzieć
   const GONE = "gone";
-  const hostEl = /** @type {HTMLElement} */ (document.getElementById("verBody"));
+  const hostEl = document.getElementById("verBody");
   /** @typedef {{ bytes?: Uint8Array, file?: File, at: number, name: string, fp?: string }} Base */
   /** @type {{ id?: string, base?: Base | null }} */
   let state = {}; // dokument na wierzchu; karty w tle i szkice noszą swój (snapshot)
@@ -241,6 +241,7 @@ const dwbVersions = (() => {
     await compareWithFile(file, at >= 0 && at < doc.list.indexOf(v) ? "reference" : "current");
   }
   async function removeOne(doc, v, btn) {
+    if (!hostEl) return;
     const bytes = await tx("readonly", (_, b) => req(b.get(v.key)));
     const at = [...hostEl.querySelectorAll(".recent-del")].indexOf(btn);
     await removeVersions(doc.id, [v.key]);
@@ -254,6 +255,7 @@ const dwbVersions = (() => {
   }
   // Przycisk zniknął razem z wierszem: fokus zostaje w panelu, nie ucieka na początek strony
   function focusOr(target) {
+    if (!hostEl) return;
     hostEl.tabIndex = -1;
     (target || hostEl).focus({ preventScroll: true });
   }
@@ -293,7 +295,7 @@ const dwbVersions = (() => {
   function docFold(doc) {
     const box = /** @type {HTMLDetailsElement} */ (el("details", "ver-doc"));
     box.dataset.doc = doc.id;
-    box.open = !!hostEl.querySelector(`.ver-doc[data-doc="${doc.id}"][open]`); // po usunięciu kopii zostaje rozwinięty
+    box.open = !!hostEl?.querySelector(`.ver-doc[data-doc="${doc.id}"][open]`); // po usunięciu kopii zostaje rozwinięty
     const head = el("summary");
     const name = el("span", "ver-name", doc.name);
     name.dir = "auto";

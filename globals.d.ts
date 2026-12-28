@@ -24,9 +24,8 @@ interface Element {
   __tb?: any;
   __tbAnchor?: Element | null;
 }
-// createTreeWalker z SHOW_TEXT chodzi wyłącznie po węzłach tekstu.
+// createTreeWalker z SHOW_TEXT: kroki zwracają węzły tekstu, ale currentNode zaczyna od korzenia i bywa elementem.
 interface TextWalker extends TreeWalker {
-  currentNode: Text;
   nextNode(): Text | null;
   previousNode(): Text | null;
 }

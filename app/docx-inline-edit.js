@@ -990,7 +990,7 @@ function formatOfDeleted(range) {
   if (range && !range.collapsed) {
     const root = range.commonAncestorContainer;
     const walker = document.createTreeWalker(root.nodeType === 1 ? root : root.parentNode, NodeFilter.SHOW_TEXT);
-    for (let n = walker.currentNode.nodeType === 3 ? walker.currentNode : walker.nextNode(); n && !node; n = walker.nextNode()) {
+    for (let n = walker.currentNode.nodeType === 3 ? /** @type {Text} */ (walker.currentNode) : walker.nextNode(); n && !node; n = walker.nextNode()) {
       if (!range.intersectsNode(n) || !isDocTextNode(n)) continue;
       const island = n.parentElement.closest('[contenteditable="false"]');
       if (island && paragraphOfNode(n)?.contains(island)) continue; // przypisy leżą na liście, która sama jest „false”
