@@ -291,7 +291,8 @@ const dwbUndo = (() => {
     }
   }
 
-  const canStep = (direction) => (direction === "undo" ? undoStack : redoStack).length > 0 || (!!running && running !== direction);
+  // tekst wpisany w otwarte pole tekstowe nie jest jeszcze krokiem: robi go stepNow (settle)
+  const canStep = (direction) => (direction === "undo" ? undoStack : redoStack).length > 0 || (!!running && running !== direction) || (direction === "undo" && typeof dwbTextbox !== "undefined" && dwbTextbox.typed());
 
   function sync() {
     const has = !!originalFileBytes;

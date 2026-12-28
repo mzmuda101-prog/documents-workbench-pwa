@@ -1243,7 +1243,7 @@ const dwbTextbox = (() => {
       const onScroll = () => place();
       docViewportEl?.addEventListener("scroll", onScroll, { passive: true });
       window.visualViewport?.addEventListener("resize", onScroll);
-      ta.addEventListener("input", () => place());
+      ta.addEventListener("input", () => { place(); dwbUndo.sync(); }); // „Cofnij” czynne od pierwszej litery
       ta.addEventListener("keydown", (e) => {
         e.stopPropagation(); // skróty dokumentu nie działają na tekst pola
         if (e.key === "Escape") { e.preventDefault(); editor?.finish(); try { el.focus({ preventScroll: true }); } catch (_) { /* — */ } }
@@ -1432,12 +1432,12 @@ const dwbTextbox = (() => {
       window.addEventListener("resize", () => placeCard());
       if (typeof readModeEl !== "undefined") readModeEl?.addEventListener("change", () => deselect());
     }
-    return { init, afterRender, insertAtCaret, deselect, refreshCard: () => { if (sel?.el) placeCard(); }, isEditing: () => !!editor, finishEdit: () => editor?.finish(), settle: () => (editor ? editor.finish() : committing), pending: () => committing, snapAxis,
+    return { init, afterRender, insertAtCaret, deselect, refreshCard: () => { if (sel?.el) placeCard(); }, isEditing: () => !!editor, typed: () => !!editor && editor.ta.value !== editor.el.__tb.text, finishEdit: () => editor?.finish(), settle: () => (editor ? editor.finish() : committing), pending: () => committing, snapAxis,
       dropAnchoredTo: (p) => boxEls().forEach((el) => { if (el.__tbAnchor === p) { if (sel?.el === el) deselect(); el.remove(); } }) };
   })();
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => ui.init());
   else ui.init();
 
-  return { prepare, render, relayout, insert: ui.insertAtCaret, deselect: ui.deselect, finishEdit: ui.finishEdit, settle: ui.settle, pending: ui.pending, dropAnchoredTo: ui.dropAnchoredTo, isEditing: ui.isEditing, _snapAxis: ui.snapAxis }; // _snapAxis: testy
+  return { prepare, render, relayout, insert: ui.insertAtCaret, deselect: ui.deselect, finishEdit: ui.finishEdit, settle: ui.settle, pending: ui.pending, dropAnchoredTo: ui.dropAnchoredTo, isEditing: ui.isEditing, typed: ui.typed, _snapAxis: ui.snapAxis }; // _snapAxis: testy
 })();
