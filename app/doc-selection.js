@@ -462,6 +462,7 @@ const dwbSel = (() => {
     }
     // przypis wycięty razem z odnośnikiem czeka na wklejenie (doc-notes.js pruneOrphanNotesInZip)
     noteIdsIn(box).forEach((key) => dwbClipNotes.add(key));
+    if (typingHeld()) { hold([{ run: () => { sendClipboard("cut", new DataTransfer()); }, erase: true }]); return; } // schowek już ma tekst, z dokumentu zniknie po przerysowaniu
     // inteligentne wycinanie (Word): całe słowo znika razem z jedną spacją obok (smartCutRange),
     // a cały zaznaczony akapit znika razem ze swoim znacznikiem (bez pustej linijki — sprawdzone
     // w Wordzie na Macu); do schowka idzie samo zaznaczenie

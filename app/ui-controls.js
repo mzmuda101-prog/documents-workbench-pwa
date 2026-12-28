@@ -28,10 +28,10 @@ async function requestCloseDocument() {
   if (serial !== dwbDocSerial) return false;
   if (hasUnsavedChanges) {
     const answer = await askSaveChanges(currentFileName);
-    if (!answer) return false;
+    if (!answer || docMoved(serial)) return false; // w trakcie pytania na wierzch wszedł inny plik: ten zostaje, a pytany czeka na swojej karcie
     if (answer === "save") {
       await saveDocument();
-      if (hasUnsavedChanges) return false; // zapis anulowany / nieudany — dokument zostaje
+      if (docMoved(serial) || hasUnsavedChanges) return false; // zapis anulowany / nieudany — dokument zostaje
     }
   }
   clearDocumentState();
@@ -294,7 +294,8 @@ async function saveDocument({ force = false } = {}) {
   }
 }
 
-// Zapis pod wyłącznym dostępem do pliku (withQuietFile): budowa → strażnik → write(disk) → stan po zapisie.
+// Zapis pod wyłącznym dostępem do pliku, gdy ekran = plik + wpisane litery (withSettledDocument; w trakcie Cofnij albo
+// przerysowania strażnik porównywał nowy plik ze starym widokiem i alarmował bez powodu): budowa → strażnik → write(disk) → stan po zapisie.
 // Enter/Backspace w trakcie widać od razu, a jego przebudowa czeka i liczy już na zapisanym pliku
 // (dawniej budowała obok na starym, a zapis nadpisywał jej wynik — podgląd i plik rozjeżdżały się).
 // „Zapisano” gasi „Zapisz” tylko, gdy od zbudowania pliku nic się nie zmieniło — tekst wpisany
@@ -307,11 +308,14 @@ async function saveDocument({ force = false } = {}) {
 async function withSavedFile(write, serial, guard) {
   /** @type {{ ok: boolean, found: { what: string[] } | null, disk: any, open: any, doc: any }} */
   const res = { ok: false, found: null, disk: null, open: null, doc: null };
-  await withQuietFile(async () => {
+  await withSettledDocument(async () => {
     if (docMoved(serial)) return;
     const lock = dwbPass.lock();
     const gen = inlineStructuralGen;
     const shot = dwbGuard.shot(); // ta sama chwila, w której budowa zbiera zmiany z ekranu
+    dwbUndo.breakTyping(); // dopisane w trakcie zapisu to osobny krok: Cofnij zabierze tylko to, czego nie ma na dysku
+    const inlineEdits = collectInlineParagraphEdits(); // to samo, co za chwilę weźmie budowa pliku
+    forgetPristine(inlineEdits);
     const bytes = await buildDocumentForSaveNow();
     if (docMoved(serial) || !bytes) return;
     res.disk = typeof dwbTrack !== "undefined" ? await dwbTrack.bytesForDisk(bytes) : bytes;
@@ -331,9 +335,10 @@ async function withSavedFile(write, serial, guard) {
     originalFileBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     await refreshBaselineIfUnmoved(originalFileBytes, gen);
     if (serial !== dwbDocSerial) return;
-    if (typeof dwbNotes !== "undefined") dwbNotes.rebase();
+    if (typeof dwbNotes !== "undefined") dwbNotes.rebase(inlineEdits);
     const changedSince = gen !== inlineStructuralGen || collectInlineParagraphEdits().length > 0;
     setDirtyState(changedSince);
+    if (changedSince) dwbUndo.unsaved(originalFileBytes);
   });
   return res;
 }

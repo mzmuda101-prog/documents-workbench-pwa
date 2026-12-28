@@ -98,6 +98,17 @@ function revokePreviewBlobUrls(rootOrSet, keepSet = null) {
   }, 1500);
 }
 
+// Reguły stylów z pliku działają tylko w jego własnym podglądzie. Dwa dokumenty bywają w stronie naraz (otwierany rysuje się obok
+// starego) i mają te same klasy: bez tego nowy mierzył się z cudzą interlinią (inna liczba stron), a stary zmieniał wygląd.
+let previewSeq = 0;
+function scopePreviewStyles(wrapper) {
+  const own = `:where([data-dwb-css="${wrapper.dataset.dwbCss}"]) `; // :where: waga reguł bez zmian
+  wrapper.querySelectorAll(":scope > style:not([data-dwb-own])").forEach((el) => {
+    for (const rule of el.sheet?.cssRules || []) if (rule.type === 1 && rule.selectorText) rule.selectorText = rule.selectorText.split(",").map((s) => own + s.trim()).join(", ");
+    el.dataset.dwbOwn = "1";
+  });
+}
+
 // opts.pages: zawsze układ stron (podgląd wydruku rysuje osobny render także w Widoku mobilnym)
 async function renderDocxPreview(bytes, container, opts = {}) {
   if (!container) return;
@@ -105,6 +116,7 @@ async function renderDocxPreview(bytes, container, opts = {}) {
   container.replaceChildren();
   const wrapper = document.createElement("div");
   wrapper.className = "docx-preview-host";
+  wrapper.dataset.dwbCss = String(++previewSeq);
   container.appendChild(wrapper);
 
   const mobileReflow = !opts.pages && typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow();
@@ -112,6 +124,19 @@ async function renderDocxPreview(bytes, container, opts = {}) {
   const boxes = typeof dwbTextbox !== "undefined" ? await dwbTextbox.prepare(bytes) : null;
   if (boxes) bytes = boxes.bytes;
   const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+  let styled = false;
+  const ownStyles = () => {
+    if (!styled) {
+      styled = true;
+      addGenericFontFallbacks(wrapper); // brak kroju na urządzeniu → systemowy bezszeryfowy/szeryfowy z prawdziwym pogrubieniem
+      applyRunDefaultsToParagraphs(wrapper); // pusty / nowy akapit: krój i rozmiar dokumentu, nie aplikacji
+      lowerTableStylePrecedence(wrapper); // styl akapitu wygrywa ze stylem tabeli (kolejność Worda)
+    }
+    scopePreviewStyles(wrapper);
+  };
+  // od razu po wstawieniu stylów do strony, przed pierwszą klatką: obrazy i kroje pliku wczytują się jeszcze chwilę
+  const watch = new MutationObserver(ownStyles);
+  watch.observe(wrapper, { childList: true });
   await window.docx.renderAsync(ab, wrapper, null, {
     className: "docx",
     inWrapper: true,
@@ -129,10 +154,9 @@ async function renderDocxPreview(bytes, container, opts = {}) {
     renderAltChunks: false,
     dwbAltHeaderFooter: !!opts.altHeaderFooter, // wydruk: wszystkie wersje nagłówka/stopki (łatka 23)
   });
+  watch.disconnect();
+  ownStyles();
   fixMathRuns(wrapper); // równania: litery/liczby/znaki zamiast <ms> o stałym rozmiarze
-  addGenericFontFallbacks(wrapper); // brak kroju na urządzeniu → systemowy bezszeryfowy/szeryfowy z prawdziwym pogrubieniem
-  applyRunDefaultsToParagraphs(wrapper); // pusty / nowy akapit: krój i rozmiar dokumentu, nie aplikacji
-  lowerTableStylePrecedence(wrapper); // styl akapitu wygrywa ze stylem tabeli (kolejność Worda)
   applyContextualSpacing(wrapper); // listy bez odstępów między punktami (styl „Akapit z listą”)
   applyCellAutospacing(wrapper); // odstęp automatyczny (Normal (Web)) zdjęty na brzegach komórki tabeli (Word)
   if (!mobileReflow) applyParagraphBorders(wrapper); // ramka akapitu: pole z grupy, grubość + odstęp od tekstu (Word); widok mobilny skaluje wcięcia sam

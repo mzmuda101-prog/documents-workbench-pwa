@@ -662,6 +662,7 @@ const dwbPrint = (() => {
       });
       if (lock && docMoved(serial)) return;
       showOverlay(styles, result);
+      overlay.querySelector(".pp-host").dataset.dwbCss = host.dataset.dwbCss; // style pliku działają tylko pod swoim znacznikiem (docx-viewer.js)
       locked = !!(lock || dwbPass.lock());
       // odstęp domyślnych tabulatorów (list-numbering.js) — kartki stoją poza renderem, na którym go ustawiono
       overlay?.querySelector(".pp-host")?.style.setProperty("--dwb-tab-stop", getComputedStyle(host).getPropertyValue("--dwb-tab-stop"));

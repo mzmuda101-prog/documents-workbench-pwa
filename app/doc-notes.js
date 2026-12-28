@@ -302,6 +302,8 @@ const dwbNotes = (() => {
     host.querySelectorAll("ol.dwb-notes > li[data-dwb-note]").forEach((li) => {
       const key = li.dataset.dwbNote;
       const label = labels.get(key) || "";
+      // ten sam widok przygotowany drugi raz (Cofnij bez przerysowania, document.js): drugi numer blokował każdy przypis
+      li.querySelectorAll("sup.note-mark").forEach((mark) => mark.remove());
       if (notes.has(key)) { // ten sam przypis drugi raz — tylko do odczytu, z tym samym numerem
         notes.get(key).extra = true;
         if (!label) return;
@@ -391,6 +393,7 @@ const dwbNotes = (() => {
   }
 
   // ── 5) zmiany do zapisu ────────────────────────────────────────────────────
+  const editParas = new WeakMap(); // zmiana z collectEdits → jej akapity na ekranie (nie w samej zmianie: ta idzie do szkicu i Cofnij)
   function collectEdits() {
     const out = [];
     notes.forEach((n, key) => {
@@ -400,18 +403,24 @@ const dwbNotes = (() => {
       const same = runs.length === n.base.length
         && runs.every((r, i) => runsEqual(r, n.base[i]))
         && paras.every((p, i) => p.dataset.noteSrc === String(i));
-      if (!same) out.push({ note: key, paras: paras.map((p, i) => ({ runs: runs[i], src: Number(p.dataset.noteSrc) || 0 })) });
+      if (same) return;
+      const edit = { note: key, paras: paras.map((p, i) => ({ runs: runs[i], src: Number(p.dataset.noteSrc) || 0 })) };
+      editParas.set(edit, paras);
+      out.push(edit);
     });
     return out;
   }
 
-  // po wpisaniu zmian do pliku (bez przerysowania): obecny podgląd = nowy stan pliku
-  function rebase() {
-    notes.forEach((n) => {
-      if (n.lock || n.extra || !n.li.isConnected) return;
-      const paras = noteParas(n.li);
-      n.base = paras.map((p) => extractRunsFromPreviewParagraph(p));
-      paras.forEach((p, i) => { p.dataset.noteSrc = String(i); });
+  // Zmiany (z collectEdits) są już w pliku, bez przerysowania. Stan pliku = to, co wtedy zebrano, a nie to, co jest na ekranie teraz:
+  // litery dopisane w trakcie zapisu uchodziły za zapisane i ginęły po cichu.
+  function rebase(edits) {
+    edits.forEach((e) => {
+      const n = e.note && notes.get(e.note), saved = n && editParas.get(e);
+      const paras = n ? noteParas(n.li) : [];
+      if (!saved || !paras.some((p) => saved.includes(p))) return; // przypis narysowany od nowa ma już stan z pliku
+      n.base = e.paras.map((x) => x.runs);
+      let src = 0; // akapit dzielony w trakcie zapisu: wzorem jest ten, z którego powstał
+      paras.forEach((p) => { if (saved.includes(p)) src = saved.indexOf(p); p.dataset.noteSrc = String(src); });
     });
   }
 
@@ -586,7 +595,7 @@ const dwbNotes = (() => {
     docCanvasEl?.addEventListener("dblclick", onDblClick);
   });
 
-  return { watchRefs, prepare, numberRender, stampRefs, refLabelLengths, setupList, sync, collectEdits, rebase, keydown, hasEditable: () => [...notes.values()].some((n) => !n.lock && !n.extra) };
+  return { paras: (key) => noteParas(notes.get(key)?.li), watchRefs, prepare, numberRender, stampRefs, refLabelLengths, setupList, sync, collectEdits, rebase, keydown, hasEditable: () => [...notes.values()].some((n) => !n.lock && !n.extra) };
 })();
 
 // ── zapis: zmiany przypisów do footnotes.xml / endnotes.xml (buildPatchedDocx) ──

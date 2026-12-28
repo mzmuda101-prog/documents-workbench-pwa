@@ -110,17 +110,18 @@ for (const engine of /** @type {const} */ (["chromium", "webkit"])) {
   await until(`currentFileName === "headings-sample.docx" && !!document.querySelector("section.docx p")`);
   await js(`dwbOpenDocs._idle()`);
   await js(`applyDocumentEdit({ op: "replace", find: "a", replace: "Q", all: true })`);
-  await js(`(() => { const o = dwbTextbox.settle; dwbTextbox.settle = () => { dwbTextbox.settle = o; const c = captureDocScrollAnchor; window.captureDocScrollAnchor = () => { window.captureDocScrollAnchor = c; throw new Error("celowy"); }; return new Promise((r) => setTimeout(r, 600)); }; dwbUndo.undo().then(() => { window.__undo = "ok"; }, () => { window.__undo = "blad"; }); })()`);
+  await js(`(() => { const o = dwbTextbox.settle; dwbTextbox.settle = () => { dwbTextbox.settle = o; return new Promise((r) => setTimeout(() => { const c = captureDocScrollAnchor; window.captureDocScrollAnchor = () => { window.captureDocScrollAnchor = c; throw new Error("celowy"); }; r(); }, 600)); }; dwbUndo.undo().then(() => { window.__undo = "ok"; }, () => { window.__undo = "blad"; }); })()`);
   await page.setInputFiles("#fileInput", path.join(SAMPLES, "sample.docx"));
   await page.waitForTimeout(2500);
   const failedUndo = await js(`({ cofnij: window.__undo, plik: currentFileName, karty: dwbOpenDocs.list().length })`);
   check("nieudane Cofnij nie blokuje otwarcia pliku", failedUndo.cofnij === "blad" && failedUndo.plik === "sample.docx" && failedUndo.karty === 2, failedUndo);
 
-  // Dokument już widać, ale wczytywanie jeszcze się kończy: zmiana z tej chwili ma swój krok Cofnij
+  // Dokument już widać, ale wczytywanie jeszcze się kończy (pierwszy plik rysuje się na miejscu): zmiana z tej chwili ma swój krok Cofnij
+  for (let i = 0; i < 2; i++) { await js(`clearDocumentState()`); await js(`dwbOpenDocs._idle()`); }
   await js(`(() => { const o = readHeadingStyleClasses; window.readHeadingStyleClasses = async (...a) => { window.readHeadingStyleClasses = o; const r = await o(...a); await new Promise((done) => setTimeout(done, 900)); return r; }; window.__loaded = false; document.addEventListener("dwb:doc-loaded", () => { window.__loaded = true; }, { once: true }); })()`);
   await page.setInputFiles("#fileInput", { name: "wczesna.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: readFileSync(path.join(SAMPLES, "headings-sample.docx")) });
   await until(`currentFileName === "wczesna.docx" && !!document.querySelector("section.docx p")`);
-  const early = await js(`applyDocumentEdit({ op: "replace", find: "a", replace: "Q", all: true }).then((n) => ({ n, przed: !window.__loaded }))`);
+  const early = await js(`(async () => { const przed = !window.__loaded; return { przed, n: await applyDocumentEdit({ op: "replace", find: "a", replace: "Q", all: true }) }; })()`);
   await until("window.__loaded === true");
   await js(`dwbOpenDocs._idle()`);
   const steps = await js(`dwbUndo._debug().undo.length`);

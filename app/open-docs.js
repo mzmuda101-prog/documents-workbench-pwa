@@ -30,9 +30,9 @@ const dwbOpenDocs = (() => {
   const docs = [];
   let activeId = null;
   let seq = 0;
-  let inner = 0; // >0 = trwa nasze wczytywanie (zagnieżdżone ingestFile przechodzą bez kart)
   /** @type {Promise<any>} */
   let job = Promise.resolve();
+  const ingest = window.ingestFile; // samo wczytanie, bez kart
   let tabsEl = null, rowEl = null, addBtn = null;
   const deskMq = matchMedia("(min-width: 769px)"); // ten sam próg co wstążka (ribbon.js)
 
@@ -41,11 +41,6 @@ const dwbOpenDocs = (() => {
   const fileStamp = (f) => (f ? { name: f.name, size: f.size, lastModified: f.lastModified } : null);
   const sameStamp = (a, b) => !!(a && b && a.name === b.name && a.size === b.size && a.lastModified === b.lastModified);
   const queue = (fn) => (job = job.then(fn, fn));
-
-  // Od odłożenia bieżącego dokumentu do podmiany (albo rezygnacji) zmiany czekają: applyDocumentEdit, document.js
-  let stay = () => {};
-  function leave() { dwbDocLeaving = new Promise((r) => { stay = () => { dwbDocLeaving = null; r(undefined); }; }); }
-  document.addEventListener("dwb:doc-replaced", () => stay());
 
   // PDF i zdjęcia nie są otwierane „w miejscu” — za każdym razem powstaje z nich nowy .docx
   const CONVERTED = new Set(["pdf", "image"]);
@@ -83,92 +78,118 @@ const dwbOpenDocs = (() => {
   }
 
   // ── odłożenie dokumentu z wierzchu ─────────────────────────────────────────
-  async function park(d) {
-    if (!d || !originalFileBytes) return;
+  // Bez ani jednego „await” przed końcem: treść, zmiany z ekranu i reszta stanu są z tej samej chwili, a zaraz potem
+  // wchodzi nowy dokument (handOver). Sam plik składa się już w tle (d.ready).
+  function park(d) {
+    d.name = currentFileName || d.name;
+    d.handle = fileHandle || null;
+    d.file = null;
     if (currentFileType === "pdf") {
       d.pdfRawBytes = originalFileBytes;
       d.pdfView = true;
       d.pdfScrollTop = docViewportEl?.scrollTop || 0;
       d.pdfZoom = window.dwbPdfViewer?.getZoom?.() || 1;
       d.pdfFitMode = !!window.dwbPdfViewer?.isFitMode?.();
-      d.name = currentFileName || d.name;
-      d.handle = fileHandle || null;
       d.dirty = false;
-      d.file = null;
       return;
     }
     d.pdfView = false;
     d.pdfRawBytes = null;
-    await dwbUndo.idle(); // trwające Cofnij / Ponów i wpisane w trakcie litery należą do tej karty
-    if (typeof dwbTextbox !== "undefined") await dwbTextbox.settle?.()?.catch?.(() => {}); // pisanie w polu tekstowym należy do tej karty
     d.anchor = typeof captureDocScrollAnchor === "function" ? captureDocScrollAnchor() : null;
-    d.bytes = await buildDocumentForSave();
     d.track = typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null; // śledzenie zmian tej karty
     d.versions = dwbVersions.snapshot(); // do którego dokumentu dokładać „Poprzednie wersje”
-    d.guard = await dwbGuard.snapshot(d.bytes); // z czym porównać plik przy zapisie (self-check.js)
     d.lock = dwbPass.lock(); // hasło tej karty: w pamięci, razem z jej treścią
     d.reading = readOnlyMode;
-    d.name = currentFileName || d.name;
-    d.handle = fileHandle || null;
     d.fresh = currentFileFresh;
     d.dirty = !!hasUnsavedChanges;
-    d.draft = typeof dwbDrafts !== "undefined" ? await dwbDrafts.park() : null;
-    d.file = null;
+    d.bytes = originalFileBytes;
+    const whole = buildDocumentForSaveNow().then((bytes) => { d.bytes = bytes; return bytes; }, (e) => { log(String(e?.message || e), "error"); return d.bytes; });
+    const guard = dwbGuard.snapshot(whole); // z czym porównać plik przy zapisie (self-check.js)
+    d.ready = guard.then((g) => { d.guard = g; });
+    d.draft = typeof dwbDrafts !== "undefined" ? dwbDrafts.park(whole) : null;
   }
-  function unparkFailed(d) {
-    // nowy plik się nie otworzył (Anuluj przy PDF, zły plik) — bieżący zostaje na wierzchu
-    if (typeof dwbDrafts !== "undefined") {
-      dwbDrafts.unpark(d.draft);
-      dwbDrafts.save(); // co doszło od odłożenia szkicu
+  const parked = (d) => !!(d?.bytes || d?.pdfRawBytes);
+
+  // Karta, której miejsce ma zająć otwierany plik. Do ostatniej chwili jest zwykłym dokumentem: można w niej pisać,
+  // cofać i zapisywać, a gdy plik się nie otworzy, nic się w niej nie zmienia.
+  let leaving = null;
+  // replace — podmiana treści i widoku na nowy dokument, bez „await” (document.js, pdf-viewer.js)
+  async function handOver(replace) {
+    const d = leaving;
+    if (!originalFileBytes || currentFileType === "pdf") { if (d && d === active()) park(d); replace(); return; }
+    for (let done = false, tries = 1; !done; tries++) {
+      if (typeof dwbTextbox !== "undefined") await dwbTextbox.settle?.()?.catch?.(() => {}); // pisanie w polu tekstowym należy do tej karty
+      await withSettledDocument(async () => {
+        await mergeInlineEditsIntoBytesNow(); // błąd składania pliku ma wyjść teraz, gdy dokument jest jeszcze na ekranie
+        if (inlineStructuralPending || typingHeld() || dwbUndo.isBusy()) return; // Enter albo Cofnij w trakcie składania: jeszcze raz
+        // litery z czasu składania też. shortcut: do 5 prób, bo pisanie bez przerwy w dużym pliku nie dałoby się otworzyć następnemu;
+        // ostatnie litery składa wtedy park() w tle
+        if (tries < 5 && collectInlineParagraphEdits().length) return;
+        done = true;
+        if (d && d === active() && originalFileBytes) park(d);
+        replace();
+      });
     }
-    d.bytes = null;
-    d.pdfRawBytes = null;
-    d.draft = null;
+  }
+  // Otwarcie czegoś w miejsce karty `from`. Nieudane: zostaje ona (albo wraca), a gdy jej nie było, ekran startowy.
+  async function inPlaceOf(from, run) {
+    const serial = dwbDocSerial;
+    leaving = from;
+    let ok = false;
+    try { ok = await run(); } finally {
+      leaving = null;
+      const pdfGone = currentFileType === "pdf" && !document.body.classList.contains("is-pdf-view"); // otwierany PDF zamknął podgląd poprzedniego
+      if (!ok && (serial !== dwbDocSerial || pdfGone)) {
+        if (from && pdfGone && !parked(from)) from.pdfRawBytes = originalFileBytes;
+        if (!parked(from) || !docs.includes(from) || !(await load(from))) {
+          activeId = null; // karta z odłożoną treścią zostaje na pasku
+          if (originalFileBytes) clearDocumentState();
+        }
+      }
+    }
+    return ok;
   }
 
   // Wczytanie karty na wierzch (z bajtów albo z pliku, który jeszcze czekał).
   async function load(d) {
-    inner++;
-    try {
-      let ok;
-      if (d.pdfView && d.pdfRawBytes) {
-        ok = await window.ingestFile(new File([d.pdfRawBytes], d.name, { type: "application/pdf" }), {
-          silent: true,
-          pdfMode: "view",
-          scrollTop: d.pdfScrollTop,
-          zoom: d.pdfZoom,
-          fitMode: d.pdfFitMode,
-          ...(d.handle ? { handle: d.handle } : {}),
-        });
-      } else if (d.bytes) {
-        ok = await window.ingestFile(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, guard: d.guard, lock: d.lock, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
-        if (ok) {
-          if (d.dirty) {
-            if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);
-            setDirtyState(true);
-          }
-          // Sugerowanie wraca jako Sugerowanie, choć druga karta była w Czytaniu (tryb jest wspólny dla okna);
-          // w Czytaniu kliknięcie „Edycja” kończyłoby śledzenie
-          if (d.track?.baseline && !d.reading && typeof appFrame !== "undefined") appFrame.setReadOnly(false);
-          if (d.anchor && typeof restoreDocScrollAnchor === "function") restoreDocScrollAnchor(d.anchor);
-        }
-      } else if (d.file) {
-        ok = await window.ingestFile(d.file, { ...(d.handle && !d.pdf ? { handle: d.handle } : {}), ...(d.fresh ? { fresh: true } : {}), ...(d.lock ? { lock: d.lock } : {}) });
-      }
+    await d.ready;
+    let ok;
+    if (d.pdfView && d.pdfRawBytes) {
+      ok = await ingest(new File([d.pdfRawBytes], d.name, { type: "application/pdf" }), {
+        silent: true,
+        pdfMode: "view",
+        scrollTop: d.pdfScrollTop,
+        zoom: d.pdfZoom,
+        fitMode: d.pdfFitMode,
+        ...(d.handle ? { handle: d.handle } : {}),
+      });
+    } else if (d.bytes) {
+      ok = await ingest(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, guard: d.guard, lock: d.lock, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
       if (ok) {
-        d.bytes = null;
-        d.pdfRawBytes = null;
-        d.file = null;
-        d.draft = null;
-        d.pdfView = currentFileType === "pdf";
-        d.name = currentFileName || d.name;
-        d.handle = fileHandle || null;
-        activeId = d.id;
+        if (d.dirty) {
+          if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);
+          setDirtyState(true);
+          dwbUndo.unsaved(); // wczytana treść to niezapisana praca, nie stan z dysku
+        }
+        // Sugerowanie wraca jako Sugerowanie, choć druga karta była w Czytaniu (tryb jest wspólny dla okna);
+        // w Czytaniu kliknięcie „Edycja” kończyłoby śledzenie
+        if (d.track?.baseline && !d.reading && typeof appFrame !== "undefined") appFrame.setReadOnly(false);
+        if (d.anchor && typeof restoreDocScrollAnchor === "function") restoreDocScrollAnchor(d.anchor);
       }
-      return !!ok;
-    } finally {
-      inner--;
+    } else if (d.file) {
+      ok = await ingest(d.file, { ...(d.handle && !d.pdf ? { handle: d.handle } : {}), ...(d.fresh ? { fresh: true } : {}), ...(d.lock ? { lock: d.lock } : {}) });
     }
+    if (ok) {
+      d.bytes = null;
+      d.pdfRawBytes = null;
+      d.file = null;
+      d.draft = null;
+      d.pdfView = currentFileType === "pdf";
+      d.name = currentFileName || d.name;
+      d.handle = fileHandle || null;
+      activeId = d.id;
+    }
+    return !!ok;
   }
 
   function switchTo(id) {
@@ -176,18 +197,27 @@ const dwbOpenDocs = (() => {
       const target = byId(id);
       const cur = active();
       if (!target || target === cur) return false;
-      if (cur) await park(cur);
-      leave();
-      const ok = await load(target).finally(() => stay());
+      const ok = await inPlaceOf(cur, () => load(target));
       const waits = !ok && !!target.file && dwbPass.gaveUp(); // „Anuluj” w oknie hasła: karta czeka dalej
       if (!ok) {
         if (!waits) toast(t("docTabSwitchFailed", { name: target.name }), "error");
         if (!target.bytes && !waits) docs.splice(docs.indexOf(target), 1); // plik nie do otwarcia — bez martwej karty
-        if (cur) await load(cur);
       }
       render();
       return ok;
     });
+  }
+
+  // Po zamknięciu karty z wierzchu
+  async function openNext(d) {
+    if (active() || !docs.includes(d)) return; // w międzyczasie wszedł inny plik
+    const ok = await inPlaceOf(null, () => load(d));
+    const i = docs.indexOf(d);
+    if (!ok && d.file && !dwbPass.gaveUp()) { // plik nie do otwarcia: bez martwej karty, na wierzch kolejna
+      docs.splice(i, 1);
+      if (docs.length) await openNext(docs[Math.max(0, i - 1)]);
+    }
+    render();
   }
 
   // ── nowe pliki ─────────────────────────────────────────────────────────────
@@ -273,9 +303,9 @@ const dwbOpenDocs = (() => {
   function render() {
     if (!tabsEl) return;
     const cur = active();
-    // W trakcie wczytywania na ekranie jest już NOWY plik, a karta na wierzchu to jeszcze
-    // odłożony (bytes) — nie przepisuj jej nazwy ani „niezapisane” ze stanu ekranu.
-    if (cur && !inner && !cur.bytes && !cur.pdfRawBytes) {
+    // Tuż po podmianie na ekranie jest już NOWY plik, a karta na wierzchu to jeszcze
+    // odłożony — nie przepisuj jej nazwy ani „niezapisane” ze stanu ekranu.
+    if (cur && !parked(cur)) {
       cur.name = currentFileName || cur.name;
       cur.dirty = !!hasUnsavedChanges;
     }
@@ -434,7 +464,7 @@ const dwbOpenDocs = (() => {
   // ── podpięcie pod aplikację ────────────────────────────────────────────────
   function init() {
     initUi();
-    if (typeof dwbDrafts !== "undefined") dwbDrafts.setHeldIds(() => docs.filter((d) => d.id !== activeId && d.draft).map((d) => d.draft.id));
+    if (typeof dwbDrafts !== "undefined") dwbDrafts.setHeldIds(() => docs.filter((d) => d.draft).map((d) => d.draft.id));
 
     // Otwieranie nie porzuca już bieżącego dokumentu (zostaje w karcie) — bez pytania.
     window.confirmDiscardChanges = function confirmDiscardChangesTabs() {
@@ -447,39 +477,26 @@ const dwbOpenDocs = (() => {
 
     // Każdy nowy dokument (Otwórz, upuszczenie, przykład, nowy z szablonu, odzyskany szkic,
     // PDF po konwersji) przechodzi przez ingestFile — tu bieżący idzie do karty w tle.
-    const origIngest = window.ingestFile;
-    window.ingestFile = async function ingestFileTabs(file, options = {}) {
-      if (inner) return origIngest.call(this, file, options);
-      if (originalFileBytes && docs.length >= OPEN_DOCS_MAX) {
-        toast(t("docTabsLimit", { n: OPEN_DOCS_MAX }), "warning");
-        return false;
-      }
-      const cur = originalFileBytes ? active() : null;
-      if (originalFileBytes && !cur) {
-        // dokument otwarty zanim moduł ruszył (nie powinno się zdarzyć) — dopisz go
-        docs.push({ id: `t${++seq}`, name: currentFileName, handle: fileHandle || null, stamp: null, file: null, bytes: null, dirty: !!hasUnsavedChanges, draft: null, anchor: null, pdf: false });
-        activeId = docs[docs.length - 1].id;
-      }
-      const prev = active();
+    window.ingestFile = function ingestFileTabs(file, options = {}) {
+      if (options.nested) return ingest(file, options); // PDF albo zdjęcie po zamianie na .docx: ciąg dalszy tego samego otwierania
       return queue(async () => {
-        if (prev) await park(prev);
-        let ok = false;
-        inner++;
-        leave();
-        try {
-          ok = await origIngest.call(this, file, options);
-        } finally {
-          inner--;
-          stay();
+        if (originalFileBytes && docs.length >= OPEN_DOCS_MAX) {
+          toast(t("docTabsLimit", { n: OPEN_DOCS_MAX }), "warning");
+          return false;
         }
+        if (originalFileBytes && !active()) {
+          // dokument otwarty zanim moduł ruszył (nie powinno się zdarzyć) — dopisz go
+          docs.push({ id: `t${++seq}`, name: currentFileName, handle: fileHandle || null, stamp: null, file: null, bytes: null, dirty: !!hasUnsavedChanges, draft: null, anchor: null, pdf: false });
+          activeId = docs[docs.length - 1].id;
+        }
+        const prev = active(); // dopiero teraz: plik otwierany przed tym mógł zmienić kartę na wierzchu
+        const ok = await inPlaceOf(prev, () => ingest(file, options));
         if (ok) {
           const type = detectFileType(file?.name, file?.type);
           const d = { id: `t${++seq}`, name: currentFileName, handle: fileHandle || null, stamp: options.handle || CONVERTED.has(type) ? null : fileStamp(file), file: null, bytes: null, pdfRawBytes: null, pdfView: currentFileType === "pdf", dirty: false, draft: null, anchor: null, pdf: CONVERTED.has(type) };
           const at = prev ? docs.indexOf(prev) + 1 : docs.length;
           docs.splice(at, 0, d);
           activeId = d.id;
-        } else if (prev) {
-          unparkFailed(prev);
         }
         render();
         return ok;
@@ -494,7 +511,7 @@ const dwbOpenDocs = (() => {
         docs.splice(i, 1);
         activeId = null;
         const next = docs[Math.max(0, i - 1)];
-        if (next) queue(() => load(next).then((ok) => { if (!ok && !(next.file && dwbPass.gaveUp())) docs.splice(docs.indexOf(next), 1); render(); }));
+        if (next) queue(() => openNext(next));
       }
       render();
     });
@@ -504,7 +521,7 @@ const dwbOpenDocs = (() => {
     document.addEventListener("dwb:lang", renderSoon);
   }
 
-  return { init, openFiles, switchTo, closeTab, list: () => docs.map((d) => ({ id: d.id, name: d.name, dirty: d.id === activeId ? !!hasUnsavedChanges : d.dirty, active: d.id === activeId, waiting: !!d.file })), _idle: () => job };
+  return { init, openFiles, switchTo, closeTab, handOver, list: () => docs.map((d) => ({ id: d.id, name: d.name, dirty: d.id === activeId ? !!hasUnsavedChanges : d.dirty, active: d.id === activeId, waiting: !!d.file })), _idle: () => job };
 })();
 
 // Wiele plików naraz (wybór wielu, upuszczenie, „Otwórz za pomocą”).

@@ -80,6 +80,7 @@ const dwbUndo = (() => {
   let savedPos = 0; // długość undoStack w chwili zapisu/wczytania; -1 = stan zapisany nieosiągalny
   let applying = false;
   let busy = null; // trwa cofanie/ponawianie — kolejne kliknięcia czekają
+  let running = ""; // "undo" / "redo" trwającego kroku: drugi kierunek zaraz będzie możliwy
   let burst = null; // { lastAt } — trwający krok „Pisanie”
 
   function limit() {
@@ -88,19 +89,13 @@ const dwbUndo = (() => {
     return size > 20 * 1024 * 1024 ? 10 : size > 5 * 1024 * 1024 ? 25 : 60;
   }
 
-  function currentCaret() {
-    const p = docCaretParagraph(document.activeElement);
-    if (!p || !docCanvasEl?.contains(p)) return null;
-    return { paraIndex: resolveParaIndex(p), offset: getCaretOffset(p) };
-  }
-
   function captureState() {
     const tail = typeof waitInlineStructuralIdle === "function" ? waitInlineStructuralIdle() : Promise.resolve();
     return {
       bytesP: tail.then(() => originalFileBytes),
       inline: typeof collectInlineParagraphEdits === "function" ? collectInlineParagraphEdits() : [],
       track: typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null, // Sugerowanie: plik „przed” z tej samej chwili
-      caret: currentCaret(),
+      caret: caretPlace(),
       scrollTop: docViewportEl?.scrollTop || 0,
       anchor: typeof captureDocScrollAnchor === "function" ? captureDocScrollAnchor() : null, // akapit u góry (scrollTop zależy od odstępów stron)
     };
@@ -175,11 +170,11 @@ const dwbUndo = (() => {
     if (serial !== dwbDocSerial) return false;
     // krok bez zapamiętanego kursora (zmiana z panelu): zostaje tam, gdzie jest — inaczej litery
     // wpisane w trakcie nie miałyby dokąd wrócić
-    const caret = state.caret || currentCaret();
+    const caret = state.caret || caretPlace();
     // Szybka ścieżka (paczka F): plik ten sam, zmieniło się tylko pisanie → podmieniamy
     // treść akapitów zamiast rysować cały dokument (przy ~300 stronach 5 s → ułamek).
     if (bytes === originalFileBytes && typeof restoreInlineParagraphs === "function" && restoreInlineParagraphs(state.inline)) {
-      if (caret && !readOnlyMode) focusParagraphAtOffset(caret.paraIndex, caret.offset);
+      if (caret && !readOnlyMode) focusParagraphAtOffset(caret.paraIndex, caret.offset, caret.note);
       if (!restoreDocScrollAnchor(state.anchor) && docViewportEl) docViewportEl.scrollTop = state.scrollTop;
       return true;
     }
@@ -222,10 +217,17 @@ const dwbUndo = (() => {
 
   // Litery wpisane w trakcie Cofnij / Ponów są trzymane (holdTypingWhile) i dopisane po nim, już jako
   // własny krok. Dawniej trafiały do akapitu, który zaraz był podmieniany, i ginęły.
+  // Kolejne Cofnij / Ponów staje w tej samej kolejce co litery: dawniej wciśnięte w trakcie kroku przepadało.
   function step(direction) {
-    if (busy) return busy;
-    busy = holdTypingWhile(() => stepNow(direction), -1).finally(() => { busy = null; sync(); });
-    return busy;
+    if (typingHeld() && !heldTyping.length && !canStep(direction)) return Promise.resolve(false); // nie ma czego cofać: zaznaczenie zostaje
+    if (typingHeld()) return new Promise((resolve) => { hold([{ run: () => { resolve(step(direction)); }, cancel: () => resolve(false) }], null); });
+    // kursor stanie tam, gdzie cofnięta zmiana: klawisze wciśnięte zaraz po Cofnij nie dotyczą już zaznaczenia ze starego widoku
+    if (canStep(direction) && heldSelection()) window.getSelection().collapseToStart();
+    running = direction;
+    const mine = holdTypingWhile(() => stepNow(direction), -1).finally(() => { if (busy === mine) { busy = null; running = ""; } sync(); });
+    busy = mine;
+    sync();
+    return mine;
   }
 
   // Przed podmianą dokumentu: Cofnij / Ponów skończone (też nieudane), a litery wpisane w trakcie
@@ -245,6 +247,7 @@ const dwbUndo = (() => {
     if (imgPending) await imgPending.catch(() => {});
     const tabPending = typeof dwbTabLeaders !== "undefined" ? dwbTabLeaders.flush?.() : null;
     if (tabPending) await tabPending.catch(() => {});
+    await waitInlineStructuralIdle(); // zapis w toku kończy się przed krokiem: inaczej uznałby cofnięty tekst za zapisany
     if (docMoved(serial)) return false;
     const from = direction === "undo" ? undoStack : redoStack;
     if (!originalFileBytes || !from.length) {
@@ -284,17 +287,19 @@ const dwbUndo = (() => {
     }
   }
 
+  const canStep = (direction) => (direction === "undo" ? undoStack : redoStack).length > 0 || (!!running && running !== direction);
+
   function sync() {
     const has = !!originalFileBytes;
     const nextUndo = undoStack[undoStack.length - 1];
     const nextRedo = redoStack[redoStack.length - 1];
     if (undoBtn) {
-      /** @type {HTMLButtonElement} */ (undoBtn).disabled = !has || !undoStack.length;
+      /** @type {HTMLButtonElement} */ (undoBtn).disabled = !has || !canStep("undo");
       undoBtn.setAttribute("aria-label", nextUndo ? t("undoWhat", { what: t(nextUndo.label) }) : t("undoLabel"));
       undoBtn.dataset.hint = undoBtn.getAttribute("aria-label"); // cursor-hint: ten sam, żywy opis
     }
     if (redoBtn) {
-      /** @type {HTMLButtonElement} */ (redoBtn).disabled = !has || !redoStack.length;
+      /** @type {HTMLButtonElement} */ (redoBtn).disabled = !has || !canStep("redo");
       redoBtn.setAttribute("aria-label", nextRedo ? t("redoWhat", { what: t(nextRedo.label) }) : t("redoLabel"));
       redoBtn.dataset.hint = redoBtn.getAttribute("aria-label");
     }
@@ -309,16 +314,23 @@ const dwbUndo = (() => {
     sync();
   }
 
+  // Ekranu nie ma na dysku w żadnym zapamiętanym kroku (karta albo szkic z niezapisaną pracą, litery dopisane w trakcie
+  // zapisu): Cofnij do końca nie może ogłosić „zapisane”. onDisk — bajty z dysku, jeśli je znamy.
+  function unsaved(onDisk = null) { endBurst(); savedPos = -1; cleanBytes = onDisk; sync(); }
+
   // ── punkty zaczepienia ─────────────────────────────────────────────────────
   // Operacje z panelu: jeden krok z nazwą; brak zmian = krok znika.
   const origApplyEdit = window.applyDocumentEdit;
   window.applyDocumentEdit = async function applyDocumentEditUndoable(edit, xmlOpts, serial = dwbDocSerial) {
     if (docMoved(serial)) return 0; // czynność z poprzedniego dokumentu: bez kroku Cofnij w nowym
-    endBurst();
-    const entry = push(UNDO_OP_LABEL[edit?.op || "replace"] || "undoOpEdit");
-    const n = await origApplyEdit.call(this, edit, xmlOpts, serial);
-    if (!(n > 0) && entry) drop(entry);
-    return n;
+    // pusty krok znika, zanim ruszą trzymane klawisze: Cofnij wciśnięte w trakcie cofałoby jego i gubiło „Ponów”
+    return holdTypingWhile(async () => {
+      endBurst();
+      const entry = push(UNDO_OP_LABEL[edit?.op || "replace"] || "undoOpEdit");
+      const n = await origApplyEdit.call(this, edit, xmlOpts, serial);
+      if (!(n > 0) && entry) drop(entry);
+      return n;
+    }, -1);
   };
   // Formatowanie zaznaczenia: osobny krok. Bez zaznaczenia (format dla dalszego pisania) nic
   // się w dokumencie nie zmienia — kroku nie ma (dawniej pusty krok „Formatowanie”).
@@ -443,5 +455,5 @@ const dwbUndo = (() => {
   sync();
   // breakTyping: koniec bieżącego kroku „Pisanie” — to samo, co przerwa dłuższa niż
   // UNDO_TYPING_PAUSE_MS (testy rozdzielają kroki bez czekania 1,5 s; dla użytkownika bez zmian)
-  return { record, group, isBusy: () => !!busy, idle, undo: () => step("undo"), redo: () => step("redo"), clear, changesSinceSave, sync, breakTyping: endBurst, canUndo: () => undoStack.length > 0, top: () => undoStack[undoStack.length - 1] || null, canRedo: () => redoStack.length > 0, _debug: () => ({ undo: undoStack.map((e) => e.label), redo: redoStack.map((e) => e.label), savedPos }) };
+  return { record, group, isBusy: () => !!busy, idle, undo: () => step("undo"), redo: () => step("redo"), clear, changesSinceSave, unsaved, sync, breakTyping: endBurst, canUndo: () => canStep("undo"), top: () => undoStack[undoStack.length - 1] || null, canRedo: () => canStep("redo"), _debug: () => ({ undo: undoStack.map((e) => e.label), redo: redoStack.map((e) => e.label), savedPos }) };
 })();

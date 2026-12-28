@@ -141,7 +141,7 @@ for (const engine of engines) {
       const left = await js(`a11yResultsEl.childElementCount`);
       return [had > 0 && left === 0, { had, left }];
     }],
-    ["zmiana zrobiona, gdy następny plik już się czyta, nie ginie po cichu", async () => {
+    ["zmiana zrobiona, gdy następny plik już się czyta, zostaje w swoim dokumencie", async () => {
       await first();
       await js(`__toasts.length = 0; __delay("ensureDocLibs", 0)`);
       await pick("sample.docx");
@@ -151,7 +151,9 @@ for (const engine of engines) {
       await page.waitForTimeout(300);
       const now = await state();
       const told = await js(`__toasts.filter((x) => x === ${JSON.stringify(MOVED)}).length`);
-      return [now.parts === clean["inny plik"].parts && !now.undo && !now.dirty && told === 1, { undo: now.undo, dirty: now.dirty, told }];
+      await js(`dwbOpenDocs.switchTo(dwbOpenDocs.list().find((d) => !d.active).id)`);
+      const kept = await js(`getDocumentXmlString(originalFileBytes).then((x) => hasUnsavedChanges && x.includes("Q") && !x.replace(/<[^>]+>/g, "").includes("a"))`);
+      return [now.parts === clean["inny plik"].parts && !now.undo && !now.dirty && !told && kept, { undo: now.undo, dirty: now.dirty, told, kept }];
     }],
     ["Sugerowanie wyłączone, gdy następny plik już się czyta: nowy dokument nie dostaje cudzej bazy", async () => {
       await first();
@@ -168,18 +170,18 @@ for (const engine of engines) {
       await js(`dwbUndo.undo()`);
       const now = await state();
       await js(`dwbOpenDocs.switchTo(dwbOpenDocs.list().find((d) => !d.active).id)`);
-      const old = await js(`dwbTrack.isOn()`); // stara karta odłożona z włączonym Sugerowaniem
-      return [!base && !now.track && now.parts === clean["inny plik"].parts && old, { base, track: now.track, old }];
+      const old = await js(`dwbTrack.isOn()`); // wyłączone w starej karcie, zanim nowy plik wszedł na wierzch
+      return [!base && !now.track && now.parts === clean["inny plik"].parts && !old, { base, track: now.track, old }];
     }],
     ["Sugerowanie wyłączone, gdy nowy plik już się rysuje: poprawki nie liczą się względem starego", async () => {
       await first();
       await js(`(async () => { await dwbTrack.start({ silent: true }); dwbTrack._state.author = "Test"; __delay("renderDocxPreview", 0); })()`);
       await pick("sample.docx");
       await until("window.__slow === true");
-      const base = await js(`!!dwbTrack.snapshot()`);
       await js(`dwbTrack._state.on ? (dwbTrack.toggle(), 0) : 0`); // Ctrl+Shift+E: wyłącz
       await opened("sample.docx");
       await page.waitForTimeout(500);
+      const base = await js(`!!dwbTrack.snapshot()`);
       const now = await state();
       return [!base && now.parts === clean["inny plik"].parts && !now.undo && !now.track, { base, same: now.parts === clean["inny plik"].parts, undo: now.undo, track: now.track }];
     }],
@@ -268,7 +270,8 @@ for (const engine of engines) {
       await js(`__delay("renderDocxPreview", 0)`);
       await pick("sample.docx");
       await until("window.__slow === true");
-      const during = await js(`buildDocumentForSave().then(getDocumentXmlString).then((x) => x.includes("Dopisane"))`);
+      // do podmiany na wierzchu jest stary dokument: nazwa i treść zawsze z tego samego
+      const during = await js(`buildDocumentForSave().then(getDocumentXmlString).then((x) => x.includes("Dopisane") !== (currentFileName === "headings-sample.docx"))`);
       await opened("sample.docx");
       const now = await state();
       return [!during && now.parts === clean["inny plik"].parts, { during }];

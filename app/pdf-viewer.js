@@ -752,43 +752,45 @@
       }
       pdfDoc = doc;
 
-      // wyczyść stary widok DOCX i ustaw stan aplikacji na natywny PDF
-      if (docCanvasEl) {
-        if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(docCanvasEl);
-        docCanvasEl.replaceChildren();
-      }
-      documentReplaced(bytes);
-      pendingDocEdits = [];
-      if (typeof dwbClipComments !== "undefined") dwbClipComments.clear();
-      if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();
-      if (typeof dwbWalk !== "undefined") dwbWalk.stop();
-      searchMatches = [];
-      activeSearchIndex = -1;
-      currentFileName = file.name || "dokument.pdf";
-      currentFileFresh = false;
-      currentFileType = "pdf";
-      fileHandle = options.handle || null;
-      documentStructure = null;
-      active = true;
-      currentPage = 1;
-      fitMode = options.fitMode !== undefined ? !!options.fitMode : !options.zoom;
-      zoom = options.zoom || 1;
+      await dwbOpenDocs.handOver(() => {
+        // wyczyść stary widok DOCX i ustaw stan aplikacji na natywny PDF
+        if (docCanvasEl) {
+          if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(docCanvasEl);
+          docCanvasEl.replaceChildren();
+        }
+        documentReplaced(bytes);
+        pendingDocEdits = [];
+        if (typeof dwbClipComments !== "undefined") dwbClipComments.clear();
+        if (typeof dwbClipNotes !== "undefined") dwbClipNotes.clear();
+        if (typeof dwbWalk !== "undefined") dwbWalk.stop();
+        searchMatches = [];
+        activeSearchIndex = -1;
+        currentFileName = file.name || "dokument.pdf";
+        currentFileFresh = false;
+        currentFileType = "pdf";
+        fileHandle = options.handle || null;
+        documentStructure = null;
+        active = true;
+        currentPage = 1;
+        fitMode = options.fitMode !== undefined ? !!options.fitMode : !options.zoom;
+        zoom = options.zoom || 1;
 
-      document.body.classList.add("is-pdf-view");
-      if (typeof setSidebarOpen === "function") setSidebarOpen(false);
-      hideEmptyState();
-      setFileUi(currentFileName, originalFileBytes.byteLength);
-      setDirtyState(false);
-      syncDocumentShellClass();
-      const bar = barEl();
-      if (bar) bar.hidden = false;
+        document.body.classList.add("is-pdf-view");
+        if (typeof setSidebarOpen === "function") setSidebarOpen(false);
+        hideEmptyState();
+        setFileUi(currentFileName, originalFileBytes.byteLength);
+        setDirtyState(false);
+        syncDocumentShellClass();
+        const bar = barEl();
+        if (bar) bar.hidden = false;
 
-      // wyczyść poprzednie wyszukiwanie
-      if (searchQueryEl && searchQueryEl.value) {
-        searchQueryEl.value = "";
-        searchQueryEl.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-      syncSearchUi();
+        // wyczyść poprzednie wyszukiwanie
+        if (searchQueryEl && searchQueryEl.value) {
+          searchQueryEl.value = "";
+          searchQueryEl.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        syncSearchUi();
+      });
 
       // przygotuj ramki wszystkich stron (od razu znane proporcje — przewijanie bez skoków)
       const host = document.createElement("div");
