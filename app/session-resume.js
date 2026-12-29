@@ -248,6 +248,7 @@ const dwbSession = (() => {
   document.addEventListener("dwb:doc-loaded", snapshotSoon);
   document.addEventListener("dwb:dirty", snapshotSoon);
   readModeEl?.addEventListener("change", snapshotSoon);
+  docViewportEl?.addEventListener("scroll", snapshotSoon, { passive: true }); // awaria na pierwszym planie nie daje znać
 
   return { resume, snapshot, _flush: () => job };
 })();

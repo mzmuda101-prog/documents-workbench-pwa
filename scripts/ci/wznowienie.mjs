@@ -82,6 +82,15 @@ await Promise.all(sets.map(async ({ engine, device }) => {
     const s = await state(), now = await js(`[docViewportEl.scrollTop, dwbPdfViewer.getCurrentPage(), dwbPdfViewer.getZoom()]`);
     return [s.name === "skan.pdf" && !s.dialog && at[0] > 1000 && Math.abs(at[0] - now[0]) < 3 && at[1] === now[1] && at[2] === now[2], { s, at, now }];
   });
+  test("awaria na pierwszym planie, bez zdarzenia „w tło”: PDF i tak wraca na oglądaną stronę", async ({ js, until, start, open, page, again }) => {
+    await start(); await open("skan.pdf", pdf({ pages: 12 })); await js(`docViewportEl.scrollTop = 3000`);
+    await until(`JSON.parse(localStorage.getItem("dwb-session-v1") || "{}").top > 2000`);
+    // żadne zdarzenie przy zamykaniu nie dopisuje już miejsca
+    await js(`window.addEventListener("pagehide", (e) => e.stopImmediatePropagation(), true)`); const top = await js(`docViewportEl.scrollTop`);
+    await page().close({ runBeforeUnload: false }); await again();
+    const now = await js(`docViewportEl.scrollTop`);
+    return [Math.abs(now - top) < 3, { top, now }];
+  });
   test("niezapisane zmiany wracają same i dalej świeci „Zapisz”", async ({ start, open, type, kill, again, state, view }) => {
     await start(); await open("umowa.docx", sample("sample.docx")); await type("Nowezdanie ");
     await kill(); await again();
