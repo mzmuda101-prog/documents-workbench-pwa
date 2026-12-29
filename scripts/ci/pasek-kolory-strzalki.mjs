@@ -1,6 +1,6 @@
 // Pasek narzędzi: paleta „A” koloruje tylko litery, zakreślacz ma kolory Worda (ekran, plik, ponowne otwarcie), pasek telefonu
 // nie buduje się od nowa przy zaznaczaniu, strzałki przełączają się jednym stuknięciem, a przyciski nie zabierają kursora z tekstu.
-// Chromium i WebKit; ENGINE=webkit puszcza jeden, PART=colors|file|focus|touch jedną część, SHOTS=<folder> zapisuje zrzuty.
+// Chromium i WebKit; ENGINE=webkit puszcza jeden, PART=colors|file|clipboard|focus|panelField|touch jedną część, SHOTS=<folder> zapisuje zrzuty.
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,13 +25,21 @@ let label = "";
 const check = (name, ok, info) => { if (!ok) failed++; console.log(`${ok ? "OK  " : "FAIL"} [${label}] ${name}${ok ? "" : ` ${JSON.stringify(info)}`}`); };
 const shot = (page, name) => (process.env.SHOTS ? page.screenshot({ path: path.join(process.env.SHOTS, `${label}-${name}.png`) }) : null);
 
-async function open(browser, device, text = "Ala ma kota") {
+async function open(browser, device, text = "Ala ma kota", sample = "") {
   const context = await browser.newContext({ serviceWorkers: "block", locale: "pl-PL", ...device });
   await context.addInitScript(() => { sessionStorage.setItem("introPlayed", "true"); window.__dwbAutoDialog = "accept"; });
   const page = await context.newPage();
   page.on("pageerror", (e) => check("bez błędów JavaScriptu", false, e.message));
-  await page.goto(APP_URL, { waitUntil: "load" });
+  await page.goto(APP_URL + (sample && `?sample=${sample}`), { waitUntil: "load" });
   await page.evaluate(() => document.getElementById("heroSplash")?.remove());
+  if (sample) { // przykład otwiera się do czytania
+    await page.waitForSelector(".docx-preview-host p");
+    await idle(page);
+    await page.evaluate(() => appFrame.setReadOnly(false));
+    await page.waitForSelector(".docx-edit-root .docx-editable-p");
+    await idle(page);
+    return page;
+  }
   await page.evaluate(() => composeUi.createNew("blank"));
   await page.waitForSelector(".docx-preview-host p.docx-editable-p");
   await idle(page);
@@ -180,6 +188,62 @@ async function file(browser) {
   await page.context().close();
 }
 
+// schowek: inne programy dostają sam kolor (bez var()), a wklejenie w aplikacji zachowuje nazwę zakreślacza Worda
+async function clipboard(browser) {
+  for (const type of ["copy", "cut"]) {
+    const page = await open(browser, PC);
+    await select(page, 4, 6);
+    await page.evaluate(() => composeUi.applyColor("highlight", "green"));
+    await idle(page);
+    await select(page, 4, 6);
+    const html = await page.evaluate((type) => {
+      const dt = window.__dt = new DataTransfer();
+      document.activeElement.dispatchEvent(new ClipboardEvent(type, { clipboardData: dt, bubbles: true, cancelable: true }));
+      return dt.getData("text/html");
+    }, type);
+    await idle(page);
+    check(`${type}: text/html ma sam kolor zakreślacza, bez var()`, /background-color:\s*#00FF00/i.test(html) && !html.includes("var("), html);
+    await page.evaluate(() => {
+      const p = collectPreviewParagraphElements(document.querySelector(".docx-preview-host"))[0];
+      focusParagraphAtOffset(0, p.textContent.length);
+      document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: window.__dt, bubbles: true, cancelable: true }));
+    });
+    await idle(page);
+    const { xml } = await savedXml(page);
+    const n = (xml.match(/<w:highlight w:val="green"\/>/g) || []).length;
+    check(`${type}: wklejenie w aplikacji zapisuje w:highlight`, n === (type === "copy" ? 2 : 1) && !/<w:shd /.test(xml), { n, xml: xml.slice(xml.indexOf("<w:p>"), xml.indexOf("<w:sectPr")) });
+    await page.context().close();
+  }
+}
+
+// wpis w polu panelu Formularze zapisuje się przy utracie fokusu: Cofnij ma cofnąć ten wpis, a nie wcześniejsze pisanie
+async function panelField(browser) {
+  for (const [device, name, undo] of [[PC, "komputer", "#undoBtn"], [PHONE, "telefon", "#phUndoBtn"]]) {
+    const page = await open(browser, device, "", "forms-sample");
+    await page.evaluate(() => focusParagraphAtOffset(0, 0));
+    await page.keyboard.type("WAZNE ");
+    await idle(page);
+    await page.evaluate(async () => { setSidebarOpen(true); document.getElementById("panel-forms").open = true; await ensureLazyFeature("forms"); renderFormsPanel(); });
+    await page.locator("#ff-s9").focus();
+    await page.locator("#ff-s9").selectText();
+    await page.keyboard.type("Jan");
+    const state = () => page.evaluate(() => ({ kept: document.querySelector(".docx-preview-host").textContent.includes("WAZNE"), jan: formScan.fields.find((f) => f.key === "s9")?.value, redo: dwbUndo.canRedo() }));
+    // na telefonie panel zasłania górny pasek, więc klik bez myszy (nie zabiera fokusu z pola, jak preventDefault na przycisku)
+    const press = (sel) => (name === "komputer" ? page.click(sel) : page.evaluate((sel) => document.querySelector(sel).click(), sel));
+    await press(undo);
+    await page.evaluate(() => dwbUndo.idle());
+    await idle(page);
+    let st = await settled(page, (s) => s.kept && s.jan !== "Jan" && s.redo, state);
+    check(`${name}: Cofnij z polem Formularzy cofa wpis w polu, tekst zostaje, Ponów aktywne`, st.kept && st.jan !== "Jan" && st.redo, st);
+    await press("#redoBtn");
+    await page.evaluate(() => dwbUndo.idle());
+    await idle(page);
+    st = await settled(page, (s) => s.kept && s.jan === "Jan", state);
+    check(`${name}: Ponów przywraca wpis w polu`, st.kept && st.jan === "Jan", st);
+    await page.context().close();
+  }
+}
+
 async function focus(browser) {
   const page = await open(browser, PC);
   const types = async (name, sel) => {
@@ -194,6 +258,14 @@ async function focus(browser) {
     // zaznaczenie (gdy było) pisanie zastępuje, więc liczy się wpisany tekst, a nie długość
     check(`po kliknięciu ${name} pisanie trafia do tekstu`, after !== mid && / x/.test(after.replaceAll("\u00a0", " ")), { before, mid, after, active: await page.evaluate(() => document.activeElement?.id || document.activeElement?.className) });
   };
+  // kreska przed ▾: przy każdej strzałce, w jej przycisku (punktory siedzą w gnieździe display: contents)
+  const lines = await page.evaluate(() => ["#fmtListBtn", "#fmtColorBtn", '#ribbon .rb-panel:not(.rb-cl) [data-rb-act="highlightMenu"]'].map((sel) => {
+    const b = document.querySelector(sel), st = getComputedStyle(b, "::before");
+    return { sel, ok: st.content === '""' && st.width === "1px" && st.position === "absolute" && getComputedStyle(b).position !== "static" };
+  }));
+  const stray = await page.evaluate(() => [...document.querySelectorAll("#ribbon .rb-slot")].filter((s) => getComputedStyle(s, "::before").content !== "none").length);
+  check("przyciski dzielone: kreska przed ▾, także przy punktorach", lines.every((l) => l.ok) && !stray, { lines, stray });
+  await shot(page, "uproszczona");
   await page.evaluate(() => focusParagraphAtOffset(0, 3));
   await types("¶", "#formatMarksBtn");
   await types("Cofnij", "#undoBtn");
@@ -261,6 +333,21 @@ async function touch(browser) {
   check("telefon: paski pod ikonami pokazują kolory, zakreślacz wciśnięty", bars.color.bg === rgb("FF0000") && bars.color.seen && bars.hl.bg === rgb("00FF00") && bars.hl.seen && bars.hl.on === "true", bars);
   check("telefon: kolorowanie nie podmienia przycisków paska", await same());
   await shot(page, "telefon-paski");
+  // „Główne ▾” też jest przyciskiem menu: przy otwartej palecie jedno stuknięcie otwiera arkusz
+  await page.locator(ph("menu:fmtColorBtn")).tap();
+  await page.waitForTimeout(150);
+  await page.locator("#phCmd .ph-tsw").tap();
+  await page.waitForTimeout(250);
+  const sheet = await page.evaluate(() => ({
+    open: !document.querySelector("#phCmd .ph-sheet").hidden, pops: document.querySelectorAll(".compose-pop").length,
+    bars: [...document.querySelectorAll("#phCmd .ph-item .ph-bar-ico > span")].map((b) => { const r = b.getBoundingClientRect(); return [getComputedStyle(b).display, Math.round(r.width), Math.round(r.height)].join(" "); }),
+  }));
+  check("telefon: z palety do arkusza „Główne” jednym stuknięciem", sheet.open && sheet.pops === 0, sheet);
+  check("telefon: paski kolorów w arkuszu mają swój kształt", sheet.bars.length === 2 && sheet.bars.every((b) => b === "block 16 4"), sheet.bars);
+  await page.locator("#phCmd .ph-item .ph-bar-ico").last().scrollIntoViewIfNeeded();
+  await shot(page, "telefon-arkusz");
+  await page.locator("#phCmd .ph-done").tap();
+  await page.waitForTimeout(150);
   // stuknięcie w kartkę przy otwartym menu tylko je zamyka: zaznaczenie zostaje
   await page.locator(ph("menu:fmtColorBtn")).tap();
   await page.waitForTimeout(150);
@@ -307,7 +394,7 @@ async function touch(browser) {
   await page.context().close();
 }
 
-const PARTS = { colors, file, focus, touch };
+const PARTS = { colors, file, clipboard, focus, panelField, touch };
 const engine = process.env.ENGINE;
 if (!engine) { // oba silniki naraz, każdy w swoim procesie
   const codes = await Promise.all(["chromium", "webkit"].map((e) => new Promise((done) => {
