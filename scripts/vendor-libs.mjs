@@ -435,6 +435,16 @@ function patchBundle() {
   if (!reFontFam.test(src)) throw new Error("łatka CSS fontFamily: wzorzec encloseFontFamily nie pasuje (nowa wersja docx-preview?)");
   src = src.replace(reFontFam, (_, fn, a) => `function ${fn}(${a}){if(!${a})return ${a};if(/^var\\(--[a-zA-Z0-9_-]+\\)$/.test(${a}))return ${a};return'"'+String(${a}).replace(/["'\\\\\\r\\n;{}()]/g,"")+'"'}`);
   console.log("  ✅  łatka: bezpieczne styleId i nazwy czcionek w <style>");
+  // 32) Podkreślenie i przekreślenie w jednym fragmencie (w:strike + w:u): oba szły do jednego text-decoration, więc
+  //    zostawało tylko podkreślenie, a po edycji akapitu przekreślenie znikało też z pliku.
+  const reStrike = /case"strike":(\w+)\["text-decoration"\]=(\w+\.boolAttr\(\w+,"val",!0\))\?"line-through":"none";break;/;
+  if (!reStrike.test(src)) throw new Error("łatka strike: wzorzec nie pasuje (nowa wersja docx-preview?)");
+  src = src.replace(reStrike, (_, e, on) => { const d = `${e}["text-decoration"]`; return `case"strike":${d}=${on}?(/underline/.test(${d})?${d}.replace("underline","underline line-through"):"line-through"):/underline/.test(${d})?${d}.replace(" line-through",""):"none";break;`; });
+  const reU = /case"u":this\.parseUnderline\((\w+),(\w+)\);break;/;
+  if (!reU.test(src)) throw new Error("łatka strike + u: wzorzec nie pasuje (nowa wersja docx-preview?)");
+  src = src.replace(reU, (_, k, e) => { const d = `${e}["text-decoration"]`; return `case"u":{var __s=/line-through/.test(${d});this.parseUnderline(${k},${e}),__s&&(${d}=/underline/.test(${d})?${d}.replace(/underline(?! line)/,"underline line-through"):"line-through");break}`; });
+  console.log("  ✅  łatka: podkreślenie razem z przekreśleniem");
+
   fs.writeFileSync(OUT, src);
 }
 
