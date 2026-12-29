@@ -450,7 +450,7 @@ async function stukniecie() {
   await page.waitForFunction(() => !document.getElementById("phCmd").hidden);
   await frames(page);
   const spotOf = (sel) => page.evaluate((sel) => { const r = document.querySelector(`#phCmd ${sel}`).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel);
-  const font = await spotOf('[data-act="fontForm"]');
+  const font = await spotOf('[data-act="fontForm"]'), bold = await spotOf('[data-act="click:#fmtBold"]'), tab = await spotOf(".ph-tsw");
   await page.evaluate(() => { /** @type {any} */ (window).hits = []; document.getElementById("phCmd").addEventListener("click", (e) => /** @type {any} */ (window).hits.push(/** @type {Element} */ (e.target).closest("button")?.dataset.act || "pasek"), true); });
   const tapped = async (spot) => { // klik przychodzi po puszczeniu palca; WebKit pomija go, gdy tło palety zatrzyma dotknięcie, stąd limit czekania
     await page.evaluate(() => { /** @type {any} */ (window).clicked = 0; addEventListener("click", () => { /** @type {any} */ (window).clicked = 1; }, { once: true, capture: true }); });
@@ -460,11 +460,11 @@ async function stukniecie() {
   };
   for (const [name, open, sel, spot = font] of /** @type {[string, () => Promise<any>, string, any?][]} */ ([
     ["tabulatory", () => page.evaluate(() => composeUi.openTabsForm(document.querySelector("#phCmd button"))), ".compose-pop-form"],
-    ["menu kolorów", () => page.evaluate(() => composeUi.openColorMenu(document.querySelector("#phModeBtn"))), ".compose-pop"],
+    ["menu kolorów", () => page.evaluate(() => composeUi.openColorMenu(document.querySelector("#phModeBtn"))), ".compose-pop", bold], // „Czcionka” sama otwiera okienko, więc przełącza (niżej)
     ["paleta poleceń", () => page.evaluate(() => { document.getElementById("cmdPaletteMenuItem").click(); }), ".cp-backdrop:not([hidden])"],
-    ["menu ⋯", () => page.evaluate(() => { document.getElementById("appMenuBtn").click(); }), "#appMenu:not([hidden])", await spotOf(".ph-tsw")], // menu zasłania prawą część paska
+    ["menu ⋯", () => page.evaluate(() => { document.getElementById("appMenuBtn").click(); }), "#appMenu:not([hidden])", tab], // menu zasłania prawą część paska
   ])) {
-    const switches = spot !== font; // „Główne ▾” samo otwiera menu, więc jedno stuknięcie zamyka ⋯ i otwiera arkusz
+    const switches = spot === tab; // „Główne ▾” samo otwiera menu, więc jedno stuknięcie zamyka ⋯ i otwiera arkusz
     await open();
     await page.waitForSelector(sel);
     await page.waitForFunction((sel) => document.querySelector(sel).getAnimations({ subtree: true }).every((a) => a.playState === "finished"), sel);
@@ -481,6 +481,14 @@ async function stukniecie() {
     await page.evaluate(() => composeUi.openMenu(document.body, [])); // sprzątanie po porażce
     await page.keyboard.press("Escape");
   }
+  await page.evaluate(() => composeUi.openColorMenu(document.querySelector("#phModeBtn")));
+  await page.waitForSelector(".compose-pop-color");
+  await page.waitForFunction(() => document.querySelector(".compose-pop").getAnimations({ subtree: true }).every((a) => a.playState === "finished"));
+  await tapped(font);
+  check("stuknięcie w „Czcionka”, menu kolorów: jedno stuknięcie przełącza", await page.waitForSelector(".compose-pop-font", { timeout: 4000 }).then(() => true, () => false) && (await page.locator(".compose-pop").count()) === 1);
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => !document.getElementById("phCmd").hidden);
+  await frames(page);
   const hits = await tapped(font);
   check("następne stuknięcie w przycisk paska działa", hits.includes("fontForm") && await page.waitForSelector(".compose-pop-font", { timeout: 4000 }).then(() => true, () => false), hits);
   await page.keyboard.press("Escape");

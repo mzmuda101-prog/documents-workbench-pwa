@@ -526,7 +526,9 @@ const dwbRibbon = (() => {
   });
   // wysunięte polecenia (Tylko karty) chowa klik poza wstążką — nie w menu, które z niej wyszło
   document.addEventListener("pointerdown", (e) => {
-    if (peek && !/** @type {Element} */ (e.target).closest("#ribbon, .compose-pop, .cursor-hint")) setPeek(false);
+    if (!peek || /** @type {Element} */ (e.target).closest("#ribbon, .compose-pop, .cursor-hint")) return;
+    if (document.querySelector(".compose-pop-form, dialog.app-dialog[open]")) return; // okienko pyta o zapis: po „Anuluj” rząd dalej stoi nad nim
+    setPeek(false);
   }, true);
   // Tylko karty: wydane polecenie zwija wysunięty rząd (jak w Wordzie). Przycisk z menu czeka na wybór w okienku;
   // Malarz zostaje, bo dwuklik (tryb ciągły) trafiłby drugim kliknięciem w kartkę.

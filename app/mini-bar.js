@@ -99,7 +99,7 @@ const dwbMiniBar = (() => {
     button('[data-rb-act="bullets"]', () => cu()?.applyList("bullet")),
     styleBtn,
     sep(),
-    button('[data-rb-act="comment"]', (b) => cu()?.openCommentForm(b)),
+    button('[data-rb-act="comment"]', (b) => cu()?.openCommentForm(b), { menu: true }),
     ai,
   );
   document.body.append(bar);

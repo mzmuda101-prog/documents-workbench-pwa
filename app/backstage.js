@@ -48,7 +48,8 @@ const dwbBackstage = (() => {
       if (sec) b.setAttribute("aria-expanded", String(openNow && sec.dataset.bsSec === current));
     });
   }
-  function isOpen() { return !el.hidden && el.classList.contains("is-open"); }
+  // „is-open” (wjazd ekranu) dochodzi klatkę później: szybki drugi klik w „Plik” otwierał go wtedy od nowa, zamiast zamknąć
+  function isOpen() { return document.body.classList.contains("bs-open"); }
   function open(sec = "new") {
     if (typeof dwbRibbon !== "undefined" && dwbRibbon && !dwbRibbon.isOn()) return false;
     if (!dwbOverlays.open("backstage", () => close({ refocus: false }))) return true; // okienko pyta o zapis; false otworzyłoby panel boczny

@@ -3165,10 +3165,12 @@ html.iv-side .app { margin-right: var(--iv-side-app, 50vw); }
 .color-btn { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0 7px; }
 .color-btn-a { font-weight: 800; font-size: 14px; line-height: 1; }
 .color-btn-bar { display: block; width: 16px; height: 4px; border-radius: 2px; background: #C00000; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
-.rb-split .color-apply-btn { padding: 0 5px 0 7px; border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.rb-split .rb-dd-btn { min-width: 18px; width: 18px; padding: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; display: inline-flex; align-items: center; justify-content: center; }
+.rb-split .color-apply-btn { padding: 0 5px 0 7px; }
+.rb-split .rb-dd-btn { min-width: 18px; width: 18px; padding: 0; margin-left: -1px; display: inline-flex; align-items: center; justify-content: center; }
 .rb-split .rb-dd-btn .rb-dd { opacity: .75; }
-.hl-split > [data-rb-act="highlight"] { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+/* połówki stykają się prosto, zaokrąglone są tylko rogi wspólnej ramki */
+.rb-split > .tb-btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.rb-split :is(.rb-dd-btn, #fmtListBtn) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .compose-pop-color { width: min(296px, calc(100vw - 16px)); }
 .compose-pop-hl { width: min(264px, calc(100vw - 16px)); }
 .hl-none .color-swatch.is-none { width: 20px; height: 20px; flex: none; border-radius: 4px; }
@@ -4479,7 +4481,12 @@ body.rb-classic .rb-r2 .rb-btn .rb-bar { bottom: 1px; }
 /* wspólna ramka i kreska przed strzałką: widać, do której ikony należy ▾ (cień zamiast obramowania nie zmienia wymiarów) */
 .rb-split { display: inline-flex; align-items: center; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--border); }
 .rb-split :is(.rb-dd-btn, #fmtListBtn)::before { content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 1px; background: var(--border); }
+/* świecąca połówka ma własną ramkę: na styku zostaje jedna linia, bez kreski obok */
+.ribbon .rb-split #fmtListBtn { margin-left: -1px; }
+.rb-split:has(.is-on, .is-open) :is(.rb-dd-btn, #fmtListBtn)::before { display: none; }
 body.rb-classic .rb-r2 .rb-split { border-radius: 7px; }
+body.rb-classic .rb-r2 .rb-split > .tb-btn:first-child { border-radius: 7px 0 0 7px; }
+body.rb-classic .rb-r2 .rb-split :is(.rb-dd-btn, #fmtListBtn) { border-radius: 0 7px 7px 0; }
 .ribbon .rb-split #fmtListBtn { min-width: 24px; width: 24px; padding: 0; }
 .ribbon .rb-split #fmtListBtn svg { display: none; }
 .ribbon .rb-split #fmtListBtn::after {
@@ -4862,7 +4869,7 @@ body.rb-classic .rb-end { align-self: flex-end; border-left: 0; padding-bottom: 
 .rb-gcap { position: relative; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 3px 14px 5px; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .rb-launch { position: absolute; right: -4px; bottom: 0; display: grid; place-items: center; min-width: 24px; min-height: 24px; padding: 2px; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
 @media (hover: hover) { .rb-launch:hover { background: var(--accent-light); color: var(--ink); } }
-.rb-launch.is-open { background: var(--accent-light); color: var(--accent); }
+.rb-launch.is-open, .rb-sty-more button.is-open { background: var(--accent-light); color: var(--accent); }
 .rb-launch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rb-cst { display: grid; gap: 2px; align-content: start; }
 .rb-crw { display: flex; align-items: center; gap: 2px; }

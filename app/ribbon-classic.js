@@ -180,7 +180,7 @@ const dwbRibbonClassic = (() => {
   function node(it) {
     if (it.k === "stack" || it.k === "row" || it.k === "split") {
       const d = document.createElement(it.k === "split" ? "span" : "div");
-      d.className = it.k === "stack" ? "rb-cst" : it.k === "split" ? "rb-split hl-split" : "rb-crw";
+      d.className = it.k === "stack" ? "rb-cst" : it.k === "split" ? "rb-split" : "rb-crw";
       d.append(...it.items.map(node));
       return d;
     }

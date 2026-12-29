@@ -325,10 +325,12 @@ async function touch(browser) {
   await page.locator(ph("menu:fmtHighlightBtn")).tap();
   await page.locator(".compose-pop-hl .color-swatch").nth(1).tap();
   await idle(page);
-  const bars = await page.evaluate(() => {
+  const readBars = () => page.evaluate(() => {
     const at = (act, bar) => { const b = document.querySelector(`#phCmd .ph-strip [data-act="${act}"]`), r = b.querySelector(bar).getBoundingClientRect(); return { bg: getComputedStyle(b.querySelector(bar)).backgroundColor, seen: r.width >= 12 && r.height >= 3, on: b.getAttribute("aria-pressed") }; };
     return { color: at("menu:fmtColorBtn", ".color-btn-bar"), hl: at("menu:fmtHighlightBtn", ".rb-hl-bar") };
   });
+  // „wciśnięty” idzie za zaznaczeniem, a ono wraca chwilę po przerysowaniu akapitu
+  const bars = await settled(page, (b) => b.hl.on === "true", readBars);
   const got = await look(page);
   check("telefon: litery czerwone na jaskrawej zieleni", got.color === rgb("FF0000") && got.bg === rgb("00FF00"), got);
   check("telefon: paski pod ikonami pokazują kolory, zakreślacz wciśnięty", bars.color.bg === rgb("FF0000") && bars.color.seen && bars.hl.bg === rgb("00FF00") && bars.hl.seen && bars.hl.on === "true", bars);
@@ -407,12 +409,17 @@ async function classic(browser) {
     const icons = [...split.closest(".rb-cg").querySelectorAll("button svg:not(.rb-dd)")].filter((s) => s.getClientRects().length).map((s) => s.querySelectorAll("circle").length === 3 ? "punktory" : s.innerHTML);
     return { withBullets: !!split.querySelector('[data-rb-act="bullets"]'), bullets: icons.filter((i) => i === "punktory").length, dup: icons.length - new Set(icons).size };
   });
+  const corners = await page.evaluate(() => [...document.querySelectorAll("#ribbon .rb-cl .rb-split")].filter((s) => s.offsetWidth).map((s) => {
+    const css = (b) => getComputedStyle(b), a = css(s.querySelector(".tb-btn")), z = css([...s.querySelectorAll(".tb-btn")].pop());
+    return [a.borderTopLeftRadius, a.borderTopRightRadius, a.borderBottomRightRadius, z.borderTopLeftRadius, z.borderBottomLeftRadius, z.borderTopRightRadius].join(" ");
+  }));
+  check("Klasyczna: połówki przycisków dzielonych stykają się prosto", corners.length === 3 && corners.every((c) => c === "7px 0px 0px 0px 0px 7px"), corners);
   check("Klasyczna: punktory i ich ▾ to jeden przycisk dzielony, bez dubla ikony", para.withBullets && para.bullets === 1 && para.dup === 0, para);
   const start = await page.evaluate(() => [...document.querySelectorAll("#ribbon .rb-cl :is([aria-haspopup], .rb-launch, .rb-sty-more button:last-child)")].filter((b) => !b.hasAttribute("aria-haspopup") || b.getAttribute("aria-expanded") !== "false").map((b) => b.dataset.rbAct || b.id || b.className));
   check("Klasyczna: wszystkie przyciski z menu i ↘ mają na starcie aria-expanded=false", !start.length, start);
   const bad = [];
   let n = 0;
-  for (const tab of ["home", "insert", "layout", "review"]) {
+  for (const tab of ["home", "insert", "layout", "review", "ai"]) {
     await page.evaluate((tab) => dwbRibbon.select(tab), tab);
     const list = page.locator(`#ribbon .rb-cl[data-rtab="${tab}"] [aria-haspopup]`);
     for (let i = 0; i < await list.count(); i++) {
@@ -467,6 +474,10 @@ async function overlays(browser) {
     }
   }
   check("najwyżej jedna nakładka naraz, świeci się tylko jej przycisk", !bad.length, bad.slice(0, 4));
+  // drugi klik przychodzi przed następną klatką (wolny komputer): dalej zamyka
+  const twice = await page.evaluate(() => { const b = /** @type {HTMLElement} */ (document.querySelector(".rb-file")); b.click(); const on = dwbBackstage.isOpen(); b.click(); return { on, off: !dwbBackstage.isOpen(), exp: b.getAttribute("aria-expanded") }; });
+  await page.waitForTimeout(100);
+  check("szybki drugi klik w „Plik” zamyka", twice.on && twice.off && twice.exp === "false" && !(await page.locator("#backstage.is-open").count()), twice);
   await page.click("#rbModeBtn");
   await page.evaluate(() => { focusParagraphAtOffset(0, 2); dwbDocMenu.open({ x: 500, y: 400 }); });
   let now = await layers(page);
@@ -486,7 +497,24 @@ async function overlays(browser) {
   now = await layers(page);
   check("okienko z wpisanym tekstem pyta o zapis, „Plik” go nie wyrzuca", now.pop === 1 && !now.plik && (await page.locator("dialog.app-dialog[open]").count()) === 1, now);
   await answer(page, "Anuluj");
+  // prawy przycisk nie daje kliknięcia: pierwszy Enter w pytaniu ma zadziałać, a nie przepaść
+  await page.mouse.click(700, 600, { button: "right" });
+  await page.waitForSelector("dialog.app-dialog[open]:not(.is-fresh)", { timeout: 4000 });
+  await page.keyboard.press("Shift+Tab"); // ostatni przycisk: Anuluj
+  await page.keyboard.press("Enter");
+  const enter = await page.waitForFunction(() => !document.querySelector("dialog.app-dialog[open]"), null, { timeout: 2000 }).then(() => true, () => false);
+  check("prawy klik obok pyta, a pierwszy Enter odpowiada", enter && (await page.locator(".compose-pop input").first().inputValue()) === "wpisane", { enter });
   await page.click(".compose-pop .lf-cancel");
+
+  // okienko pola formularza w dokumencie też jest nakładką
+  const field = await page.evaluate(() => {
+    const show = () => openFormPop({ key: "x", kind: "text", label: "Pole", value: "", options: [] }, { left: 400, right: 600, top: 300, bottom: 320 });
+    const seen = () => [document.querySelectorAll(".ff-pop").length, document.querySelectorAll(".compose-pop").length, document.getElementById("rbModeMenu").hidden].join();
+    document.getElementById("rbModeBtn").click(); show(); const a = seen();
+    document.getElementById("rbModeBtn").click(); const b = seen();
+    document.getElementById("rbModeBtn").click(); return [a, b, seen()];
+  });
+  check("okienko pola formularza i menu trybu zamykają się nawzajem", field.join(" ") === "1,0,true 0,0,false 0,0,true", field);
 
   for (const act of ["panel:panel-stats", "panel:panel-compare"]) {
     const sel = `#ribbon .rb-panel:not(.rb-cl) [data-rb-act="${act}"]`;
@@ -581,6 +609,16 @@ async function tabsOnly(browser) {
   const next = await peek();
   await page.click(".compose-pop-ffield .lf-cancel");
   check("Tylko karty: następne okienko trzyma rząd, jego zamknięcie zwija", next && !(await peek()), { next });
+  // klik w kartkę przy wpisanym tekście pyta; po „Anuluj” okienko i rząd nad nim zostają
+  await page.evaluate(() => { window.__dwbAutoDialog = null; focusParagraphAtOffset(0, 2); });
+  await tab("insert");
+  await page.click('#ribbon .rb-panel:not(.rb-cl) [data-rb-act="link"]');
+  await page.locator(".compose-pop input").first().fill("wpisane");
+  await page.mouse.click(300, 800);
+  await answer(page, "Anuluj");
+  await page.waitForFunction(() => !document.querySelector("dialog.app-dialog[open]"));
+  check("Tylko karty: „Anuluj” w pytaniu o zapis zostawia rząd i okienko", (await peek()) && (await page.locator(".compose-pop-form").count()) === 1);
+  await page.click(".compose-pop .lf-cancel");
   await page.evaluate(() => dwbRibbon.setShow("pin"));
   await page.context().close();
 }
