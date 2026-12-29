@@ -59,6 +59,12 @@ const look = (page) => page.evaluate(() => {
   for (let e = el; e && e !== p; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== "rgba(0, 0, 0, 0)") { bg = b; break; } }
   return { color: getComputedStyle(el).color, bg, sel: getSelection().toString() };
 });
+// zaznaczenie wraca chwilę po przerysowaniu akapitu: do 3 s czekamy na stan końcowy, trwały błąd i tak wyjdzie
+async function settled(page, ok, read = () => look(page)) {
+  let got = await read();
+  for (let i = 0; i < 30 && !ok(got); i++) { await page.waitForTimeout(100); got = await read(); }
+  return got;
+}
 const textOf = (page) => page.evaluate(() => collectPreviewParagraphElements(document.querySelector(".docx-preview-host"))[0].textContent);
 async function savedXml(page) {
   const b64 = await page.evaluate(async () => { const bytes = await buildDocumentForSave(); let s = ""; bytes.forEach((x) => { s += String.fromCharCode(x); }); return btoa(s); });
@@ -83,19 +89,20 @@ async function colors(browser) {
     const want = rgb(await sw.evaluate((el) => el.style.getPropertyValue("--sw")));
     await sw.click();
     await idle(page);
-    const got = await look(page);
-    if (got.color !== want || got.bg !== CLEAR || got.sel !== "ma") bad.push({ i, want, got });
+    const ok = (g) => g.color === want && g.bg === CLEAR && g.sel === "ma";
+    const got = await settled(page, ok);
+    if (!ok(got)) bad.push({ i, want, got });
   }
   check("każdy z 70 kafelków zmienia litery, bez tła, zaznaczenie zostaje", !bad.length, bad.slice(0, 5));
   await page.click(arrow);
   await page.locator(".compose-pop input[type=color]").evaluate((el) => { /** @type {HTMLInputElement} */ (el).value = "#123456"; el.dispatchEvent(new Event("change", { bubbles: true })); });
   await idle(page);
-  let got = await look(page);
+  let got = await settled(page, (g) => g.sel === "ma" && g.color === rgb("123456"));
   check("„Więcej kolorów” zmienia litery, bez tła", got.color === rgb("123456") && got.bg === CLEAR && got.sel === "ma", got);
   await page.click(arrow);
   await page.click(".compose-pop .color-auto");
   await idle(page);
-  got = await look(page);
+  got = await settled(page, (g) => g.sel === "ma" && g.color === "rgb(0, 0, 0)");
   check("„Automatyczny” wraca do czarnego, bez tła", got.color === "rgb(0, 0, 0)" && got.bg === CLEAR && got.sel === "ma", got);
 
   bad.length = 0;
@@ -107,8 +114,9 @@ async function colors(browser) {
     await sw.click();
     await idle(page);
     const want = rgb(WORD[PALETTE[i]]);
-    const now = { ...(await look(page)), ...(await page.locator(hlBtn).evaluate((b) => ({ on: b.getAttribute("aria-pressed"), bar: getComputedStyle(b.querySelector(".rb-hl-bar")).backgroundColor }))) };
-    if (tile !== want || now.bg !== want || now.color !== "rgb(0, 0, 0)" || now.on !== "true" || now.bar !== want || now.sel !== "ma") bad.push({ name: PALETTE[i], want, tile, now });
+    const ok = (n) => n.bg === want && n.color === "rgb(0, 0, 0)" && n.on === "true" && n.bar === want && n.sel === "ma";
+    const now = await settled(page, ok, async () => ({ ...(await look(page)), ...(await page.locator(hlBtn).evaluate((b) => ({ on: b.getAttribute("aria-pressed"), bar: getComputedStyle(b.querySelector(".rb-hl-bar")).backgroundColor }))) }));
+    if (tile !== want || !ok(now)) bad.push({ name: PALETTE[i], want, tile, now });
   }
   check("każdy z 14 zakreślaczy ma kolor Worda (kafelek, tekst, pasek przycisku), litery bez zmian", !bad.length, bad.slice(0, 5));
   await page.click(hlArrow);
