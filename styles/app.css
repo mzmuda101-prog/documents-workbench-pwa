@@ -4476,7 +4476,7 @@ body.rb-classic .rb-r2 .rb-btn .rb-bar { bottom: 1px; }
 /* Punktory + ▾ (dawny przycisk listy #fmtListBtn otwiera format i poziom) — jeden przycisk dzielony */
 /* wspólna ramka i kreska przed strzałką: widać, do której ikony należy ▾ (cień zamiast obramowania nie zmienia wymiarów) */
 .rb-split { display: inline-flex; align-items: center; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--border); }
-.rb-split > :last-child::before { content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 1px; background: var(--border); }
+.rb-split :is(.rb-dd-btn, #fmtListBtn)::before { content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 1px; background: var(--border); }
 body.rb-classic .rb-r2 .rb-split { border-radius: 7px; }
 .ribbon .rb-split #fmtListBtn { min-width: 24px; width: 24px; padding: 0; }
 .ribbon .rb-split #fmtListBtn svg { display: none; }
@@ -5079,7 +5079,7 @@ body.tb-float.ph-bar-on .doc-viewport {
 .ph-item svg { flex: none; color: var(--accent); }
 :is(.ph-ic, .ph-item) .ph-bar-ico { display: grid; justify-items: center; gap: 1px; flex: none; overflow: visible; }
 .ph-bar-ico > span { display: block; width: 16px; height: 4px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
-.ph-item span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.22; overflow-wrap: break-word; }
+.ph-item > span:not(.ph-bar-ico) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.22; overflow-wrap: break-word; }
 .ph-tsw, .ph-ic, .ph-hidekb, .ph-chip, .ph-item, .ph-done { transition: transform var(--press), background 100ms ease, filter 100ms ease; }
 :is(.ph-tsw, .ph-ic, .ph-hidekb, .ph-chip, .ph-item, .ph-done):active { filter: brightness(0.88); }
 :is(.ph-ic, .ph-hidekb, .ph-done):active { background-color: color-mix(in srgb, var(--ink) 10%, transparent); }

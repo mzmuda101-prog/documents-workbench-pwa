@@ -181,7 +181,7 @@ const dwbPhoneBar = (() => {
   bar.className = "ph-cmd";
   bar.id = "phCmd";
   bar.hidden = true;
-  bar.innerHTML = '<div class="ph-row" role="toolbar"><button type="button" class="ph-tsw" aria-expanded="false"><span class="ph-tsw-t"></span>' +
+  bar.innerHTML = '<div class="ph-row" role="toolbar"><button type="button" class="ph-tsw" aria-haspopup="true" aria-expanded="false"><span class="ph-tsw-t"></span>' +
     '<svg class="rb-dd" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>' +
     '<div class="ph-strip"></div><button type="button" class="ph-hidekb"></button></div>' +
     '<div class="ph-sheet" hidden><div class="ph-sheet-h"><div class="ph-chips" role="tablist"></div><button type="button" class="ph-done"></button></div><div class="ph-sheet-b" role="tabpanel"></div></div>';
