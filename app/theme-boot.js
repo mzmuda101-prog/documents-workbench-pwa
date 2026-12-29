@@ -12,9 +12,11 @@
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", dark ? "#0b1018" : "#e8ecf4"));
 
   let skipIntro = false;
+  // osobno: zablokowany localStorage nie może zabrać pamięci tej karty
+  try { skipIntro = !!sessionStorage.getItem("introPlayed"); } catch (_) {}
   try {
     const ago = Date.now() - Number(localStorage.getItem("dwb-intro-at") || NaN); // zegar cofnięty (ago < 0) = zagraj
-    skipIntro = !!sessionStorage.getItem("introPlayed") || (ago >= 0 && ago < 12 * 60 * 60 * 1000);
+    skipIntro ||= ago >= 0 && ago < 12 * 60 * 60 * 1000;
   } catch (_) {}
   if (skipIntro) document.documentElement.classList.add("no-intro");
   else {

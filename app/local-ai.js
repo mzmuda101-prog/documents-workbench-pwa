@@ -530,7 +530,7 @@ const LocalAI = (() => {
   // Nazwa działającego modelu do komunikatów („Odpowiedź pisze Asystent AI (Qwen3.5 0.8B — lekki)”)
   function readyName() {
     if (mock()) return "test";
-    if (state.status !== "ready") return "";
+    if (state.status !== "ready" && !waking) return "";
     return state.backend === "chrome" ? tx("chrome") : MODELS[state.loadedChoice]?.label[lang()] || "";
   }
 

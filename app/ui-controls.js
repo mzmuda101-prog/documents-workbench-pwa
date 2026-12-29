@@ -115,10 +115,9 @@ function initIntroSplash() {
     if (!splash || splash.classList.contains("hide")) return;
     clearTimeout(maxTimer);
     splash.classList.add("hide");
-    try {
-      sessionStorage.setItem(INTRO_PLAYED_KEY, "true");
-      localStorage.setItem(INTRO_AT_KEY, String(Date.now()));
-    } catch (_) { /* bez pamięci przeglądarki intro zagra znowu */ }
+    // bez pamięci przeglądarki intro zagra znowu; każda pamięć osobno, bo zablokowana bywa tylko jedna
+    try { sessionStorage.setItem(INTRO_PLAYED_KEY, "true"); } catch (_) {}
+    try { localStorage.setItem(INTRO_AT_KEY, String(Date.now())); } catch (_) {}
     // ekran startowy wchodzi raz, gdy intro gaśnie (CSS .intro-reveal); potem klasa znika,
     // żeby powrót do pustego ekranu po zamknięciu dokumentu nie powtarzał wejścia
     const empty = document.getElementById("emptyState");
@@ -247,6 +246,36 @@ async function askStoppedSave(found, serial) {
 }
 
 // emptied — nazwa pliku wskazanego w oknie zapisu, który przeglądarka zdążyła wyczyścić
+// Dokument wrócił sam z kopii albo człowiek zostawił swoje zmiany, choć plik na dysku jest już inny:
+// przed nadpisaniem porównaj odcisk i zapytaj. Plik, którego nie da się odczytać, idzie dalej jak dawniej.
+/** @param {any} handle @param {{ size: number, lastModified: number }} stamp @param {number} serial */
+async function mayOverwriteChanged(handle, stamp, serial) {
+  const now = await readDisk(handle);
+  if (docMoved(serial)) return false;
+  if (!now || sameDisk(now, stamp)) return true;
+  const answer = await appDialog({
+    title: t("diskChangedTitle"), message: t("diskChangedMsg", { name: handle.name || currentFileName }), docBound: true,
+    actions: [
+      { label: t("guardSaveCopy"), value: "copy", kind: "primary" },
+      { label: t("diskChangedOverwrite"), value: "over", kind: "danger" },
+      { label: t("dlgCancel"), value: null, kind: "secondary" },
+    ],
+  });
+  if (!answer || docMoved(serial)) return false;
+  if (answer === "copy") await saveDocumentAs({ copy: true });
+  return answer === "over";
+}
+/** Odcisk pliku na dysku albo null, gdy nie da się go odczytać. @param {any} handle */
+async function readDisk(handle) {
+  try { return diskStamp(await dwbVersions.within(handle.getFile())); } catch (_) { return null; }
+}
+// Po zapisie: od teraz z tym porównujemy plik na dysku
+/** @param {any} handle @param {number} serial */
+async function noteDisk(handle, serial) {
+  const now = await readDisk(handle);
+  if (serial === dwbDocSerial) currentFileStamp = now;
+}
+
 function saveFailed(e, emptied = "") {
   log(String(e?.message || e), "error");
   if (e?.seal) toast(emptied ? t("passSaveEmptied", { name: emptied }) : t("passSaveFailed"), "error");
@@ -277,6 +306,7 @@ async function saveDocument({ force = false } = {}) {
     await saveDocumentAs();
     return;
   }
+  if (currentFileStamp?.unsure && !(await mayOverwriteChanged(handle, currentFileStamp, serial))) return;
   if (overwriteConfirmedFor !== handle) {
     const ok = await appConfirm(t("saveInPlaceWarn", { name: handle.name || currentFileName || "" }), { title: t("saveInPlaceTitle"), ok: t("saveInPlaceOk"), docBound: true });
     if (docMoved(serial) || !ok) return;
@@ -294,6 +324,7 @@ async function saveDocument({ force = false } = {}) {
     toast(t("saveDone"), "success");
     dwbVersions.saved(res.disk, { name, handle, before, open: res.open, doc: res.doc });
     if (serial !== dwbDocSerial) return; // plik zapisany, ale na wierzchu jest już inny dokument
+    await noteDisk(handle, serial);
     if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
   } catch (e) {
     saveFailed(e);
@@ -459,6 +490,7 @@ async function saveDocumentAs({ copy = false } = {}) {
         setFileUi(currentFileName, res.disk.byteLength);
         done(t("saveDone"), res.found);
         if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
+        await noteDisk(handle, serial);
         return;
       }
     }

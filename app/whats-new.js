@@ -13,6 +13,7 @@ const WHATS_NEW = [
       "Dokument, który zamkniesz, nie wraca. Pliki z hasłem i pliki większe niż 25 MB też nie wracają same.",
       "Intro gra najwyżej raz na 12 godzin.",
       "Zainstalowana aplikacja na Androidzie i na komputerze: kliknięcie ikony wraca do otwartego okna, a plik z „Otwórz za pomocą” wchodzi do niego jako nowa karta.",
+      "Ten sam plik otwarty ponownie po zmianie w innym programie wczytuje się w nowej wersji, a przy niezapisanych zmianach aplikacja najpierw pyta.",
       "Długie PDF-y zajmują znacznie mniej pamięci, więc telefon rzadziej zamyka aplikację w tle.",
     ],
     en: [
@@ -20,6 +21,7 @@ const WHATS_NEW = [
       "A document you close does not come back. Password-protected files and files over 25 MB do not come back by themselves either.",
       "The intro plays at most once every 12 hours.",
       "Installed app on Android and on a computer: tapping the icon returns to the open window, and a file from “Open with” joins it as a new tab.",
+      "Opening the same file again after another program changed it loads the new version; if you have unsaved changes, the app asks first.",
       "Long PDFs use much less memory, so your phone closes the app in the background less often.",
     ],
   },

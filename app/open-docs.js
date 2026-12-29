@@ -85,6 +85,7 @@ const dwbOpenDocs = (() => {
   function park(d) {
     d.name = currentFileName || d.name;
     d.handle = fileHandle || null;
+    d.disk = currentFileStamp;
     d.file = null;
     if (currentFileType === "pdf") {
       d.pdfRawBytes = originalFileBytes;
@@ -106,6 +107,7 @@ const dwbOpenDocs = (() => {
     d.undo = dwbUndo.keep(); // Cofnij i Ponów tej karty
     d.reading = readOnlyMode;
     d.fresh = currentFileFresh;
+    d.fromLocked = currentFileFromLocked;
     d.dirty = !!hasUnsavedChanges;
     d.bytes = originalFileBytes;
     const whole = buildDocumentForSaveNow().then((bytes) => { d.bytes = bytes; return bytes; }, (e) => { log(String(e?.message || e), "error"); return d.bytes; });
@@ -165,10 +167,10 @@ const dwbOpenDocs = (() => {
         zoom: d.pdfZoom,
         fitMode: d.pdfFitMode,
         password: d.pdfPassword,
-        ...(d.handle ? { handle: d.handle } : {}),
+        ...(d.handle ? { handle: d.handle, stamp: d.disk } : {}),
       });
     } else if (d.bytes) {
-      ok = await ingest(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, guard: d.guard, undo: d.undo, goneNotes: d.goneNotes, lock: d.lock, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
+      ok = await ingest(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, guard: d.guard, undo: d.undo, goneNotes: d.goneNotes, lock: d.lock, fresh: !!d.fresh, fromLocked: !!d.fromLocked, ...(d.handle ? { handle: d.handle, stamp: d.disk } : {}) });
       if (ok) {
         if (d.dirty) {
           if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);
@@ -226,9 +228,61 @@ const dwbOpenDocs = (() => {
     render();
   }
 
+  // Ten sam plik otwarty drugi raz („Otwórz za pomocą” trafia do działającego okna): czy na dysku jest już coś innego.
+  // Sama data nie wystarcza (kopia w chmurze zmienia ją bez zmiany treści), więc czysty dokument porównujemy z treścią.
+  /** @param {any} d @param {File} file */
+  async function changedOnDisk(d, file) {
+    const on = d === active();
+    const was = on ? currentFileStamp : d.file ? diskStamp(d.file) : d.disk;
+    if (sameDisk(was, file)) return false;
+    if (d.file) return true;
+    if (on ? hasUnsavedChanges : d.dirty) return !!was;
+    const mine = on ? originalFileBytes : d.bytes;
+    if (!mine || mine.byteLength !== file.size) return true;
+    const disk = new Uint8Array(await file.arrayBuffer());
+    return disk.some((b, i) => b !== mine[i]);
+  }
+  /** Karta dostaje nowszą treść z dysku, w tym samym miejscu dokumentu. @param {any} d @param {File} file */
+  async function reread(d, file) {
+    const dirty = d === active() ? !!hasUnsavedChanges : d.dirty;
+    if (dirty && !(await appConfirm(t("diskNewerMsg", { name: d.name }), { title: t("diskChangedTitle"), ok: t("diskNewerLoad"), cancel: t("diskNewerKeep"), danger: true }))) {
+      // zostają zmiany z karty: „Zapisz” jeszcze raz zapyta, zanim nadpisze tamten plik
+      if (d === active()) currentFileStamp = currentFileStamp && { ...currentFileStamp, unsure: true };
+      else d.disk = d.disk && { ...d.disk, unsure: true };
+      return d.id === activeId || switchTo(d.id);
+    }
+    const ok = await queue(async () => {
+      if (!docs.includes(d)) return false;
+      await d.ready;
+      if (d !== active()) {
+        if (d.draft) dwbDrafts.drop(d.draft);
+        Object.assign(d, { file, bytes: null, dirty: false, draft: null, undo: null, track: null, lock: null, ready: null });
+        const { anchor } = d;
+        const done = await inPlaceOf(active(), () => load(d));
+        if (done && anchor) restoreDocScrollAnchor(anchor);
+        return done;
+      }
+      if (hasUnsavedChanges && !dirty) return false; // zdążył coś dopisać: jego treść zostaje
+      const anchor = captureDocScrollAnchor();
+      const done = await inPlaceOf(null, () => ingest(file, { silent: true, handle: d.handle }));
+      if (done && anchor) restoreDocScrollAnchor(anchor);
+      else if (!active()) docs.splice(docs.indexOf(d), 1);
+      return done;
+    });
+    render();
+    if (ok) toast(t("diskReloaded", { name: d.name }), "info");
+    return ok;
+  }
+
   // ── nowe pliki ─────────────────────────────────────────────────────────────
+  // Jedno otwieranie naraz: dwa szybkie „Otwórz za pomocą” tego samego pliku nie robią dwóch kart, bo drugie
+  // sprawdza karty dopiero, gdy pierwsza już stoi.
+  /** @type {Promise<any>} */
+  let gate = Promise.resolve();
+  /** @param {any[]} items */
+  const openFiles = (items) => (gate = gate.then(() => openNow(items), () => openNow(items)));
   // items: [{ file, handle?, lock? }] — pierwszy otwiera się od razu, reszta czeka jako karty.
-  async function openFiles(items) {
+  async function openNow(items) {
     const list = groupPhotos((items || []).filter((it) => it && it.file));
     if (!list.length) return false;
     if (list.length === 1) {
@@ -242,6 +296,10 @@ const dwbOpenDocs = (() => {
     for (const it of list) {
       const known = await findOpen(it.file, it.handle);
       if (known) {
+        if (it.handle && await changedOnDisk(known, it.file)) {
+          if (list.length === 1) return reread(known, it.file);
+          await reread(known, it.file);
+        }
         if (!first) first = known;
         if (list.length === 1) toast(t("docTabAlready", { name: known.name }), "info");
         continue;
@@ -490,6 +548,7 @@ const dwbOpenDocs = (() => {
     window.ingestFile = function ingestFileTabs(file, options = {}) {
       if (options.nested) return ingest(file, options); // PDF albo zdjęcie po zamianie na .docx: ciąg dalszy tego samego otwierania
       return queue(async () => {
+        if (options.onlyIfEmpty && originalFileBytes) return false; // samo wznowienie ustępuje plikowi, który człowiek zdążył otworzyć
         if (originalFileBytes && docs.length >= OPEN_DOCS_MAX) {
           toast(t("docTabsLimit", { n: OPEN_DOCS_MAX }), "warning");
           return false;

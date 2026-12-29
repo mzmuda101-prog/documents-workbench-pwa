@@ -62,7 +62,7 @@
           ".heif"
         ]
       },
-      "launch_type": "multiple-clients"
+      "launch_type": "single-client"
     }
   ],
   "launch_handler": {

@@ -79,6 +79,27 @@ async function run() {
     await p2.click("#heroSaveBtn");
     await p2.waitForTimeout(800);
     st = await p2.evaluate(() => ({ written: !!window.__written, dirty: hasUnsavedChanges }));
+    check("manifest: kilka plików naraz trafia do jednego okna", json.file_handlers[0].launch_type === "single-client", json.file_handlers[0].launch_type);
+    // okno już działa, a system podniósł je z adresem zamiast pliku (focus-existing + „Udostępnij”)
+    const lifted = await p2.evaluate(async (arr) => {
+      const seen = []; window.__dwbDialogSeen = (m) => seen.push(m);
+      const url = location.origin + location.pathname;
+      const put = async () => { const c = await caches.open("docs-wb-share"); await c.put("./__shared-file", new Response(new Blob([new Uint8Array(arr)]), { headers: { "X-File-Name": "Z-telefonu.docx" } })); };
+      const wait = async (f) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 50)); };
+      await window.__launchConsumer({ files: [], targetURL: url }); // ikona: samo podniesienie okna
+      const tabs = () => dwbOpenDocs.list().map((d) => d.name);
+      const before = tabs().length;
+      await put(); await window.__launchConsumer({ files: [], targetURL: `${url}?open=shared` }); await wait(() => tabs().includes("Z-telefonu.docx"));
+      const shared = tabs(); const asked = seen.length;
+      await put(); document.dispatchEvent(new Event("visibilitychange")); await wait(() => tabs().length > shared.length); // bez żadnego adresu
+      const silent = tabs().length;
+      const real = Date.now; Date.now = () => real() + 60000; await window.__launchConsumer({ files: [], targetURL: `${url}share-target` }); await wait(() => /nie dotarł/.test(document.getElementById("toastContainer").textContent)); Date.now = real;
+      const missing = /nie dotarł/.test(document.getElementById("toastContainer").textContent);
+      await window.__launchConsumer({ files: [], targetURL: `${url}?sample=headings-sample` }); await wait(() => tabs().includes("headings-sample.docx"));
+      return { before, shared, asked, silent, missing, all: tabs() };
+    }, Array.from(SAMPLE));
+    check("działające okno: „Udostępnij” dokłada kartę po pytaniu, także bez adresu; brak pliku = dymek; ?sample działa",
+      lifted.before === 1 && lifted.shared.length === 2 && lifted.asked >= 1 && lifted.silent === 3 && lifted.missing && lifted.all.includes("headings-sample.docx"), JSON.stringify(lifted));
     check("Otwórz za pomocą → „Zapisz” zapisuje prosto do oryginału", st.written && !st.dirty, JSON.stringify(st));
     await ctx2.close();
 

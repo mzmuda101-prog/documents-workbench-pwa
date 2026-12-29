@@ -277,6 +277,7 @@
     try { p.pageObj?.cleanup(); } catch (_) { /* strona jeszcze w użyciu */ }
   }
   function freeHiddenPages() {
+    if (printing) return; // okno drukowania na iPhonie też zgłasza zejście w tło
     const vp = docViewportEl?.getBoundingClientRect();
     if (!active || !vp) return;
     for (const p of pages) {
@@ -371,10 +372,12 @@
     p.renderedScale = targetZoom;
 
     // Warstwa tekstu (zaznaczanie i kopiowanie 1:1 nad kanwą)
+    const stale = () => !active || mySeq !== loadSeq || gen !== p.gen || targetZoom !== zoom;
     if (p.textScale !== targetZoom) try {
       const pdfjs = await loadPdfJs();
       const tc = p.textContent || (p.textContent = await pageObj.getTextContent());
-      if (!active || mySeq !== loadSeq) return;
+      if (stale()) return; // nowsze rysowanie ma już swoją warstwę
+      p.textLayer?.cancel();
       p.textEl.replaceChildren();
       p.textEl.style.width = `${cssW}px`;
       p.textEl.style.height = `${cssH}px`;
@@ -384,7 +387,9 @@
           container: p.textEl,
           viewport: cssVp,
         });
+        p.textLayer = tl;
         await tl.render();
+        if (stale()) return;
       }
       p.textScale = targetZoom;
     } catch (_) { /* bez warstwy tekstu — kanwa i tak widoczna */ }
@@ -440,6 +445,7 @@
       for (const p of pages) paintPageHighlights(p);
     }
     scheduleVisibleRender(false);
+    document.dispatchEvent(new CustomEvent("dwb:pdf-zoom")); // migawka do wznowienia (session-resume.js)
     return zoom;
   }
 
@@ -834,8 +840,10 @@
         activeSearchIndex = -1;
         currentFileName = file.name || "dokument.pdf";
         currentFileFresh = false;
+        currentFileFromLocked = false;
         currentFileType = "pdf";
         fileHandle = options.handle || null;
+        currentFileStamp = !fileHandle ? null : options.stamp === undefined ? diskStamp(file) : options.stamp;
         documentStructure = null;
         active = true;
         currentPage = 1;
@@ -882,7 +890,7 @@
         farObserver = new IntersectionObserver((entries) => {
           for (const ent of entries) {
             const item = pages[Number(/** @type {HTMLElement} */ (ent.target).dataset.page) - 1];
-            if (item && !ent.isIntersecting) freePage(item);
+            if (item && !ent.isIntersecting && !printing) freePage(item);
           }
         }, { root: docViewportEl, rootMargin: "3000px 0px" });
         for (const p of pages) { observer.observe(p.el); farObserver.observe(p.el); }

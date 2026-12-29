@@ -80,7 +80,7 @@ function syncSemanticUi() {
   if (semanticDimensionsInfoEl) semanticDimensionsInfoEl.textContent = semanticText(semanticDimensions === 512 ? "semanticDimensions512Info" : "semanticDimensions256Info");
   semanticQueryEl.disabled = !semanticReady;
   semanticSearchBtn.disabled = !semanticReady || !originalFileBytes;
-  semanticReleaseBtn.disabled = !semanticWorker;
+  semanticReleaseBtn.disabled = !semanticWorker && !semanticReady; // uśpiony model też da się wyłączyć
 }
 
 function normalizeSemanticText(value) {
@@ -179,8 +179,14 @@ function workerMessage(data) {
     return;
   }
   if (data.type === "status") { setSemanticStatus("semanticLoading"); return; }
-  if (["ready", "error", "document-vectors", "query-vector"].includes(data.type)) semanticBusy = false;
-  if (data.type === "error" && semanticWaking) { semanticWaking = null; semanticReady = false; semanticIndex = null; syncSemanticUi(); } // model nie wrócił
+  if (["ready", "error", "document-vectors", "query-vector", "cache-status"].includes(data.type)) semanticInFlight = Math.max(0, semanticInFlight - 1);
+  if (data.type === "error") {
+    const indexing = !!semanticIndex && !semanticIndex.ready && data.requestId === semanticIndex.requestId;
+    if (semanticWaking) { semanticWaking = null; semanticReady = false; semanticIndex = null; } // model nie wrócił
+    else if (indexing) semanticIndex = null; // następne pytanie policzy go od nowa, zamiast czekać na resztę
+    if (indexing || data.requestId === undefined || data.requestId === semanticRequest) settleAskWaiter();
+    syncSemanticUi();
+  }
   if (data.type === "ready") {
     semanticReady = true;
     semanticVariantCached = true;
@@ -192,19 +198,9 @@ function workerMessage(data) {
     return;
   }
   if (data.type === "dimensions-set") return;
-  if (data.type === "released") {
-    semanticReady = false;
-    semanticIndex = null;
-    semanticWorker?.terminate();
-    semanticWorker = null;
-    clearSemanticHighlights();
-    semanticResultsEl?.replaceChildren();
-    setSemanticStatus("semanticReleased");
-    syncSemanticUi();
-    return;
-  }
-  if (data.type === "cache-status" && data.variant === semanticVariant) {
-    semanticVariantCached = !!data.cached;
+  if (data.type === "released") { semanticReleased(); return; }
+  if (data.type === "cache-status") {
+    if (data.variant === semanticVariant) semanticVariantCached = !!data.cached;
     syncSemanticUi();
     return;
   }
@@ -257,12 +253,22 @@ function workerMessage(data) {
 // Fragmenty dla „Zapytaj dokument”: wyniki wyszukiwania znaczeniowego, gdy model działa,
 // inaczej null (doc-ask.js użyje wtedy dopasowania słów). Indeks buduje się jak przy szukaniu.
 let semanticAskWaiter = null;
+/** Pytanie nie doczeka się odpowiedzi: od razu dopasowanie słów. */
+function settleAskWaiter() {
+  const waiter = semanticAskWaiter;
+  semanticAskWaiter = null;
+  if (waiter) { clearTimeout(waiter.timer); waiter.resolve(null); }
+}
 function semanticRetrieve(query, k = 6) {
   if (!semanticReady || !originalFileBytes) return Promise.resolve(null);
-  if (semanticAskWaiter) { clearTimeout(semanticAskWaiter.timer); semanticAskWaiter.resolve(null); }
+  settleAskWaiter();
   return new Promise((resolve) => {
     semanticAskWaiter = { resolve, k, timer: setTimeout(() => { semanticAskWaiter = null; resolve(null); }, 90000) };
-    if (!ensureSemanticIndex()) { semanticPendingQuery = query; return; }
+    if (!ensureSemanticIndex()) {
+      if (semanticIndex) semanticPendingQuery = query;
+      else settleAskWaiter(); // nie ma czego przeszukać
+      return;
+    }
     semanticIndex.query = query;
     const requestId = ++semanticRequest;
     semanticEmbed({ type: "embed-query", requestId, query });
@@ -271,34 +277,55 @@ function semanticRetrieve(query, k = 6) {
 
 // Aplikacja zeszła w tło (session-resume.js): model oddaje pamięć, a następne pytanie wczytuje go z powrotem
 // i czeka w kolejce, aż będzie gotowy. Policzony indeks dokumentu zostaje.
-let semanticBusy = false; // pytanie albo wczytywanie w toku
+let semanticInFlight = 0; // ile wysłanych wiadomości czeka jeszcze na odpowiedź
 /** @type {any[] | null} */
 let semanticWaking = null; // pytania z czasu ponownego wczytywania (wysłane wcześniej wczytałyby model drugi raz)
 document.addEventListener("dwb:release-idle", () => {
-  if (!semanticWorker || semanticBusy) return;
+  if (!semanticWorker || semanticInFlight) return;
   semanticWorker.terminate();
   semanticWorker = null;
   syncSemanticUi();
 });
+function semanticSend(message) {
+  semanticInFlight++;
+  ensureSemanticWorker().postMessage(message);
+}
+function semanticWarmup() { semanticSend({ type: "warmup", variant: semanticVariant, dimensions: semanticDimensions }); }
 function semanticEmbed(message) {
-  semanticBusy = true;
   if (!semanticWorker) {
     semanticWaking = [];
-    ensureSemanticWorker().postMessage({ type: "warmup", variant: semanticVariant, dimensions: semanticDimensions });
+    semanticWarmup();
   }
   if (semanticWaking) semanticWaking.push(message);
-  else semanticWorker.postMessage(message);
+  else semanticSend(message);
+}
+/** Koniec Workera (zwolniony, padł albo zmienia się model): nic już nie odpowie. */
+function stopSemanticWorker() {
+  semanticWorker?.terminate();
+  semanticWorker = null;
+  semanticInFlight = 0;
+  semanticWaking = null;
+  semanticReady = false;
+  semanticIndex = null;
+  semanticPendingQuery = "";
+  settleAskWaiter();
+}
+function semanticReleased() {
+  stopSemanticWorker();
+  clearSemanticHighlights();
+  semanticResultsEl?.replaceChildren();
+  setSemanticStatus("semanticReleased");
+  syncSemanticUi();
 }
 
 function ensureSemanticWorker() {
   if (semanticWorker) return semanticWorker;
-  semanticWorker = new Worker("app/semantic-search-worker.js?v=20261007-06", { type: "module", name: "dwb-semantic-search" });
+  semanticWorker = new Worker("app/semantic-search-worker.js?v=20261229-01", { type: "module", name: "dwb-semantic-search" });
   semanticWorker.addEventListener("message", ({ data }) => workerMessage(data));
   semanticWorker.addEventListener("error", (event) => {
-    semanticBusy = false;
-    semanticWaking = null;
+    stopSemanticWorker();
+    semanticVariantCached ??= false; // bez odpowiedzi o plikach modelu przycisk zostałby na „Sprawdzanie…”
     setSemanticStatus("semanticError", { message: event.message || semanticText("semanticWorkerError") });
-    semanticReady = false;
     syncSemanticUi();
   });
   return semanticWorker;
@@ -306,7 +333,7 @@ function ensureSemanticWorker() {
 
 function refreshSemanticCacheStatus() {
   if (!semanticCanRun() || semanticReady) return;
-  ensureSemanticWorker().postMessage({ type: "cache-status", variant: semanticVariant });
+  semanticSend({ type: "cache-status", variant: semanticVariant });
 }
 
 function switchSemanticVariant(nextVariant) {
@@ -314,14 +341,8 @@ function switchSemanticVariant(nextVariant) {
   semanticVariant = nextVariant;
   localStorage.setItem(SEMANTIC_VARIANT_STORAGE_KEY, semanticVariant);
   semanticRequest += 1;
-  semanticWorker?.terminate();
-  semanticWorker = null;
-  semanticBusy = false;
-  semanticWaking = null;
-  semanticReady = false;
+  stopSemanticWorker();
   semanticVariantCached = null;
-  semanticIndex = null;
-  semanticPendingQuery = "";
   clearSemanticHighlights();
   semanticResultsEl?.replaceChildren();
   setSemanticStatus("semanticVariantChanged");
@@ -363,9 +384,8 @@ function semanticDocumentRendered() {
 semanticEnableBtn?.addEventListener("click", () => {
   if (!semanticCanRun()) return;
   semanticEnableBtn.disabled = true;
-  semanticBusy = true;
   setSemanticStatus("semanticLoading");
-  ensureSemanticWorker().postMessage({ type: "warmup", variant: semanticVariant, dimensions: semanticDimensions });
+  semanticWarmup();
   syncSemanticUi();
 });
 
@@ -379,7 +399,7 @@ semanticSearchBtn?.addEventListener("click", () => {
   semanticEmbed({ type: "embed-query", requestId, query });
 });
 semanticQueryEl?.addEventListener("keydown", (event) => { if (event.key === "Enter") semanticSearchBtn?.click(); });
-semanticReleaseBtn?.addEventListener("click", () => semanticWorker?.postMessage({ type: "release" }));
+semanticReleaseBtn?.addEventListener("click", () => { if (semanticWorker) semanticWorker.postMessage({ type: "release" }); else semanticReleased(); });
 semanticClearSelectionBtn?.addEventListener("click", () => clearSemanticHighlights());
 semanticModelVariantEl?.addEventListener("change", () => switchSemanticVariant(semanticModelVariantEl.value));
 semanticDimensionsEl?.addEventListener("change", () => {

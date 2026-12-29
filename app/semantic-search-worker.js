@@ -64,7 +64,13 @@ async function getEmbedder() {
   const { AutoTokenizer, EmbeddingGemma2Model, env, mean_pooling } = await runtime;
   env.backends.onnx.wasm.wasmPaths = { ...ORT_WASM_PATHS };
   if (!textOnlyConfig) {
-    const response = await fetch(`https://huggingface.co/${MODEL_ID}/raw/main/config.json`);
+    // kopia obok wag: model budzony po zejściu w tło ma ruszyć także bez sieci
+    const url = `https://huggingface.co/${MODEL_ID}/raw/main/config.json`;
+    const cache = await self.caches?.open(MODEL_CACHE_KEY).catch(() => null);
+    let response = await fetch(url).catch(() => null);
+    if (response?.ok) await cache?.put(url, response.clone()).catch(() => {});
+    else response = await cache?.match(url) || response;
+    if (!response) throw new Error("Could not load model configuration (offline)");
     if (!response.ok) throw new Error(`Could not load model configuration (${response.status})`);
     textOnlyConfig = await response.json();
     // Transformers.js uses these keys to decide which ONNX sessions to download. Omitting

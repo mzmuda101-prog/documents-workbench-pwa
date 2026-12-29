@@ -109,6 +109,40 @@ let fileHandle = null;
 // Dokument, którego nie ma jeszcze na dysku (nowy, z PDF-a/zdjęcia, wynik porównania) — „Zapisz
 // jako” proponuje samą nazwę, bez „_edited” (to tylko ochrona oryginału przy edycji pliku z dysku).
 let currentFileFresh = false;
+// treść wyjęta z pliku z hasłem (PDF po konwersji): dokument nie ma już hasła, więc nie wraca sam po zamknięciu aplikacji
+let currentFileFromLocked = false;
+// Odcisk oryginału na dysku z chwili otwarcia albo ostatniego zapisu (tylko gdy jest uchwyt).
+// unsure = nie wiadomo, czy plik od tego czasu się nie zmienił: „Zapisz” sprawdzi to przed nadpisaniem.
+/** @type {{ size: number, lastModified: number, unsure?: boolean } | null} */
+let currentFileStamp = null;
+/** @param {File} f */
+const diskStamp = (f) => ({ size: f.size, lastModified: f.lastModified });
+/** @param {{ size: number, lastModified: number } | null | undefined} a @param {{ size: number, lastModified: number } | null | undefined} b */
+const sameDisk = (a, b) => !!a && !!b && a.size === b.size && a.lastModified === b.lastModified;
+
+// Czyje jest okno albo szkic: blokada trzymana, dopóki okno istnieje. Uśpiona karta nie odpowie na BroadcastChannel,
+// ale blokadę dalej ma, a system zwalnia ją dopiero, gdy okno naprawdę zniknie. waitMs = ile czekać na okno, które się zamyka.
+// null = ma ją kto inny. Bez navigator.locks (stare Safari) wynik nic nie mówi i pyta się jak dawniej przez kanał.
+/** @param {string} name @param {number} [waitMs] @returns {Promise<(() => void) | null>} */
+function dwbClaim(name, waitMs = 0) {
+  if (!navigator.locks) return Promise.resolve(() => {});
+  return new Promise((resolve) => {
+    const stop = new AbortController();
+    const timer = waitMs ? setTimeout(() => stop.abort(), waitMs) : 0;
+    navigator.locks.request(name, waitMs ? { signal: stop.signal } : { ifAvailable: true }, (lock) => {
+      clearTimeout(timer);
+      if (!lock) { resolve(null); return undefined; }
+      return new Promise((/** @type {(v?: undefined) => void} */ release) => resolve(() => release()));
+    }).catch((e) => resolve(e?.name === "AbortError" ? null : () => {}));
+  });
+}
+/** Końcówki nazw zajętych blokad; null = przeglądarka ich nie zna. @param {string} prefix @returns {Promise<Set<string> | null>} */
+async function dwbHeld(prefix) {
+  try {
+    const { held = [] } = await navigator.locks.query();
+    return new Set(held.map((l) => l.name || "").filter((n) => n.startsWith(prefix)).map((n) => n.slice(prefix.length)));
+  } catch (_) { return null; }
+}
 let hasUnsavedChanges = false;
 /** @type {Record<string, any> | null} */
 let documentStructure = null;
@@ -892,6 +926,8 @@ function clearDocumentState() {
   window.dwbPdfViewer?.cleanup?.();
   currentFileName = "";
   currentFileFresh = false;
+  currentFileFromLocked = false;
+  currentFileStamp = null;
   currentFileType = "";
   documentReplaced();
   pendingDocEdits = [];

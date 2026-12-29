@@ -15,7 +15,8 @@
 // Szkic znika: po zapisie (brak niezapisanych zmian), po „Odrzuć”, po świadomym zamknięciu
 // dokumentu / otwarciu innego (wtedy aplikacja już zapytała o porzucenie zmian) i sam po 7 dniach.
 // Każde okno ma własny szkic (id sesji). Żyjące okna odpowiadają na BroadcastChannel — ich
-// szkice nie są pokazywane do odzyskania (to nie jest zgubiona praca).
+// szkice nie są pokazywane do odzyskania (to nie jest zgubiona praca). Uśpione okno nie odpowie, więc każdy szkic ma też
+// blokadę (dwbClaim w core.js): dopóki okno istnieje, inne nie przejmie jego szkicu.
 // Dokument z hasłem (doc-password.js): plik, plik „przed” i lista zmian leżą tu zaszyfrowane tym samym hasłem,
 // jawne są tylko nazwa, czas i liczba zmian. „Przywróć” pyta o hasło; gdy szyfrowanie zawiedzie, szkicu nie ma.
 // Uchwyt pliku (Chrome/Edge) też trafia do szkicu: po odzyskaniu „Zapisz” może zapisać do
@@ -41,6 +42,17 @@ const dwbDrafts = (() => {
   let persistAsked = false;
   let suspended = 0; // >0 = trwa przywracanie (ingestFile nie kasuje szkicu)
   const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("dwb-drafts") : null;
+
+  /** @type {Map<string, () => void>} */
+  const holding = new Map(); // blokady szkiców tego okna, do jego końca
+  /** @param {string} id */
+  const lockName = (id) => `dwb-draft-${id}`;
+  /** @param {string} id */
+  function hold(id) {
+    if (holding.has(id)) return;
+    holding.set(id, () => {});
+    dwbClaim(lockName(id)).then((release) => { if (release) holding.set(id, release); });
+  }
 
   function newDraftId() {
     return `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -104,7 +116,7 @@ const dwbDrafts = (() => {
   }
 
   // Czyj to szkic: wszystko z jednej chwili, bo zanim plik się zapisze, na wierzchu może być inny dokument
-  const owner = () => ({ id: sessionId, name: currentFileName || "dokument.docx", handle: fileHandle || null, versionsId: dwbVersions.snapshot().id || null, lock: dwbPass.lock(), stamp });
+  const owner = () => ({ id: sessionId, name: currentFileName || "dokument.docx", handle: fileHandle || null, versionsId: dwbVersions.snapshot().id || null, lock: dwbPass.lock(), fromLocked: currentFileFromLocked, stamp });
 
   async function writeNow() {
     clearTimeout(timer);
@@ -120,6 +132,7 @@ const dwbDrafts = (() => {
   // still() = false: dokument tymczasem zamknięto, szkic nie jest już potrzebny
   async function put(own, bytes, data, track, still) {
     const { id, lock } = own;
+    hold(id);
     if (!own.stamp && own.handle) {
       /** @type {{ size: number, lastModified: number } | null} */
       let seen = null;
@@ -131,12 +144,16 @@ const dwbDrafts = (() => {
     const rec = {
       id, fileName: own.name, savedAt: Date.now(), data, stamp: own.stamp,
       handle: own.handle,
+      fromLocked: own.fromLocked, // treść z PDF-a z hasłem: wraca tylko po kliknięciu „Przywróć”
       versionsId: own.versionsId, // do którego dokumentu należą „Poprzednie wersje”
       track: track ? { author: track.author, same: track.baseline === bytes } : null,
     };
     const base = rec.track?.same ? null : track?.baseline || null; // plik „przed” taki sam jak bieżący — zapisany raz
-    const writeBytes = storedBytes !== bytes; // plik (MB) tylko gdy się zmienił; lista zmian zawsze
-    const writeBase = !!base && storedBase !== base;
+    // plik (MB) tylko gdy się zmienił; lista zmian zawsze. „Już zapisany” sprawdzamy w bazie: bez blokad drugie okno
+    // mogło skasować wspólny wpis, a sama lista zmian bez pliku jest nie do odzyskania
+    const kept = storedBytes === bytes ? await tx("readonly", async (_s, b) => [await reqP(b.getKey(id)), await reqP(b.getKey(baseKey(id)))]).catch(() => []) : [];
+    const writeBytes = !kept[0];
+    const writeBase = !!base && (storedBase !== base || !kept[1]);
     let bytesOut = bytes;
     let baseOut = base;
     const write = () => tx("readwrite", (s, b) => {
@@ -244,34 +261,54 @@ const dwbDrafts = (() => {
     for (const id of heldIds()) channel.postMessage({ type: "alive", id }); // karty w tle tego okna
   });
 
+  let lookedAgain = false;
+  /** @returns {Promise<any[]>} */
   async function recoverable() {
     let recs;
     try { recs = await allRecs(); } catch (_) { return []; }
     const now = Date.now();
     const expired = recs.filter((r) => !r.savedAt || now - r.savedAt > DRAFT_MAX_AGE_MS);
     expired.forEach((r) => delRec(r.id));
-    const alive = await aliveIds();
+    const alive = await aliveIds(); // w tym czasie zamykane właśnie okno oddaje też blokady
+    const held = (await dwbHeld(lockName(""))) || [];
+    // milczące okno jest uśpione albo właśnie się zamyka: karta szkicu nie może przez to przepaść, więc raz sprawdzamy ponownie
+    if (!lookedAgain && recs.some((r) => !alive.has(r.id) && !holding.has(r.id) && [...held].includes(r.id))) { lookedAgain = true; setTimeout(renderRecovery, 2000); }
+    for (const id of held) alive.add(id);
     return recs
       .filter((r) => !expired.includes(r) && r.id !== sessionId && !alive.has(r.id) && !heldIds().includes(r.id))
       .sort((a, b) => b.savedAt - a.savedAt);
   }
 
-  async function restore(id, { auto = false, quiet = false } = {}) {
+  // Szkic bierze to okno, które zdobędzie jego blokadę; nieudane przywracanie ją oddaje, żeby karta czekała dalej.
+  /** @param {string} id @param {{ auto?: boolean, quiet?: boolean }} [opts] */
+  async function restore(id, opts = {}) {
+    const release = await dwbClaim(lockName(id), 2000);
+    if (!release) { if (!opts.auto) toast(t("draftElsewhere"), "info"); renderRecovery(); return false; }
+    let ok = false;
+    try { ok = await restoreHeld(id, opts); } finally { if (ok) holding.set(id, release); else release(); }
+    return ok;
+  }
+  /** @param {string} id @param {{ auto?: boolean, quiet?: boolean }} opts */
+  async function restoreHeld(id, { auto = false, quiet = false }) {
     const rec = await getRec(id);
     if (!rec?.bytes) { if (!auto) toast(t("draftGone"), "info"); renderRecovery(); return false; }
     // uchwyt oryginału: zgoda (to kliknięcie „Przywróć” = gest użytkownika) + czy plik się nie zmienił.
     // Bez gestu (powrót po aktualizacji) tylko sprawdzamy, czy zgoda jeszcze trwa — prośba bez
     // kliknięcia i tak zostałaby odrzucona.
+    if (auto && rec.fromLocked) return false; // treść z pliku z hasłem nie pokazuje się sama
     let handle = null;
+    let unsure = false;
     if (rec.handle && typeof rec.handle.requestPermission === "function") {
       try {
-        const perm = auto ? await rec.handle.queryPermission({ mode: "readwrite" }) : await rec.handle.requestPermission({ mode: "readwrite" });
+        const perm = auto ? await dwbVersions.within(rec.handle.queryPermission({ mode: "readwrite" })) : await rec.handle.requestPermission({ mode: "readwrite" });
         if (perm === "granted") {
-          const f = await rec.handle.getFile();
+          const f = await dwbVersions.within(rec.handle.getFile()); // zerwany dysk sieciowy nie odpowie nigdy
           if (rec.stamp && (f.size !== rec.stamp.size || f.lastModified !== rec.stamp.lastModified)) toast(t("draftOriginalChanged", { name: rec.fileName }), "warning");
           else handle = rec.handle;
-        }
-      } catch (_) { handle = null; }
+        } else unsure = auto;
+      } catch (_) { handle = null; unsure = auto; }
+      // bez kliknięcia przeglądarka nie da zgody: „Zapisz” o nią poprosi i wtedy sprawdzi, czy plik się nie zmienił
+      if (unsure && rec.stamp) handle = rec.handle;
     }
     // biblioteki .docx dociągają się po starcie — szybkie „Przywróć” nie może ich wyprzedzić
     if (typeof ensureDocLibs === "function" && !(await ensureDocLibs(true))) return false;
@@ -297,7 +334,7 @@ const dwbDrafts = (() => {
     }
     suspended++;
     try {
-      const ok = await ingestFile(new File([bytes], rec.fileName, { type: DOCX_MIME }), { silent: true, track: rec.track?.baseline ? rec.track : null, versions: { id: rec.versionsId }, lock, ...(handle ? { handle } : {}) });
+      const ok = await ingestFile(new File([bytes], rec.fileName, { type: DOCX_MIME }), { silent: true, track: rec.track?.baseline ? rec.track : null, versions: { id: rec.versionsId }, lock, fromLocked: !!rec.fromLocked, onlyIfEmpty: auto, ...(handle ? { handle, stamp: rec.stamp && { ...rec.stamp, unsure } } : {}) });
       if (!ok) return false;
       // Sugerowanie trwa dalej — bez tego dokument wracał w Czytaniu, a przycisk „Edycja” kończył śledzenie
       if (rec.track?.baseline && typeof appFrame !== "undefined") appFrame.setReadOnly(false);
@@ -435,7 +472,7 @@ const dwbDrafts = (() => {
     // ostatnia chwila przed ewentualnym zabiciem karty przez system
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveImmediately(); });
     window.addEventListener("pagehide", saveImmediately);
-    ready = resumeCarried().then((ok) => ok || dwbSession.resume()).then((ok) => (ok ? undefined : renderRecovery()));
+    ready = resumeCarried().then(async (ok) => (await dwbSession.resume()) || ok).then((ok) => (ok ? undefined : renderRecovery()));
   }
 
   return {
