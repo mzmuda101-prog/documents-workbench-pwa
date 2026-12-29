@@ -110,6 +110,21 @@ function scopePreviewStyles(wrapper) {
   });
 }
 
+// Widok mobilny łamie wiersze do szerokości ekranu: dodatek linijek z symbolami zależy od tego, w ilu linijkach stoją, więc liczymy
+// go po ułożeniu marginesów i przy każdej zmianie szerokości (obrót, węższe okno), a nie raz przy rysowaniu.
+/** @param {HTMLElement} wrapper */
+function keepSymbolLines(wrapper) {
+  addFallbackSymbolLines(wrapper);
+  let width = wrapper.clientWidth;
+  const ro = new ResizeObserver(() => requestAnimationFrame(() => {
+    if (!wrapper.isConnected) { ro.disconnect(); return; }
+    if (wrapper.clientWidth === width) return;
+    width = wrapper.clientWidth;
+    addFallbackSymbolLines(wrapper);
+  }));
+  ro.observe(wrapper);
+}
+
 // opts.pages: zawsze układ stron (podgląd wydruku rysuje osobny render także w Widoku mobilnym)
 async function renderDocxPreview(bytes, container, opts = {}) {
   if (!container) return;
@@ -205,6 +220,7 @@ async function renderDocxPreview(bytes, container, opts = {}) {
     }
   }
   if (mobileReflow && typeof applyMobileReflowLayout === "function") applyMobileReflowLayout(wrapper);
+  if (mobileReflow) keepSymbolLines(wrapper);
   if (boxes) dwbTextbox.render(wrapper, boxes, { reflow: mobileReflow });
   watchParagraphLayout(wrapper); // Edycja: nowe/usunięte akapity → odstępy list i puste akapity od nowa
 }

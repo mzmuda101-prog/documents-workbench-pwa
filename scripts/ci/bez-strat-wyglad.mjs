@@ -65,12 +65,25 @@ await suite("bez-strat-wyglad", async ({ page, js, until, idle, pick, ready, ope
     const seen = await js(`[...new Set(__seen)]`);
     return [d.same && seen.length <= 1, { ...d, seen }];
   });
+  await test("widok mobilny: pierwszy rysunek, następny i powrót do tej samej szerokości okna wyglądają tak samo", async () => {
+    await js(`setViewLayoutPref("mobile")`); await page.setViewportSize({ width: 700, height: 900 });
+    await pick("nowy.docx", sample("przewodnik.docx")); await ready("nowy.docx");
+    const first = await settled();
+    await js(`rerenderKeepingEdits()`);
+    const again = diff(first, await settled());
+    await page.setViewportSize({ width: 420, height: 900 }); await settled();
+    const narrow = await js(LOOK); await js(`rerenderKeepingEdits()`);
+    const narrowAgain = diff(narrow, await settled());
+    await page.setViewportSize({ width: 700, height: 900 });
+    const back = diff(first, await settled());
+    await page.setViewportSize({ width: 1280, height: 900 });
+    return [again.same && narrowAgain.same && back.same, { again, narrowAgain, back }];
+  });
   // wzór: ten sam plik otwarty osobno, od razu w tym układzie i oknie
   const WIDE = { width: 1280, height: 900 }, NARROW = { width: 700, height: 900 };
   for (const [what, from, to, size] of /** @type {[string, string, string, typeof WIDE][]} */ ([["układ zmieniony na mobilny", "desktop", "mobile", WIDE], ["układ zmieniony na strony", "mobile", "desktop", WIDE], ["okno zwężone", "mobile", "mobile", NARROW]])) await test(`${what} w trakcie otwierania: nowy plik jest ułożony jak trzeba`, async () => {
     await js(`setViewLayoutPref("${to}")`); await page.setViewportSize(size);
     await pick("nowy.docx", sample("przewodnik.docx")); await ready("nowy.docx");
-    await settled(); await js(`rerenderKeepingEdits()`); // WebKit: pierwszy rysunek i każdy następny różnią się o 2-3 px, na main też
     const alone = await settled();
     await js(`(async () => { clearDocumentState(); await dwbOpenDocs._idle(); await setViewLayoutPref("${from}"); })()`); await page.setViewportSize(WIDE);
     await open("umowa.docx");
