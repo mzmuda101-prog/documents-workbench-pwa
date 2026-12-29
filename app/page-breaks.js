@@ -217,12 +217,17 @@ const dwbPageBreaks = (() => {
   // — Word nie zostawia nagłówka na dole strony. Klasa akapitu w podglądzie = docx_<styleId>.
   // Kontrola bękartów (w:widowControl): Word ma ją włączoną, dopóki plik jej nie wyłączy — w
   // domyślnych akapitu (docDefaults), stylu albo samym akapicie (data-dwb-widow, łatka 22).
-  let keep = { bytes: null, next: new Set(), lines: new Set(), noWidow: new Set(), widow: true };
+  // around — czy ramka strony „od tekstu” obejmuje nagłówek / stopkę (Word: tak, chyba że plik mówi inaczej)
+  let keep = { bytes: null, next: new Set(), lines: new Set(), noWidow: new Set(), widow: true, around: { header: true, footer: true } };
   async function ensureKeepInfo() {
     if (keep.bytes === originalFileBytes) return;
-    keep = { bytes: originalFileBytes, next: new Set(), lines: new Set(), noWidow: new Set(), widow: true };
+    keep = { bytes: originalFileBytes, next: new Set(), lines: new Set(), noWidow: new Set(), widow: true, around: { header: true, footer: true } };
+    const mine = keep;
     try {
       const zip = await loadDocxZipCached(originalFileBytes);
+      const settings = await zip.file("word/settings.xml")?.async("string") || "";
+      const alone = (part) => new RegExp(`<w:bordersDoNotSurround${part}(?![^>]*w:val="(0|false|off)")`).test(settings);
+      mine.around = { header: !alone("Header"), footer: !alone("Footer") };
       const xml = await zip.file("word/styles.xml")?.async("string");
       if (!xml) return;
       const styles = [...composeParse(xml).getElementsByTagNameNS(W_NS, "style")].filter((st) => st.getAttributeNS(W_NS, "type") === "paragraph");
@@ -788,7 +793,7 @@ const dwbPageBreaks = (() => {
         const header = u[b].row && u[b - 1]?.row ? repeatedHeader(u[b].el, u[b - 1].el, secRect.top, scale) : null;
         // góra linijki nad dołem poprzedniej (uniesiony numer przypisu, czcionka wyższa niż wiersz) — print-preview.js: cutEdges
         const over = prevBottom - u[b].top > 1 && ![u[b], u[b - 1]].some((x) => x.row);
-        out.cuts.push({ y, top: u[b].top, h: u[b].bottom - u[b].top, block, line, el: u[b].el, header, prev: over ? u[b - 1].el : null, prevBottom });
+        out.cuts.push({ y, top: u[b].top, h: u[b].bottom - u[b].top, block, line, el: u[b].el, i: u[b].i, header, prev: over ? u[b - 1].el : null, prevBottom });
         if (noteH) { out.pageNotes.push(notesOf(first, b)); pageNotes = new Set(); pageNoteH = 0; }
         first = b;
         firsts.push(b);
@@ -955,6 +960,86 @@ const dwbPageBreaks = (() => {
     return false;
   }
 
+  // ── obramowanie strony (page-borders.js): która strona ma jaką ramkę, wspólne dla Edycji i wydruku ──
+  // Ramkę strony wyznacza sekcja, od której strona się zaczyna (Word: sekcja ciągła dostaje swoją dopiero od następnej
+  // strony, więc jej „pierwszą” jest ta dzielona z poprzednią sekcją). Wynik: res.frames[strona] = ustawienia albo null.
+  function markFrames(results) {
+    let before = null; // znacznik ostatniej sekcji poprzedniej kartki
+    results.forEach((res) => {
+      const arts = /** @type {HTMLElement[]} */ ([...res.sec.querySelectorAll(":scope > article")]);
+      let cur = arts[0];
+      res.frames = [null, ...res.cuts].map((cut, j) => {
+        let first = j === 0 && (before === null || cur?.dataset.dwbPgb !== before);
+        if (cut?.el) {
+          const was = cur;
+          cur = cut.el.closest("article") || arts[arts.length - 1];
+          first = cur !== was && cut.i === 0 && !!cur.querySelector(":scope > :not(.dwb-page-gap, .dwb-page-gap-spacer, .dwb-col-break)")?.contains(cut.el);
+        }
+        const b = dwbPageBorders.ofArticle(cur);
+        return dwbPageBorders.shownOn(b, first) ? b : null;
+      });
+      before = arts[arts.length - 1]?.dataset.dwbPgb;
+      if (!res.frames.some(Boolean)) return;
+      const r = res.sec.getBoundingClientRect(), scale = r.height / res.sec.offsetHeight || 1;
+      const part = (tag) => res.sec.querySelector(`:scope > ${tag}:not(.dwb-hf-alt)`)?.getBoundingClientRect();
+      const head = part("header"), foot = part("footer");
+      if (head) res.headTop = (head.top - r.top) / scale;
+      if (foot) res.footBottom = (r.bottom - foot.bottom) / scale;
+    });
+  }
+  // Pole, które ramka „od tekstu” obejmuje na stronie (odległości od krawędzi kartki); hasHead / hasFoot — czy ta strona ma nagłówek / stopkę
+  function frameText(res, hasHead, hasFoot) {
+    return {
+      top: hasHead && keep.around.header && res.headTop != null ? Math.min(res.headTop, res.topZone) : res.topZone,
+      bottom: hasFoot && keep.around.footer && res.footBottom != null ? Math.min(res.footBottom, res.bottomZone) : res.bottomZone,
+      left: res.padL, right: res.padR,
+    };
+  }
+  /** Ramki w kartkach Edycji / Czytania. @param {any} h @param {{ res: any, items: any[] }[]} sheets */
+  function paintFrames(h, sheets) {
+    const editable = !!h.querySelector(".docx-edit-root");
+    let page = 1;
+    const wanted = new Set();
+    sheets.forEach(({ res, items }) => {
+      const { sec } = res, start = page;
+      page += items.length + 1;
+      if (!res.frames.some(Boolean)) return;
+      wanted.add(sec);
+      const tall = sec.offsetHeight;
+      const pages = res.frames.map((b, j) => {
+        const from = items[j - 1], to = items[j];
+        const top = !from ? 0 : from.kind === "gap" ? from.bandTop + GAP : from.top;
+        const end = to ? (to.kind === "gap" ? to.bandTop : to.top) : Math.abs(tall - top - res.pageH) < 2 ? top + res.pageH : tall;
+        return b && { b, top, height: end - top, openTop: from?.kind === "seam", openBottom: to?.kind === "seam",
+          text: frameText(res, !!hfVersion(sec, "header", j, start + j), !!hfVersion(sec, "footer", j, start + j)) };
+      }).filter(Boolean);
+      const sig = JSON.stringify(pages);
+      if (sec.dataset.dwbFrameSig === sig) return;
+      sec.querySelectorAll(":scope > .dwb-page-frame").forEach((el) => el.remove());
+      sec.dataset.dwbFrameSig = sig;
+      pages.forEach((p) => {
+        const el = dwbPageBorders.frame(p.b, p);
+        if (!el) return;
+        if (editable) el.contentEditable = "false";
+        sec.appendChild(el);
+      });
+    });
+    h.querySelectorAll("section[data-dwb-frame-sig]").forEach((sec) => {
+      if (wanted.has(sec)) return;
+      sec.querySelectorAll(":scope > .dwb-page-frame").forEach((el) => el.remove());
+      delete sec.dataset.dwbFrameSig;
+    });
+  }
+  // Granice stron wyłączone w panelu Widok: kartka to jeden długi arkusz, więc ramka obejmuje go w całości
+  function paintWholeSheets(h) {
+    const sheets = [...h.querySelectorAll(".docx-wrapper > section.docx")].map((sec) => {
+      const cs = getComputedStyle(sec), n = (k) => parseFloat(cs[k]) || 0;
+      return { res: { sec, cuts: [], pageH: sec.offsetHeight, topZone: n("paddingTop"), bottomZone: n("paddingBottom"), padL: n("paddingLeft"), padR: n("paddingRight") }, items: [] };
+    });
+    markFrames(sheets.map((s) => s.res));
+    paintFrames(h, sheets);
+  }
+
   // Wszystkie kartki podglądu po kolei (podgląd wydruku liczy na osobnym, niewidocznym renderze).
   async function paginate(h, opts) {
     if (timer && paged()) { clearTimeout(timer); await compute(); }
@@ -977,6 +1062,7 @@ const dwbPageBreaks = (() => {
     };
     layout();
     dwbNotes.numberByPages(h, layout);
+    markFrames(res);
     return res;
   }
 
@@ -996,6 +1082,8 @@ const dwbPageBreaks = (() => {
       if (document.activeElement !== active) restoreNoteCaret(caret);
       h.querySelectorAll(".dwb-col-break, .dwb-col-fill").forEach((b) => b.remove()); relayoutTextboxes(h); if (typeof relayoutAnchoredDrawings === "function") relayoutAnchoredDrawings(h);
       if (!on) numberOffscreen(h);
+      if (shouldUseMobileReflow()) paintFrames(h, []); else if (!on) { await ensureKeepInfo(); if (myRun === run) paintWholeSheets(h); }
+      contentMo?.takeRecords();
       return;
     }
     await ensureKeepInfo();
@@ -1025,6 +1113,8 @@ const dwbPageBreaks = (() => {
     lastFit = decided;
     // co powinno stać w kartkach: odstępy (przed którym blokiem, jaka wysokość), pasy, kreski, przypisy stron
     const want = [];
+    markFrames(plan);
+    const drawFrames = () => paintFrames(h, plan.map((res, i) => ({ res, items: want[i].items })));
     plan.forEach((res, si) => {
       if (si > 0) page += 1; // jawny podział = nowa kartka = nowa strona
       let shift = 0; // o ile przesunęły się dalsze linijki przez odstępy
@@ -1113,7 +1203,7 @@ const dwbPageBreaks = (() => {
           && Math.abs(parseFloat(noteEls[i].style.top) - Math.round((pnp.bottomY - noteEls[i].offsetHeight) * 10) / 10) < 1)
         && (sec.style.getPropertyValue("--dwb-sec-min") || "") === (minH ? `${minH}px` : "");
     }) && h.querySelectorAll(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-page-break, .dwb-page-margin-guide, .dwb-page-repeat:not(.dwb-page-hf)").length === want.reduce((n, w) => n + w.items.reduce((m, x) => m + (x.kind === "gap" ? (x.line ? 3 : 2) + (x.head ? 1 : 0) : 1), 0) + w.guides.length, 0);
-    if (same && !tailMoved) { pageHeadersFooters(h); contentMo?.takeRecords(); return; }
+    if (same && !tailMoved) { pageHeadersFooters(h); drawFrames(); contentMo?.takeRecords(); return; }
     // zmiana: akapit widoczny u góry zostaje na swoim miejscu na ekranie (jak zakotwiczenie przewijania);
     // tuż po przerysowaniu — akapit sprzed przerysowania (document.js, reloadFromBytes)
     const pending = typeof takeRenderScrollAnchor === "function" ? takeRenderScrollAnchor() : null;
@@ -1223,6 +1313,7 @@ const dwbPageBreaks = (() => {
     relayoutTextboxes(h); // pola tekstowe za swoimi akapitami / na swoich kartkach
     if (typeof relayoutAnchoredDrawings === "function") relayoutAnchoredDrawings(h); // obrazy zakotwiczone do strony na swoich kartkach
     pageHeadersFooters(h);
+    drawFrames();
     restoreNoteCaret(noteCaret);
     contentMo?.takeRecords();
     if (typeof syncPageScaleHeightNow === "function") syncPageScaleHeightNow(); // inaczej przewinięcie niżej obcina stary, krótszy obszar
@@ -1485,7 +1576,7 @@ const dwbPageBreaks = (() => {
     // (ostatnia kartka ma wysokość pełnych stron) — obserwator rozmiaru milczał. Odstęp strony
     // zostawał przy starym akapicie: tekst wjeżdżał pod pas „str. N” albo zostawała pusta dziura
     // (zgłoszenie 2026-10-05). Każda zmiana akapitów → przeliczenie; własne odstępy pomijamy.
-    const ours = (n) => n.nodeType === 1 && n.matches?.(".dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-page-break, .dwb-page-margin-guide, .dwb-page-repeat, .dwb-page-notes, .dwb-notes-tail, .dwb-tb-guide, .dwb-snap-gap, .dwb-snap-badge, .dwb-anchor-wrap, .dwb-wrap-hole");
+    const ours = (n) => n.nodeType === 1 && n.matches?.(".dwb-page-frame, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-page-break, .dwb-page-margin-guide, .dwb-page-repeat, .dwb-page-notes, .dwb-notes-tail, .dwb-tb-guide, .dwb-snap-gap, .dwb-snap-badge, .dwb-anchor-wrap, .dwb-wrap-hole");
     // Raz na zawsze (zgłoszenie 2026-10-06: „przy różnych manewrach coś wjeżdża, jakby nie było
     // układu strony”): obserwujemy rozmiar KAŻDEGO bloku treści kartki (akapit, tabela, obraz).
     // Cokolwiek zmieni wysokość bloku — suwak obrazu, formatowanie, pole formularza, krój, który
@@ -1529,5 +1620,5 @@ const dwbPageBreaks = (() => {
 
   // prepare: ustawienia stylów pliku (razem z następnym, wdowy) wczytane z góry — document.js woła je
   // w trakcie renderu w tle, żeby compute() po podmianie nie czekało na plik (bez klatki pośredniej)
-  return { schedule, compute, enabled, paginate, refPage, markRefPages, gapsOn, setGaps, prepare: ensureKeepInfo };
+  return { schedule, compute, enabled, paginate, frameText, around: () => keep.around, refPage, markRefPages, gapsOn, setGaps, prepare: ensureKeepInfo };
 })();

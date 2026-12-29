@@ -1749,6 +1749,61 @@ function composeSectionPageSetup(doc, index) {
     cols: composeSectionCols(sect),
   };
 }
+// ── op "pageBorders": obramowanie strony (Word: Obramowanie i cieniowanie → Obramowanie strony) ─────────
+// { index, scope: "section" | "all", display, from, sides: ["top", …], val, sz (1/8 pt), space (pt), color, shadow,
+//   keep: ["val", "color", …] } — sides puste = bez ramki. `keep`: pola, których człowiek nie ruszył; istniejąca
+// linia zachowuje w nich swoje wartości (boki bywają różne). Reszta atrybutów (w:zOrder…) i inne sekcje bez zmian.
+function applyPageBordersInXml(xml, edit) {
+  const doc = composeParse(xml);
+  const targets = edit.scope === "all" ? composeAllSections(doc) : [composeSectionAt(doc, edit.index)];
+  if (!targets.length) targets.push(composeSectionAt(doc, 0));
+  const sides = dwbPageBorders.SIDES.filter((s) => (edit.sides || []).includes(s));
+  const kept = new Set(edit.keep || []);
+  let count = 0;
+  for (const sect of targets) {
+    let box = composeDirectChild(sect, "pgBorders");
+    if (!sides.length) {
+      if (box) { sect.removeChild(box); count++; }
+      continue;
+    }
+    if (!box) {
+      box = composeEl(doc, "pgBorders");
+      const later = COMPOSE_SECTPR_ORDER.slice(COMPOSE_SECTPR_ORDER.indexOf("pgBorders") + 1);
+      sect.insertBefore(box, later.map((n) => composeDirectChild(sect, n)).find(Boolean) || null);
+    }
+    const set = (el, name, v) => { if (v == null) el.removeAttributeNS(W_NS, name); else el.setAttributeNS(W_NS, `w:${name}`, String(v)); };
+    set(box, "display", ["firstPage", "notFirstPage"].includes(edit.display) ? edit.display : null);
+    set(box, "offsetFrom", edit.from === "page" ? "page" : "text");
+    dwbPageBorders.SIDES.forEach((s, i) => {
+      const old = composeDirectChild(box, s);
+      if (!sides.includes(s)) { if (old) box.removeChild(old); return; }
+      const line = old && dwbPageBorders.LINES[composeWAttr(old, "val") || ""] ? old : null;
+      const el = line || composeEl(doc, s);
+      const put = (name, v) => { if (!line || !kept.has(name)) set(el, name, v); };
+      put("val", dwbPageBorders.LINES[edit.val] ? edit.val : "single");
+      put("sz", Math.max(2, Math.min(96, Math.round(edit.sz) || 4)));
+      put("space", Math.max(0, Math.min(31, Math.round(edit.space) || 0)));
+      put("color", /^[0-9a-f]{6}$/i.test(edit.color || "") ? edit.color : "auto");
+      if (line && !kept.has("color")) ["themeColor", "themeTint", "themeShade"].forEach((n) => { set(el, n, null); });
+      put("shadow", edit.shadow ? "1" : null);
+      if (line) return;
+      if (old) box.replaceChild(el, old); // ramka artystyczna → zwykła linia
+      else box.insertBefore(el, dwbPageBorders.SIDES.slice(i + 1).map((n) => composeDirectChild(box, n)).find(Boolean) || null);
+    });
+    count++;
+  }
+  return { xml: composeSerialize(doc), count };
+}
+// Ramka sekcji akapitu do okienka: { borders, art (ta sekcja), artAny (cały plik), header / footer (odległość w twipach albo null) }
+function composeSectionPageBorders(doc, index) {
+  const sects = composeSectPrs(doc);
+  const si = composeSectionIndexAt(doc, sects, index);
+  const all = sects.map((s) => dwbPageBorders.read(composeDirectChild(s, "pgBorders")));
+  const mar = sects[si] && composeDirectChild(sects[si], "pgMar");
+  const dist = (kind) => (["default", "first"].some((type) => composeHfRefSeen(sects, si, kind, type)) ? composeWInt(mar, kind) ?? 709 : null);
+  return { borders: all[si] || null, art: dwbPageBorders.hasArt(all[si]), artAny: all.some((b) => dwbPageBorders.hasArt(b)), header: dist("header"), footer: dist("footer") };
+}
+
 // Kolumny sekcji: { num, sep } (brak w:cols / w:num = jedna)
 function composeSectionCols(sect) {
   const cols = composeDirectChild(sect, "cols");

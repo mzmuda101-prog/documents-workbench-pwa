@@ -1741,7 +1741,7 @@ function insertInternalCommentFragment(html, opts = {}) {
   if (!sel?.rangeCount) return false;
   const template = document.createElement("template");
   template.innerHTML = html;
-  template.content.querySelectorAll("br[data-dwb-ph], .dwb-page-break, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-anchor-slot, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-abs").forEach((x) => x.remove());
+  template.content.querySelectorAll("br[data-dwb-ph], .dwb-page-break, .dwb-page-frame, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-anchor-slot, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-abs").forEach((x) => x.remove());
   template.content.querySelectorAll("[data-dwb-wrap-split]").forEach((x) => x.removeAttribute("data-dwb-wrap-split"));
   template.content.querySelectorAll("[id]").forEach((x) => x.removeAttribute("id"));
   const marks = [...template.content.querySelectorAll("[data-cm]")];

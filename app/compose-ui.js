@@ -2294,6 +2294,7 @@ const composeUi = (() => {
     }
     pageSetupAnchor = anchor || (layoutBtn && !layoutBtn.closest(".hidden") ? layoutBtn : insertBtn);
     pageSetupAfter = after;
+    if (only === "borders") { openPop(pageSetupAnchor, buildPageBordersForm); return; }
     openPop(pageSetupAnchor, only ? async (el) => { await buildPageSetupMenu(el); keepPageSetupPart(el, only); } : buildPageSetupMenu);
   }
   // Jedna część okienka Układ (karta Układ na wstążce, ribbon.js) — sekcje wyznaczają nagłówki .compose-cap
@@ -2314,9 +2315,9 @@ const composeUi = (() => {
     after?.();
   }
   // Widok mobilny przekłada tekst na szerokość ekranu — kartek i marginesów tam nie widać
-  function pageSetupReflowHint() {
+  function pageSetupReflowHint(key = "pageSetupMobileHint") {
     if (typeof dwbPrint !== "undefined" && dwbPrint.isOpen()) return; // w podglądzie wydruku widać od razu
-    if (typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow()) toast(t("pageSetupMobileHint"), "info");
+    if (typeof shouldUseMobileReflow === "function" && shouldUseMobileReflow()) toast(t(key), "info");
   }
 
   // Czy marginesy zostawiają miejsce na tekst (Word odmawia, gdy kolumna byłaby za wąska).
@@ -2375,6 +2376,7 @@ const composeUi = (() => {
       b.dataset.size = name;
       mark(b, sameTw(Math.min(cur.w, cur.h), w) && sameTw(Math.max(cur.w, cur.h), h));
     });
+    popItem(el, { label: t("pageBorders"), icon: ICON('<rect x="4" y="3" width="16" height="18" stroke-width="3"/><path d="M8.5 9.5h7M8.5 13h7M8.5 16.5h3.5" stroke-width="1.5"/>'), onPick: () => openPop(pageSetupAnchor || insertBtn, buildPageBordersForm) }).dataset.pgb = "open";
     // Word: Układ → Kolumny. Zaznaczenie kilku akapitów — kolumny tylko w nim (podziały ciągłe
     // wokół, jak Word), inaczej sekcja kursora. Linia między kolumnami — przełącznik.
     const cols = cur.cols || { num: 1, sep: false };
@@ -2580,6 +2582,161 @@ const composeUi = (() => {
     };
     ok.addEventListener("click", submit);
     el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.closest("input")) { e.preventDefault(); submit(); } });
+  }
+
+  // ── obramowanie strony (w:pgBorders; Word: Obramowanie i cieniowanie → Obramowanie strony) ──
+  const lineSizes = (/** @type {number[]} */ list) => list.map((v) => /** @type {[number, string]} */ ([v, `${fmtN(v / 8)} pt`]));
+  async function buildPageBordersForm(el) {
+    el.classList.add("compose-pop-form", "compose-pop-pgb");
+    await mergeInlineEditsIntoBytes().catch(() => {});
+    const ctx = await pageSetupAtCaret();
+    const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
+    if (pop?.el !== el || !el.isConnected) return;
+    /** @type {Record<string, any>} */
+    const page = ctx.cur || { w: 11906, h: 16838, top: 1418, bottom: 1418, left: 1418, right: 1418, sections: 1 };
+    const info = doc ? composeSectionPageBorders(doc, ctx.index) : { borders: null, art: false, artAny: false, header: null, footer: null };
+    const cur = info.borders;
+    const line = /** @type {any} */ (cur && dwbPageBorders.SIDES.map((s) => cur.sides[s]).find((s) => s && !s.art)); // pierwszy bok z linią
+    const start = {
+      sides: dwbPageBorders.SIDES.filter((s) => cur?.sides[s]), val: line?.val || "single", sz: line?.sz || 4, color: line?.color || "auto",
+      space: line ? line.space : 24, from: line ? cur.from : "page", shadow: !!line?.shadow, display: cur?.display || "allPages",
+    };
+    const state = { ...start, sides: new Set(start.sides) };
+    el.setAttribute("aria-label", t("pageBordersTitle"));
+    el.innerHTML = `<div class="compose-cap"></div>
+      <div class="pgb-top"><div class="pgb-prev" aria-hidden="true"><div class="pgb-sheet"><i class="pgb-text"></i></div></div>
+        <div class="pgb-set"><div class="seg pgb-presets" role="group"></div><div class="pb-sides pgb-sides" role="group"></div></div></div>
+      <div class="mf-grid">
+        <label class="compose-field"><span data-k="paraBorderStyleLabel"></span><select class="pgb-val"></select></label>
+        <label class="compose-field"><span data-k="paraBorderWidthLabel"></span><select class="pgb-sz"></select></label>
+        <label class="compose-field"><span data-k="pageBordersFrom"></span><select class="pgb-from"></select></label>
+        <label class="compose-field"><span data-k="pageBordersSpace"></span><input type="number" class="pgb-space" min="0" max="31" step="1" inputmode="numeric" enterkeyhint="done"></label>
+      </div>
+      <div class="compose-subcap" data-k="paraBorderColorLabel"></div>
+      <div class="color-grid pgb-colors"></div>
+      <label class="compose-field"><span data-k="marginScope"></span><select class="pgb-scope"></select></label>
+      <p class="compose-note mf-warn pgb-art" hidden></p>
+      <p class="compose-note mf-warn pgb-warn" role="status" hidden></p>
+      <div class="compose-actions"><span class="compose-actions-gap"></span><button type="button" class="btn pgb-cancel"></button><button type="button" class="btn primary pgb-ok"></button></div>`;
+    const $ = (/** @type {string} */ c) => /** @type {any} */ (el.querySelector(c));
+    $(".compose-cap").textContent = t("pageBordersTitle");
+    el.querySelectorAll("[data-k]").forEach((/** @type {HTMLElement} */ s) => { s.textContent = t(s.dataset.k); });
+
+    /** @type {[string, string, () => void][]} */
+    const presets = [
+      ["none", "paraBorderPresetNone", () => { state.sides.clear(); state.shadow = false; }],
+      ["box", "paraBorderPresetBox", () => { state.sides = new Set(dwbPageBorders.SIDES); state.shadow = false; }],
+      ["shadow", "pageBordersShadow", () => { state.sides = new Set(dwbPageBorders.SIDES); state.shadow = true; }],
+    ];
+    presets.forEach(([id, k, fn]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.preset = id;
+      b.textContent = t(k);
+      b.addEventListener("click", () => { fn(); sync(); });
+      $(".pgb-presets").appendChild(b);
+    });
+    $(".pgb-presets").setAttribute("aria-label", t("pageBordersPreset"));
+    $(".pgb-sides").setAttribute("aria-label", t("paraBorderSidesLabel"));
+    /** @type {[any, string][]} */ ([["top", "paraBorderTop"], ["bottom", "paraBorderBottom"], ["left", "paraBorderLeft"], ["right", "paraBorderRight"]]).forEach(([s, k]) => {
+      const lbl = document.createElement("label");
+      lbl.className = "compose-check";
+      lbl.innerHTML = `<input type="checkbox" data-side="${s}"><span></span>`;
+      lbl.querySelector("span").textContent = t(k);
+      lbl.querySelector("input").addEventListener("change", (e) => { if (/** @type {HTMLInputElement} */ (e.target).checked) state.sides.add(s); else state.sides.delete(s); sync(); });
+      $(".pgb-sides").appendChild(lbl);
+    });
+    // wartość z pliku spoza listy (np. „cienka i gruba”, 9 pt) zostaje do wyboru, żeby zmiana koloru jej nie podmieniła
+    const fill = (sel, list, value) => {
+      list.forEach(([v, label]) => sel.appendChild(new Option(label, String(v))));
+      if (!list.some(([v]) => String(v) === String(value))) sel.appendChild(new Option(sel === $(".pgb-sz") ? `${fmtN(value / 8)} pt` : t("pageBordersOther"), String(value)));
+      sel.value = String(value);
+    };
+    fill($(".pgb-val"), [["single", t("paraBorderSingle")], ["double", t("paraBorderDouble")], ["dashed", t("paraBorderDashed")], ["dotted", t("paraBorderDotted")]], state.val);
+    fill($(".pgb-sz"), lineSizes([4, 6, 8, 12, 18, 24, 36, 48]), state.sz);
+    fill($(".pgb-from"), [["page", t("pageBordersFromPage")], ["text", t("pageBordersFromText")]], state.from);
+    $(".pgb-space").value = String(state.space);
+    $(".pgb-val").addEventListener("change", (e) => { state.val = e.target.value; sync(); });
+    $(".pgb-sz").addEventListener("change", (e) => { state.sz = Number(e.target.value); sync(); });
+    $(".pgb-from").addEventListener("change", (e) => {
+      // domyślny odstęp idzie za wyborem (24 pt od strony, 4 pt od tekstu); wpisany ręcznie zostaje
+      if (state.space === (state.from === "page" ? 24 : 4)) { state.space = e.target.value === "page" ? 24 : 4; $(".pgb-space").value = String(state.space); }
+      state.from = e.target.value;
+      sync();
+    });
+    $(".pgb-space").addEventListener("input", (e) => { state.space = Math.max(0, Math.min(31, parseInt(e.target.value, 10) || 0)); sync(); });
+    $(".pgb-space").addEventListener("change", (e) => { e.target.value = String(state.space); });
+    borderPalette().forEach(([val, name, hex]) => {
+      const sw = swatch(hex, name, () => { state.color = val; sync(); }, "", true);
+      sw.dataset.val = val;
+      $(".pgb-colors").appendChild(sw);
+    });
+    const many = page.sections > 1;
+    const scope = $(".pgb-scope");
+    scope.appendChild(new Option(t("marginScopeAll"), "all"));
+    if (many) scope.appendChild(new Option(t("marginScopeSection"), "section"));
+    scope.appendChild(new Option(t(many ? "pageBordersFirstSect" : "pageBordersFirst"), "firstPage"));
+    scope.appendChild(new Option(t(many ? "pageBordersNotFirstSect" : "pageBordersNotFirst"), "notFirstPage"));
+    const startScope = start.sides.length && start.display !== "allPages" ? start.display : many ? "section" : "all";
+    scope.value = startScope;
+    scope.addEventListener("change", () => sync());
+
+    const looks = /** @type {const} */ (["val", "sz", "space", "color", "shadow"]);
+    const changed = () => state.from !== start.from || looks.some((k) => state[k] !== start[k]) || scope.value !== startScope
+      || state.sides.size !== start.sides.length || start.sides.some((s) => !state.sides.has(s));
+    const pxOf = (/** @type {number} */ tw) => tw / 1440 * 96;
+    const sheet = $(".pgb-sheet");
+    const k = Math.min(104 / pxOf(page.w), 124 / pxOf(page.h)); // miniatura prawdziwej kartki
+    Object.assign(sheet.style, { width: `${pxOf(page.w)}px`, height: `${pxOf(page.h)}px`, transform: `scale(${k})` });
+    Object.assign($(".pgb-prev").style, { width: `${pxOf(page.w) * k}px`, height: `${pxOf(page.h) * k}px` });
+    Object.assign($(".pgb-text").style, { inset: `${pxOf(page.top)}px ${pxOf(page.right)}px ${pxOf(page.bottom)}px ${pxOf(page.left)}px` });
+    function sync() {
+      const around = dwbPageBreaks.around();
+      const inset = (/** @type {number} */ margin, /** @type {number | null} */ hf, /** @type {boolean} */ on) => pxOf(hf != null && on ? Math.min(margin, hf) : margin);
+      const text = { top: inset(page.top, info.header, around.header), bottom: inset(page.bottom, info.footer, around.footer), left: pxOf(page.left), right: pxOf(page.right) };
+      /** @type {any} */
+      const b = { display: "allPages", from: state.from, back: false, sides: {} };
+      state.sides.forEach((s) => { b.sides[s] = { val: state.val, sz: state.sz, space: state.space, color: state.color, shadow: state.shadow, art: false }; });
+      sheet.querySelector(".dwb-page-frame")?.remove();
+      // w miniaturze cienka linia ma być widoczna: co najmniej 1 px na ekranie
+      const seen = { ...b, sides: Object.fromEntries(Object.entries(b.sides).map(([s, v]) => [s, { .../** @type {any} */ (v), sz: Math.max(state.sz, 6 / k) }])) };
+      const f = dwbPageBorders.frame(seen, { top: 0, height: pxOf(page.h), text });
+      if (f) sheet.appendChild(f);
+      const preset = !state.sides.size ? "none" : state.sides.size < 4 ? "" : state.shadow ? "shadow" : "box";
+      el.querySelectorAll(".pgb-presets button").forEach((/** @type {HTMLElement} */ x) => { x.classList.toggle("is-on", x.dataset.preset === preset); x.setAttribute("aria-pressed", String(x.dataset.preset === preset)); });
+      el.querySelectorAll("[data-side]").forEach((/** @type {HTMLInputElement} */ x) => { x.checked = state.sides.has(/** @type {any} */ (x.dataset.side)); });
+      el.querySelectorAll(".pgb-colors .color-swatch").forEach((/** @type {HTMLElement} */ x) => { const on = x.dataset.val === state.color; x.classList.toggle("is-current", on); x.setAttribute("aria-pressed", String(on)); });
+      const artHit = scope.value === "all" ? info.artAny : info.art;
+      $(".pgb-art").hidden = !artHit;
+      $(".pgb-art").textContent = artHit ? t(changed() ? "pageBordersArtWarn" : "pageBordersArtNote") : "";
+      const near = dwbPageBorders.nearEdge(b, text, pxOf(PRINTER_MIN_TW));
+      $(".pgb-warn").hidden = !near;
+      $(".pgb-warn").textContent = near ? t("pageBordersPrinterWarn") : "";
+    }
+    sync();
+    $(".pgb-cancel").textContent = t("linkCancel");
+    $(".pgb-cancel").addEventListener("click", () => closePop());
+    const ok = $(".pgb-ok");
+    ok.textContent = t("layoutApply");
+    ok.dataset.autofocus = "1";
+    const submit = async () => {
+      const dirty = changed();
+      closePop();
+      if (!dirty) return; // bez zmian plik zostaje co do bajtu (także ramka artystyczna)
+      const all = scope.value === "all";
+      const uniform = all && many; // „Cały dokument” przy wielu sekcjach: wszędzie to samo, także pola nieruszone tutaj
+      if (state.sides.size) pageSetupReflowHint("pageBordersMobileHint");
+      const after = pageSetupAfter;
+      pageSetupAfter = null;
+      await runFileEdit({
+        op: "pageBorders", index: ctx.index, scope: all ? "all" : "section", display: all || scope.value === "section" ? "allPages" : scope.value,
+        from: state.from, sides: [...state.sides], val: state.val, sz: state.sz, space: state.space, color: state.color, shadow: state.shadow,
+        keep: uniform ? [] : looks.filter((x) => state[x] === start[x]),
+      }, ctx.p ? caretState(ctx.p) : null);
+      after?.();
+    };
+    ok.addEventListener("click", submit);
+    el.addEventListener("keydown", (/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter" && /** @type {Element} */ (e.target).closest("input")) { e.preventDefault(); submit(); } });
   }
 
   // ── odstępy i wcięcia akapitu (Word: Interlinia i odstępy akapitu, Akapit → Wcięcia i odstępy) ──
@@ -2864,6 +3021,9 @@ const composeUi = (() => {
     el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.closest("input")) { e.preventDefault(); submit(); } });
   }
 
+  // kolory linii: ramka akapitu i strony
+  const borderPalette = () => [["auto", t("paraBorderAutoColor"), "111827"], ["1F5FBF", "Niebieski", "1F5FBF"], ["2F5496", "Granat", "2F5496"], ["C00000", "Czerwony", "C00000"], ["38761D", "Zielony", "38761D"], ["BF8F00", "Złoty", "BF8F00"], ["7F7F7F", "Szary", "7F7F7F"], ["D9D9D9", "Jasnoszary", "D9D9D9"]];
+
   // ── obramowanie i cieniowanie akapitu (w:pBdr, w:shd) ─────────────────────
   function buildParaBorderForm(el, ctx) {
     const { cur } = ctx;
@@ -2944,9 +3104,8 @@ const composeUi = (() => {
     });
 
     const bdrColors = $(".pb-bdr-colors");
-    const bdrPalette = [["auto", t("paraBorderAutoColor"), "111827"], ["1F5FBF", "Niebieski", "1F5FBF"], ["2F5496", "Granat", "2F5496"], ["C00000", "Czerwony", "C00000"], ["38761D", "Zielony", "38761D"], ["BF8F00", "Złoty", "BF8F00"], ["7F7F7F", "Szary", "7F7F7F"], ["D9D9D9", "Jasnoszary", "D9D9D9"]];
     const bdrSwatches = [];
-    bdrPalette.forEach(([val, name, cssHex]) => {
+    borderPalette().forEach(([val, name, cssHex]) => {
       const sw = swatch(cssHex, name, () => { state.color = val; syncPreview(); }, "", true);
       sw.dataset.val = val;
       bdrColors.appendChild(sw);

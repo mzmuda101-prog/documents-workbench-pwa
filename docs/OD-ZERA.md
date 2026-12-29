@@ -43,7 +43,8 @@ stronie w podglądzie i wydruku jak w Wordzie — v1.00.55; kolumny nierównej s
 znak wodny, ✅ sortowanie
 tabeli (Tabela → Sortuj rosnąco / malejąco wg kolumny z kursorem, komunikat „jak posortowano” z
 „Zmień…”; Tabela → Sortuj… — okno: dwa klucze, typ tekst / liczby / daty, wiersz nagłówka; kolejność
-jak w Wordzie — v1.00.57–58), edytor równań, Alt+X. Jeszcze dalej: inicjał, obramowanie strony, podpisy i odsyłacze
+jak w Wordzie — v1.00.57–58), edytor równań, Alt+X. ✅ obramowanie strony (Układ →
+Obramowanie strony… — v1.02.32). Jeszcze dalej: inicjał, podpisy i odsyłacze
 („Rysunek 1”), kształty, wykresy, SmartArt.
 
 ## Gdzie co ma być (nawigacja)
@@ -60,7 +61,7 @@ pod prawym przyciskiem. Na telefonie (do 480 px) te same menu, przyciski jako ik
 | **Przycisk odstępów** („Akapit” w Wordzie) | interlinia, wcięcia, odstępy, „Więcej…” | „Tabulatory…” (pozycja, wyrównanie, kropki) — jak przycisk „Tabulatory” w oknie Akapit |
 | **Krój / rozmiar** | krój, rozmiar, większa / mniejsza | „Czcionka…” (Ctrl/⌘+D): odstęp znaków, kapitaliki, wersaliki, przekreślenie podwójne |
 | **Wstaw** | obiekty: tabela, obraz, pole tekstowe, symbol, przypis, link, spis treści… | równanie, podpis „Rysunek 1” |
-| **Układ** | strona: marginesy, orientacja, rozmiar, kolumny ✅, wyrównanie w pionie, podziały ✅ | „Znak wodny”, obramowanie strony |
+| **Układ** | strona: marginesy, orientacja, rozmiar, kolumny ✅, wyrównanie w pionie, podziały ✅, obramowanie strony ✅ | „Znak wodny” |
 | **Karta obrazu** (przy zaznaczonym obrazie) | rozmiar, opis, zamiana | „Zawijanie” — jak przycisk „Opcje układu” obok obrazu w Wordzie |
 | **Tabela** (gdy kursor w tabeli) | wiersze, kolumny, scalanie, nagłówek, cieniowanie, krawędzie; szerokość kolumn i wysokość wierszy przeciąganiem krawędzi (mysz) | wyrównanie w komórce (góra / środek / dół), kierunek tekstu, sortowanie ✅, tabela w komórce |
 | **Recenzja** (panel + tryb Sugerowanie) | zmiany, komentarze, przegląd po kolei ✅ | — |

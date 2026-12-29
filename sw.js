@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.02.31";
+const CACHE_VERSION = "v1.02.32";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -77,6 +77,7 @@ const SHELL_ASSETS = [
   `./app/field-fill.js?v=${ASSET_V}`,
   `./app/touch.js?v=${ASSET_V}`,
   `./app/pinch-zoom.js?v=${ASSET_V}`,
+  `./app/page-borders.js?v=${ASSET_V}`,
   `./app/page-breaks.js?v=${ASSET_V}`,
   `./app/format-marks.js?v=${ASSET_V}`,
   `./app/undo.js?v=${ASSET_V}`,

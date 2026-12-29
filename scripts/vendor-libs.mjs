@@ -416,6 +416,16 @@ function patchBundle() {
     + tail);
   console.log("  ✅  łatka: odstęp automatyczny 14 pt (--dwb-asb / --dwb-asa)");
 
+  // 33) Obramowanie strony (w:pgBorders): docx-preview czytał tylko linie boków i nic nie rysował. Każdy <article>
+  //     dostaje ustawienia swojej sekcji (data-dwb-pgb), a ramki stron rysują page-breaks.js i print-preview.js.
+  const rePgb = /case"pgBorders":(\w+)\.pageBorders=\w+\((\w+),\w+\);break;/;
+  if (!rePgb.test(src)) throw new Error("łatka obramowania strony: wzorzec pgBorders nie pasuje (nowa wersja docx-preview?)");
+  src = src.replace(rePgb, (m, sec, el) => m.replace("break;", `${sec}.dwbPgb=typeof dwbPageBorders<"u"?dwbPageBorders.stamp(${el}):"";break;`));
+  const reArticle = /createSectionContent\((\w+)\)\{var (\w+)=this\.createElement\("article"\);/;
+  if (!reArticle.test(src)) throw new Error("łatka obramowania strony: wzorzec createSectionContent nie pasuje");
+  src = src.replace(reArticle, (m, sec, el) => `${m}${sec}.dwbPgb&&(${el}.dataset.dwbPgb=${sec}.dwbPgb);`);
+  console.log("  ✅  łatka: obramowanie strony (w:pgBorders)");
+
   // 30) Podział strony na SAMYM końcu dokumentu (nic po nim — ani akapitu): Word nie robi pustej strony,
   //     docx-preview robił (wyrocznia probe-trailing-break.js 2026-11-18: br w osobnym akapicie i na
   //     końcu akapitu → 1 strona; po nim pusty akapit albo pageBreakBefore → 2). Sprawozdanie_zadanie_3:

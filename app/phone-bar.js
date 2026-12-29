@@ -159,7 +159,7 @@ const dwbPhoneBar = (() => {
     insert: [["table", "insertTable"], ["image", "insertImage"], ["link", "insertLink"], ["footnote", "insertFootnote"], ["pageBreak", "insertPageBreak"], ["hrule", "insertHrule"],
       ["date", "insertDate"], ["symbol", "insertSymbol"], ["math", "insertMath"], ["panel:panel-snippets", "rbSnippets"], ["hf", "hfInsert"], ["textbox", "insertTextbox"], ["bookmark", "insertBookmark"], ["xref", "insertXref"],
       ["endnote", "insertEndnote"], ["notesNum", "notesNumMenu"], ["toc", "tocInsert"], ["formFields", "rbFormField"]],
-    layout: [["ps:margins", "pageMargins"], ["ps:orient", "pageOrient"], ["ps:size", "pageSize"], ["ps:cols", "colsCap"], ["ps:breaks", "breaksCap"], ["tabsForm", "tabsMore"],
+    layout: [["ps:margins", "pageMargins"], ["ps:orient", "pageOrient"], ["ps:size", "pageSize"], ["ps:borders", "pageBorders"], ["ps:cols", "colsCap"], ["ps:breaks", "breaksCap"], ["tabsForm", "tabsMore"],
       ["ps:valign", "rbVAlign"], ["layoutForm", "spacingMore"]],
     review: [["panel:panel-grammar", "railProof", IC.spell], ["comment", "rbNewComment"], ["panel:panel-review", "phComments", IC.cmt], ["suggest", "modeSuggest", IC.track],
       ["acceptAll", "reviewAcceptAllBtn"], ["rejectAll", "reviewRejectAllBtn"], ["panel:panel-compare", "comparePanel"], ["panel:panel-stats", "rbStats"], ["walk", "walkStart"],
