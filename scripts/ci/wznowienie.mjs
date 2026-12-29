@@ -150,15 +150,23 @@ await Promise.all(sets.map(async ({ engine, device }) => {
   // ── pętla restartów ────────────────────────────────────────────────────────
   test("aplikacja pada w trakcie wznawiania: druga próba już się nie odbywa", async ({ context, js, start, open, kill, again, page, until, state }) => {
     await start(); await open("umowa.docx", sample("sample.docx")); await kill();
-    await context.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
-      const w = /** @type {any} */ (window);
-      if (!localStorage.getItem("dwb-session-try-v1")) w.ingestFile = () => new Promise(() => {}); // utknęło na dobre
-    }));
+    // otwieranie utyka na dobre od chwili, gdy staje bezpiecznik (wcześniej open-docs.js podmieniłby atrapę); tylko za pierwszym razem
+    await context.addInitScript(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (/** @type {string} */ k, /** @type {string} */ v) {
+        if (k === "dwb-session-try-v1" && !localStorage.getItem("test-utknelo")) {
+          set.call(this, "test-utknelo", "1");
+          /** @type {any} */ (window).ingestFile = () => new Promise(() => {});
+        }
+        return set.call(this, k, v);
+      };
+    });
     await start();
     await until(`!!localStorage.getItem("dwb-session-try-v1")`);
+    await js(`new Promise((r) => setTimeout(r, 1500))`); const stuck = await state(); // naprawdę utknęło: pliku brak, bezpiecznik stoi
     await page().close({ runBeforeUnload: false });
     await again(); const s = await state();
-    return [!s.name && !s.mark && !s.tried, s];
+    return [!stuck.name && stuck.tried === "1" && !s.name && !s.mark && !s.tried, { stuck, s }];
   });
   test("zepsuta kopia: ekran startowy, a następny start już jej nie rusza", async ({ js, start, open, kill, again, page, state }) => {
     await start(); await open("umowa.docx", sample("sample.docx")); await kill();
