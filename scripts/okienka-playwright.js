@@ -1,7 +1,7 @@
 // okienka-playwright.js — wpisany tekst nie ginie z okienek: link i komentarz zostają przy swoim miejscu po obrocie,
 // zmianie rozmiaru okna, klawiaturze ekranowej i przewinięciu; kliknięcie obok okienka nagłówka i stopki, linku
 // albo komentarza pyta o zapis; tak samo każdy inny formularz (też Esc), a stuknięcie obok na telefonie tylko zamyka. Do tego: „Plik” zamknięty od razu po otwarciu znika, a linki w ciemnym motywie mają kolor z jasnego.
-//   ENGINE=webkit — Safari; FORM=wyrażenie — wybrane formularze z części „formularze”; ONLY=rozmiar|obok|tekst|formularze|okna|stukniecie|podwojne|ipad|wstecz|zastapienie|wartosci|pole|plik|link — jedna część; OUT=folder — zrzuty.
+//   ENGINE=webkit — Safari; FORM=wyrażenie — wybrane formularze z części „formularze”; ONLY=wcisniecie|rozmiar|obok|tekst|formularze|okna|stukniecie|podwojne|ipad|wstecz|zastapienie|wartosci|pole|plik|link — jedna część; OUT=folder — zrzuty.
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -65,6 +65,44 @@ const state = (page, sel, n) => page.evaluate(([sel, n]) => {
   return { text: f.value ?? f.textContent, focus: document.activeElement === f, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
     gap: Math.round(Math.max(r.top - w.bottom, w.top - r.bottom)), pop: [r.left, r.top, r.right, r.bottom].map(Math.round), word: [w.left, w.top, w.right, w.bottom].map(Math.round), win: [innerWidth, innerHeight] };
 }, [sel, n]);
+
+// okienko niższe niż jego treść, przewinięte: wciśnięcie pola daje mu fokus, a okienko nie może się wtedy przesunąć pod kursorem
+async function wcisniecie() {
+  const { browser, page, errors } = await start({ width: 390, height: 320 });
+  const wait = (ms) => page.evaluate((ms) => new Promise((r) => { setTimeout(r, ms); }), ms);
+  // okienko dosuwa pole z fokusem dwa razy: w następnej klatce i po 280 ms
+  const early = await page.evaluate(async () => {
+    const frame = () => new Promise((r) => { requestAnimationFrame(r); });
+    getSelection().collapse(document.querySelector(".docx-editable-p").firstChild, 0);
+    composeUi.openFontForm(document.getElementById("phModeBtn"));
+    await frame(); await frame();
+    const el = document.querySelector(".compose-pop-form");
+    el.scrollTop = 150;
+    const set = el.scrollTop;
+    await new Promise((r) => { setTimeout(r, 500); });
+    return { set, now: el.scrollTop };
+  });
+  check("okienko przewinięte zaraz po otwarciu zostaje tam, gdzie je przewinięto", early.set > 100 && early.now === early.set, early);
+  const at = await page.evaluate(() => {
+    const el = document.querySelector(".compose-pop-form"), box = el.querySelector(".ff-caps");
+    el.scrollTop += box.getBoundingClientRect().top - el.getBoundingClientRect().top + box.offsetHeight / 2; // pole do połowy schowane u góry
+    const r = box.getBoundingClientRect(), p = el.getBoundingClientRect(), x = r.left + r.width / 2, y = (p.top + r.bottom) / 2;
+    return { x, y, cut: r.top < p.top && r.bottom > p.top, hit: document.elementFromPoint(x, y)?.className, scroll: el.scrollTop };
+  });
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await wait(400); // ręka trzyma przycisk dłużej niż oba dosunięcia
+  const held = await page.evaluate(() => document.querySelector(".compose-pop-form").scrollTop);
+  await page.mouse.up();
+  const on = await page.evaluate(() => document.querySelector(".compose-pop-form .ff-caps").checked);
+  check("wciśnięte pole nie ucieka spod kursora i kliknięcie działa", at.cut && at.hit === "ff-caps" && held === at.scroll && on, { at, held, on });
+  if (ENGINE === "chromium") { // Safari nie daje fokusu klikniętemu polu wyboru, więc nie ma czego dosuwać
+    const moved = await page.waitForFunction((was) => document.querySelector(".compose-pop-form").scrollTop < was, at.scroll, { timeout: 4000 }).catch(() => null);
+    check("po puszczeniu pole dosuwa się całe na ekran", moved, "");
+  }
+  assertNoErrors(errors, "wciśnięcie");
+  await browser.close();
+}
 
 async function rozmiar() {
   for (const [name, a, b, touch] of [
@@ -741,7 +779,7 @@ async function link() {
 
 (async () => {
   fs.writeFileSync(FILE, await buildDocx({ body: Array.from({ length: 60 }, (_, i) => `ważne zdanie numer ${i + 1} w umowie.`) }));
-  const parts = { rozmiar, obok, tekst, formularze, okna, stukniecie, podwojne, ipad, wstecz, zastapienie, wartosci, pole, plik, link };
+  const parts = { wcisniecie, rozmiar, obok, tekst, formularze, okna, stukniecie, podwojne, ipad, wstecz, zastapienie, wartosci, pole, plik, link };
   for (const [name, run] of Object.entries(parts)) if (!process.env.ONLY || process.env.ONLY === name) await run();
   fs.rmSync(FILE, { force: true });
   console.log(failed ? `❌  okienka (${ENGINE}): ${failed} porażek` : `✅  okienka (${ENGINE})`);

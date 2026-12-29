@@ -645,10 +645,13 @@ const composeUi = (() => {
     el.addEventListener("focusin", (e) => {
       const fld = e.target instanceof Element ? e.target.closest("input, select, textarea, [contenteditable]") : null;
       if (!fld || pop?.el !== el) return;
+      let left = el.scrollTop;
       const reveal = () => {
-        if (pop?.el !== el) return;
+        if (pop?.el !== el || el.scrollTop !== left) return; // człowiek przewinął już sam: powrót do pola zabierał spod palca to, w co celuje
+        if (el.matches(":active")) { requestAnimationFrame(reveal); return; } // przycisk myszy jeszcze wciśnięty: przesunięte pole gubiło kliknięcie
         placePop(el, anchor);
         fld.scrollIntoView?.({ block: "nearest" });
+        left = el.scrollTop;
       };
       requestAnimationFrame(reveal);
       setTimeout(reveal, 280);
