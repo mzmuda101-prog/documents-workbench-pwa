@@ -66,4 +66,57 @@ await suite("cofnij-karty", async ({ page, js, until, idle, pick, ready, open, e
     await undo();
     return [(await screen()) === zero, ""];
   });
+
+  // ── pamięć: karta w tle trzyma najwyżej 50 MB kroków, a najnowsze zostają ──
+  // plik z dużym obrazkiem: każde polecenie daje nowy plik tej wielkości; __kept = to, co karta zabrała ze sobą przy odejściu
+  const LIMIT = 50e6;
+  const big = async (/** @type {number} */ mb) => {
+    await js(`(async () => {
+      await ensureDocLibs();
+      const make = async (n) => { const z = await JSZip.loadAsync(await (await fetch("docs/samples/headings-sample.docx")).arrayBuffer()), b = new Uint8Array(n); let x = 7; for (let i = 0; i < n; i++) { x = (x * 1103515245 + 12345) & 0x7fffffff; b[i] = x >> 16; } z.file("word/media/duzy.bin", b, { compression: "STORE" }); return z.generateAsync({ type: "uint8array" }); };
+      window.__small = await make(10);
+      const h = window.__d = __disk("umowa.docx", await make(${mb} * 1e6));
+      const keep = dwbUndo.keep; dwbUndo.keep = () => { const k = keep(); window.__kept ||= k; return k; };
+      openDocumentFiles([{ file: await h.getFile(), handle: h }]);
+    })()`);
+    await ready("umowa.docx"); await edit();
+  };
+  const change = async (/** @type {number} */ i) => { await js(`applyDocumentEdit({ op: "replace", find: ${JSON.stringify(i ? `Lokal${i - 1}` : "najmu")}, replace: "Lokal${i}", all: true })`); await idle(); };
+  const memory = () => js(`(() => { const all = [...__kept.undo, ...__kept.redo], files = new Set(all.map((e) => e.state.at.bytes)); return { undo: __kept.undo.length, redo: __kept.redo.length, porzucone: all.filter((e) => e.redo?.length).length, MB: Math.round([...files].reduce((n, b) => n + b.byteLength, 0) / 1e5) / 10 }; })()`);
+  await test("duży plik podmieniony na mały: odłożone Cofnij i Ponów mają razem najwyżej 50 MB, najnowsze kroki działają", async () => {
+    await big(12);
+    for (let i = 0; i < 6; i++) await change(i);
+    await js(`dwbUndo.record("undoOpImage", () => {})`); await idle();
+    await js(`reloadFromBytes(__small)`); await idle(); // jak po skasowaniu dużego obrazka: plik mały, kroki dalej duże
+    await change(0);
+    await undo(); await undo(); await undo();
+    const before = await js(`dwbUndo._debug()`), was = await screen();
+    await undo(true); const next = await screen(); await undo();
+    await away();
+    const m = await memory(), back = await screen();
+    await undo(true); const redone = await screen();
+    return [before.undo.length === 5 && before.redo.length === 3 && m.MB * 1e6 <= LIMIT && m.MB > 20 && m.undo > 0 && m.redo > 0 && back === was && redone === next, { before, m }];
+  });
+  await test("porzucone Ponów nie idzie z kartą", async () => {
+    await open("umowa.docx");
+    await js(`(() => { const keep = dwbUndo.keep; dwbUndo.keep = () => { const k = keep(); window.__kept ||= k; return k; }; })()`);
+    for (let i = 0; i < 3; i++) await change(i);
+    await undo(); await undo();
+    await js(`focusParagraphAtOffset(0, 0)`); await type("Nowe. ");
+    const top = await js(`dwbUndo.top().redo?.length || 0`);
+    await away();
+    const m = await memory();
+    return [m.undo === 2 && m.redo === 0 && m.porzucone === 0, { m, top }];
+  });
+  await test("zapisany stan wypadł z Ponów przez limit: karta wie, że nie da się do niego wrócić", async () => {
+    await big(20);
+    for (let i = 0; i < 3; i++) await change(i);
+    await page.keyboard.press("Control+s"); await until(`__d.saves === 1`); await idle();
+    for (let i = 0; i < 3; i++) await undo();
+    const before = await js(`dwbUndo._debug()`);
+    await away();
+    const m = await memory(), after = await js(`dwbUndo._debug()`), dirty = await js(`hasUnsavedChanges`);
+    while (await js(`dwbUndo.canRedo()`)) await undo(true);
+    return [before.savedPos === 3 && m.MB * 1e6 <= LIMIT && m.redo < 3 && m.redo > 0 && after.savedPos === -1 && dirty && (await js(`hasUnsavedChanges`)), { before, after, m, dirty }];
+  });
 });

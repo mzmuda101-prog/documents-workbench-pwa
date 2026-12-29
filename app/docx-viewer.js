@@ -187,7 +187,7 @@ async function renderDocxPreview(bytes, container, opts = {}) {
   applyJustifySpaceCompression(wrapper); // wyjustowane: łamanie jak Word (spacja ściskana o ¼)
   applyWordLineMetrics(wrapper); // odstępy między wierszami jak w Wordzie (też granice stron)
   zeroWhitespaceRuns(wrapper); // spacje/tabulatory bez tekstu nie podnoszą linijki (Word)
-  addFallbackSymbolLines(wrapper); // ✓ ✗ ＋ — linijka w wysokości kroju zastępczego Worda (po zerowaniu spacji)
+  if (!mobileReflow) addFallbackSymbolLines(wrapper); // ✓ ✗ ＋ — linijka w wysokości kroju zastępczego Worda (po zerowaniu spacji); widok mobilny: keepSymbolLines niżej
   hangTrailingSpaces(wrapper); // spacje na końcu akapitu do prawej/środka za marginesem (Word)
   if (!mobileReflow) {
     applyMergedCellFirstLine(wrapper); // scalenie w pionie: 1. wiersz ≥ pierwsza linijka (Word)

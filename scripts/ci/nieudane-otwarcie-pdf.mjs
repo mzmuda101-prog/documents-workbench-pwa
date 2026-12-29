@@ -101,6 +101,16 @@ await suite("nieudane-otwarcie-pdf", async ({ page, js, until, idle, ready, open
     const undone = await js(`__screen()`);
     return [s.plik === "umowa.docx" && s.ekran === `Praca. ${zero}` && s.zmiany && s.cofnij && s.dymki.length === 1 && s.karty === 1 && undone === zero, { ...s, ekran: s.ekran.slice(0, 40), undone: undone.slice(0, 40) }];
   });
+  await test("dokument zamknięty w trakcie otwierania PDF-a: bez komunikatu o błędzie", async () => {
+    await open("umowa.docx");
+    await answers([]);
+    // zamknięcie dokładnie wtedy, gdy pdf.js dostał plik i jeszcze go czyta
+    await js(`(() => { const post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...a) { const r = post.call(this, m, ...a); if (!window.__at && m?.action === "GetDocRequest") { window.__at = true; Promise.resolve().then(() => clearDocumentState()); } return r; }; __toasts.length = 0; })()`);
+    await put("wolny.pdf", GOOD); await until(`window.__at`);
+    await page.waitForTimeout(500); await idle();
+    const s = await js(`({ plik: currentFileName, dymki: [...__toasts], nakladka: loadingOverlayEl.classList.contains("hidden") })`);
+    return [!s.plik && !s.dymki.length && s.nakladka, s];
+  });
   await test("nic nie otwarte, uszkodzony PDF: czysty ekran startowy i komunikat", async () => {
     await answers([]);
     await put("zly.pdf", pdf({ brokenPage: 1 })); await told();

@@ -111,7 +111,7 @@ const dwbUndo = (() => {
     if (applying || grouped || !originalFileBytes) return null;
     // redo: zapamiętany — operacja bez zmian (drop) oddaje go (chaos: zapis pustego pola po Cofnij
     // kasował całe „Ponów”)
-    const entry = { state: captureState(), label, redo: redoStack, savedPos };
+    const entry = { state: captureState(), label, redo: /** @type {typeof redoStack | null} */ (redoStack), savedPos };
     undoStack.push(entry);
     if (savedPos >= undoStack.length) savedPos = -1; // zapisany stan był na porzuconej gałęzi (po Cofnij)
     redoStack = [];
@@ -327,16 +327,36 @@ const dwbUndo = (() => {
 
   // ── historia odłożonej karty (open-docs.js) ────────────────────────────────
   // keep: tuż przed podmianą dokumentu; adopt: zaraz po podmianie na treść tej karty. Kroki mają własne pliki, więc po
-  // powrocie działają bez zmian. shortcut: karta w tle trzyma kroki na ok. 50 MB plików (duży dokument = mniej kroków),
-  // żeby kilka dużych kart nie zapchało pamięci telefonu; mierzyć dokładnie, gdyby kroków brakowało.
+  // powrocie działają bez zmian. Karta w tle trzyma Cofnij i Ponów razem na najwyżej KEEP_BYTES różnych plików, od kroków
+  // najbliższych temu, co na ekranie (żeby kilka dużych kart nie zapchało pamięci telefonu). Ostatni krok Cofnij zostaje
+  // zawsze, także gdy sam plik jest większy.
+  const KEEP_BYTES = 50e6;
   function keep() {
     endBurst();
-    [...undoStack, ...redoStack].forEach((e) => { e.state.at.bytes ||= originalFileBytes; });
-    const max = Math.max(1, Math.floor(50e6 / (originalFileBytes?.byteLength || 1)));
-    const cut = Math.max(0, undoStack.length - max);
+    // porzucone „Ponów” (redo przy kroku) oddaje tylko drop() trwającej operacji, a tu żadna już nie trwa
+    [...undoStack, ...redoStack].forEach((e) => { e.state.at.bytes ||= originalFileBytes; e.redo = null; });
+    const files = new Set(); // kroki pisania dzielą jeden plik: liczy się raz
+    let room = KEEP_BYTES;
+    /** @param {{ state: any } | undefined} e @param {boolean} [always] */
+    const fits = (e, always) => {
+      if (!e) return false;
+      const bytes = e.state.at.bytes, size = files.has(bytes) ? 0 : bytes?.byteLength || 0;
+      if (size > room && !always) return false;
+      files.add(bytes);
+      room -= size;
+      return true;
+    };
+    let nUndo = 0, nRedo = 0;
+    for (let moreUndo = true, moreRedo = true; moreUndo || moreRedo;) {
+      if (moreUndo && (moreUndo = fits(undoStack[undoStack.length - 1 - nUndo], !nUndo))) nUndo++;
+      if (moreRedo && (moreRedo = fits(redoStack[redoStack.length - 1 - nRedo]))) nRedo++;
+    }
+    const cut = undoStack.length - nUndo;
+    const undo = undoStack.slice(cut), redo = redoStack.slice(redoStack.length - nRedo);
     let pos = savedPos >= cut ? savedPos - cut : -1;
-    if (hasUnsavedChanges && pos === undoStack.length - cut) pos = -1; // zmiana bez własnego kroku: tego stanu nie ma na dysku
-    return { undo: undoStack.slice(cut), redo: redoStack.slice(-max), savedPos: pos, cleanBytes: hasUnsavedChanges ? cleanBytes : null };
+    if (pos > undo.length + redo.length) pos = -1; // zapisany stan był w uciętym Ponów
+    if (hasUnsavedChanges && pos === undo.length) pos = -1; // zmiana bez własnego kroku: tego stanu nie ma na dysku
+    return { undo, redo, savedPos: pos, cleanBytes: hasUnsavedChanges ? cleanBytes : null };
   }
   /** @param {ReturnType<typeof keep>} kept */
   function adopt(kept) {
@@ -357,7 +377,8 @@ const dwbUndo = (() => {
       endBurst();
       const entry = push(UNDO_OP_LABEL[edit?.op || "replace"] || "undoOpEdit");
       const n = await origApplyEdit.call(this, edit, xmlOpts, serial);
-      if (!(n > 0) && entry) drop(entry);
+      if (entry && n > 0) entry.redo = null; // dawnego „Ponów” nikt już nie odda: zwolnij jego pliki
+      else if (entry) drop(entry);
       return n;
     }, -1);
   };

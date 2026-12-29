@@ -9,9 +9,9 @@
 // Jak to działa:
 //   - Na wierzchu zawsze JEDEN dokument (cała aplikacja tak działa: podgląd, panele, Cofnij).
 //     Dokumenty w tle to bajty pliku zbudowane jak przy „Zapisz” (z niezapisanymi zmianami),
-//     nazwa, uchwyt pliku (zapis do oryginału), stan „niezapisane” i miejsce w dokumencie.
-//   - Przełączenie = odłożenie bieżącego (buildDocumentForSave) + wczytanie wybranego. Historia
-//     Cofnij zaczyna się od nowa po przełączeniu (zmiany zostają, tylko bez cofania sprzed).
+//     nazwa, uchwyt pliku (zapis do oryginału), stan „niezapisane”, miejsce w dokumencie i Cofnij.
+//   - Przełączenie = odłożenie bieżącego (buildDocumentForSave) + wczytanie wybranego. Cofnij
+//     i Ponów zostają przy swojej karcie (dwbUndo.keep / adopt), przy dużych plikach najnowsze kroki.
 //   - Otwarcie pliku, gdy coś jest otwarte, DOKŁADA kartę (dawniej podmieniało dokument po
 //     pytaniu o porzucenie zmian). Kilka plików naraz (wybór wielu, upuszczenie, „Otwórz za
 //     pomocą”): pierwszy się otwiera, pozostałe czekają jako karty i wczytują się po stuknięciu
@@ -188,6 +188,8 @@ const dwbOpenDocs = (() => {
       d.file = null;
       d.draft = null;
       d.undo = null;
+      d.pdfPassword = ""; // hasło ma teraz otwarty dokument; do karty wraca przy odłożeniu
+      d.lock = null;
       d.pdfView = currentFileType === "pdf";
       d.name = currentFileName || d.name;
       d.handle = fileHandle || null;

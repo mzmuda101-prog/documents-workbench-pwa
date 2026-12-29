@@ -345,14 +345,21 @@ async function withSavedFile(write, serial, guard) {
   return res;
 }
 
+// Odpowiedź dysku albo null, gdy nie przyszła na czas: zerwany dysk sieciowy potrafi nie odpowiedzieć nigdy.
+/** @template T @param {Promise<T>} answer @param {number} ms @returns {Promise<T | null>} */
+function withinTime(answer, ms) {
+  return Promise.race([answer, new Promise((r) => { setTimeout(() => r(null), ms); })]);
+}
+
 // Czy w oknie „Zapisz jako kopię” wskazano sam oryginał. Przeglądarka czyści istniejący plik już przy wyborze, więc jego
-// treść sprzed okna (kept, może się jeszcze czytać) wraca na miejsce. Fałsz także wtedy, gdy nie ma czego oddać: lepiej zapisać pracę niż zostawić pusty plik.
+// treść sprzed okna (kept, może się jeszcze czytać) wraca na miejsce. Fałsz także wtedy, gdy nie ma czego oddać: odczyt się
+// nie udał, trwa za długo albo skończył się po wyczyszczeniu i dał 0 bajtów (to nie jest dawna treść).
 async function pickedOriginal(original, handle, kept) {
   try {
     if (!original || !(await original.isSameEntry(handle))) return false;
     if ((await handle.getFile()).size) return true;
-    const old = await kept;
-    return !!old && await writeToHandle(handle, old, dwbDocSerial);
+    const old = await withinTime(kept, 4000);
+    return !!old?.byteLength && await writeToHandle(handle, old, dwbDocSerial);
   } catch (e) {
     log(String(e?.message || e), "error");
     return false;
@@ -394,8 +401,11 @@ async function saveDocumentAs({ copy = false } = {}) {
     const kept = own ? own.getFile().then((f) => f.arrayBuffer()).then((b) => new Uint8Array(b)).catch(() => null) : null;
     // Najwyżej sekunda czekania: okno zapisu wymaga świeżego kliknięcia (Chrome: 5 s), a z wolnego dysku sieciowego plik czyta
     // się dłużej i zamiast okna było zwykłe pobranie. Reszta doczyta się, gdy człowiek wybiera miejsce.
-    if (kept) await Promise.race([kept, new Promise((r) => setTimeout(r, 1000))]);
-    try {
+    const old = kept && await withinTime(kept, 1000);
+    // Kopia po ostrzeżeniu strażnika bez dawnej treści oryginału w ręku: wskazanie go w oknie zapisu zniszczyłoby go na dobre,
+    // więc bez okna. Pobranie (niżej) nigdy niczego nie nadpisuje.
+    const safe = !original || !!old?.byteLength;
+    if (safe) try {
       handle = await window.showSaveFilePicker({
         suggestedName: suggested,
         types: [{
@@ -423,7 +433,7 @@ async function saveDocumentAs({ copy = false } = {}) {
         if (!res.ok) return;
       } catch (e) {
         if (e?.seal) { // bez hasła nie ma czego ratować pobraniem
-          const empty = await handle.getFile().then((f) => !f.size).catch(() => false);
+          const empty = (await withinTime(handle.getFile().then((f) => !f.size).catch(() => false), 4000)) !== false; // brak odpowiedzi: przeglądarka już go wyczyściła
           const back = empty && await pickedOriginal(own, handle, kept); // wskazany własny plik: wraca jego dawna treść
           saveFailed(e, empty && !back ? handle.name || suggested : "");
           return;

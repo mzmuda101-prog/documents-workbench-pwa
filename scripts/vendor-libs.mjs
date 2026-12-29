@@ -439,7 +439,7 @@ function patchBundle() {
   //    zostawało tylko podkreślenie, a po edycji akapitu przekreślenie znikało też z pliku.
   const reStrike = /case"strike":(\w+)\["text-decoration"\]=(\w+\.boolAttr\(\w+,"val",!0\))\?"line-through":"none";break;/;
   if (!reStrike.test(src)) throw new Error("łatka strike: wzorzec nie pasuje (nowa wersja docx-preview?)");
-  src = src.replace(reStrike, (_, e, on) => { const d = `${e}["text-decoration"]`; return `case"strike":${d}=${on}?(/underline/.test(${d})?${d}.replace("underline","underline line-through"):"line-through"):/underline/.test(${d})?${d}.replace(" line-through",""):"none";break;`; });
+  src = src.replace(reStrike, (_, e, on) => { const d = `${e}["text-decoration"]`; return `case"strike":${d}=${on}?(/underline/.test(${d})?${d}.replace(/underline(?! line)/,"underline line-through"):"line-through"):/underline/.test(${d})?${d}.replace(" line-through",""):"none";break;`; });
   const reU = /case"u":this\.parseUnderline\((\w+),(\w+)\);break;/;
   if (!reU.test(src)) throw new Error("łatka strike + u: wzorzec nie pasuje (nowa wersja docx-preview?)");
   src = src.replace(reU, (_, k, e) => { const d = `${e}["text-decoration"]`; return `case"u":{var __s=/line-through/.test(${d});this.parseUnderline(${k},${e}),__s&&(${d}=/underline/.test(${d})?${d}.replace(/underline(?! line)/,"underline line-through"):"line-through");break}`; });

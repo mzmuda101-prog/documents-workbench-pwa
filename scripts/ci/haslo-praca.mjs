@@ -491,6 +491,42 @@ async function saves(s, phone, check) {
   await js(`(() => { window.setInterval = __int; })()`);
 }
 
+// Wolny dysk, a w oknie zapisu wskazany TEN SAM plik: Chrome czyści go od razu, zanim skończy się odczyt dawnej treści.
+/** @param {S} s @param {boolean} phone @param {Check} check */
+async function slowDisk(s, phone, check) {
+  void phone;
+  const { js } = s;
+  // odczyt oryginału skończy się dopiero po `ms` i odda to, co wtedy jest na dysku (po wyczyszczeniu: 0 B), odrzuci albo nigdy nie odpowie
+  const slow = (/** @type {string} */ name, /** @type {"pusty" | "odrzuca" | "wisi"} */ how, ms = 2500) => js(`(() => {
+    const h = __h[${JSON.stringify(name)}], read = h.getFile; let first = true; window.__picked = 0;
+    h.getFile = async () => { const f = await read(); if (!first) return f; first = false;
+      f.arrayBuffer = () => new Promise((ok, no) => { if (${how !== "wisi"}) setTimeout(() => ${how === "odrzuca"} && window.__picked ? no(new DOMException("plik się zmienił", "NotReadableError")) : ok(read().then((x) => new Response(x).arrayBuffer())), ${ms}); }); return f; };
+    window.showSaveFilePicker = async () => { window.__picked++; h.clear(); return h; };
+  })()`);
+  // (a) „Zapisz jako kopię” po ostrzeżeniu strażnika: oryginał nietknięty, praca ląduje w pobranym pliku
+  for (const how of /** @type {const} */ (["pusty", "odrzuca", "wisi"])) {
+    await s.boot();
+    await s.openHandle(PLAIN);
+    await s.type("Kopia ");
+    await slow("sample.docx", how);
+    const [, copy] = await s.download(`saveDocumentAs({ copy: true })`).catch((e) => /** @type {const} */ ([String(e), null]));
+    const disk = await js(`__h["sample.docx"].getFile().then((f) => f.size)`);
+    check(`kopia po ostrzeżeniu, wolny dysk (odczyt: ${how}): oryginał bez zmian, praca w pobranym pliku`, disk === readFileSync(PLAIN).length && (await js(`__h["sample.docx"].opened`)) === 0 && (await js(`__picked`)) === 0 && copy && (await docXml(copy)).includes("Kopia"), { disk, picked: await js(`__picked`), pobrany: copy?.length });
+  }
+  // (b) plik z hasłem i awaria szyfrowania: dawnej treści nie ma skąd wziąć, więc komunikat mówi wprost, że plik jest pusty
+  for (const how of /** @type {const} */ (["pusty", "odrzuca", "wisi"])) {
+    await s.boot();
+    await s.openHandle(LOCKED, PASS);
+    await s.type("Praca ");
+    await slow("umowa.docx", how);
+    await js(`(() => { const p = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...a) { if (m?.op === "encrypt") throw new Error("proba awarii"); return p.call(this, m, ...a); }; })()`);
+    await s.hush();
+    const [, none] = await s.download(`saveDocumentAs()`).catch((e) => /** @type {const} */ ([String(e), null]));
+    const told = await s.toasts();
+    check(`awaria szyfrowania, wolny dysk (odczyt: ${how}), wskazany własny plik: komunikat mówi, że plik jest pusty, praca zostaje`, (await js(`__picked`)) === 1 && none === null && /umowa\.docx.*pusty.*jeszcze raz/.test(told) && !/nic nie zapisaliśmy/.test(told) && (await js(`!!hasUnsavedChanges`)) && (await s.shown()).includes("Praca"), told);
+  }
+}
+
 /** @param {S} s @param {boolean} phone @param {Check} check */
 async function keyboard(s, phone, check) {
   const { page, js, until, field } = s;
@@ -538,7 +574,7 @@ await Promise.all(/** @type {const} */ ([["chromium", false], ["webkit", true]])
   }
 
   const PART = process.env.PART; // np. PART=saves: tylko jedna z części niżej
-  const more = Promise.all([swaps, saves, keyboard].filter((f) => !PART || f.name === PART).map(async (part) => {
+  const more = Promise.all([swaps, saves, slowDisk, keyboard].filter((f) => !PART || f.name === PART).map(async (part) => {
     const s = await session(browser, phone, check);
     await part(s, phone, check).catch((e) => check(`${part.name}: doszło do końca`, false, String(e?.stack || e).slice(0, 500)));
     const leaks = await s.collect();

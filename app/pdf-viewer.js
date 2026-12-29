@@ -872,6 +872,7 @@
       window.dispatchEvent(new CustomEvent("dwb:pdf-opened", { detail: { pages: n, name: currentFileName } }));
       return true;
     } catch (e) {
+      if (!shown && mySeq !== openSeq) return false; // przerwane zamknięciem albo następnym plikiem: to nie błąd
       if (shown) cleanup();
       const msg = String(e?.message || e);
       if (e?.name === "PasswordException") toast(T("Nie udało się otworzyć PDF-a chronionego hasłem.", "Could not open the password-protected PDF."), "error");
