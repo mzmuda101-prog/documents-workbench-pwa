@@ -110,6 +110,8 @@ const LocalAI = (() => {
   let loadWaiters = [];
   let asleep = false; // model zwolniony w tle: dla reszty aplikacji dalej „gotowy”, wczyta się przy pytaniu
   let waking = null;
+  let activeOps = 0; // trwające generate() i json(), także we wbudowanym modelu Chrome, którego nie ma w pending
+  let deleting = false; // model się kasuje: worker musi dożyć odpowiedzi
   const listeners = new Set();
   const emit = () => listeners.forEach((fn) => { try { fn(snapshot()); } catch {} });
   const snapshot = () => ({ ...state, choice: currentChoice() });
@@ -192,6 +194,7 @@ const LocalAI = (() => {
       state.backend = null;
       state.cached = {};
       asleep = false;
+      deleting = false;
       worker?.terminate();
       worker = null;
       emit();
@@ -207,6 +210,7 @@ const LocalAI = (() => {
     state.status = "error";
     state.error = String(message || "");
     state.phase = "";
+    deleting = false;
     loadWaiters.forEach((w) => w.resolve(false));
     loadWaiters = [];
     pending.forEach((p) => p.reject(new Error(state.error)));
@@ -222,12 +226,28 @@ const LocalAI = (() => {
   }
 
   document.addEventListener("dwb:release-idle", () => {
-    if (!worker || pending.size || loadWaiters.length || waking) return;
+    if (!worker || activeOps || pending.size || loadWaiters.length || waking || deleting) return;
     worker.terminate();
     worker = null;
     asleep = state.status === "ready" && state.backend === "webgpu";
   });
   const wake = () => (waking ||= start(state.loadedChoice).finally(() => { waking = null; }));
+
+  /** Praca w toku: zejście w tło jej nie przerywa. @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+  async function during(fn) {
+    activeOps++;
+    try { return await fn(); } finally { activeOps--; }
+  }
+  /** Czeka na p, ale „Zatrzymaj” kończy czekanie od razu; samo p trwa dalej dla innych. @param {Promise<any>} p @param {AbortSignal | null} signal */
+  function unlessAborted(p, signal) {
+    if (!signal) return p;
+    return new Promise((resolve, reject) => {
+      const stop = () => reject(new DOMException("aborted", "AbortError"));
+      if (signal.aborted) { stop(); return; }
+      signal.addEventListener("abort", stop, { once: true });
+      p.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+    });
+  }
 
   async function start(choice = currentChoice()) {
     await probe();
@@ -282,7 +302,8 @@ const LocalAI = (() => {
   // shots: [[pytanie, odpowiedź], …] — przykłady w poleceniu (małe modele uczą się z nich formatu);
   // prefix: wymuszony początek odpowiedzi („=”, „{"szukaj": ["”) — model nie zaczyna od „Oto…”.
   // Pomiar: documents-workbench-pwa/docs/llm-bench/prompts.html.
-  async function generate({ system = "", shots = [], user = "", prefix = "", maxTokens = 256, onPartial = null, signal = null } = {}) {
+  const generate = (/** @type {any} */ opts) => during(() => generateNow(opts));
+  async function generateNow({ system = "", shots = [], user = "", prefix = "", maxTokens = 256, onPartial = null, signal = null } = {}) {
     const messages = [];
     if (system) messages.push({ role: "system", content: system });
     for (const [u, a] of shots) messages.push({ role: "user", content: u }, { role: "assistant", content: a });
@@ -294,8 +315,7 @@ const LocalAI = (() => {
       return text;
     }
     if (asleep || waking) {
-      await wake();
-      if (signal?.aborted) throw new DOMException("aborted", "AbortError");
+      await unlessAborted(wake(), signal);
     }
     if (state.status !== "ready") throw new Error("not-ready");
     if (state.backend === "chrome") {
@@ -350,7 +370,8 @@ const LocalAI = (() => {
   }
 
   // JSON z walidacją; przy złej odpowiedzi jedna poprawka z informacją, co było źle.
-  async function json({ system = "", shots = [], prefix = "", user = "", maxTokens = 200, validate = null, signal = null } = {}) {
+  const json = (/** @type {any} */ opts) => during(() => jsonNow(opts)); // razem z drugą próbą
+  async function jsonNow({ system = "", shots = [], prefix = "", user = "", maxTokens = 200, validate = null, signal = null } = {}) {
     let answer = await generate({ system, shots, prefix, user, maxTokens, signal });
     let parsed = firstJson(answer);
     let problem = !parsed ? "invalid-json" : validate ? validate(parsed) : "";
@@ -372,6 +393,7 @@ const LocalAI = (() => {
   }
 
   function removeModel() {
+    deleting = true;
     ensureWorker().postMessage({ type: "delete-cache", cacheKey: CACHE_KEY });
   }
 

@@ -3,7 +3,9 @@
 // (app/session-resume.js, theme-boot.js, pdf-viewer.js). Każdy przypadek to jedno „to nie może się stać”.
 // Ubicie = zamknięcie karty bez pytania i nowa karta w tej samej przeglądarce (sessionStorage ginie, reszta zostaje).
 // ONLY=słowo — tylko pasujące przypadki, ENGINE=webkit — jedna przeglądarka, NARAZ=4 — więcej przypadków naraz w każdym zestawie (szybszy komputer).
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import pw from "playwright";
 import { loadOfficeCrypt } from "../../lib/office-crypt/office-crypt.mjs";
 import { DEVICES, engines, sample } from "../bez-strat-helpers.mjs";
@@ -14,6 +16,10 @@ const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 const H = 3600 * 1000;
 const crypt = await loadOfficeCrypt(readFileSync(new URL("../../lib/office-crypt/office-crypt.wasm", import.meta.url)));
 let failed = 0;
+// Plik ponad limit z dysku, jak u człowieka: 26 MB przesyłane w pamięci przez Playwright nie mieściło się na wolnym CI w 15 s
+const dir = mkdtempSync(path.join(os.tmpdir(), "dwb-wznowienie-"));
+const BIG = path.join(dir, "duzy.pdf");
+writeFileSync(BIG, Buffer.concat([pdf({ pages: 2 }), Buffer.alloc(26 * 1024 * 1024, 10)]));
 
 // Cztery zestawy (przeglądarka x urządzenie) naraz: każdy ma własną przeglądarkę i własną pamięć.
 const sets = engines.flatMap((engine) => /** @type {const} */ (["telefon", "komputer"]).map((device) => ({ engine, device })));
@@ -39,8 +45,8 @@ await Promise.all(sets.map(async ({ engine, device }) => {
     const until = async (/** @type {string} */ code, max = 15000) => { for (const end = Date.now() + max; !(await js(code));) { if (Date.now() > end) throw new Error(`nie doczekano: ${code}`); await page.waitForTimeout(30); } };
     const start = async (query = "") => { page = await context.newPage(); page.on("pageerror", (e) => errors.push(e.message)); await page.goto(APP_URL + query, { waitUntil: "load" }); };
     const idle = async () => { await js(`dwbOpenDocs._idle()`); await until(`loadingOverlayEl.classList.contains("hidden")`); };
-    const open = async (/** @type {string} */ file, /** @type {Buffer} */ buffer, how = "") => {
-      await page.setInputFiles("#fileInput", { name: file, mimeType: file.endsWith(".pdf") ? "application/pdf" : DOCX, buffer });
+    const open = async (/** @type {string} */ file, /** @type {Buffer | string} */ from, how = "") => {
+      await page.setInputFiles("#fileInput", typeof from === "string" ? from : { name: file, mimeType: file.endsWith(".pdf") ? "application/pdf" : DOCX, buffer: from });
       if (file.endsWith(".pdf")) await page.click("#pdfChoiceView");
       if (how) { await page.fill("dialog[open] input", how); await page.keyboard.press("Enter"); }
       await until(`currentFileName === ${JSON.stringify(file)}`); await idle();
@@ -170,9 +176,9 @@ await Promise.all(sets.map(async ({ engine, device }) => {
     await kill(); await again(); const s2 = await state();
     return [draftOnly === 0 && !s.name && s.cards === 1 && !s.mark && clean === 0 && !s2.name && !s2.mark, { draftOnly, s, clean, s2 }];
   });
-  for (const [what, name, make, how] of /** @type {[string, string, () => Promise<Buffer>, string][]} */ ([
+  for (const [what, name, make, how] of /** @type {[string, string, () => Promise<Buffer | string>, string][]} */ ([
     ["z hasłem", "tajne.docx", async () => Buffer.from(await crypt.encrypt(new Uint8Array(sample("sample.docx")), "haslo1")), "haslo1"],
-    ["ponad limit", "duzy.pdf", async () => Buffer.concat([pdf({ pages: 2 }), Buffer.alloc(26 * 1024 * 1024, 10)]), ""],
+    ["ponad limit", "duzy.pdf", async () => BIG, ""],
   ])) test(`plik z zewnątrz, a po nim plik ${what}: dokument z poprzedniego okna już nie wraca`, async ({ js, until, start, open, saved, kill, again, state, files }) => {
     await start(); await open("jawny.docx", sample("sample.docx")); await kill();
     await start("?open=file"); await js(`dwbDrafts._ready()`); const kept = !!(await state()).mark;
@@ -249,8 +255,7 @@ await Promise.all(sets.map(async ({ engine, device }) => {
     return [!s.name && !s.mark && !s.tried && !s2.name && !toasts, { s, s2, toasts }];
   });
   test("plik ponad limit nie zostawia migawki", async ({ js, start, open, saved, kill, again, state }) => {
-    const big = pdf({ pages: 2 });
-    await start(); await open("duzy.pdf", Buffer.concat([big, Buffer.alloc(26 * 1024 * 1024, 10)])); await js(`dwbSession.snapshot()`); await saved();
+    await start(); await open("duzy.pdf", BIG); await js(`dwbSession.snapshot()`); await saved();
     await kill(); await again(); const s = await state();
     return [!s.name && !s.mark, s];
   });
@@ -342,7 +347,7 @@ await Promise.all(sets.map(async ({ engine, device }) => {
     const H = /** @type {any} */ (window).FileSystemFileHandle?.prototype; if (!H) return;
     const get = H.getFile, is = (/** @type {string} */ k) => localStorage.getItem("test-dysk") === k;
     H.queryPermission = async () => (is("pyta") ? "prompt" : "granted"); H.requestPermission = async () => "granted";
-    H.getFile = function () { return is("milczy") ? new Promise(() => {}) : get.call(this); };
+    H.getFile = function () { if (is("blad")) return Promise.reject(new DOMException("x", "NotReadableError")); return is("milczy") ? new Promise(() => {}) : get.call(this); };
     /** @type {any} */ (window).__put = async (/** @type {string} */ from, extra = 0) => { const h = await (await navigator.storage.getDirectory()).getFileHandle("umowa.docx", { create: true }); const b = new Uint8Array(await (await fetch(from)).arrayBuffer()); const w = await h.createWritable(); await w.write(b); if (extra) await w.write(new Uint8Array(extra)); await w.close(); return h; };
     /** @type {any} */ (window).__open = async () => { const h = await (await navigator.storage.getDirectory()).getFileHandle("umowa.docx"); return dwbOpenDocs.openFiles([{ file: await get.call(h), handle: h }]); };
   };
@@ -383,6 +388,36 @@ await Promise.all(sets.map(async ({ engine, device }) => {
       // karta w tle też dostaje nową treść
       await x.open("inny.docx", sample("przewodnik.docx")); await x.js(`__put("${B}")`); await x.js(`__open()`); await x.idle();
       return [one === 1 && two === 1 && fresh !== old && kept && unsure && !s.dirty && (await size()) === fresh && (await tabs()) === 2, { one, two, old, fresh, kept, unsure, s, last: await size(), tabs: await tabs() }];
+    }, { init: disk });
+    const onDiskSize = `navigator.storage.getDirectory().then((d) => d.getFileHandle("umowa.docx")).then((h) => h.getFile()).then((f) => f.size)`;
+    const asks = async (/** @type {any} */ x) => { await x.until(`!!document.querySelector("dialog[open]")`); const text = await x.js(`document.querySelector("dialog[open]").textContent`); await x.page().keyboard.press("Escape"); await x.until(`!document.querySelector("dialog[open]")`); return text; };
+    test("plik zmieniony, gdy dysk milczał przy powrocie: szkic trzyma odcisk starej treści i nie wiąże się z nowszym plikiem", async (x) => {
+      await onDisk(x); await x.js(`localStorage.setItem("test-dysk", "milczy")`); await x.kill(); await x.again();
+      await x.js(`localStorage.removeItem("test-dysk")`); await x.js(`__put("${B}")`); await x.type("Stare "); await x.js(`dwbDrafts.saveImmediately()`); await x.saved();
+      await x.kill(); await x.again(); const s = await x.state(), linked = await x.js(`!!fileHandle`), toast = await x.js(`document.getElementById("toastContainer").textContent`);
+      return [s.dirty && !linked && /zmienił/.test(toast), { s, linked, toast }];
+    }, { init: disk });
+    test("„Zapisz”, gdy dysk nie daje sprawdzić pliku: pyta, a po zapisie bez odczytu pyta znowu", async (x) => {
+      await onDisk(x); await x.js(`localStorage.setItem("test-dysk", "pyta")`); await x.kill(); await x.again(); await x.js(`localStorage.setItem("test-dysk", "blad")`);
+      x.js(`void saveDocument()`); const first = await asks(x);
+      await x.type("Moje "); await x.js(`currentFileStamp = { ...currentFileStamp, unsure: false }`); // znowu pewny odcisk, ale po zapisie dysk milknie
+      x.js(`void (window.__s = saveDocument())`); await x.until(`!!document.querySelector("dialog[open]")`); await x.page().click("dialog[open] .primary, dialog[open] .danger"); await x.js(`__s.then(() => true)`);
+      const saved = !(await x.state()).dirty; x.js(`void saveDocument()`); const second = await asks(x);
+      return [/Nie udało się sprawdzić/.test(first) && saved && /Nie udało się sprawdzić/.test(second), { first, saved, second }];
+    }, { init: disk });
+    test("sama nowa data pliku nie robi z niego nowszej wersji, także po dopisaniu litery", async (x) => {
+      await x.start(); await x.js(`__put("${A}")`); await x.js(`__open()`); await x.idle(); await x.js(`new Promise((r) => setTimeout(r, 20))`);
+      await x.js(`__put("${A}")`); await x.js(`__open()`); await x.type("Moje "); await x.js(`__open()`); await x.idle();
+      const s = await x.state(); return [s.dirty && !s.dialog && (await x.view()).includes("Moje"), s];
+    }, { init: disk });
+    for (const where of ["na wierzchu", "w tle"]) test(`nowsza wersja z dysku jest uszkodzona: karta ${where} zostaje ze swoją pracą, Cofnij i szkicem`, async (x) => {
+      await x.start(); await x.js(`__put("${A}")`); await x.js(`__open()`); await x.idle(); await x.type("Moje "); await x.js(`dwbDrafts.saveImmediately()`); await x.saved();
+      if (where === "w tle") await x.open("inny.docx", sample("przewodnik.docx"));
+      await x.js(`navigator.storage.getDirectory().then((d) => d.getFileHandle("umowa.docx")).then((h) => h.createWritable()).then(async (w) => { await w.write("to nie jest dokument"); await w.close(); })`);
+      x.js(`void __open()`); await x.until(`!!document.querySelector("dialog[open]")`); await x.page().click("dialog[open] .danger"); await x.until(`/nie |uszkodz/i.test(document.getElementById("toastContainer").textContent)`); await x.idle();
+      if (where === "w tle") { await x.js(`dwbOpenDocs.switchTo(dwbOpenDocs.list().find((d) => d.name === "umowa.docx").id)`); await x.idle(); }
+      const s = await x.state(), text = await x.view(), undo = await x.js(`dwbUndo.canUndo()`), size = await x.js(onDiskSize); await x.js(`dwbDrafts.saveImmediately()`); await x.saved(); await x.kill(); await x.again(); const back = await x.view();
+      return [s.name === "umowa.docx" && s.dirty && text.includes("Moje") && undo && back.includes("Moje"), { s, text: text.slice(0, 60), undo, size, back: back.slice(0, 60) }];
     }, { init: disk });
   }
 
@@ -463,10 +498,10 @@ await Promise.all(sets.map(async ({ engine, device }) => {
   });
   test("PDF: „w tło” zgłoszone przez okno drukowania nie zabiera stron, a zoom trafia do migawki", async ({ js, until, start, open, seen }) => {
     await start(); await open("skan.pdf", pdf({ pages: 3 })); await until(`(${inked})(1) && (${inked})(2)`);
-    await js(`dwbPdfViewer.setZoom(0.7)`); await until(`JSON.parse(localStorage.getItem("dwb-session-v1") || "{}").zoom === 0.7`); await until(`(${inked})(1) && (${inked})(2)`);
+    await js(`dwbPdfViewer.setZoom(0.7)`); await until(`JSON.parse(localStorage.getItem("dwb-session-v1") || "{}").zoom === 0.7`); await until(`(${drawn}).length === 3`); // po zmianie zoomu strony rysują się od nowa, po kolei
     const before = await js(drawn); await js(`window.print = () => { window.__printing = true; }`); await js(`dwbPdfViewer.print()`); await until(`window.__printing`);
     await seen("hidden"); const during = await js(drawn); await js(`window.dispatchEvent(new Event("afterprint"))`);
-    return [before.length > 1 && during.length === before.length, { before, during }];
+    return [before.length === 3 && during.length === before.length, { before, during }];
   });
   test("słownik w tle: bezczynny znika i wstaje przy następnym użyciu, pracujący zostaje", async ({ js, start, seen }) => {
     await start();
@@ -518,6 +553,34 @@ await Promise.all(sets.map(async ({ engine, device }) => {
     const two = await js(`(async () => { const p = semanticRetrieve("najem"); await __go(); return (await p)?.length; })()`), log = await js(`__log.join()`);
     return [aiOk && loading === 0 && busy === 0 && gone === 1 && one > 0 && two === one && log === "dwb-semantic-search start,dwb-semantic-search warmup,dwb-semantic-search embed-query", { loading, busy, gone, one, two, log, aiLoading, ai }];
   });
+  test("asystent AI: kasowanie modelu dożywa odpowiedzi, „Zatrzymaj” działa też podczas budzenia, a praca modelu Chrome chroni worker", async ({ js, start }) => {
+    await start();
+    const got = await js(`(async () => {
+      const made = [], last = () => made[made.length - 1], tick = () => new Promise((r) => setTimeout(r, 20)), out = {};
+      window.Worker = class extends EventTarget { constructor() { super(); this.got = []; made.push(this); } terminate() { this.dead = true; } postMessage(m) { this.got.push(m.type); } say(data) { if (!this.dead) this.dispatchEvent(new MessageEvent("message", { data })); } };
+      Object.defineProperty(navigator, "gpu", { configurable: true, value: { requestAdapter: async () => ({ features: new Set() }) } });
+      const idle = () => document.dispatchEvent(new CustomEvent("dwb:release-idle")), button = (i) => document.querySelectorAll(".lai-dialog .lai-actions button")[i];
+      await LocalAI.openSettings(); button(0).click(); await tick(); last().say({ type: "ready" }); await tick();
+      idle(); out.slept = last().dead;
+      const stop = new AbortController(), one = LocalAI.generate({ user: "a", signal: stop.signal }).catch((e) => e.name), two = LocalAI.generate({ user: "b" });
+      await tick(); stop.abort(); out.stopped = await Promise.race([one, tick().then(() => "wisi")]); idle(); out.wakes = !last().dead;
+      last().say({ type: "ready" }); await tick(); last().say({ type: "done", id: 1, text: "dalej" }); out.other = await two;
+      await LocalAI.openSettings(); button(2).click(); idle(); out.deleting = !last().dead && last().got.includes("delete-cache"); last().say({ type: "deleted" }); out.deleted = last().dead;
+      return out;
+    })()`);
+    // osobno: wbudowany model Chrome (nie wpisuje się do pending), a worker stoi, bo okno ustawień pytało o pobrane modele
+    await start();
+    const chrome = await js(`(async () => {
+      const made = [], tick = () => new Promise((r) => setTimeout(r, 20)); let go; const gate = new Promise((r) => { go = r; });
+      window.Worker = class extends EventTarget { constructor() { super(); made.push(this); } terminate() { this.dead = true; } postMessage() {} };
+      Object.defineProperty(navigator, "gpu", { configurable: true, value: { requestAdapter: async () => ({ features: new Set() }) } });
+      window.LanguageModel = { availability: async () => "available", create: async () => ({ destroy() {}, async *promptStreaming() { await gate; yield '{"a":1}'; } }) };
+      await LocalAI.openSettings(); document.querySelector(".lai-dialog .lai-actions button").click(); await tick();
+      const idle = () => document.dispatchEvent(new CustomEvent("dwb:release-idle")), job = LocalAI.json({ user: "x" });
+      idle(); const during = !!made[0] && !made[0].dead; go(); const value = (await job).value?.a; idle(); return { during, value, after: made[0]?.dead };
+    })()`);
+    return [got.slept && got.stopped === "AbortError" && got.wakes && got.other === "dalej" && got.deleting && got.deleted && chrome.during && chrome.value === 1 && chrome.after, { got, chrome }];
+  });
   test("wyszukiwanie znaczeniowe: błąd budzenia od razu oddaje pytanie, praca w toku nie ginie, a przyciski panelu działają", async ({ js, start, open }) => {
     await start(); await open("umowa.docx", sample("headings-sample.docx"));
     const got = await js(`(async () => {
@@ -549,4 +612,5 @@ await Promise.all(sets.map(async ({ engine, device }) => {
   await browser.close();
 }));
 console.log(failed ? `wznowienie: PADŁO ${failed}` : "wznowienie: OK");
+rmSync(dir, { recursive: true });
 process.exit(failed ? 1 : 0);

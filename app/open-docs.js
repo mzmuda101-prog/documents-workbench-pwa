@@ -240,7 +240,11 @@ const dwbOpenDocs = (() => {
     const mine = on ? originalFileBytes : d.bytes;
     if (!mine || mine.byteLength !== file.size) return true;
     const disk = new Uint8Array(await file.arrayBuffer());
-    return disk.some((b, i) => b !== mine[i]);
+    if (disk.some((b, i) => b !== mine[i])) return true;
+    // zmieniła się sama data: od teraz z nią porównujemy, inaczej po dopisaniu litery padłoby pytanie bez powodu
+    if (d !== active()) d.disk = diskStamp(file);
+    else if (originalFileBytes === mine) currentFileStamp = diskStamp(file);
+    return false;
   }
   /** Karta dostaje nowszą treść z dysku, w tym samym miejscu dokumentu. @param {any} d @param {File} file */
   async function reread(d, file) {
@@ -255,19 +259,22 @@ const dwbOpenDocs = (() => {
       if (!docs.includes(d)) return false;
       await d.ready;
       if (d !== active()) {
-        if (d.draft) dwbDrafts.drop(d.draft);
+        const was = { ...d };
         Object.assign(d, { file, bytes: null, dirty: false, draft: null, undo: null, track: null, lock: null, ready: null });
-        const { anchor } = d;
         const done = await inPlaceOf(active(), () => load(d));
-        if (done && anchor) restoreDocScrollAnchor(anchor);
+        if (!done) Object.assign(d, was); // plik z dysku nie do otwarcia: karta zostaje ze swoją pracą i szkicem
+        else if (was.draft) dwbDrafts.drop(was.draft);
+        if (done && was.anchor) restoreDocScrollAnchor(was.anchor);
         return done;
       }
       if (hasUnsavedChanges && !dirty) return false; // zdążył coś dopisać: jego treść zostaje
       const anchor = captureDocScrollAnchor();
-      const done = await inPlaceOf(null, () => ingest(file, { silent: true, handle: d.handle }));
-      if (done && anchor) restoreDocScrollAnchor(anchor);
-      else if (!active()) docs.splice(docs.indexOf(d), 1);
-      return done;
+      const done = await inPlaceOf(d, () => ingest(file, { silent: true, handle: d.handle })); // nieudane: wraca treść karty
+      if (!done) return false;
+      if (d.draft && (dirty || !d.dirty)) dwbDrafts.drop(d.draft); // litery dopisane w trakcie wczytywania zostają w szkicu
+      Object.assign(d, { bytes: null, dirty: false, draft: null, undo: null, track: null, lock: null });
+      if (anchor) restoreDocScrollAnchor(anchor);
+      return true;
     });
     render();
     if (ok) toast(t("diskReloaded", { name: d.name }), "info");

@@ -40,6 +40,7 @@ const dwbDrafts = (() => {
   /** @type {{ size: number, lastModified: number } | null} */
   let stamp = null; // { size, lastModified } oryginału na dysku, gdy szkic powstał
   let persistAsked = false;
+  let sealFails = 0; // nieudane szyfrowania z rzędu
   let suspended = 0; // >0 = trwa przywracanie (ingestFile nie kasuje szkicu)
   const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel("dwb-drafts") : null;
 
@@ -116,7 +117,8 @@ const dwbDrafts = (() => {
   }
 
   // Czyj to szkic: wszystko z jednej chwili, bo zanim plik się zapisze, na wierzchu może być inny dokument
-  const owner = () => ({ id: sessionId, name: currentFileName || "dokument.docx", handle: fileHandle || null, versionsId: dwbVersions.snapshot().id || null, lock: dwbPass.lock(), fromLocked: currentFileFromLocked, stamp });
+  // Odcisk z chwili otwarcia, nie z teraz: plik mógł się na dysku zmienić, zanim padła pierwsza litera
+  const owner = () => ({ id: sessionId, name: currentFileName || "dokument.docx", handle: fileHandle || null, versionsId: dwbVersions.snapshot().id || null, lock: dwbPass.lock(), fromLocked: currentFileFromLocked, stamp: currentFileStamp || stamp });
 
   async function writeNow() {
     clearTimeout(timer);
@@ -174,6 +176,7 @@ const dwbDrafts = (() => {
         if (e?.name !== "QuotaExceededError" || !(await dwbVersions.freeSpace(bytes.byteLength + (base?.byteLength || 0)))) throw e;
         await write();
       });
+      sealFails = 0;
       if (id === sessionId) {
         storedBytes = bytes;
         storedBase = base;
@@ -181,12 +184,14 @@ const dwbDrafts = (() => {
       if (!persistAsked) {
         persistAsked = true;
         // „trwałe” miejsce: Safari / Chrome nie czyszczą wtedy danych przy braku miejsca
-        navigator.storage?.persisted?.().then((p) => { if (!p) navigator.storage.persist?.(); }).catch(() => {});
+        navigator.storage?.persisted?.().then((p) => (p ? undefined : navigator.storage.persist?.())).catch(() => {});
       }
       return true;
     } catch (e) {
       // tryb prywatny / brak miejsca — aplikacja działa dalej, tylko bez szkicu
       if (typeof log === "function") log(`Szkic niezapisany: ${e?.message || e}`, "warn");
+      // szyfrowanie potrafi paść na chwilę (stanął Worker), a bez następnej litery nikt by szkicu nie ponowił: do 5 prób, coraz rzadziej
+      if (e?.seal && id === sessionId && still() && ++sealFails <= 5) save(sealFails * 2000);
       return false;
     }
   }

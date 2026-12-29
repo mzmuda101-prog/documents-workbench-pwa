@@ -295,7 +295,10 @@ const dwbSession = (() => {
         if (id === win || id === readMark()?.win || open?.has(id)) continue;
         // bez blokad uśpione okno wygląda jak zamknięte: jego plik zostaje przez 12 h
         if (!open && Date.now() - ((await tx("readonly", (s) => s.get(id)))?.at || 0) < SESSION_KEEP_MS) continue;
-        await delFile(id);
+        const release = await takeWin(id); // okno mogło w tej chwili właśnie po ten plik sięgnąć
+        if (!release) continue;
+        if (id !== readMark()?.win) await delFile(id);
+        release();
       }
     }).catch(() => {});
   }

@@ -247,14 +247,14 @@ async function askStoppedSave(found, serial) {
 
 // emptied — nazwa pliku wskazanego w oknie zapisu, który przeglądarka zdążyła wyczyścić
 // Dokument wrócił sam z kopii albo człowiek zostawił swoje zmiany, choć plik na dysku jest już inny:
-// przed nadpisaniem porównaj odcisk i zapytaj. Plik, którego nie da się odczytać, idzie dalej jak dawniej.
+// przed nadpisaniem porównaj odcisk i zapytaj. Pytamy też, gdy pliku nie da się odczytać: brak odpowiedzi to nie zgoda.
 /** @param {any} handle @param {{ size: number, lastModified: number }} stamp @param {number} serial */
 async function mayOverwriteChanged(handle, stamp, serial) {
   const now = await readDisk(handle);
   if (docMoved(serial)) return false;
-  if (!now || sameDisk(now, stamp)) return true;
+  if (sameDisk(now, stamp)) return true;
   const answer = await appDialog({
-    title: t("diskChangedTitle"), message: t("diskChangedMsg", { name: handle.name || currentFileName }), docBound: true,
+    title: t(now ? "diskChangedTitle" : "diskUnknownTitle"), message: t(now ? "diskChangedMsg" : "diskUnknownMsg", { name: handle.name || currentFileName }), docBound: true,
     actions: [
       { label: t("guardSaveCopy"), value: "copy", kind: "primary" },
       { label: t("diskChangedOverwrite"), value: "over", kind: "danger" },
@@ -269,10 +269,10 @@ async function mayOverwriteChanged(handle, stamp, serial) {
 async function readDisk(handle) {
   try { return diskStamp(await dwbVersions.within(handle.getFile())); } catch (_) { return null; }
 }
-// Po zapisie: od teraz z tym porównujemy plik na dysku
-/** @param {any} handle @param {number} serial */
-async function noteDisk(handle, serial) {
-  const now = await readDisk(handle);
+// Po zapisie: od teraz z tym porównujemy plik na dysku. Dysk nie odpowiedział = nie wiadomo, więc następny zapis zapyta
+/** @param {any} handle @param {number} serial @param {number} size */
+async function noteDisk(handle, serial, size) {
+  const now = (await readDisk(handle)) || { size, lastModified: 0, unsure: true };
   if (serial === dwbDocSerial) currentFileStamp = now;
 }
 
@@ -324,7 +324,7 @@ async function saveDocument({ force = false } = {}) {
     toast(t("saveDone"), "success");
     dwbVersions.saved(res.disk, { name, handle, before, open: res.open, doc: res.doc });
     if (serial !== dwbDocSerial) return; // plik zapisany, ale na wierzchu jest już inny dokument
-    await noteDisk(handle, serial);
+    await noteDisk(handle, serial, res.disk.byteLength);
     if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
   } catch (e) {
     saveFailed(e);
@@ -490,7 +490,7 @@ async function saveDocumentAs({ copy = false } = {}) {
         setFileUi(currentFileName, res.disk.byteLength);
         done(t("saveDone"), res.found);
         if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
-        await noteDisk(handle, serial);
+        await noteDisk(handle, serial, res.disk.byteLength);
         return;
       }
     }
