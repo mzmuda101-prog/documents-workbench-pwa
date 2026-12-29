@@ -17,6 +17,7 @@ function restoreFormatMarks() {
   syncFormatMarks(on);
 }
 
+formatMarksBtn?.addEventListener("mousedown", (e) => e.preventDefault()); // kursor zostaje w tekście, można pisać dalej
 formatMarksBtn?.addEventListener("click", () => {
   if (!originalFileBytes) return;
   const next = !docCanvasEl?.classList.contains("show-formatting-marks");

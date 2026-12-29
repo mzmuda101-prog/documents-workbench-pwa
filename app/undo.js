@@ -484,6 +484,7 @@ const dwbUndo = (() => {
   document.addEventListener("dwb:doc-replaced", () => { grouped = 0; clear(); });
   document.addEventListener("dwb:doc-cleared", () => { clear(); });
 
+  for (const b of [undoBtn, redoBtn]) b?.addEventListener("mousedown", (e) => e.preventDefault()); // kursor zostaje w tekście
   undoBtn?.addEventListener("click", () => step("undo"));
   redoBtn?.addEventListener("click", () => step("redo"));
 
