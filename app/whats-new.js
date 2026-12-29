@@ -7,6 +7,25 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.33",
+    pl: [
+      "Strzałka przy literze A zmienia teraz tylko kolor liter. Zakreślacz ma własny przycisk obok, więc nie da się już przypadkiem pokolorować tła.",
+      "Kolory zakreślacza w dokumencie są takie same jak na kafelku i w Wordzie. Jaskrawozielony jest naprawdę jaskrawy, a ciemnożółty z plików Worda wreszcie widać.",
+      "Telefon: pod ikonami koloru i zakreślacza widać ostatnio wybrany kolor, a przycisk otwartego menu jest podświetlony. Pasek nie przeskakuje przy zaznaczaniu.",
+      "Telefon i iPad: z jednego menu do drugiego przechodzisz jednym stuknięciem, a strzałki są większe.",
+      "Ikona i jej strzałka mają wspólną ramkę, więc widać, co do czego należy.",
+      "Po kliknięciu ¶, Cofnij albo Ponów możesz od razu pisać dalej, a na wstążce Klasycznej klik w podpis nie gubi zaznaczenia.",
+    ],
+    en: [
+      "The arrow next to the letter A now changes only the text color. The highlighter has its own button beside it, so you can no longer color the background by accident.",
+      "Highlight colors in the document now match the swatch and Word. Bright green is really bright, and dark yellow from Word files is finally visible.",
+      "Phone: the last color you picked shows under the color and highlighter icons, and the button of an open menu is lit. The bar no longer jumps when you select text.",
+      "Phone and iPad: one tap takes you from one menu to another, and the arrows are bigger.",
+      "An icon and its arrow share one frame, so you can see what belongs together.",
+      "After clicking ¶, Undo or Redo you can keep typing right away, and in the Classic ribbon clicking a label keeps your selection.",
+    ],
+  },
+  {
     v: "v1.02.32",
     pl: [
       "Obramowanie strony: Układ → Obramowanie strony… (na telefonie w pasku Edycji, w grupie Układ). Ramka albo ramka z cieniem, dowolne boki, linia ciągła, podwójna, przerywana lub kropkowana, grubość, kolor i odstęp.",
