@@ -93,8 +93,11 @@ const dwbUndo = (() => {
 
   function captureState() {
     const tail = typeof waitInlineStructuralIdle === "function" ? waitInlineStructuralIdle() : Promise.resolve();
+    /** @type {{ bytes: Uint8Array | null }} */
+    const at = { bytes: null }; // plik tego kroku; keep() wpisuje go sam, gdy karta odchodzi przed końcem kolejki
     return {
-      bytesP: tail.then(() => originalFileBytes),
+      at,
+      bytesP: tail.then(() => (at.bytes ||= originalFileBytes)),
       inline: typeof collectInlineParagraphEdits === "function" ? collectInlineParagraphEdits() : [],
       track: typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null, // Sugerowanie: plik „przed” z tej samej chwili
       caret: caretPlace(),
@@ -322,6 +325,28 @@ const dwbUndo = (() => {
   /** @param {Uint8Array<ArrayBuffer> | null} [onDisk] */
   function unsaved(onDisk = null) { endBurst(); savedPos = -1; cleanBytes = onDisk; sync(); }
 
+  // ── historia odłożonej karty (open-docs.js) ────────────────────────────────
+  // keep: tuż przed podmianą dokumentu; adopt: zaraz po podmianie na treść tej karty. Kroki mają własne pliki, więc po
+  // powrocie działają bez zmian. shortcut: karta w tle trzyma kroki na ok. 50 MB plików (duży dokument = mniej kroków),
+  // żeby kilka dużych kart nie zapchało pamięci telefonu; mierzyć dokładnie, gdyby kroków brakowało.
+  function keep() {
+    endBurst();
+    [...undoStack, ...redoStack].forEach((e) => { e.state.at.bytes ||= originalFileBytes; });
+    const max = Math.max(1, Math.floor(50e6 / (originalFileBytes?.byteLength || 1)));
+    const cut = Math.max(0, undoStack.length - max);
+    let pos = savedPos >= cut ? savedPos - cut : -1;
+    if (hasUnsavedChanges && pos === undoStack.length - cut) pos = -1; // zmiana bez własnego kroku: tego stanu nie ma na dysku
+    return { undo: undoStack.slice(cut), redo: redoStack.slice(-max), savedPos: pos, cleanBytes: hasUnsavedChanges ? cleanBytes : null };
+  }
+  /** @param {ReturnType<typeof keep>} kept */
+  function adopt(kept) {
+    undoStack = kept.undo;
+    redoStack = kept.redo;
+    savedPos = kept.savedPos;
+    if (kept.cleanBytes || savedPos !== undoStack.length) cleanBytes = kept.cleanBytes;
+    sync();
+  }
+
   // ── punkty zaczepienia ─────────────────────────────────────────────────────
   // Operacje z panelu: jeden krok z nazwą; brak zmian = krok znika.
   const origApplyEdit = window.applyDocumentEdit;
@@ -460,5 +485,5 @@ const dwbUndo = (() => {
   sync();
   // breakTyping: koniec bieżącego kroku „Pisanie” — to samo, co przerwa dłuższa niż
   // UNDO_TYPING_PAUSE_MS (testy rozdzielają kroki bez czekania 1,5 s; dla użytkownika bez zmian)
-  return { record, group, isBusy: () => !!busy, idle, undo: () => step("undo"), redo: () => step("redo"), clear, changesSinceSave, unsaved, sync, breakTyping: endBurst, canUndo: () => canStep("undo"), top: () => undoStack[undoStack.length - 1] || null, canRedo: () => canStep("redo"), _debug: () => ({ undo: undoStack.map((e) => e.label), redo: redoStack.map((e) => e.label), savedPos }) };
+  return { record, group, isBusy: () => !!busy, idle, undo: () => step("undo"), redo: () => step("redo"), clear, changesSinceSave, unsaved, keep, adopt, sync, breakTyping: endBurst, canUndo: () => canStep("undo"), top: () => undoStack[undoStack.length - 1] || null, canRedo: () => canStep("redo"), _debug: () => ({ undo: undoStack.map((e) => e.label), redo: redoStack.map((e) => e.label), savedPos }) };
 })();

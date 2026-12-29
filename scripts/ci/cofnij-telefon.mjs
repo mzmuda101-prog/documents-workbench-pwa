@@ -34,15 +34,17 @@ async function run(engine, seeds) {
     try {
       await page.evaluate(() => { try { localStorage.clear(); } catch { /* pierwsze wejście */ } }).catch(() => {});
       await bootApp(page);
-      await page.setInputFiles("#fileInput", FILES); // dwie karty: Cofnij zaczyna się od nowa po każdym wejściu na kartę
+      await page.setInputFiles("#fileInput", FILES); // dwie karty: Cofnij każdej sięga do jej otwarcia, także po powrocie
       await page.waitForFunction(() => dwbOpenDocs.list().length === 2);
       let start = "";
+      /** @type {Record<string, string>} */
+      const starts = {}; // treść każdej karty po otwarciu
       const turn = async () => {
         await page.evaluate(async () => { await dwbOpenDocs._idle(); await dwbOpenDocs.switchTo(dwbOpenDocs.list().find((d) => !d.active).id); });
         await waitDocReady(page);
         await page.evaluate(() => appFrame.setReadOnly(false));
         await idle();
-        start = (await look()).text;
+        start = starts[await page.evaluate(() => currentFileName)] ??= (await look()).text;
       };
       await turn();
       const caret = () => page.evaluate((x) => {

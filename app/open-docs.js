@@ -103,6 +103,7 @@ const dwbOpenDocs = (() => {
     d.versions = dwbVersions.snapshot(); // do którego dokumentu dokładać „Poprzednie wersje”
     d.goneNotes = dwbGoneNotes; // przypisy ze schowka: po powrocie wkleją się dalej (doc-notes.js)
     d.lock = dwbPass.lock(); // hasło tej karty: w pamięci, razem z jej treścią
+    d.undo = dwbUndo.keep(); // Cofnij i Ponów tej karty
     d.reading = readOnlyMode;
     d.fresh = currentFileFresh;
     d.dirty = !!hasUnsavedChanges;
@@ -167,12 +168,11 @@ const dwbOpenDocs = (() => {
         ...(d.handle ? { handle: d.handle } : {}),
       });
     } else if (d.bytes) {
-      ok = await ingest(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, guard: d.guard, goneNotes: d.goneNotes, lock: d.lock, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
+      ok = await ingest(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, guard: d.guard, undo: d.undo, goneNotes: d.goneNotes, lock: d.lock, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
       if (ok) {
         if (d.dirty) {
           if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);
           setDirtyState(true);
-          dwbUndo.unsaved(); // wczytana treść to niezapisana praca, nie stan z dysku
         }
         // Sugerowanie wraca jako Sugerowanie, choć druga karta była w Czytaniu (tryb jest wspólny dla okna);
         // w Czytaniu kliknięcie „Edycja” kończyłoby śledzenie
@@ -187,6 +187,7 @@ const dwbOpenDocs = (() => {
       d.pdfRawBytes = null;
       d.file = null;
       d.draft = null;
+      d.undo = null;
       d.pdfView = currentFileType === "pdf";
       d.name = currentFileName || d.name;
       d.handle = fileHandle || null;
