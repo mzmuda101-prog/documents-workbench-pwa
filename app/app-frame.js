@@ -405,6 +405,8 @@ const appFrame = (() => {
   });
   // Telefon: ↑ ↓ tylko przy wpisanej frazie — puste pole szukania dostaje ich miejsce.
   const docToolbarEl = document.getElementById("docToolbar");
+  // przyciski paska nie zabierają kursora z dokumentu; pola i listy dostają fokus jak zwykle
+  docToolbarEl?.addEventListener("mousedown", (e) => { if (/** @type {Element} */ (e.target).closest("button")) { finishOutsideField(); e.preventDefault(); } });
   const syncHasQuery = () => docToolbarEl?.classList.toggle("has-query", !!searchQueryEl?.value.trim());
   // „Znajdź” w panelu to drugie okienko na to samo pole: fraza, wyniki i Enter idą przez pole na pasku.
   const frFindEl = /** @type {HTMLInputElement | null} */ (document.getElementById("frFind"));

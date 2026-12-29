@@ -14,14 +14,29 @@ function parseCssColorToWordHex(color) {
 }
 
 // Wyróżnienie tekstu (Word w:highlight = 16 nazw) albo cieniowanie (w:shd fill = dowolny kolor).
-// Podgląd rysuje oba jako background-color: nazwę zostawia nazwą, cieniowanie daje „#hex”.
-const WORD_HIGHLIGHTS = ["yellow", "green", "cyan", "magenta", "blue", "red", "darkBlue", "darkCyan", "darkGreen", "darkMagenta", "darkRed", "darkYellow", "darkGray", "lightGray", "black", "white"];
-const WORD_HIGHLIGHT_BY_CSS = new Map(WORD_HIGHLIGHTS.map((n) => [n.toLowerCase(), n]));
+// Podgląd rysuje oba jako background-color: cieniowanie jako „#hex”, wyróżnienie przez wordHighlightCss().
+// Jedyna tabela kolorów wyróżnienia: nazwa w pliku → kolor, jaki pokazuje Word. Nazwy CSS bywają inne
+// („green” Worda to jaskrawa zieleń), a „darkYellow” w CSS w ogóle nie istnieje.
+const WORD_HIGHLIGHT_HEX = {
+  yellow: "#FFFF00", green: "#00FF00", cyan: "#00FFFF", magenta: "#FF00FF", blue: "#0000FF", red: "#FF0000",
+  darkBlue: "#000080", darkCyan: "#008080", darkGreen: "#008000", darkMagenta: "#800080", darkRed: "#800000", darkYellow: "#808000",
+  darkGray: "#808080", lightGray: "#C0C0C0", black: "#000000", white: "#FFFFFF",
+};
+const WORD_HIGHLIGHT_BY_CSS = new Map(Object.keys(WORD_HIGHLIGHT_HEX).map((n) => [n.toLowerCase(), n]));
+// Kolor Worda z nazwą w środku: „var(--hl-green, #00FF00)”. Zmiennej nikt nie ustawia, więc rysuje się hex, a przy
+// zapisie wiadomo, że to w:highlight, a nie cieniowanie (w:shd) w tym samym kolorze. Woła to też docx-preview (łatka 34).
+/** @param {string | null | undefined} v nazwa Worda; inne wartości wracają bez zmian */
+function wordHighlightCss(v) {
+  const name = WORD_HIGHLIGHT_BY_CSS.get(String(v || "").toLowerCase());
+  return name ? `var(--hl-${name.toLowerCase()}, ${WORD_HIGHLIGHT_HEX[name]})` : v || "";
+}
+window.wordHighlightCss = wordHighlightCss;
 function normHighlight(v) {
   if (!v) return "";
   const s = String(v).trim().toLowerCase();
   if (!s || s === "transparent" || s === "none" || s === "auto" || s === "rgba(0, 0, 0, 0)") return "";
-  if (WORD_HIGHLIGHT_BY_CSS.has(s)) return s;
+  const name = /^var\(--hl-([a-z]+)/.exec(s)?.[1] || s;
+  if (WORD_HIGHLIGHT_BY_CSS.has(name)) return name;
   const hex = parseCssColorToWordHex(s);
   return hex ? `#${hex.toLowerCase()}` : s;
 }
@@ -109,7 +124,7 @@ function runStyleToCss(run) {
     parts.push(`font-family:${(typeof withGenericFontFallback === "function" && withGenericFontFallback(ff)) || ff}`);
   }
   if (run.fontSize) parts.push(`font-size:${run.fontSize}`);
-  if (run.highlight && run.highlight !== "none") parts.push(`background-color:${run.highlight}`);
+  if (run.highlight && run.highlight !== "none") parts.push(`background-color:${wordHighlightCss(run.highlight)}`);
   if (VERT_ALIGN_CSS[run.vertAlign]) parts.push(`vertical-align:${VERT_ALIGN_CSS[run.vertAlign]}`);
   return parts.join(";");
 }

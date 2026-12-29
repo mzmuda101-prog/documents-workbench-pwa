@@ -193,7 +193,7 @@ async function run() {
     pressed: document.querySelector('[data-rb-act="highlight"]')?.getAttribute("aria-pressed"),
     html: collectPreviewParagraphElements(document.querySelector(".docx-preview-host"))[i].innerHTML,
   }), tailIdx);
-  check("W1: menu wyróżnienia (Turkusowy) + wyłączenie jednym klikiem", w1On.pressed === "true" && w1On.bar === "rgb(0, 255, 255)" && w1Off.pressed === "false" && !/background-color:\s*cyan/i.test(w1Off.html), JSON.stringify({ w1On, w1Off }));
+  check("W1: menu wyróżnienia (Turkusowy) + wyłączenie jednym klikiem", w1On.pressed === "true" && w1On.bar === "rgb(0, 255, 255)" && w1Off.pressed === "false" && !/background-color/i.test(w1Off.html), JSON.stringify({ w1On, w1Off }));
 
   // C4: Automatyczny bez zaznaczenia w Nagłówku 1 nie wstawia #000000
   await page.evaluate((i) => focusParagraphAtOffset(i, 0), tailIdx);

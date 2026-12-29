@@ -118,7 +118,7 @@ const dwbPhoneBar = (() => {
     italic: '<path d="M19 4h-9M14 20H5M15 4 9 20"/>',
     under: '<path d="M6 4v6a6 6 0 0 0 12 0V4M4 20h16"/>',
     strike: '<path d="M16 4H9a3 3 0 0 0-2.83 4M14 12a4 4 0 0 1 0 8H6M4 12h16"/>',
-    color: '<path d="M4 20h16"/><path d="m6 16 6-12 6 12M8 12h8"/>',
+    color: '<path d="m6 16 6-12 6 12M8 12h8"/>', // kreskę pod „A” rysuje pasek ostatniego koloru
     pil: '<path d="M13 4v16M17 4v16M19 4H9.5a4.5 4.5 0 0 0 0 9H13"/>',
     al: '<path d="M21 6H3M15 12H3M17 18H3"/>',
     spacing: '<path d="M5 4v16M2.5 6.5 5 4l2.5 2.5M2.5 17.5 5 20l2.5-2.5M11 6h10M11 12h10M11 18h10"/>',
@@ -148,12 +148,14 @@ const dwbPhoneBar = (() => {
     merge: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
   };
-  // [akcja, klucz podpisu, ikona (gdy wstążka nie ma swojej), id kontrolki do stanu „wciśnięty”]
+  // pasek ostatniego koloru pod ikoną: te same klasy co na wstążce, więc zmienia go compose-ui.js
+  const BARS = { "menu:fmtColorBtn": "color-btn-bar", "menu:fmtHighlightBtn": "rb-hl-bar" };
+  // [akcja, klucz podpisu, ikona (gdy wstążka nie ma swojej), id kontrolki albo polecenie wstążki do stanu „wciśnięty”]
   const TABS = {
     // Cofnij obok Ponów: górny pasek z „Cofnij” chowa się przy otwartym arkuszu — sam „Ponów” wyglądał jak brak cofania
     home: [["click:#undoBtn", "phUndo", IC.undo], ["click:#redoBtn", "phRedo", IC.redo], ["fontForm", "phFont", IC.font], ["click:#fmtBold", "phBold", IC.bold, "fmtBold"], ["click:#fmtItalic", "phItalic", IC.italic, "fmtItalic"], ["click:#fmtUnderline", "phUnderline", IC.under, "fmtUnderline"],
       ["click:#fmtStrike", "phStrike", IC.strike, "fmtStrike"], ["click:#fmtSub", "phSub", IC.sub, "fmtSub"], ["click:#fmtSuper", "phSuper", IC.sup, "fmtSuper"], ["click:#fmtPainterBtn", "phPainter", IC.painter, "fmtPainterBtn"],
-      ["menu:fmtColorBtn", "phColor", IC.color], ["menu:fmtHighlightBtn", "rbHighlight"], ["style", "paraStyleLabel", IC.pil],
+      ["menu:fmtColorBtn", "phColor", IC.color], ["menu:fmtHighlightBtn", "rbHighlight", "", "highlight"], ["style", "paraStyleLabel", IC.pil],
       ["bullets", "rbBullets"], ["numbering", "rbNumbering"], ["menu:fmtListBtn", "listLabel", IC.listlv], ["menu:fmtAlignBtn", "phAlign", IC.al], ["menu:fmtSpacingBtn", "spacingLabel", IC.spacing], ["paraBorder", "paraBorderBtn"],
       ["indent", "indentMore"], ["outdent", "indentLess"], ["menu:fmtCaseBtn", "phCase", IC.caseI], ["click:#fmtClearBtn", "phClear", IC.clear]],
     insert: [["table", "insertTable"], ["image", "insertImage"], ["link", "insertLink"], ["footnote", "insertFootnote"], ["pageBreak", "insertPageBreak"], ["hrule", "insertHrule"],
@@ -179,7 +181,7 @@ const dwbPhoneBar = (() => {
   bar.className = "ph-cmd";
   bar.id = "phCmd";
   bar.hidden = true;
-  bar.innerHTML = '<div class="ph-row" role="toolbar"><button type="button" class="ph-tsw" aria-expanded="false"><span class="ph-tsw-t"></span>' +
+  bar.innerHTML = '<div class="ph-row" role="toolbar"><button type="button" class="ph-tsw" aria-haspopup="true" aria-expanded="false"><span class="ph-tsw-t"></span>' +
     '<svg class="rb-dd" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>' +
     '<div class="ph-strip"></div><button type="button" class="ph-hidekb"></button></div>' +
     '<div class="ph-sheet" hidden><div class="ph-sheet-h"><div class="ph-chips" role="tablist"></div><button type="button" class="ph-done"></button></div><div class="ph-sheet-b" role="tabpanel"></div></div>';
@@ -202,6 +204,20 @@ const dwbPhoneBar = (() => {
     if (mirror) b.dataset.mirror = mirror;
     b.setAttribute("aria-label", t(key));
     b.innerHTML = iconFor(it);
+    // przycisk otwiera menu albo panel: tak samo oznaczony jak na wstążce (patrzy na to też tapOnlyCloses w core.js)
+    const popup = /^(menu:|style$)/.test(act) ? "menu" : ribbonRoot?.querySelector(`.rb-panel:not(.rb-cl) [data-rb-act="${CSS.escape(act)}"]`)?.getAttribute("aria-haspopup");
+    if (popup) b.setAttribute("aria-haspopup", popup);
+    if (popup === "menu") b.setAttribute("aria-expanded", "false");
+    if (BARS[act]) {
+      const ico = document.createElement("span");
+      ico.className = "ph-bar-ico";
+      const line = document.createElement("span");
+      line.className = BARS[act];
+      line.setAttribute("aria-hidden", "true");
+      line.style.background = /** @type {HTMLElement | null} */ (ribbonRoot?.querySelector(`.${BARS[act]}`) || document.querySelector(`.${BARS[act]}`))?.style.background || "";
+      ico.append(...b.childNodes, line);
+      b.append(ico);
+    }
     if (withLabel) { const l = document.createElement("span"); l.textContent = t(key); b.append(l); }
     return b;
   }
@@ -214,6 +230,12 @@ const dwbPhoneBar = (() => {
     hideKb.setAttribute("aria-label", t("phHideKb"));
     done.textContent = t("phDone");
     strip.replaceChildren(...TABS[tab].map((it) => cmdButton(it, false)));
+    renderChips();
+    body.replaceChildren(...TABS[tab].map((it) => cmdButton(it, true)));
+    body.setAttribute("aria-label", t(TAB_KEYS[tab]));
+    syncPressed();
+  }
+  function renderChips() {
     chips.replaceChildren(...tabs().map((k) => {
       const c = document.createElement("button");
       c.type = "button";
@@ -224,13 +246,10 @@ const dwbPhoneBar = (() => {
       c.textContent = t(TAB_KEYS[k]);
       return c;
     }));
-    body.replaceChildren(...TABS[tab].map((it) => cmdButton(it, true)));
-    body.setAttribute("aria-label", t(TAB_KEYS[tab]));
-    syncPressed();
   }
   function syncPressed() {
     /** @type {NodeListOf<HTMLElement>} */ (bar.querySelectorAll("[data-mirror]")).forEach((b) => {
-      const src = $(b.dataset.mirror);
+      const src = $(b.dataset.mirror) || ribbonRoot?.querySelector(`[data-rb-act="${b.dataset.mirror}"]`);
       const on = !!src && (src.classList.contains("is-on") || src.getAttribute("aria-pressed") === "true");
       b.setAttribute("aria-pressed", String(on));
     });
@@ -349,14 +368,20 @@ const dwbPhoneBar = (() => {
   narrow.addEventListener("change", placeSoon);
   readModeEl?.addEventListener("change", placeSoon);
   const tblBtn = $("tableToolsBtn");
+  let lastTableOn = tableOn();
   if (tblBtn) new MutationObserver(() => {
-    render();
+    if (tableOn() === lastTableOn) return;
+    lastTableOn = tableOn();
+    // karta bez zmian = polecenia zostają (przycisk pod palcem i kotwica otwartego menu), zmienia się tylko rząd kart
+    if (tabs().includes(tab)) renderChips(); else render();
     placeSoon();
     if (!sheet.hidden && tableOn()) showChip(chips.querySelector('.ph-chip[data-tab="table"]'));
   }).observe(tblBtn, { attributes: true, attributeFilter: ["hidden"] });
   let sq = 0;
   document.addEventListener("selectionchange", () => { if (bar.hidden) return; cancelAnimationFrame(sq); sq = requestAnimationFrame(syncPressed); });
   document.addEventListener("dwb:track", syncPressed);
+  const hlBtn = ribbonRoot?.querySelector('[data-rb-act="highlight"]');
+  if (hlBtn) new MutationObserver(syncPressed).observe(hlBtn, { attributes: true, attributeFilter: ["aria-pressed"] });
   for (const id of ["undoBtn", "redoBtn"]) if ($(id)) new MutationObserver(syncPressed).observe($(id), { attributes: true, attributeFilter: ["disabled"] });
 
   // ── wyspa szukania: ustawienie (domyślnie jak dotąd; wyłączona = jak w makiecie) ────────────

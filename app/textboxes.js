@@ -567,7 +567,7 @@ const dwbTextbox = (() => {
       if (deco) s.style.textDecoration = deco;
       if (r.color && r.color !== "auto") s.style.color = `#${r.color}`;
       else if (pr.color) s.style.color = pr.color;
-      if (r.highlight && r.highlight !== "none") s.style.backgroundColor = r.highlight;
+      if (r.highlight && r.highlight !== "none") s.style.backgroundColor = wordHighlightCss(r.highlight);
       r.text.split("\n").forEach((part, i) => {
         if (i) s.appendChild(document.createElement("br"));
         if (part) s.appendChild(document.createTextNode(part.replace(/\t/g, "    ")));

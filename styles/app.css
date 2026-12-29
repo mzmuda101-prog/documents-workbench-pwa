@@ -4470,10 +4470,14 @@ body.rb-on .status-bar .zoom-group .zg-i { display: block; }
    (zostają w DOM dla skrótów i telefonu); ich pozycje mają własne przyciski */
 .ribbon #insertMenuBtn, .ribbon #pageLayoutBtn, .ribbon #tableToolsBtn { display: none !important; }
 /* pasek koloru pod ikoną (Wyróżnienie) — jak pod „A” koloru czcionki */
-.rb-btn .rb-bar { position: absolute; left: 9px; right: 9px; bottom: 5px; height: 3px; border-radius: 1px; }
-.rb-btn:has(.rb-bar) svg { margin-top: -3px; }
+.rb-btn .rb-bar { position: absolute; left: calc(50% - 8px); width: 16px; bottom: 4px; height: 4px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
+body.rb-classic .rb-r2 .rb-btn .rb-bar { bottom: 1px; }
+.rb-btn:has(.rb-bar) svg { margin-top: -5px; }
 /* Punktory + ▾ (dawny przycisk listy #fmtListBtn otwiera format i poziom) — jeden przycisk dzielony */
-.rb-split { display: inline-flex; align-items: center; }
+/* wspólna ramka i kreska przed strzałką: widać, do której ikony należy ▾ (cień zamiast obramowania nie zmienia wymiarów) */
+.rb-split { display: inline-flex; align-items: center; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--border); }
+.rb-split :is(.rb-dd-btn, #fmtListBtn)::before { content: ""; position: absolute; left: 0; top: 22%; bottom: 22%; width: 1px; background: var(--border); }
+body.rb-classic .rb-r2 .rb-split { border-radius: 7px; }
 .ribbon .rb-split #fmtListBtn { min-width: 24px; width: 24px; padding: 0; }
 .ribbon .rb-split #fmtListBtn svg { display: none; }
 .ribbon .rb-split #fmtListBtn::after {
@@ -4719,7 +4723,7 @@ body.rb-on #panel-review :is(label:has(#rvTrack), #rvTrackInfo, #rvMarkupLabel, 
 .mini-bar .tb-btn.is-on { border-color: var(--accent-border); background: var(--accent-light); color: var(--accent); }
 .mini-bar .tb-btn svg { flex: none; color: var(--ink-2); }
 .mini-bar .tb-btn.is-on svg { color: var(--accent); }
-.mini-bar .rb-btn .rb-bar { left: 7px; right: 7px; bottom: 4px; }
+.mini-bar .rb-btn .rb-bar { bottom: 3px; }
 .mini-bar .tb-select { height: 26px; border-radius: 6px; }
 .mini-bar .mini-font { width: 108px; padding-right: 22px; }
 .mini-bar .mini-size { width: 52px; }
@@ -4827,12 +4831,13 @@ body.rb-touch.rb-show-auto.rb-tucked .rb-r2 { height: 0; }
 body.rb-touch:not(.rb-classic) .ribbon .rb-r2 .tb-btn { height: 40px; min-width: 40px; }
 body.rb-touch:not(.rb-classic) .ribbon .rb-r2 .rb-btn.rb-ic { width: 40px; }
 body.rb-touch:not(.rb-classic) .ribbon .rb-r2 .rb-split #fmtListBtn,
-body.rb-touch:not(.rb-classic) .ribbon .rb-r2 .rb-split .rb-dd-btn { min-width: 28px; width: 28px; height: 40px; }
+body.rb-touch:not(.rb-classic) .ribbon .rb-r2 .rb-split .rb-dd-btn { min-width: 38px; width: 38px; height: 40px; }
 body.rb-touch:not(.rb-classic) .ribbon .rb-r2 .tb-select { height: 36px; }
 body.rb-touch.rb-classic .rb-r2 { height: 112px; }
 body.rb-touch.rb-classic .ribbon .rb-r2 .tb-btn { height: 30px; min-width: 30px; }
 body.rb-touch.rb-classic .ribbon .rb-r2 .rb-btn.rb-ic { width: 32px; }
-body.rb-touch.rb-classic .ribbon .rb-r2 .rb-split .rb-dd-btn { min-width: 24px; width: 24px; }
+body.rb-touch.rb-classic .ribbon .rb-r2 #fmtListBtn,
+body.rb-touch.rb-classic .ribbon .rb-r2 .rb-split .rb-dd-btn { min-width: 36px; width: 36px; }
 body.rb-touch.rb-classic .ribbon .rb-r2 .tb-select { height: 30px; }
 body.rb-touch.rb-classic .ribbon .rb-r2 .tb-btn.rb-big { height: 78px; }
 @media (prefers-reduced-motion: reduce) { body.rb-show-auto .rb-r2 { transition: none; } body.rb-show-tabs.rb-peek .rb-r2 { animation: none; } }
@@ -5043,7 +5048,8 @@ body.tb-float.ph-bar-on .doc-viewport {
   flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px;
   background: none; color: var(--ink-2); cursor: pointer;
 }
-.ph-ic[aria-pressed="true"], .ph-item[aria-pressed="true"] { background: var(--accent-light); color: var(--accent); }
+:is(.ph-ic, .ph-item):is([aria-pressed="true"], [aria-expanded="true"], .is-on) { background: var(--accent-light); color: var(--accent); }
+:is(.ph-ic, .ph-item)[aria-expanded="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .ph-tsw, .ph-ic, .ph-hidekb, .ph-item, .ph-chip, .ph-done { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .ph-tsw:focus-visible, .ph-ic:focus-visible, .ph-hidekb:focus-visible, .ph-item:focus-visible, .ph-chip:focus-visible, .ph-done:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ph-sheet {
@@ -5071,7 +5077,9 @@ body.tb-float.ph-bar-on .doc-viewport {
 :is(.ph-ic, .ph-item)[aria-disabled="true"] { opacity: .38; cursor: default; }
 @media (max-width: 360px) { .ph-item { gap: 8px; padding-inline: 8px; font-size: 13px; } }
 .ph-item svg { flex: none; color: var(--accent); }
-.ph-item span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.22; overflow-wrap: break-word; }
+:is(.ph-ic, .ph-item) .ph-bar-ico { display: grid; justify-items: center; gap: 1px; flex: none; overflow: visible; }
+.ph-bar-ico > span { display: block; width: 16px; height: 4px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
+.ph-item > span:not(.ph-bar-ico) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.22; overflow-wrap: break-word; }
 .ph-tsw, .ph-ic, .ph-hidekb, .ph-chip, .ph-item, .ph-done { transition: transform var(--press), background 100ms ease, filter 100ms ease; }
 :is(.ph-tsw, .ph-ic, .ph-hidekb, .ph-chip, .ph-item, .ph-done):active { filter: brightness(0.88); }
 :is(.ph-ic, .ph-hidekb, .ph-done):active { background-color: color-mix(in srgb, var(--ink) 10%, transparent); }

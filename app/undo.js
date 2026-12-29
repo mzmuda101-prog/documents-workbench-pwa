@@ -227,6 +227,7 @@ const dwbUndo = (() => {
   // własny krok. Dawniej trafiały do akapitu, który zaraz był podmieniany, i ginęły.
   // Kolejne Cofnij / Ponów staje w tej samej kolejce co litery: dawniej wciśnięte w trakcie kroku przepadało.
   function step(direction) {
+    finishOutsideField(); // wpis z panelu to osobna, nowsza zmiana: ma wejść do historii przed krokiem, nie w jego trakcie
     if (typingHeld() && !heldTyping?.length && !canStep(direction)) return Promise.resolve(false); // nie ma czego cofać: zaznaczenie zostaje
     if (typingHeld()) return new Promise((resolve) => { hold([{ run: () => { resolve(step(direction)); }, cancel: () => resolve(false) }], null); });
     // kursor stanie tam, gdzie cofnięta zmiana: klawisze wciśnięte zaraz po Cofnij nie dotyczą już zaznaczenia ze starego widoku
@@ -253,6 +254,7 @@ const dwbUndo = (() => {
     if (tbPending) await tbPending.catch(() => {});
     const imgPending = typeof composeUi !== "undefined" ? composeUi.flushImageNudge?.() : null;
     if (imgPending) await imgPending.catch(() => {});
+    if (typeof formFillQueue !== "undefined") await formFillQueue; // wpis w polu formularza zapisuje się w tle
     const tabPending = typeof dwbTabLeaders !== "undefined" ? dwbTabLeaders.flush?.() : null;
     if (tabPending) await tabPending.catch(() => {});
     await waitInlineStructuralIdle(); // zapis w toku kończy się przed krokiem: inaczej uznałby cofnięty tekst za zapisany
@@ -484,6 +486,7 @@ const dwbUndo = (() => {
   document.addEventListener("dwb:doc-replaced", () => { grouped = 0; clear(); });
   document.addEventListener("dwb:doc-cleared", () => { clear(); });
 
+  for (const b of [undoBtn, redoBtn]) b?.addEventListener("mousedown", (e) => e.preventDefault()); // kursor zostaje w tekście
   undoBtn?.addEventListener("click", () => step("undo"));
   redoBtn?.addEventListener("click", () => step("redo"));
 

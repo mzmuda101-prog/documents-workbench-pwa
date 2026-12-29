@@ -454,6 +454,12 @@ function patchBundle() {
   if (!reU.test(src)) throw new Error("łatka strike + u: wzorzec nie pasuje (nowa wersja docx-preview?)");
   src = src.replace(reU, (_, k, e) => { const d = `${e}["text-decoration"]`; return `case"u":{var __s=/line-through/.test(${d});this.parseUnderline(${k},${e}),__s&&(${d}=/underline/.test(${d})?${d}.replace(/underline(?! line)/,"underline line-through"):"line-through");break}`; });
   console.log("  ✅  łatka: podkreślenie razem z przekreśleniem");
+  // 34) Wyróżnienie (w:highlight): docx-preview wstawiał nazwę Worda jako kolor CSS, a „green” to w CSS inna zieleń
+  //     i „darkYellow” nie istnieje. Kolor Worda daje wordHighlightCss (app/docx-run-styles.js).
+  const reHl = /case"highlight":(\w+)\["background-color"\]=(\w+\.colorAttr\(\w+,"val",null,\w+\.highlight\));break;/;
+  if (!reHl.test(src)) throw new Error("łatka wyróżnienia: wzorzec nie pasuje (nowa wersja docx-preview?)");
+  src = src.replace(reHl, (_, e, val) => `case"highlight":${e}["background-color"]=window.wordHighlightCss?.(${val})??${val};break;`);
+  console.log("  ✅  łatka: kolory wyróżnienia jak w Wordzie");
 
   fs.writeFileSync(OUT, src);
 }

@@ -453,7 +453,7 @@ const dwbSel = (() => {
     const clipId = rememberClip(cutRange, box, true);
     // Natywny Selection zachowuje separator między akapitami; Range#toString go pomija.
     e.clipboardData?.setData("text/plain", window.getSelection().toString());
-    e.clipboardData?.setData("text/html", box.innerHTML);
+    e.clipboardData?.setData("text/html", clipboardHtml(box));
     if (clipId) e.clipboardData?.setData("application/x-dwb-clip", clipId);
     if (box.querySelector(COMMENT_MARKS)) {
       // Typ działa tylko w naszej aplikacji; zewnętrzne programy dalej dostają zwykły HTML/tekst.
@@ -509,7 +509,7 @@ const dwbSel = (() => {
     if (!clipId && !box.querySelector(COMMENT_MARKS)) return;
     e.preventDefault();
     e.clipboardData?.setData("text/plain", window.getSelection().toString());
-    e.clipboardData?.setData("text/html", box.innerHTML);
+    e.clipboardData?.setData("text/html", clipboardHtml(box));
     if (clipId) e.clipboardData?.setData("application/x-dwb-clip", clipId);
     if (box.querySelector(COMMENT_MARKS)) e.clipboardData?.setData("application/x-dwb-comment-fragment", rememberCommentFragment(fragmentHtml(box), marksIn(box)));
     keepNotes(box);
@@ -617,6 +617,15 @@ const dwbSel = (() => {
     const whole = wholeCommentIds(box.querySelectorAll(COMMENT_MARKS));
     /** @type {NodeListOf<HTMLElement>} */ (box.querySelectorAll(COMMENT_MARKS)).forEach((mark) => { if (!whole.has(mark.dataset.cmId)) mark.remove(); });
     return box;
+  }
+
+  // HTML dla innych programów: zakreślacz jako sam kolor, bo zapisu var(--hl-green, #00FF00) Word ani poczta nie rozumieją.
+  // Nazwę zakreślacza niesie nasz rekord schowka (rememberClip).
+  /** @param {HTMLElement} box */
+  function clipboardHtml(box) {
+    const copy = /** @type {HTMLElement} */ (box.cloneNode(true));
+    copy.querySelectorAll('[style*="var(--hl-"]').forEach((el) => el.setAttribute("style", el.getAttribute("style").replace(/var\(--hl-\w+,\s*(#[0-9a-f]+)\)/gi, "$1")));
+    return copy.innerHTML;
   }
 
   // Własny fragment schowka: znaczniki niosą swój XML. Klucze data-cm są ważne tylko do

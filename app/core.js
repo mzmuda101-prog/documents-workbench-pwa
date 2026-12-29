@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.02.32";
+const APP_BUILD_VERSION = "v1.02.33";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -541,8 +541,16 @@ function guardForm({ el, title, changed, close, pass = (_target) => false }) {
 
 // Dotyk: okienko znika już przy dotknięciu, a klik przychodzi po puszczeniu palca i trafiał w to, co było pod
 // spodem (dolny pasek, który właśnie wrócił). Takie stuknięcie tylko zamyka.
+// Wyjątek: palec trafił wprost w przycisk innego menu na pasku. Wtedy klik idzie dalej i jedno stuknięcie przełącza menu.
 let closingTap = false;
-function tapOnlyCloses(e) { closingTap = e.pointerType !== "mouse"; }
+const BAR_MENU_BTN = ":is(#ribbon, #phCmd, #docToolbar, #docIsland, .hero, .mini-bar) [aria-haspopup]";
+function tapOnlyCloses(e) { closingTap = e.pointerType !== "mouse" && !(e.target instanceof Element && e.target.closest(BAR_MENU_BTN)); }
+// Pole poza dokumentem (np. w panelu Formularze) zapisuje się dopiero, gdy traci fokus. Przyciski paska nie zabierają
+// fokusu, więc kończą takie pole same; kursor w dokumencie zostaje.
+function finishOutsideField() {
+  const a = document.activeElement;
+  if (a instanceof HTMLElement && a.matches("input, textarea") && !docCanvasEl?.contains(a)) a.blur();
+}
 document.addEventListener("pointerdown", (e) => {
   closingTap = false;
   // paleta i edytor koła (moduły wspólne z Sheet) zamykają się same po dotknięciu tła
