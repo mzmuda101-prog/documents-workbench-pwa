@@ -545,6 +545,12 @@ function guardForm({ el, title, changed, close, pass = (_target) => false }) {
 let closingTap = false;
 const BAR_MENU_BTN = ":is(#ribbon, #phCmd, #docToolbar, #docIsland, .hero, .mini-bar) [aria-haspopup]";
 function tapOnlyCloses(e) { closingTap = e.pointerType !== "mouse" && !(e.target instanceof Element && e.target.closest(BAR_MENU_BTN)); }
+// Pole poza dokumentem (np. w panelu Formularze) zapisuje się dopiero, gdy traci fokus. Przyciski paska nie zabierają
+// fokusu, więc kończą takie pole same; kursor w dokumencie zostaje.
+function finishOutsideField() {
+  const a = document.activeElement;
+  if (a instanceof HTMLElement && a.matches("input, textarea") && !docCanvasEl?.contains(a)) a.blur();
+}
 document.addEventListener("pointerdown", (e) => {
   closingTap = false;
   // paleta i edytor koła (moduły wspólne z Sheet) zamykają się same po dotknięciu tła
