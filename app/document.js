@@ -810,7 +810,7 @@ function copyParagraphLook(p, from) {
   p.setAttribute("style", from.getAttribute("style") || "");
   [...p.classList].forEach((c) => { if (!PARA_APP_CLASSES.has(c)) p.classList.remove(c); });
   from.classList.forEach((c) => { if (!PARA_APP_CLASSES.has(c)) p.classList.add(c); });
-  Object.keys(p.dataset).forEach((k) => { if (k.startsWith("dwb") && !(k in from.dataset)) delete p.dataset[k]; });
+  Object.keys(p.dataset).forEach((k) => { if (k.startsWith("dwb") && k !== "dwbParaRpr" && !(k in from.dataset)) delete p.dataset[k]; }); // format znaku akapitu nadaje edycja, nie podgląd
   Object.keys(from.dataset).forEach((k) => { if (k.startsWith("dwb")) p.dataset[k] = from.dataset[k]; });
   delete p.dataset.hang; // wysunięcie (fixHangingBox) policzy się od nowa przy najechaniu
 }

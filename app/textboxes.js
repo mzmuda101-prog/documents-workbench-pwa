@@ -1276,6 +1276,7 @@ const dwbTextbox = (() => {
         return done;
       };
       editor = { ta, el, finish, place };
+      if (char) dwbUndo.sync(); // litera wpisana tu nie wysyła „input”
     }
 
     // ── klawiatura przy zaznaczonym polu (przed obsługą dokumentu) ──

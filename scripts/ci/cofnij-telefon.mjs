@@ -94,7 +94,7 @@ async function run(engine, seeds) {
   try {
     // pole tekstowe z pliku: litery są w osobnym okienku, a „Cofnij” ma je widzieć od pierwszej
     const file = await page.evaluate(async () => {
-      composeUi.createNew("blank");
+      await composeUi.createNew("blank");
       await waitDocReady();
       appFrame.setReadOnly(false);
       placeCaret(collectPreviewParagraphElements(docPreviewHost())[0], 0);
@@ -113,16 +113,20 @@ async function run(engine, seeds) {
     if (!(await look()).off.pasek) throw new Error("pole tekstowe: „Cofnij” czynne od razu po otwarciu");
     const box = await page.locator(".docx-preview-host .dwb-tb").boundingBox();
     if (!box) throw new Error("pole tekstowe: nie ma go na ekranie");
-    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
-    await page.locator(".dwb-tb-editor").waitFor();
-    await page.keyboard.type("nowe");
-    const { off } = await look();
-    if (off.pasek || off.nagłówek) throw new Error("pole tekstowe: „Cofnij” szare w trakcie pisania");
-    await page.locator('#phCmd .ph-strip [data-act="click:#undoBtn"]').tap();
-    await page.waitForFunction(() => !document.querySelector(".dwb-tb-editor"));
-    await idle();
-    if ((await text()) !== before) throw new Error(`pole tekstowe: po „Cofnij” jest „${await text()}”, ma być „${before}”`);
-    if (!(await look()).off.pasek) throw new Error("pole tekstowe: „Cofnij” czynne, choć nie ma co cofnąć");
+    for (const how of ["click", "dblclick"]) { // samo zaznaczone pole: pierwsza litera otwiera pisanie
+      await page.mouse[how](box.x + box.width / 2, box.y + box.height / 2);
+      if (how === "dblclick") await page.locator(".dwb-tb-editor").waitFor();
+      await page.keyboard.type(how === "click" ? "a" : "nowe");
+      await page.locator(".dwb-tb-editor").waitFor();
+      const { off } = await look();
+      if (off.pasek || off.nagłówek) throw new Error(`pole tekstowe (${how}): „Cofnij” szare w trakcie pisania`);
+      await page.locator('#phCmd .ph-strip [data-act="click:#undoBtn"]').tap();
+      await page.waitForFunction(() => !document.querySelector(".dwb-tb-editor"));
+      await idle();
+      if ((await text()) !== before) throw new Error(`pole tekstowe (${how}): po „Cofnij” jest „${await text()}”, ma być „${before}”`);
+      if (!(await look()).off.pasek) throw new Error(`pole tekstowe (${how}): „Cofnij” czynne, choć nie ma co cofnąć`);
+      await page.evaluate(() => placeCaret(collectPreviewParagraphElements(docPreviewHost())[0], 0));
+    }
   } catch (e) {
     bad.push(`FAIL ${engine}: ${e instanceof Error ? e.message.split("\n")[0] : e}`);
   }

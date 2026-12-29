@@ -929,7 +929,8 @@ function linkEdgeAt(rootEl, range) {
   if (!range.collapsed || !rootEl.querySelector("a[href]")) return null;
   const { before, after } = caretNeighbors(rootEl, range.startContainer, range.startOffset);
   const [a, b] = [linkOfNode(before), linkOfNode(after)];
-  return a === b ? null : a || (!before || linkOfNode(range.startContainer) === b ? b : null);
+  if (a === b) return null;
+  return b && linkOfNode(range.startContainer) === b ? b : a || (before ? null : b); // styk dwóch linków: ten, w którym stoi kursor
 }
 
 // Kursor stojący na brzegu WEWNĄTRZ linku wychodzi obok niego: dopisany tekst nie jest częścią linku (jak w Wordzie).

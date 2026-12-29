@@ -960,7 +960,9 @@ function caretPoint() {
 document.addEventListener("dwb:doc-replaced", () => { clearTypingStyle(); forgetImeWord(); }); // wybrany dla poprzedniego dokumentu
 
 function setTypingStyle(props) {
-  activeTypingStyle = mergeRunStyles(currentTypingStyle() || {}, props); // z innego miejsca — porzucony
+  const kept = { ...currentTypingStyle() }; // z innego miejsca — porzucony
+  Object.keys(props).forEach((k) => delete kept[k]); // null zdejmuje cechę
+  activeTypingStyle = mergeRunStyles(kept, props);
   typingStyleAt = caretPoint();
 }
 
@@ -979,10 +981,15 @@ function patchParaMark(p, props) {
   return { font, color, highlight };
 }
 
+// Cecha zdjęta w oknie „Czcionka…” (null) ma być dla dalszego pisania wyłączona, a nie pominięta.
+/** @type {Record<string, any>} */
+const TYPING_OFF = { bold: false, italic: false, underline: false, strike: false, vertAlign: "baseline" };
+
 // Format przełączony bez zaznaczenia. W pustym akapicie dostaje go też znak akapitu (jak w Wordzie): format jest po powrocie
 // kursora, po Enterze i w pliku. stepped: krok Cofnij już jest.
 /** @param {Record<string, any>} props @param {{ stepped?: boolean }} [opts] */
 function setTypingFormat(props, { stepped = false } = {}) {
+  props = Object.fromEntries(Object.entries(props).map(([k, v]) => [k, v ?? TYPING_OFF[k] ?? null]));
   setTypingStyle(props);
   const p = paragraphOfNode(typingStyleAt?.node);
   const index = p && !p.textContent.replace(/\uFEFF/g, "") && !p.dataset.lock && !p.dataset.noteKey && !imeComposing() ? resolveParaIndex(p) : -1;
@@ -1147,9 +1154,10 @@ function onImeBeforeInput(e) {
   const p = docCaretParagraph(e.target);
   const sel = window.getSelection();
   const r = p && sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-  if (!r || !p.contains(r.endContainer) || !(activeTypingStyle || imeWord || paraRprOf(p) || caretAtLinkEdge(p))) return;
+  if (!r || !p.contains(r.endContainer)) return;
   const start = textOffsetIn(p, r.startContainer, r.startOffset);
   r.collapse(false); // zaznaczone jest całe zaczęte słowo
+  if (!(activeTypingStyle || imeWord || paraRprOf(p) || linkEdgeAt(p, r))) return;
   const end = textOffsetIn(p, r.endContainer, r.endOffset);
   if (!imeWordValid() || imeWord.p !== p || end !== imeWord.len - imeWord.tail) imeWord = null;
   const at = typingStyleAt;
@@ -1535,9 +1543,9 @@ function lockedDocCaret() {
 // przytrzymaniu, więc na telefonie klawiatura „nie działała” bez słowa). null zdejmuje je.
 /** @param {HTMLElement} p @param {string | null | undefined} lock */
 function setLockHint(p, lock) {
-  ["hint", "hintPl", "hintEn", "hintTouch", "hintTap", "hintDuration"].forEach((k) => delete p.dataset[k]);
+  ["hint", "hintPl", "hintEn", "hintTouch", "hintTap", "hintDuration", "lockWhy"].forEach((k) => delete p.dataset[k]);
   if (!lock) return;
-  Object.assign(p.dataset, { hint: "", hintPl: I18N.pl[lock], hintEn: I18N.en[lock], hintTouch: lock === "lockForm" ? "off" : "on" });
+  Object.assign(p.dataset, { hint: "", hintPl: I18N.pl[lock], hintEn: I18N.en[lock], hintTouch: lock === "lockForm" ? "off" : "on", lockWhy: lock });
   if (lock === "lockForm") return; // pola formularza działają normalnie
   p.dataset.hintTap = "";
   if (matchMedia("(any-pointer: coarse)").matches) p.dataset.hintDuration = "5"; // zdanie do przeczytania, nie nazwa przycisku
@@ -1548,7 +1556,8 @@ document.addEventListener("keydown", (e) => {
   if (readOnlyMode || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.key.length === 1 || ["Enter", "Backspace", "Delete"].includes(e.key))) return;
   const el = /** @type {HTMLElement} */ (e.target);
   if (el !== document.body && (!docCanvasEl?.contains(el) || el.matches("input, textarea, select, button"))) return;
-  const lock = lockedDocCaret()?.dataset.lock;
+  if (document.body.classList.contains("pp-open") || document.querySelector("dialog[open]")) return; // klawisz nie jest dla dokumentu pod spodem
+  const lock = lockedDocCaret()?.dataset.lockWhy;
   if (!lock || lock === "lockForm") return;
   if (e.key === "Backspace") e.preventDefault(); // poza polem edycji WebKit cofa nim stronę w przeglądarce
   if (!document.querySelector(".cursor-hint.is-visible")) toast(t(lock), "info"); // widoczna podpowiedź mówi to samo
@@ -3328,6 +3337,7 @@ function vertAlignAt(range) {
     if (pending) return pending;
     const p = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p");
     const src = p ? caretStyleSourceNode(p, range.startContainer, range.startOffset) : null;
+    if (p && paraRprOf(p)?.vertAlign) return paraRprOf(p).vertAlign;
     return src?.nodeType === 3 ? vertAlignOfNode(src) : "baseline";
   }
   let kind = null;
@@ -3498,10 +3508,7 @@ function toggleVertAlign(kind) {
   if (range.collapsed) {
     const p = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p");
     if (!p) return false;
-    const src = caretStyleSourceNode(p, range.startContainer, range.startOffset);
-    const pending = currentTypingStyle()?.vertAlign;
-    const cur = pending || (src?.nodeType === 3 ? vertAlignOfNode(src) : "baseline");
-    setTypingFormat({ vertAlign: cur === kind ? "baseline" : kind });
+    setTypingFormat({ vertAlign: vertAlignAt(range) === kind ? "baseline" : kind });
     syncFormatIndicators();
     return true;
   }

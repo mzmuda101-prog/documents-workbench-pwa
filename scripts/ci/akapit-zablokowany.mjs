@@ -1,4 +1,4 @@
-// Akapit z podziałem strony w środku (notes-sample.docx, „Koniec pierwszej części…”) jest tylko do odczytu. Stuknięcie na telefonie
+// Akapit z podziałem strony w środku (notes-sample.docx, „Koniec pierwszej części…”) i przypis z tabelą są tylko do odczytu. Stuknięcie na telefonie
 // od razu mówi dlaczego, pisanie też, a treść i Cofnij zostają nietknięte. Zwykły akapit obok i Czytanie: bez wyjaśnień.
 // Chromium i WebKit, telefon 390x844 i komputer.
 import { createRequire } from "node:module";
@@ -17,17 +17,17 @@ async function run(engine, phone) {
     await bootApp(page);
     await page.setInputFiles("#fileInput", SAMPLE);
     await waitDocReady(page);
-    const press = async (/** @type {string} */ start) => {
-      const at = await page.evaluate(async (start) => {
-        const p = [...document.querySelectorAll("section.docx > article p")].find((x) => x.textContent?.startsWith(start));
+    const press = async (/** @type {string} */ start, inside = false) => {
+      const at = await page.evaluate(async ([start, inside]) => {
+        const p = [...document.querySelectorAll("section.docx > article p, ol.dwb-notes p")].find((x) => x.textContent?.trim().replace(/^\d+\s*/, "").startsWith(start));
         if (!p) throw new Error(`nie ma akapitu „${start}”`);
         p.scrollIntoView({ block: "center" });
         await new Promise((r) => setTimeout(r, 300));
         const r = document.createRange();
         r.selectNodeContents(p);
         const b = [...r.getClientRects()].filter((x) => x.width).at(-1);
-        return b ? [b.right + 1, b.top + b.height / 2] : [0, 0];
-      }, start);
+        return b ? [inside ? b.left + b.width / 2 : b.right + 1, b.top + b.height / 2] : [0, 0];
+      }, /** @type {const} */ ([start, inside]));
       if (phone) await page.touchscreen.tap(at[0], at[1]); else await page.mouse.click(at[0], at[1]);
       await page.waitForTimeout(300);
     };
@@ -37,27 +37,49 @@ async function run(engine, phone) {
       text: collectPreviewParagraphElements(docPreviewHost()).map((p) => p.textContent).join("¶"),
       undo: dwbUndo.canUndo(),
     }));
-    const why = await page.evaluate(() => t("lockPageBreak"));
-    await press("Koniec pierwszej");
-    check("Czytanie: bez wyjaśnienia", (await look()).hint === "", await look());
-    await page.evaluate(() => appFrame.setReadOnly(false));
-    await page.waitForTimeout(500);
-    const before = await look();
-    await press("Koniec pierwszej");
-    if (phone) {
+    for (const [what, start, key, inside] of /** @type {const} */ ([["podział strony", "Koniec pierwszej", "lockPageBreak", false], ["przypis z tabelą", "Kody finansowania", "lockNoteText", true]])) {
+      const why = await page.evaluate((key) => t(key), key);
+      await page.evaluate(() => appFrame.setReadOnly(true));
+      await press(start, inside);
+      check(`${what}, Czytanie: bez wyjaśnienia`, (await look()).hint === "", await look());
+      await page.evaluate(() => appFrame.setReadOnly(false));
+      await page.waitForTimeout(500);
+      const before = await look();
+      await press(start, inside);
+      if (phone) {
+        const s = await look();
+        check(`${what}: stuknięcie mówi, czemu nie da się pisać`, s.hint === why, s);
+        await page.keyboard.type("Q");
+        check(`${what}: widoczna podpowiedź nie dubluje się dymkiem`, !(await look()).toasts.includes(why), await look());
+        await page.waitForFunction(() => !document.querySelector(".cursor-hint.is-visible"), null, { timeout: 8000 });
+      }
+      await page.keyboard.type("QQ");
+      await page.keyboard.press("Backspace");
+      await page.waitForTimeout(200);
       const s = await look();
-      check("stuknięcie mówi, czemu nie da się pisać", s.hint === why, s);
-      await page.keyboard.type("Q");
-      check("widoczna podpowiedź nie dubluje się dymkiem", !(await look()).toasts.includes(why), await look());
-      await page.waitForFunction(() => !document.querySelector(".cursor-hint.is-visible"), null, { timeout: 8000 });
+      check(`${what}: pisanie mówi, czemu litery nie wchodzą`, phone ? s.toasts.includes(why) : s.toasts.includes(why) || s.hint === why, s);
+      check(`${what}: treść i Cofnij nietknięte`, s.text === before.text && !s.undo, s);
+      await page.waitForFunction((why) => !document.querySelector(".cursor-hint.is-visible") && ![...document.querySelectorAll(".toast .toast-msg")].some((x) => x.textContent === why), why, { timeout: 30000 });
     }
-    await page.keyboard.type("QQ");
-    await page.keyboard.press("Backspace");
-    await page.waitForTimeout(200);
-    const s = await look();
-    check("pisanie mówi, czemu litery nie wchodzą", phone ? s.toasts.includes(why) : s.toasts.includes(why) || s.hint === why, s);
-    check("treść i Cofnij nietknięte", s.text === before.text && !s.undo, s);
-    await page.waitForFunction((why) => !document.querySelector(".cursor-hint.is-visible") && ![...document.querySelectorAll(".toast .toast-msg")].some((x) => x.textContent === why), why, { timeout: 30000 });
+    // otwarte okno albo podgląd wydruku: klawisze nie są dla dokumentu pod spodem
+    await press("Koniec pierwszej");
+    await page.waitForFunction(() => !document.querySelector(".cursor-hint.is-visible"), null, { timeout: 8000 });
+    const quiet = await page.evaluate(() => {
+      const why = t("lockPageBreak"), shown = () => [...document.querySelectorAll(".toast .toast-msg")].some((x) => x.textContent === why);
+      const press = () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+      const d = document.body.appendChild(document.createElement("dialog"));
+      d.showModal(); press();
+      const dialog = shown();
+      d.remove();
+      document.body.classList.add("pp-open"); press();
+      const print = shown();
+      document.body.classList.remove("pp-open"); press();
+      return { dialog, print, after: shown() };
+    });
+    check("pod oknem i podglądem wydruku bez dymka", !quiet.dialog && !quiet.print && quiet.after, quiet);
+    const why = await page.evaluate(() => t("lockPageBreak"));
+    await page.waitForFunction((why) => ![...document.querySelectorAll(".toast .toast-msg")].some((x) => x.textContent === why), why, { timeout: 30000 });
+    const before = await look();
     await press("Akapit bez przypisu");
     await page.keyboard.type("QQ");
     const plain = await look();
