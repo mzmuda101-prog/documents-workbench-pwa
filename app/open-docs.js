@@ -92,6 +92,7 @@ const dwbOpenDocs = (() => {
       d.pdfScrollTop = docViewportEl?.scrollTop || 0;
       d.pdfZoom = window.dwbPdfViewer?.getZoom?.() || 1;
       d.pdfFitMode = !!window.dwbPdfViewer?.isFitMode?.();
+      d.pdfPassword = window.dwbPdfViewer?.getPassword?.() || ""; // w pamięci, razem z treścią: powrót na kartę nie pyta drugi raz
       d.dirty = false;
       return;
     }
@@ -141,9 +142,7 @@ const dwbOpenDocs = (() => {
     let ok = false;
     try { ok = await run(); } finally {
       leaving = null;
-      const pdfGone = currentFileType === "pdf" && !document.body.classList.contains("is-pdf-view"); // otwierany PDF zamknął podgląd poprzedniego
-      if (!ok && (serial !== dwbDocSerial || pdfGone)) {
-        if (from && pdfGone && !parked(from)) from.pdfRawBytes = originalFileBytes;
+      if (!ok && serial !== dwbDocSerial) {
         if (!parked(from) || !docs.includes(from) || !(await load(from))) {
           activeId = null; // karta z odłożoną treścią zostaje na pasku
           if (originalFileBytes) clearDocumentState();
@@ -164,6 +163,7 @@ const dwbOpenDocs = (() => {
         scrollTop: d.pdfScrollTop,
         zoom: d.pdfZoom,
         fitMode: d.pdfFitMode,
+        password: d.pdfPassword,
         ...(d.handle ? { handle: d.handle } : {}),
       });
     } else if (d.bytes) {
