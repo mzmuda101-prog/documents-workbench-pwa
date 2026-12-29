@@ -489,6 +489,7 @@ const composeUi = (() => {
     if (!pop) return;
     const { el, anchor } = pop;
     pop = null;
+    dwbOverlays.close("pop");
     document.body.classList.remove("compose-form-open");
     const hadFocus = el.contains(document.activeElement);
     if (hadFocus && document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -601,6 +602,7 @@ const composeUi = (() => {
     hideLinkCard(); // karty pod kursorem nie wiszą pod okienkiem
     if (typeof hideCommentCard === "function") hideCommentCard();
     if (same) return; // drugi klik w ten sam przycisk = zamknij
+    dwbOverlays.open("pop", closePop);
     const el = document.createElement("div");
     el.className = "compose-pop";
     el.setAttribute("role", "menu");

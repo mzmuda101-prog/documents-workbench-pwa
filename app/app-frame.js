@@ -243,6 +243,8 @@ const appFrame = (() => {
   }
   function setMenuOpen(open, opts = {}) {
     if (!menuEl || !menuBtn) return;
+    if (!open) dwbOverlays.close("appMenu");
+    else if (!dwbOverlays.open("appMenu", () => setMenuOpen(false))) return;
     menuEl.hidden = !open;
     menuBtn.setAttribute("aria-expanded", String(open));
     if (open) {

@@ -479,6 +479,25 @@ function guardDialog(dlg, { title, close, changed }) {
 const formGuards = [];
 const askOpenForm = () => formGuards.some((guard) => guard());
 
+// Jedna nakładka naraz: okienko paska, menu trybu, menu ⋯, „Plik”, widok, menu kontekstowe. Otwarcie następnej zamyka
+// poprzednią (close sam czyści aria-expanded swojego przycisku). false = okienko ma niezapisane zmiany i pyta, nie otwieraj.
+const dwbOverlays = (() => {
+  /** @type {{ id: string, close: () => void } | null} */
+  let current = null;
+  return {
+    /** @param {string} id @param {() => void} close */
+    open(id, close) {
+      if (askOpenForm()) return false;
+      const prev = current;
+      current = { id, close };
+      if (prev && prev.id !== id) prev.close();
+      return true;
+    },
+    /** @param {string} id */
+    close(id) { if (current?.id === id) current = null; },
+  };
+})();
+
 // Okienko nad dokumentem: el() = otwarte okienko, pass(cel) = klik, który go nie dotyczy.
 function guardForm({ el, title, changed, close, pass = (_target) => false }) {
   let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok

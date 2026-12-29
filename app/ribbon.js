@@ -232,6 +232,7 @@ const dwbRibbon = (() => {
   function closeModeMenu(refocus) {
     if (!modeMenu || modeMenu.hidden) return;
     modeMenu.hidden = true;
+    dwbOverlays.close("mode");
     modeBtn?.setAttribute("aria-expanded", "false");
     if (refocus) {
       if (typeof returnFocusToEditor === "function") returnFocusToEditor(modeBtn);
@@ -239,7 +240,7 @@ const dwbRibbon = (() => {
     }
   }
   function openModeMenu() {
-    if (!modeMenu || !modeBtn) return;
+    if (!modeMenu || !modeBtn || !dwbOverlays.open("mode", () => closeModeMenu())) return;
     modeMenu.hidden = false;
     modeBtn.setAttribute("aria-expanded", "true");
     const r = modeBtn.getBoundingClientRect();
@@ -527,6 +528,20 @@ const dwbRibbon = (() => {
   document.addEventListener("pointerdown", (e) => {
     if (peek && !/** @type {Element} */ (e.target).closest("#ribbon, .compose-pop, .cursor-hint")) setPeek(false);
   }, true);
+  // Tylko karty: wydane polecenie zwija wysunięty rząd (jak w Wordzie). Przycisk z menu czeka na wybór w okienku;
+  // Malarz zostaje, bo dwuklik (tryb ciągły) trafiłby drugim kliknięciem w kartkę.
+  function tuckAfterCommand(e) {
+    if (!peek || (e.type === "keydown" && e.key !== "Enter")) return;
+    const el = /** @type {Element} */ (e.target);
+    const from = /** @type {Element | undefined} */ (e.composedPath().find((n) => n instanceof Element && n.classList.contains("compose-pop")));
+    if (from ? from.isConnected : e.type === "keydown" || !el.closest(e.type === "change"
+      ? ".rb-panel select" : '.rb-panel button:not(:disabled, #fmtPainterBtn, .rb-sty-more button, [aria-haspopup]:not([data-rb-act^="panel:"]))')) return;
+    if (document.querySelector(".compose-pop")) return; // „Więcej…” otworzyło następne okienko przy tym samym przycisku
+    const hadFocus = r2?.contains(document.activeElement);
+    setPeek(false);
+    if (hadFocus && typeof returnFocusToEditor === "function") returnFocusToEditor(root.querySelector('.rb-tab[aria-selected="true"]'));
+  }
+  for (const type of ["click", "change", "keydown"]) document.addEventListener(type, tuckAfterCommand);
   // Chowaj przy przewijaniu: na myszy płynny akordeon (tuckLockUntil tłumi wtórny scroll animacji),
   // na dotyku pływająca warstwa (transform, 0 px skoku tekstu pod palcem). Progi 24 px, ochrona
   // przed sprężynowaniem na dole (iOS) i powiększaniem jak w app-frame.js (tb-float).
