@@ -17,21 +17,24 @@ const SLOW = +(process.env.SLOW || 0); // ile razy wolniejszy procesor
 const J = JSON.stringify;
 
 // ── format: pogrubienie, kursywa, podkreślenie, przekreślenie, kolor, wyróżnienie, krój (Georgia), rozmiar (24 pt) ──
-const N = { b: false, i: false, u: false, s: false, r: false, h: false, g: false, z: false };
+const N = { b: false, i: false, u: false, s: false, r: false, h: false, g: false, z: false, a: false }; // a: litera w linku
 const key = (f) => Object.keys(N).filter((k) => f[k]).join("");
 const START = [
   { text: "" }, { text: "abc def" }, { text: "", list: true }, { text: "punkt", list: true },
   { text: "", cell: 1 }, { text: "w komórce", cell: 2 }, { text: "gruby", f: { ...N, b: true } }, { text: "koniec" },
+  { text: "Zobacz ", link: "strona" }, // link na końcu akapitu
+  { text: "znak", f: { ...N, b: true }, mark: true }, // gruby jest też znak akapitu, inaczej niż w „gruby”
 ];
-const [EMPTY, PLAIN, LIST, , CELL, , BOLD] = START.keys();
-const para = ({ text, f }) => `<w:p>${text ? `<w:r>${f?.b ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t xml:space="preserve">${text}</w:t></w:r>` : ""}</w:p>`;
+const [EMPTY, PLAIN, LIST, , CELL, , BOLD, , LINK, MARK] = START.keys();
+const LINKED = { ...N, u: true, a: true };
+const para = ({ text, f, link, mark }) => `<w:p>${mark ? "<w:pPr><w:rPr><w:b/></w:rPr></w:pPr>" : ""}${text ? `<w:r>${f?.b ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t xml:space="preserve">${text}</w:t></w:r>` : ""}${link ? `<w:hyperlink w:anchor="cel"><w:r><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr><w:t>${link}</w:t></w:r></w:hyperlink>` : ""}</w:p>`;
 const cells = START.filter((p) => p.cell);
 const BODY = START.map((p) => (p.cell === 1 ? `<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid>${"<w:gridCol w:w=\"3000\"/>".repeat(2)}</w:tblGrid><w:tr>${cells.map((c) => `<w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>${para(c)}</w:tc>`).join("")}</w:tr></w:tbl>` : p.cell ? "" : para(p))).join("");
 
 // ── wzorzec ──
 class Model {
   constructor(p, blank) {
-    this.paras = (blank ? [{ text: "" }] : START).map(({ text, f, list, cell }) => ({ chars: [...text].map((c) => ({ c, f: f || N })), list, cell }));
+    this.paras = (blank ? [{ text: "" }] : START).map(({ text, f, list, cell, link = "" }) => ({ chars: [...[...text].map((c) => ({ c, f: f || N })), ...[...link].map((c) => ({ c, f: LINKED }))], list, cell }));
     this.caret = { p, o: this.paras[p].chars.length };
     this.cur = this.at(); // format następnej litery; null = nieznany, trzeba go odczytać z przycisków
     this.past = [this.snap()];
@@ -44,8 +47,10 @@ class Model {
   at() {
     const { chars } = this.para, before = chars[this.caret.o - 1], after = chars[this.caret.o];
     if (!before && !after) return this.past ? null : N;
+    if (!this.inLink() && (before?.f.a || after?.f.a)) return before && !before.f.a ? before.f : N; // brzeg linku: pisze się poza nim
     return (before && after && /\s/.test(before.c) && /\S/.test(after.c) ? after : before || after).f;
   }
+  inLink() { const { chars } = this.para, { o } = this.caret; return !!(chars[o - 1]?.f.a && chars[o]?.f.a); }
   type(c) {
     const after = this.para.chars[this.caret.o];
     this.para.chars.splice(this.caret.o++, 0, { c, f: this.cur });
@@ -56,11 +61,11 @@ class Model {
     if (o) {
       const [gone] = this.para.chars.splice(o - 1, 1);
       this.caret.o--;
-      if (this.para.chars.length) this.cur = gone.f; // ostatnia litera akapitu: przyciski zostają, jakie były
+      if (this.para.chars.length) this.cur = gone.f.a ? this.at() : gone.f; // ostatnia litera akapitu: przyciski zostają, jakie były
       return;
     }
     const prev = this.paras[p - 1];
-    if (!prev || this.para.cell || prev.cell) return; // początek dokumentu albo komórki: nic
+    if (!prev || this.para.cell !== prev.cell) return; // początek dokumentu albo komórki: nic
     const [gone] = this.paras.splice(p, 1);
     this.caret = { p: p - 1, o: prev.chars.length };
     prev.chars.push(...gone.chars);
@@ -77,13 +82,28 @@ class Model {
     const first = a.chars[o1]?.f;
     this.caret = { p: p1, o: o1 };
     this.cur = null;
-    if (a.cell !== b.cell) { a.chars = []; b.chars = []; this.caret.o = 0; } // dwie komórki: czyszczą się całe
+    if (a.cell !== b.cell) { for (const p of this.paras) if (p.cell && p.cell >= a.cell && p.cell <= b.cell) p.chars = []; this.caret = { p: this.paras.findIndex((p) => p.cell === a.cell), o: 0 }; } // dwie komórki: czyszczą się całe, ze wszystkimi akapitami
     else if (p1 === p2) a.chars.splice(o1, o2 - o1);
     else if (o1) this.paras.splice(p1, p2 - p1 + 1, { ...a, chars: [...a.chars.slice(0, o1), ...b.chars.slice(o2)] });
-    else { this.paras.splice(p1, p2 - p1 + 1, { ...b, chars: b.chars.slice(o2) }); this.cur = this.at(); return; }
-    this.cur = first || this.at();
+    else {
+      const own = o2 && this.paras.slice(p1, p2).every((p) => !p.chars.length) && !b.chars[0].f.a ? b.chars[0].f : null; // wyżej same puste: pierwszy skasowany znak jest z akapitu, który zostaje
+      this.paras.splice(p1, p2 - p1 + 1, { ...b, chars: b.chars.slice(o2) });
+      this.cur = own || this.at();
+      return;
+    }
+    this.cur = first && !first.a ? first : this.at();
   }
   paste(text) {
+    const lines = text.split("\n");
+    if (lines.length > 1) { // każdy wiersz to akapit jak ten z kursorem, wszystkie litery w formacie, który pokazują przyciski
+      const { p, o } = this.caret, tail = this.para.chars.splice(o), old = this.para;
+      const paras = lines.map((l) => [...l].map((c) => ({ c, f: this.cur })));
+      old.chars.push(...paras[0]);
+      this.paras.splice(p + 1, 0, ...paras.slice(1).map((chars) => ({ ...old, chars })));
+      this.caret = { p: p + lines.length - 1, o: paras.at(-1).length };
+      this.para.chars.push(...tail);
+      return;
+    }
     const w = (c) => !!c && /[\p{L}\p{N}]/u.test(c.c), { chars } = this.para, { o } = this.caret;
     for (const c of `${w(chars[o - 1]) ? " " : ""}${text}${w(chars[o]) ? " " : ""}`) this.type(c); // spacja między słowami
     this.word = null;
@@ -101,8 +121,8 @@ const WORDS = ["Ala", "ma", "kota", "i", "psa", "dom", "wieś", "a", "jutro", "r
 const TOGGLE = { B: "b", I: "i", U: "u", S: "s", kolor: "r", tło: "h", krój: "g", rozmiar: "z" };
 
 // ── przeglądarka ──
-async function openPhone(engine) {
-  const { browser, page, errors } = await createTestPage({ width: 390, height: 844 }, { engine, context: { isMobile: true, hasTouch: true } });
+async function openPhone(engine, desktop) {
+  const { browser, page, errors } = await createTestPage(desktop ? { width: 1280, height: 900 } : { width: 390, height: 844 }, { engine, context: desktop ? {} : { isMobile: true, hasTouch: true } });
   await bootApp(page);
   await page.evaluate(() => { composeUi.createNew("blank"); });
   await waitDocReady(page);
@@ -138,7 +158,7 @@ async function openPhone(engine) {
         const r = b?.getBoundingClientRect();
         return r ? [r.x + r.width / 2, r.y + r.height / 2] : null;
       });
-      if (at) { await page.touchscreen.tap(...at); return; }
+      if (at) { await (desktop ? page.mouse.click(...at) : page.touchscreen.tap(...at)); return; }
       await page.evaluate(async ([name, on, base]) => {
         const command = { B: "bold", I: "italic", U: "underline", S: "strike" }[name];
         if (command) execInlineFormat(command);
@@ -194,7 +214,7 @@ async function openPhone(engine) {
           const cs = getComputedStyle(n.parentElement);
           let deco = "", h = "";
           for (let a = n.parentElement; a && a !== p; a = a.parentElement) { const c = getComputedStyle(a); deco += c.textDecorationLine; if (c.backgroundColor === "rgb(255, 255, 0)") h = "h"; }
-          const k = `${+cs.fontWeight >= 600 ? "b" : ""}${cs.fontStyle === "italic" ? "i" : ""}${/underline/.test(deco) ? "u" : ""}${/line-through/.test(deco) ? "s" : ""}${cs.color === "rgb(192, 0, 0)" ? "r" : ""}${h}${/^"?Georgia/.test(cs.fontFamily) ? "g" : ""}${Math.round(parseFloat(cs.fontSize) * 0.75) === 24 ? "z" : ""}`;
+          const k = `${+cs.fontWeight >= 600 ? "b" : ""}${cs.fontStyle === "italic" ? "i" : ""}${/underline/.test(deco) ? "u" : ""}${/line-through/.test(deco) ? "s" : ""}${cs.color === "rgb(192, 0, 0)" ? "r" : ""}${h}${/^"?Georgia/.test(cs.fontFamily) ? "g" : ""}${Math.round(parseFloat(cs.fontSize) * 0.75) === 24 ? "z" : ""}${n.parentElement.closest("a[href]") ? "a" : ""}`;
           for (const c of n.data.replace(/\uFEFF/g, "").replace(/\u00A0/g, " ")) out.push([c, k]);
         }
         return out;
@@ -216,7 +236,7 @@ async function openPhone(engine) {
       return [...x.getElementsByTagNameNS(W, "p")].map((p) => [...p.getElementsByTagNameNS(W, "r")].flatMap((r) => {
         const val = (t, a = "val") => { const e = r.getElementsByTagNameNS(W, t)[0]; return e ? e.getAttributeNS(W, a) || "1" : ""; };
         const on = (t) => !["", "0", "false", "none"].includes(val(t));
-        const k = `${on("b") ? "b" : ""}${on("i") ? "i" : ""}${on("u") ? "u" : ""}${on("strike") ? "s" : ""}${val("color") === "C00000" ? "r" : ""}${val("highlight") === "yellow" ? "h" : ""}${val("rFonts", "ascii") === "Georgia" ? "g" : ""}${val("sz") === "48" ? "z" : ""}`;
+        const k = `${on("b") ? "b" : ""}${on("i") ? "i" : ""}${on("u") ? "u" : ""}${on("strike") ? "s" : ""}${val("color") === "C00000" ? "r" : ""}${val("highlight") === "yellow" ? "h" : ""}${val("rFonts", "ascii") === "Georgia" ? "g" : ""}${val("sz") === "48" ? "z" : ""}${r.parentNode.localName === "hyperlink" ? "a" : ""}`;
         return [...r.childNodes].flatMap((n) => (n.localName === "t" ? [...n.textContent].map((c) => [c, k]) : n.localName === "rPr" ? [] : [[`<${n.localName}>`, k]]));
       }));
     }),
@@ -246,7 +266,7 @@ async function play(phone, start, blank, nextStep) {
     if (s.range || J(s.caret) !== J(m.caret)) fail(`${what}: kursor ${J(s.caret)}, ma być ${J(m.caret)}`);
     if (m.word && Object.keys(s.on).every((k) => s.on[k] === m.word[k])) m.cur = m.word;
     m.word = null;
-    if (!m.cur) m.cur = { ...N, ...s.on, r: undefined };
+    if (!m.cur) m.cur = { ...N, ...s.on, r: undefined, a: m.inLink() };
     for (const k of Object.keys(s.on)) if (s.on[k] !== m.cur[k]) fail(`${what}: przycisk „${Object.keys(TOGGLE).find((n) => TOGGLE[n] === k)}” ${s.on[k] ? "zapalony" : "zgaszony"}, a następna litera ma być „${key(m.cur) || "zwykła"}”`);
   };
   const checkFile = async () => { const want = Model.show(m.paras), got = await phone.saved(); if (J(want) !== J(got)) fail(`plik: ${diff(want, got)}`); };
@@ -275,7 +295,7 @@ async function play(phone, start, blank, nextStep) {
       m.remove(p1, o1, p2, o2);
       done();
     },
-    wklej: async (text) => { await phone.clipboard("paste", text); m.paste(text); done(); },
+    wklej: async (what) => { const text = String(what); await phone.clipboard("paste", text); m.paste(text); done(); },
     wszystko: () => ops.usuń(m.caret.p, 0, m.caret.p, m.para.chars.length),
     zaraz: async () => { await phone.late(true); await ops.wszystko(); await phone.late(false); },
     // Klawiatura Androida bierze słowo (od znaku o do końca akapitu) do składania i skraca je do zera; kursor strony stoi za słowem.
@@ -308,6 +328,7 @@ async function play(phone, start, blank, nextStep) {
     cofnij: async (exact) => { if (!(await phone.look()).undo) { if (exact != null) fail("Cofnij jest nieczynne"); return; } m.redo.push(m.snap()); await page.evaluate(() => dwbUndo.undo()); await afterUndo(null, exact); },
     ponów: async () => { if (!m.redo.length) return; const want = m.redo.pop(); if (!(await phone.look()).redo) fail("Ponów jest nieczynne"); await page.evaluate(() => dwbUndo.redo()); await afterUndo(want); },
     zapis: checkFile,
+    jest: (k = "") => { if (key(m.cur) !== k) fail(`przyciski pokazują „${key(m.cur)}”, ma być „${k}”`); },
   };
   for (let n = 0, step; (step = nextStep(m, n)); n++) {
     const [name, ...args] = step;
@@ -325,7 +346,7 @@ async function play(phone, start, blank, nextStep) {
 // Zapis skrócony: „B”, „I”, „kolor”… przełącza format („B!” palcem na pasku); „<3” trzy razy Backspace; [krok:arg]; reszta to tekst („_” = spacja)
 function script(text) {
   const steps = text.split(" ").map((part) => {
-    if (/^\[.*\]$/.test(part)) { const [n, ...a] = part.slice(1, -1).split(":"); return [n, ...a.map((x) => (/^\d+$/.test(x) ? +x : x))]; }
+    if (/^\[.*\]$/s.test(part)) { const [n, ...a] = part.slice(1, -1).split(":"); return [n, ...a.map((x) => (/^\d+$/.test(x) ? +x : x))]; }
     if (TOGGLE[part.replace("!", "")]) return ["format", part.replace("!", ""), part.endsWith("!")];
     if (part[0] === "<") return ["kasuj", +part.slice(1) || 1];
     return ["pisz", part.replace(/_/g, " ")];
@@ -363,6 +384,27 @@ const CASES = [
   ["dwa akapity: gruby od początku i od środka", BOLD, false, `[usuń:${BOLD}:0:${BOLD + 1}:2] x [cofnij] [usuń:${BOLD}:2:${BOLD + 1}:2] y`],
   ["dwie komórki: pusta i gruba", CELL, false, `[stuknij:${CELL + 1}:9] [wszystko] B gruby [usuń:${CELL}:0:${CELL + 1}:3] x`],
   ["dwie komórki: gruba i zwykła", CELL, false, `B gruby [usuń:${CELL}:1:${CELL + 1}:3] x`],
+  ...PLACES.map(([place, p, blank]) => [`kilka wierszy po skasowaniu, ${place}`, p, blank, "B I U Ala <3 [wklej:raz\ndwa\ntrzy] x B y [zapis] [cofnij] B z"]),
+  ["kilka wierszy w środku i na końcu grubego", BOLD, false, `[wklej:raz\ndwa] x [stuknij:${BOLD}:2] kolor krój [wklej:jeden\n\ntrzy] y`],
+  ["kilka wierszy po wyłączeniu B i koloru", PLAIN, false, "_ B kolor tło ab B kolor tło [wklej:raz\ndwa] x"],
+  // wzorzec: tools/word-oracle/probe-enter-format.js (prawdziwy Word)
+  ...[["pusty akapit", EMPTY], ["punkt listy", LIST], ["komórka", CELL]].map(([place, p]) => [`format opróżnionego akapitu po powrocie, ${place}`, p, false, `B I Ala <3 [stuknij:${PLAIN}:7] x [stuknij:${p}:0] [jest:bi] y [wszystko] [stuknij:${PLAIN}:7] [stuknij:${p}:0] B [stuknij:${PLAIN}:7] [stuknij:${p}:0] [jest:i] z`]),
+  ["każdy format w pustym akapicie po powrocie", EMPTY, false, `${EACH.join(" ")} [stuknij:${PLAIN}:7] x [stuknij:${EMPTY}:0] y [jest:biusrhgz]`],
+  ["Cofnij zdejmuje format ze znaku akapitu", EMPTY, false, `B [cofnij:] [stuknij:${PLAIN}:7] [stuknij:${EMPTY}:0] [jest] x`],
+  ["włączony format przechodzi przez Enter i zostaje po powrocie", PLAIN, false, `_ B I gruby [enter] [stuknij:${EMPTY}:0] a [stuknij:${PLAIN + 1}:0] [jest:bi] y [enter] [enter] [stuknij:${EMPTY}:0] [stuknij:${PLAIN + 3}:0] [jest:bi] z`],
+  ["Enter po grubym tekście z pliku: dalej zwykły", BOLD, false, `[enter] [jest] x <1 [stuknij:${EMPTY}:0] a [stuknij:${BOLD + 1}:0] [jest] y`],
+  ["Enter po grubym tekście i grubym znaku akapitu", MARK, false, `[enter] [jest:b] x <1 [stuknij:${EMPTY}:0] a [stuknij:${MARK + 1}:0] [jest:b] y`],
+  ["B wyłączone przed Enterem", MARK, false, `B [enter] [jest] [stuknij:${EMPTY}:0] a [stuknij:${MARK + 1}:0] [jest] y`],
+  ["opróżniony gruby tekst z pliku po powrocie", BOLD, false, `<5 x <1 [stuknij:${EMPTY}:0] a [stuknij:${BOLD}:0] [jest] y`],
+  ["opróżniony tekst z grubym znakiem akapitu po powrocie", MARK, false, `<4 x <1 [stuknij:${EMPTY}:0] a [stuknij:${MARK}:0] [jest:b] y`],
+  ["koniec linku: pisanie", LINK, false, `[stuknij:${LINK}:13] ab B c <1 [zapis] d`],
+  ["koniec linku: B i pisanie", LINK, false, `[stuknij:${LINK}:13] B ab B c`],
+  ["koniec linku: wklejenie bez B", LINK, false, `[stuknij:${LINK}:13] [wklej:raz] x`],
+  ["koniec linku: B i wklejenie", LINK, false, `[stuknij:${LINK}:13] B [wklej:raz] x B y`],
+  ["koniec linku: B i kilka wierszy", LINK, false, `[stuknij:${LINK}:13] B [wklej:raz\ndwa] x [cofnij] z`],
+  ["koniec linku: Enter, Backspace, pisanie", LINK, false, `[stuknij:${LINK}:13] [enter] ab <3 c`],
+  ["link: środek i początek", LINK, false, `[stuknij:${LINK}:10] x [stuknij:${LINK}:7] B y`],
+  ["link: skasowany koniec i cały", LINK, false, `[stuknij:${LINK}:13] <2 x <1 [usuń:${LINK}:7:${LINK}:11] y`],
   ...PLACES.map(([place, p, blank]) => [`wklejenie po skasowaniu, ${place}`, p, blank, "B Ala <3 [wklej:wklejony] x I [wklej:raz] [wszystko] [wklej:dwa] B [wklej:3]"]),
 ];
 
@@ -371,7 +413,7 @@ function randomSteps(seed) {
   const R = mulberry(seed * 7919);
   const pick = (l) => l[Math.floor(R() * l.length)];
   const weigh = (o) => { const e = Object.entries(o); let x = R() * e.reduce((s, [, w]) => s + w, 0); return e.find(([, w]) => (x -= w) < 0)[0]; };
-  const start = pick([EMPTY, EMPTY, PLAIN, LIST, CELL, BOLD]);
+  const start = pick([EMPTY, EMPTY, PLAIN, LIST, CELL, BOLD, LINK, MARK]);
   return [start, false, (m, n) => {
     if (n >= STEPS) return null;
     const { chars, list, made } = m.para, at = m.caret.o;
@@ -386,9 +428,10 @@ function randomSteps(seed) {
     if (op === "pisz") return [op, R() < 0.5 ? pick(WORDS) : pick(WORDS)[0]];
     if (op === "spacja") return ["pisz", " "];
     if (op === "doPusta") return ["kasuj", at];
-    if (op === "format") return [op, R() < 0.5 ? "B" : pick(EACH)];
+    if (op === "format") return [op, R() < 0.5 || m.inLink() ? "B" : pick(EACH)]; // podkreślenia linku nie da się zdjąć literze w środku
     if (op === "stuknij") { const p = R() < 0.4 ? m.caret.p : Math.floor(R() * m.paras.length); return [op, p, Math.floor(R() * (m.paras[p].chars.length + 1))]; }
-    if (op === "wklej") return [op, pick(WORDS)];
+    // podgląd pliku rysuje podkreślenie razem z przekreśleniem jako samo podkreślenie (docx-preview), więc kilka wierszy bez tej pary
+    if (op === "wklej") return [op, R() < 0.6 || (m.cur?.u && m.cur.s) ? pick(WORDS) : `${pick(WORDS)}\n${pick(WORDS)}${R() < 0.3 ? "\n\n" : "\n"}${pick(WORDS)}`];
     if (op === "usuń" || op === "wytnij") {
       const p1 = Math.floor(R() * m.paras.length), len = (p) => m.paras[p].chars.length;
       let p2 = R() < 0.4 ? p1 : Math.min(m.paras.length - 1, p1 + 1 + Math.floor(R() * 2));
@@ -409,14 +452,14 @@ await Promise.all(ENGINES.map(async (engine) => {
     ...(ONLY === "zdania" ? [] : seeds.map((seed) => [`ziarno ${seed}`, () => randomSteps(seed)])),
   ];
   total += jobs.length;
-  await Promise.all(Array.from({ length: WORKERS }, async () => {
-    let phone = await openPhone(engine);
+  await Promise.all(Array.from({ length: WORKERS }, async (_, w) => {
+    let phone = await openPhone(engine, w % 2); // co druga karta: komputer
     for (let job; (job = jobs.shift());) {
       const [name, make] = job;
       try { const n = await play(phone, ...make()); steps += n; } catch (e) {
         bad.push(`${engine}, ${name}: ${e instanceof Mismatch ? e.message : e.stack || e}`);
         phone.errors.length = 0;
-        if (!(e instanceof Mismatch)) { await phone.browser.close(); phone = await openPhone(engine); }
+        if (!(e instanceof Mismatch)) { await phone.browser.close(); phone = await openPhone(engine, w % 2); }
       }
     }
     await phone.browser.close();

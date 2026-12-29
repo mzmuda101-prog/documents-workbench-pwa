@@ -364,7 +364,8 @@ const dwbSel = (() => {
         // WebKit przy skasowaniu CAŁEGO tekstu punktu listy (display: list-item) albo jedynego akapitu dokumentu usuwa sam element <p>
         // i zastępuje go gołym <br> w <article> — kursor wypada poza akapity, pisanie przestaje działać,
         // a podgląd traci akapit względem pliku (testerzy AI 2026-11-27, AUDYT-MOBILE #11).
-        if (info && (isListParagraph(info.a) || info.list.length === 1) && /^delete/.test(type)
+        // Chromium robi to samo z akapitem, w którym jest link.
+        if (info && (isListParagraph(info.a) || info.list.length === 1 || info.a.querySelector("a[href]")) && /^delete/.test(type)
           && atParaStart(info.a, info.start.node, info.start.offset)
           && atParaEnd(info.a, info.end.node, info.end.offset)) return deleteLikeBrowser(e, info);
         return false; // w jednym akapicie — przeglądarka (i docx-inline-edit.js)

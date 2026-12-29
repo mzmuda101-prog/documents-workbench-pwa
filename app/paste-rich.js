@@ -525,13 +525,21 @@ const dwbPaste = (() => {
     return runs.filter((r) => r.break || r.text);
   }
 
+  // Format, który dostaje wklejka w miejscu kursora (zaznaczenia: pierwszego znaku), razem z włączonym dla dalszego pisania.
+  // Zwykły tekst (keepPara): cały, jak przy pisaniu; wklejka z własnym formatem: tylko krój, rozmiar i kolor.
+  /** @param {HTMLElement} p @param {{ keepPara?: boolean }} opts @returns {Record<string, any>} */
+  function placeStyle(p, opts) {
+    const look = withoutIdleOffs(mergeRunStyles(getInheritedRunStyleAtCaret(p), currentTypingStyle()), p);
+    return opts.keepPara ? look : Object.fromEntries(["fontFamily", "fontSize", "color"].filter((k) => look[k]).map((k) => [k, look[k]]));
+  }
+
   // Wstawienie fragmentów w miejscu kursora (bez przerysowania) — jak pisanie.
-  function insertInline(p, runs) {
+  function insertInline(p, runs, opts = {}) {
     const sel = window.getSelection();
     if (!sel?.rangeCount) return false;
-    const base = {};
-    const at = typeof getInheritedRunStyleAtCaret === "function" ? getInheritedRunStyleAtCaret(p) : {};
-    ["fontFamily", "fontSize", "color"].forEach((k) => { if (at[k]) base[k] = at[k]; });
+    caretOutOfLink(sel.getRangeAt(0));
+    const base = placeStyle(p, opts);
+    const leaveRun = opts.keepPara && styleTurnsOff(currentTypingStyle()); // wyłączonego podkreślenia nie zdejmie styl w środku fragmentu
     const frag = document.createDocumentFragment();
     let last = null;
     runs.forEach((r) => {
@@ -570,6 +578,12 @@ const dwbPaste = (() => {
       if (sm.trail) { last = document.createTextNode(" "); frag.append(last); }
     }
     range.deleteContents();
+    if (leaveRun) {
+      const marker = breakOutOfRunsAtCaret(range, p);
+      range.setStartBefore(marker);
+      range.collapse(true);
+      marker.remove();
+    }
     range.insertNode(frag);
     if (last) {
       range.setStartAfter(last);
@@ -595,7 +609,7 @@ const dwbPaste = (() => {
     const inNote = !!p.dataset.noteKey;
     const single = blocks.length === 1 && blocks[0].type === "p";
     if (inNote || single) {
-      asUndoStep("undoOpPaste", () => insertInline(p, single ? blocks[0].runs : flatten(blocks)));
+      asUndoStep("undoOpPaste", () => insertInline(p, single ? blocks[0].runs : flatten(blocks), opts));
       onInlineParagraphInput();
       if (blocks.plainText != null && !inNote) offerOptions(resolveParaIndex(p), [], blocks.plainText);
       return;
@@ -606,6 +620,8 @@ const dwbPaste = (() => {
     // komórka tabeli: tabelę z wklejki wpisujemy tekstem (tabela w tabeli — nie)
     if (p.closest("td, th")) blocks = blocks.map((b) => (b.type === "table" ? { type: "p", runs: textRows(b.rows, b.head).flatMap((r, i) => (i ? [{ break: true }, ...r] : r)) } : b));
     const range = sel.getRangeAt(0);
+    caretOutOfLink(range);
+    const base = placeStyle(p, opts); // przed skasowaniem zaznaczenia
     if (!range.collapsed) { range.deleteContents(); onInlineParagraphInput(); }
     const pre = document.createRange();
     pre.selectNodeContents(p);
@@ -613,9 +629,6 @@ const dwbPaste = (() => {
     const box = document.createElement("p");
     box.append(pre.cloneContents());
     const offset = previewRunsToPlainText(extractRunsFromPreviewParagraph(box)).length;
-    const at = typeof getInheritedRunStyleAtCaret === "function" ? getInheritedRunStyleAtCaret(p) : {};
-    const base = {};
-    ["fontFamily", "fontSize", "color"].forEach((k) => { if (at[k]) base[k] = at[k]; });
     const edit = {
       op: "pasteBlocks", index, offset, lang: currentLang, keepPara: !!opts.keepPara,
       blocks: blocks.map((b) => ({

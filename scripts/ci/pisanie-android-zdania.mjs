@@ -15,8 +15,8 @@ const WORKERS = +(process.env.WORKERS || 4);
 const ONLY = process.env.ONLY || "";
 
 // ── dokument: format litery to { b, i, u, r (czerwony), s (rozmiar w pt, 0 = zwykły) } ──
-const N = { b: false, i: false, u: false, r: false, s: 0 };
-const key = (f) => ["b", "i", "u", "r"].filter((k) => f[k]).join("") + (f.s || "");
+const N = { b: false, i: false, u: false, r: false, a: false, s: 0 }; // a: litera w linku
+const key = (f) => ["b", "i", "u", "r", "a"].filter((k) => f[k]).join("") + (f.s || "");
 const START = [
   { runs: [["abc def ghi", N]] },
   { runs: [["zwykły ", N], ["gruby", { ...N, b: true }], [" koniec", N]] },
@@ -27,11 +27,12 @@ const START = [
   { runs: [], rpr: { ...N, s: 18 } },
   { runs: [["pod kreską", { ...N, u: true }]] },
   { runs: [["ostatni akapit", N]] },
+  { runs: [["Zobacz ", N], ["strona", { ...N, u: true, a: true }]] }, // zawsze ostatni: losowanie go omija
 ];
-const [PLAIN, MIX, EMPTY, CELL, , LIST, BIG, UNDER] = START.keys();
+const [PLAIN, MIX, EMPTY, CELL, , LIST, BIG, UNDER, , LINK] = START.keys();
 const PLACES = [["pusty akapit", EMPTY, 0], ["początek", PLAIN, 0], ["środek", PLAIN, 4], ["koniec", PLAIN, 11], ["komórka", CELL, 0], ["lista", LIST, 11], ["za pogrubieniem", MIX, 12], ["pusty z rozmiarem", BIG, 0], ["podkreślone", UNDER, 10]];
 const rprXml = (f) => `${f.b ? "<w:b/>" : ""}${f.i ? "<w:i/>" : ""}${f.r ? '<w:color w:val="C00000"/>' : ""}${f.s ? `<w:sz w:val="${f.s * 2}"/>` : ""}${f.u ? '<w:u w:val="single"/>' : ""}`;
-const pXml = ({ runs, rpr }) => `<w:p>${rpr ? `<w:pPr><w:rPr>${rprXml(rpr)}</w:rPr></w:pPr>` : ""}${runs.map(([t, f]) => `<w:r><w:rPr>${rprXml(f)}</w:rPr><w:t xml:space="preserve">${t}</w:t></w:r>`).join("")}</w:p>`;
+const pXml = ({ runs, rpr }) => `<w:p>${rpr ? `<w:pPr><w:rPr>${rprXml(rpr)}</w:rPr></w:pPr>` : ""}${runs.map(([t, f]) => { const r = `<w:r><w:rPr>${rprXml(f)}</w:rPr><w:t xml:space="preserve">${t}</w:t></w:r>`; return f.a ? `<w:hyperlink w:anchor="cel">${r}</w:hyperlink>` : r; }).join("")}</w:p>`;
 const cells = START.filter((p) => p.cell).map((p) => `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${pXml(p)}</w:tc>`).join("");
 const BODY = START.map((p, i) => (p.cell ? (START[i - 1].cell ? "" : `<w:tbl><w:tblPr><w:tblW w:w="8000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr>${cells}</w:tr></w:tbl>`) : pXml(p))).join("");
 
@@ -58,6 +59,7 @@ class Model {
   next() {
     const { chars, rpr } = this.para;
     const before = chars[this.caret.o - 1], after = chars[this.caret.o];
+    if (before?.f.a && !after?.f.a) return [{ ...N, ...this.typing }]; // za linkiem pisze się poza nim
     let set = before ? before.alt || [before.f] : after ? [after.f] : rpr;
     if (before && after && WS.test(before.c) && !WS.test(after.c)) set = [after.f, ...set];
     if (this.gone) set = [...set, ...this.gone];
@@ -213,7 +215,7 @@ async function openPhone(file) {
           let u = false;
           for (let a = n.parentElement; a && a !== p; a = a.parentElement) if (/underline/.test(getComputedStyle(a).textDecorationLine)) u = true;
           const size = Math.round(parseFloat(cs.fontSize) * 0.75);
-          const k = `${+cs.fontWeight >= 600 ? "b" : ""}${cs.fontStyle === "italic" ? "i" : ""}${u ? "u" : ""}${cs.color === "rgb(192, 0, 0)" ? "r" : ""}${[18, 20, 24].includes(size) ? size : ""}`;
+          const k = `${+cs.fontWeight >= 600 ? "b" : ""}${cs.fontStyle === "italic" ? "i" : ""}${u ? "u" : ""}${cs.color === "rgb(192, 0, 0)" ? "r" : ""}${n.parentElement.closest("a[href]") ? "a" : ""}${[18, 20, 24].includes(size) ? size : ""}`;
           if (out.length && out.at(-1)[1] === k) out.at(-1)[0] += n.data; else out.push([n.data, k]);
         }
         return out;
@@ -225,7 +227,8 @@ async function openPhone(file) {
       return {
         paras, caret: { p, o, range: !s.isCollapsed }, on: { b: on("fmtBold"), i: on("fmtItalic"), u: on("fmtUnderline") },
         undo: !document.getElementById("undoBtn").disabled, redo: !document.getElementById("redoBtn").disabled,
-        still: JSON.stringify([docPreviewHost().innerHTML, docCanvasEl.scrollTop, docCanvasEl.scrollLeft, scrollY, getDocZoom(), document.activeElement.className]),
+        // znak PUSTEGO akapitu ma pamiętać włączony format (atrybut, jak w Wordzie); węzły i tekst pod klawiaturą zostają nietknięte
+        still: JSON.stringify([ps.map((p) => p.textContent.replace(/\uFEFF/g, "") && p.dataset.dwbParaRpr), docPreviewHost().innerHTML.replace(/ data-dwb-para-rpr="[^"]*"/g, ""), docCanvasEl.scrollTop, docCanvasEl.scrollLeft, scrollY, getDocZoom(), document.activeElement.className]),
       };
     }),
     saved: () => page.evaluate(async () => {
@@ -238,7 +241,7 @@ async function openPhone(file) {
           const on = (t) => !["", "0", "false", "none"].includes(val(t));
           const text = [...r.childNodes].map((n) => (n.localName === "t" ? n.textContent : n.localName === "rPr" ? "" : `<${n.localName}>`)).join("");
           if (!text) continue;
-          const k = `${on("b") ? "b" : ""}${on("i") ? "i" : ""}${on("u") ? "u" : ""}${val("color") === "C00000" ? "r" : ""}${["36", "40", "48"].includes(val("sz")) ? val("sz") / 2 : ""}`;
+          const k = `${on("b") ? "b" : ""}${on("i") ? "i" : ""}${on("u") ? "u" : ""}${val("color") === "C00000" ? "r" : ""}${r.closest("hyperlink") ? "a" : ""}${["36", "40", "48"].includes(val("sz")) ? val("sz") / 2 : ""}`;
           if (out.length && out.at(-1)[1] === k) out.at(-1)[0] += text; else out.push([text, k]);
         }
         return out;
@@ -412,6 +415,8 @@ const CASES = [
   ["dwa razy Cofnij i Ponów w trakcie słowa", BIG, 0, "[spacja] I [kasuj] ą [cofnij] [ponów] [cofnij] [ponów] b_ c"],
   ["B w trakcie słowa tuż przed literą", PLAIN, 4, "xy B z_ Ala"],
   ["dopisanie do gotowego słowa", PLAIN, 11, "B [wraca:x] yz_ dalej"],
+  ["dopisanie do linku na końcu akapitu", LINK, 13, "[wraca:X] [zapis] [zatwierdź] [zapis] _ dalej"],
+  ["dopisanie do linku z włączonym B", LINK, 13, "B [wraca:X] [zatwierdź] [zapis]"],
   ["skasowana litera z wyłączonym podkreśleniem nie zabiera go sąsiadom", UNDER, 10, "U [wraca:ż] [skróć] _ U ma_ kota"],
   ["skasowana litera z wyłączonym B nie zabiera go słowu, w którym stoi", MIX, 9, "ab B c [skróć] d_ e"],
   ["skasowana litera po zmianie formatu nie zabiera rozmiaru reszcie słowa", EMPTY, 0, "[rozmiar:24] a B b [skróć] c_ d"],
@@ -450,7 +455,7 @@ function randomSteps(seed) {
     if (op === "format") return pick([["format", "B", R() < 0.5], ["format", "B", false], ["format", pick(["I", "U"]), false], ["kolor", R() < 0.6], ["rozmiar", pick([20, 24])]]);
     if (op !== "zapis" && op !== "przerwa") left = "";
     if (op === "stuknij") {
-      let to = R() < 0.6 ? m.caret.p : Math.floor(R() * m.paras.length);
+      let to = R() < 0.6 ? m.caret.p : Math.floor(R() * (m.paras.length - 1));
       if (m.paras[to].made && !m.paras[to].chars.length) to = LIST; // pusty akapit po Enterze: format po powrocie zależy od miejsca kursora, jak na main
       const o = Math.floor(R() * (m.paras[to].chars.length + 1));
       return m.typing && to === m.caret.p && o === at ? ["przerwa"] : ["stuknij", to, o]; // w to samo miejsce: format może zostać albo zgasnąć

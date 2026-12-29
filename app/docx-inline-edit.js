@@ -777,14 +777,7 @@ function replaceWordFromInput(e, p) {
   e.preventDefault();
   sel.removeAllRanges();
   sel.addRange(range);
-  // format jak u początku zamienianego słowa (nie spacji przed nim)
-  const at = range.cloneRange();
-  at.collapse(true);
-  sel.removeAllRanges();
-  sel.addRange(at);
-  const style = getInheritedRunStyleAtCaret(p);
-  sel.removeAllRanges();
-  sel.addRange(range);
+  const style = getInheritedRunStyleAtCaret(p); // zaznaczone słowo: format jego pierwszego znaku, nie spacji przed nim
   if (runStyleHasProps(style)) insertStyledTextAtCaret(text, style, p);
   else insertTextAtCaret(text);
   onInlineParagraphInput();
@@ -853,7 +846,7 @@ function unwrapParaWrapKeepingCaret(p) {
 }
 
 function onParagraphBeforeInput(e) {
-  if (readOnlyMode || e.defaultPrevented) return; // już obsłużone (np. pisanie na krawędzi linku — compose-ui.js)
+  if (readOnlyMode || e.defaultPrevented) return; // już obsłużone
   // zaznaczenie przez kilka akapitów, Backspace na granicy akapitów itp. (doc-selection.js)
   if (typeof dwbSel !== "undefined" && dwbSel.beforeInput(e)) return;
   if (e.isComposing) return;
@@ -922,18 +915,25 @@ function typeStyledText(p, text) {
   const inherited = getInheritedRunStyleAtCaret(p);
   const typing = currentTypingStyle();
   const style = mergeRunStyles(inherited, typing);
-  if (!runStyleHasProps(style)) return false;
-  insertStyledTextAtCaret(text, style, p, { turnOff: typing });
+  if (runStyleHasProps(style)) insertStyledTextAtCaret(text, style, p, { turnOff: typing });
+  else if (caretAtLinkEdge(p) || (!hasOwnText(p) && window.getSelection()?.anchorNode === p)) insertTextAtCaret(text); // przeglądarka dopisałaby go do linku albo do pustego fragmentu po skasowanym tekście
+  else return false;
   if (activeTypingStyle) typingStyleAt = caretPoint(); // kursor poszedł za wpisaną literą — format dalej obowiązuje
   onInlineParagraphInput();
   announceTypedChar(p, text);
   return true;
 }
 
+/** @param {Element} p */
+function caretAtLinkEdge(p) {
+  const sel = window.getSelection();
+  return !!sel?.rangeCount && !!linkEdgeAt(p, sel.getRangeAt(0));
+}
+
 // Zwykły tekst z panelu albo schowka. Chromium przy execCommand nie wysyła „beforeinput”, więc ominąłby go włączony format
 // i format pustego akapitu.
 function insertPlainText(p, text) {
-  return ((!!currentTypingStyle() || !hasOwnText(p)) && typeStyledText(p, text)) || document.execCommand("insertText", false, text);
+  return ((!!currentTypingStyle() || !hasOwnText(p) || caretAtLinkEdge(p)) && typeStyledText(p, text)) || document.execCommand("insertText", false, text);
 }
 
 // Znak wstawiony przez nas (preventDefault w beforeinput) — przeglądarka nie wyśle „input”.
@@ -960,8 +960,43 @@ function caretPoint() {
 document.addEventListener("dwb:doc-replaced", () => { clearTypingStyle(); forgetImeWord(); }); // wybrany dla poprzedniego dokumentu
 
 function setTypingStyle(props) {
-  activeTypingStyle = mergeRunStyles(currentTypingStyle() || {}, props); // z innego miejsca — porzucony
+  const kept = { ...currentTypingStyle() }; // z innego miejsca — porzucony
+  Object.keys(props).forEach((k) => delete kept[k]); // null zdejmuje cechę
+  activeTypingStyle = mergeRunStyles(kept, props);
   typingStyleAt = caretPoint();
+}
+
+// Zmiana formatu znaku akapitu (w:pPr/w:rPr) z formatu dalszego pisania: null zdejmuje cechę. Podgląd akapitu od razu,
+// zwracany kształt idzie do pliku (applyRunStyleToParaRPr).
+/** @param {HTMLElement} p @param {Record<string, any>} props */
+function patchParaMark(p, props) {
+  const keep = withoutIdleOffs(props, p);
+  const patch = Object.fromEntries(Object.keys(props).map((k) => [k, keep[k] ?? null]));
+  if ("underline" in patch && !patch.underline) patch.uStyle = null;
+  const next = { ...paraRprOf(p), ...patch };
+  Object.keys(next).forEach((k) => { if (next[k] == null) delete next[k]; });
+  if (Object.keys(next).length) p.dataset.dwbParaRpr = JSON.stringify(next);
+  else delete p.dataset.dwbParaRpr;
+  const { color, highlight, ...font } = patch;
+  return { font, color, highlight };
+}
+
+// Cecha zdjęta w oknie „Czcionka…” (null) ma być dla dalszego pisania wyłączona, a nie pominięta.
+/** @type {Record<string, any>} */
+const TYPING_OFF = { bold: false, italic: false, underline: false, strike: false, vertAlign: "baseline" };
+
+// Format przełączony bez zaznaczenia. W pustym akapicie dostaje go też znak akapitu (jak w Wordzie): format jest po powrocie
+// kursora, po Enterze i w pliku. stepped: krok Cofnij już jest.
+/** @param {Record<string, any>} props @param {{ stepped?: boolean }} [opts] */
+function setTypingFormat(props, { stepped = false } = {}) {
+  props = Object.fromEntries(Object.entries(props).map(([k, v]) => [k, v ?? TYPING_OFF[k] ?? null]));
+  setTypingStyle(props);
+  const p = paragraphOfNode(typingStyleAt?.node);
+  const index = p && !p.textContent.replace(/\uFEFF/g, "") && !p.dataset.lock && !p.dataset.noteKey && !imeComposing() ? resolveParaIndex(p) : -1;
+  if (index < 0) return;
+  const patch = () => patchParaMark(p, props);
+  const mark = stepped ? patch() : asUndoStep("undoOpFormat", patch);
+  applyInlineStructuralEdit({ op: "runStyle", ranges: [], emptyIndices: [index], ...mark });
 }
 
 function clearTypingStyle() {
@@ -976,7 +1011,7 @@ function clearTypingStyle() {
 // przełączony przed skasowaniem ostatniej litery akapitu zostaje przełączony (Word wraca do formatu skasowanej litery).
 // Format, akapit, z którego pochodzi, i łamania wiersza sprzed skasowania trzymamy razem. Zeruje je następne „beforeinput”,
 // zużycie (keepDeletedFormat) i forgetImeWord (nowe składane słowo, inny dokument).
-/** @typedef {{ look: any, pending: any, p: Element | null, ime: boolean, brs: Set<Element> }} DeletedFormat */
+/** @typedef {{ look: any, link: boolean, pending: any, p: Element | null, ime: boolean, brs: Set<Element> }} DeletedFormat */
 /** @type {DeletedFormat | null} */
 let deletedFormat = null;
 
@@ -1006,7 +1041,7 @@ function formatOfDeleted(range) {
   const at = typingStyleAt;
   const here = activeTypingStyle && r && p?.contains(at?.node) && textOffsetIn(p, at.node, at.offset) === textOffsetIn(p, r.endContainer, r.endOffset);
   const from = paragraphOfNode(node) || p;
-  return { look: node && !link ? painterLookOf(node) : null, pending: here ? activeTypingStyle : null, p: from, ime: false, brs: new Set(from?.querySelectorAll("br:not([data-dwb-ph])")) };
+  return { look: node && !link ? painterLookOf(node) : null, link: !!link, pending: here ? activeTypingStyle : null, p: from, ime: false, brs: new Set(from?.querySelectorAll("br:not([data-dwb-ph])")) };
 }
 
 /** @param {DeletedFormat | null} format */
@@ -1025,7 +1060,11 @@ function keepDeletedFormat(format) {
     const rpr = paraRprOf(p) || {}; // własny format pustego akapitu (np. komórki): następna litera dostałaby go zamiast skasowanego
     /** @type {Record<string, any>[]} */
     const now = [painterLookOf(caretStyleSourceNode(p, caret.startContainer, caret.startOffset)) || {}];
-    if (empty) now.push(painterLookOf(p) || {}); // kursor bywa jeszcze w pustym fragmencie po skasowanym tekście, a wklejka wchodzi już poza nim
+    if (empty) { // kursor bywa jeszcze w pustym fragmencie po skasowanym tekście, a wklejka wchodzi już poza nim
+      const bare = p.appendChild(document.createElement("span")); // sam akapit ma w podglądzie rozmiar największej litery, nie swojego stylu
+      now.push(painterLookOf(bare) || {});
+      bare.remove();
+    }
     ["bold", "italic", "underline", "strike", "color", "highlight", "vertAlign"].forEach((k) => {
       const off = { color: "auto", highlight: "none", vertAlign: "baseline" }[k] || false;
       if (rpr[k] != null || now.some((n) => (look[k] || off) !== (n[k] || off))) keep[k] = look[k] || off;
@@ -1036,7 +1075,7 @@ function keepDeletedFormat(format) {
   if (own && (empty || format.ime)) Object.assign(keep, format.pending);
   clearTypingStyle();
   scheduleFormatSync();
-  if (!empty && !Object.keys(keep).length && !format?.ime) return; // skasowana litera wyglądała jak tekst obok
+  if (!empty && !Object.keys(keep).length && !format?.ime && !format?.link) return; // skasowana litera wyglądała jak tekst obok
   sel.removeAllRanges(); // przeglądarka zapomina format skasowanego tekstu
   sel.addRange(caret);
   if (Object.keys(keep).length) setTypingStyle(keep);
@@ -1115,14 +1154,15 @@ function onImeBeforeInput(e) {
   const p = docCaretParagraph(e.target);
   const sel = window.getSelection();
   const r = p && sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-  if (!r || !p.contains(r.endContainer) || !(activeTypingStyle || imeWord || paraRprOf(p))) return;
+  if (!r || !p.contains(r.endContainer)) return;
   const start = textOffsetIn(p, r.startContainer, r.startOffset);
   r.collapse(false); // zaznaczone jest całe zaczęte słowo
+  if (!(activeTypingStyle || imeWord || paraRprOf(p) || linkEdgeAt(p, r))) return;
   const end = textOffsetIn(p, r.endContainer, r.endOffset);
   if (!imeWordValid() || imeWord.p !== p || end !== imeWord.len - imeWord.tail) imeWord = null;
   const at = typingStyleAt;
   const typing = activeTypingStyle && p.contains(at?.node) && textOffsetIn(p, at.node, at.offset) === end ? activeTypingStyle : null;
-  if (imeWord ? !typing || typing === imeWord.zones.at(-1).typing : !typing && !paraRprOf(p)) return;
+  if (imeWord ? !typing || typing === imeWord.zones.at(-1).typing : !typing && !paraRprOf(p) && !linkEdgeAt(p, r)) return;
   if (!imeWord) {
     const len = p.textContent.length;
     imeWord = { p, start, tail: len - end, len, zones: [], previews: [] };
@@ -1498,6 +1538,30 @@ function lockedDocCaret() {
   }
   return lastDocCaret?.p?.isConnected && lastDocCaret.p.classList.contains("docx-locked-p") ? lastDocCaret.p : null;
 }
+
+// Wyjaśnienie przy akapicie tylko do odczytu: po najechaniu myszą, a na dotyku już po stuknięciu (dawniej dopiero po długim
+// przytrzymaniu, więc na telefonie klawiatura „nie działała” bez słowa). null zdejmuje je.
+/** @param {HTMLElement} p @param {string | null | undefined} lock */
+function setLockHint(p, lock) {
+  ["hint", "hintPl", "hintEn", "hintTouch", "hintTap", "hintDuration", "lockWhy"].forEach((k) => delete p.dataset[k]);
+  if (!lock) return;
+  Object.assign(p.dataset, { hint: "", hintPl: I18N.pl[lock], hintEn: I18N.en[lock], hintTouch: lock === "lockForm" ? "off" : "on", lockWhy: lock });
+  if (lock === "lockForm") return; // pola formularza działają normalnie
+  p.dataset.hintTap = "";
+  if (matchMedia("(any-pointer: coarse)").matches) p.dataset.hintDuration = "5"; // zdanie do przeczytania, nie nazwa przycisku
+}
+
+// Pisanie z kursorem w takim akapicie: powiedz, czemu litery nie wchodzą.
+document.addEventListener("keydown", (e) => {
+  if (readOnlyMode || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !(e.key.length === 1 || ["Enter", "Backspace", "Delete"].includes(e.key))) return;
+  const el = /** @type {HTMLElement} */ (e.target);
+  if (el !== document.body && (!docCanvasEl?.contains(el) || el.matches("input, textarea, select, button"))) return;
+  if (document.body.classList.contains("pp-open") || document.querySelector("dialog[open]")) return; // klawisz nie jest dla dokumentu pod spodem
+  const lock = lockedDocCaret()?.dataset.lockWhy;
+  if (!lock || lock === "lockForm") return;
+  if (e.key === "Backspace") e.preventDefault(); // poza polem edycji WebKit cofa nim stronę w przeglądarce
+  if (!document.querySelector(".cursor-hint.is-visible")) toast(t(lock), "info"); // widoczna podpowiedź mówi to samo
+});
 
 // Akapit z kursorem: bieżący, a gdy fokus uciekł do panelu — ostatni zapamiętany (przywrócony).
 function restoreDocCaret(opts) {
@@ -2007,6 +2071,7 @@ function insertTextAtCaret(text) {
   const sel = window.getSelection();
   if (!sel?.rangeCount) return false;
   const range = sel.getRangeAt(0);
+  caretOutOfLink(range);
   range.deleteContents();
   range.insertNode(document.createTextNode(text));
   range.collapse(false);
@@ -2349,6 +2414,7 @@ async function handleInlineEnter(p, paraIndex, e) {
   const afterRuns = extractRunsFromPreviewParagraph(newP);
   // Enter na końcu nagłówka → dalej zwykły tekst (docx-compose.js)
   const nextNormal = !previewRunsToPlainText(afterRuns) && typeof composeStripNextStyle === "function" && composeStripNextStyle(newP);
+  const mark = typing && !newP.textContent.replace(/\uFEFF/g, "") ? patchParaMark(newP, typing) : null; // włączony format zostaje też po odejściu i powrocie
   pristineParas.delete(p); // w pliku ten akapit będzie już inny niż przy renderze
   mirrorBaseline(paraIndex, 1, beforeRuns, afterRuns);
   await applyInlineStructuralEdit({
@@ -2359,6 +2425,7 @@ async function handleInlineEnter(p, paraIndex, e) {
     beforeRuns,
     afterRuns,
     nextNormal,
+    mark,
   });
 }
 
@@ -3133,7 +3200,7 @@ function execInlineFormat(command) {
   }
   if (range?.collapsed && (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p")) {
     const on = formatFlagsAt(range)[command];
-    setTypingStyle({ [command]: !on });
+    setTypingFormat({ [command]: !on }, { stepped: true });
     syncFormatIndicators();
     return;
   }
@@ -3270,6 +3337,7 @@ function vertAlignAt(range) {
     if (pending) return pending;
     const p = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p");
     const src = p ? caretStyleSourceNode(p, range.startContainer, range.startOffset) : null;
+    if (p && paraRprOf(p)?.vertAlign) return paraRprOf(p).vertAlign;
     return src?.nodeType === 3 ? vertAlignOfNode(src) : "baseline";
   }
   let kind = null;
@@ -3297,7 +3365,7 @@ function applyRunFormat(props) {
   if (range.collapsed) {
     const p = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p");
     if (!p) return false;
-    setTypingStyle(typeof props === "function" ? props(null) : props);
+    setTypingFormat(typeof props === "function" ? props(null) : props);
     syncFormatIndicators();
     return true;
   }
@@ -3440,10 +3508,7 @@ function toggleVertAlign(kind) {
   if (range.collapsed) {
     const p = (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement)?.closest?.(".docx-editable-p");
     if (!p) return false;
-    const src = caretStyleSourceNode(p, range.startContainer, range.startOffset);
-    const pending = currentTypingStyle()?.vertAlign;
-    const cur = pending || (src?.nodeType === 3 ? vertAlignOfNode(src) : "baseline");
-    setTypingStyle({ vertAlign: cur === kind ? "baseline" : kind });
+    setTypingFormat({ vertAlign: vertAlignAt(range) === kind ? "baseline" : kind });
     syncFormatIndicators();
     return true;
   }
@@ -4024,16 +4089,14 @@ function syncInlineEditMode() {
     if (locked) {
       p.contentEditable = "false";
       p.classList.remove("docx-editable-p", "docx-editable-list");
-      p.dataset.hint = "";
-      p.dataset.hintPl = I18N.pl[p.dataset.lock];
-      p.dataset.hintEn = I18N.en[p.dataset.lock];
-      p.dataset.hintTouch = p.dataset.lock === "lockForm" ? "off" : "on";
+      setLockHint(p, p.dataset.lock);
       if (p.dataset.lock === "lockPageBreakOnly") p.dataset.pbLabel = t("pageBreakOnlyLabel");
       p.dataset.lockHint = "1";
       return;
     }
     if (p.dataset.lockHint) { // blokada zdjęta (np. zmiany zaakceptowane) albo tryb Czytanie
-      ["hint", "hintPl", "hintEn", "hintTouch", "lockHint"].forEach((k) => delete p.dataset[k]);
+      setLockHint(p, null);
+      delete p.dataset.lockHint;
     }
     p.removeAttribute("contenteditable"); // edytowalność z pojemnika dokumentu
     p.classList.toggle("docx-editable-p", editable);
@@ -4051,12 +4114,7 @@ function syncInlineEditMode() {
   /** @type {NodeListOf<HTMLElement>} */ (host.querySelectorAll("p[data-dwb-cont]")).forEach((p) => {
     p.contentEditable = "false";
     p.classList.toggle("docx-locked-p", editable);
-    if (editable && p.dataset.lock) {
-      p.dataset.hint = "";
-      p.dataset.hintPl = I18N.pl[p.dataset.lock];
-      p.dataset.hintEn = I18N.en[p.dataset.lock];
-      p.dataset.hintTouch = "on";
-    } else ["hint", "hintPl", "hintEn", "hintTouch"].forEach((k) => delete p.dataset[k]);
+    setLockHint(p, editable ? p.dataset.lock : null);
   });
   if (typeof dwbNotes !== "undefined") dwbNotes.sync(editable);
   docCanvasEl?.classList.toggle("edit-mode", editable);
