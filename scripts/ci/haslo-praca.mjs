@@ -653,6 +653,12 @@ await Promise.all(/** @type {const} */ ([["chromium", false], ["webkit", true]])
   await js(`(() => { window.showSaveFilePicker = async () => { __h["aneks.docx"].clear(); return __h["aneks.docx"]; }; })()`);
   const [, own] = await s.download(`saveDocumentAs()`);
   check("  wskazany własny plik: dawna treść wraca, a komunikat mówi, że nic nie zapisano", own === null && Buffer.from(await s.written("aneks.docx")).equals(Buffer.from(out)) && /nic nie zapisaliśmy/.test(await s.toasts()), [(await s.written("aneks.docx")).length, await s.toasts()]);
+  // wolny dysk sieciowy: stary plik czyta się 7 s, a okno zapisu (jak w Chrome) otwiera się tylko do 5 s od kliknięcia
+  await s.hush();
+  await js(`(() => { const h = __h["aneks.docx"], read = h.getFile; h.getFile = async () => { const f = await read(); f.arrayBuffer = () => new Promise((r) => setTimeout(() => r(new Response(f).arrayBuffer()), 7000)); return f; };
+    const t0 = performance.now(); window.__pickerAfter = 0; window.showSaveFilePicker = async () => { window.__pickerAfter = performance.now() - t0; if (__pickerAfter > 5000) throw new DOMException("brak świeżego kliknięcia", "SecurityError"); h.getFile = read; throw new DOMException("Anuluj", "AbortError"); }; })()`);
+  const [slowAsked, slowFile] = await s.download(`saveDocumentAs()`);
+  check("„Zapisz jako” z hasłem na wolnym dysku otwiera okno zapisu, a nie pobiera", (await js(`__pickerAfter > 0 && __pickerAfter < 5000`)) && !slowAsked && slowFile === null, [await js(`__pickerAfter`), slowAsked]);
   await js(`(() => { window.showSaveFilePicker = undefined; })()`);
   await js(`dwbDrafts.saveImmediately(); dwbDrafts._flush().then(() => true)`);
   await js(`(() => { Worker.prototype.postMessage = __post; })()`);

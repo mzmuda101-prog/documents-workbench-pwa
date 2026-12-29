@@ -346,12 +346,13 @@ async function withSavedFile(write, serial, guard) {
 }
 
 // Czy w oknie „Zapisz jako kopię” wskazano sam oryginał. Przeglądarka czyści istniejący plik już przy wyborze, więc jego
-// treść sprzed okna (kept) wraca na miejsce. Fałsz także wtedy, gdy nie ma czego oddać: lepiej zapisać pracę niż zostawić pusty plik.
+// treść sprzed okna (kept, może się jeszcze czytać) wraca na miejsce. Fałsz także wtedy, gdy nie ma czego oddać: lepiej zapisać pracę niż zostawić pusty plik.
 async function pickedOriginal(original, handle, kept) {
   try {
     if (!original || !(await original.isSameEntry(handle))) return false;
     if ((await handle.getFile()).size) return true;
-    return !!kept && await writeToHandle(handle, kept, dwbDocSerial);
+    const old = await kept;
+    return !!old && await writeToHandle(handle, old, dwbDocSerial);
   } catch (e) {
     log(String(e?.message || e), "error");
     return false;
@@ -390,7 +391,10 @@ async function saveDocumentAs({ copy = false } = {}) {
     let handle;
     const own = copy || dwbPass.lock() ? fileHandle : null; // zapis z hasłem może paść już po wyczyszczeniu wskazanego pliku
     const original = copy ? own : null;
-    const kept = own ? await own.getFile().then((f) => f.arrayBuffer()).then((b) => new Uint8Array(b)).catch(() => null) : null;
+    const kept = own ? own.getFile().then((f) => f.arrayBuffer()).then((b) => new Uint8Array(b)).catch(() => null) : null;
+    // Najwyżej sekunda czekania: okno zapisu wymaga świeżego kliknięcia (Chrome: 5 s), a z wolnego dysku sieciowego plik czyta
+    // się dłużej i zamiast okna było zwykłe pobranie. Reszta doczyta się, gdy człowiek wybiera miejsce.
+    if (kept) await Promise.race([kept, new Promise((r) => setTimeout(r, 1000))]);
     try {
       handle = await window.showSaveFilePicker({
         suggestedName: suggested,
