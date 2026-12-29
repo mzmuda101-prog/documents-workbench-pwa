@@ -2626,7 +2626,14 @@ document.addEventListener("selectionchange", () => {
 // ustawiony w Układ → Tabulatory…), wstawiamy <span class="docx-tab"> i od razu liczymy układ
 // (layoutTabStops), więc tekst pisany za Tab od razu jedzie na właściwą pozycję — bez czekania
 // na przerysowanie dokumentu (AUDYT-MOBILE #12).
-async function insertTabAtCaret(p, paraIndex) {
+// Odczyt tabulatorów z pliku trwa chwilę: zapis, Cofnij i przerysowanie czekają na wstawiony znak (kolejka zmian pliku).
+/** @param {HTMLElement | null} p @param {number} paraIndex */
+function insertTabAtCaret(p, paraIndex) {
+  const done = insertTabNow(p, paraIndex), before = inlineStructuralChain;
+  inlineStructuralChain = Promise.allSettled([before, done]).then(() => {});
+  return done;
+}
+async function insertTabNow(p, paraIndex) {
   let stopsJson = p?.querySelector("span.docx-tab[data-stops]")?.dataset.stops || null;
   let dt = p?.querySelector("span.docx-tab[data-dt]")?.dataset.dt || null;
   let after = null; // koniec liter, które wyprzedziły tabulator
