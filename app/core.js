@@ -542,7 +542,8 @@ function guardForm({ el, title, changed, close, pass = (_target) => false }) {
 // Dotyk: okienko znika już przy dotknięciu, a klik przychodzi po puszczeniu palca i trafiał w to, co było pod
 // spodem (dolny pasek, który właśnie wrócił). Takie stuknięcie tylko zamyka.
 let closingTap = false;
-function tapOnlyCloses(e) { closingTap = e.pointerType !== "mouse"; }
+const BAR_MENU_BTN = ":is(#ribbon, #phCmd, #docToolbar, #docIsland, .hero, .mini-bar) [aria-haspopup]";
+function tapOnlyCloses(e) { closingTap = e.pointerType !== "mouse" && !(e.target instanceof Element && e.target.closest(BAR_MENU_BTN)); }
 document.addEventListener("pointerdown", (e) => {
   closingTap = false;
   // paleta i edytor koła (moduły wspólne z Sheet) zamykają się same po dotknięciu tła
