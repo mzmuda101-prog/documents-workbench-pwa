@@ -3160,6 +3160,8 @@ const composeUi = (() => {
       shdSwatches.forEach((sw) => sw.classList.toggle("is-current", sw.dataset.val === state.shading));
     }
     syncPreview();
+    // kolory to przyciski, nie pola: strażnik niezapisanych zmian pyta o cały stan
+    el.dwbState = () => JSON.stringify({ ...state, sides: [...state.sides].sort() });
     $(".pb-cancel").textContent = t("linkCancel");
     $(".pb-cancel").addEventListener("click", () => closePop());
     const ok = $(".pb-ok");
