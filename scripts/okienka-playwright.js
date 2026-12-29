@@ -464,13 +464,19 @@ async function stukniecie() {
     ["paleta poleceń", () => page.evaluate(() => { document.getElementById("cmdPaletteMenuItem").click(); }), ".cp-backdrop:not([hidden])"],
     ["menu ⋯", () => page.evaluate(() => { document.getElementById("appMenuBtn").click(); }), "#appMenu:not([hidden])", await spotOf(".ph-tsw")], // menu zasłania prawą część paska
   ])) {
+    const switches = spot !== font; // „Główne ▾” samo otwiera menu, więc jedno stuknięcie zamyka ⋯ i otwiera arkusz
     await open();
     await page.waitForSelector(sel);
     await page.waitForFunction((sel) => document.querySelector(sel).getAnimations({ subtree: true }).every((a) => a.playState === "finished"), sel);
     const free = await page.evaluate(([sel, x, y]) => { const el = document.querySelector(sel); return el.matches(".cp-backdrop") ? document.elementFromPoint(x, y) === el : !el.contains(document.elementFromPoint(x, y)); }, /** @type {[string, number, number]} */ ([sel, spot.x, spot.y]));
     if (!free) { check(`stuknięcie obok, ${name}: miejsce przycisku jest odsłonięte`, false, spot); continue; }
     const hits = await tapped(spot);
-    check(`stuknięcie obok, ${name}: tylko zamyka, przycisk paska się nie uruchamia`, await gone(page, sel) && !hits.length && !(await page.$(".compose-pop-form")), hits);
+    if (switches) {
+      const sheet = await page.evaluate(() => !document.querySelector("#phCmd .ph-sheet").hasAttribute("hidden"));
+      check(`stuknięcie w „Główne ▾”, ${name}: jedno stuknięcie przełącza na arkusz`, await gone(page, sel) && sheet, hits);
+      await page.tap("#phCmd .ph-done");
+      await page.evaluate(() => /** @type {any} */ (window).hits.splice(0));
+    } else check(`stuknięcie obok, ${name}: tylko zamyka, przycisk paska się nie uruchamia`, await gone(page, sel) && !hits.length && !(await page.$(".compose-pop-form")), hits);
     if (name === "tabulatory") await shot(page, "stukniecie");
     await page.evaluate(() => composeUi.openMenu(document.body, [])); // sprzątanie po porażce
     await page.keyboard.press("Escape");

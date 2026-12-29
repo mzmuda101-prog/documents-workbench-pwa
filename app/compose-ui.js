@@ -4870,12 +4870,12 @@ const composeUi = (() => {
     ["C00000", "colDarkRed"], ["FF0000", "colRed"], ["FFC000", "colOrange"], ["FFFF00", "colYellow"], ["92D050", "colLightGreen"],
     ["00B050", "colGreen"], ["00B0F0", "colLightBlue"], ["0070C0", "colBlue"], ["002060", "colDarkBlue"], ["7030A0", "colPurple"],
   ];
-  // nazwa wyróżnienia Worda → kolor, jaki pokazuje Word (nazwy CSS bywają inne: „green” Worda to jasna zieleń)
+  // wyróżnienia w palecie (kolory z WORD_HIGHLIGHT_HEX, docx-run-styles.js)
   const HIGHLIGHTS = [
-    ["yellow", "FFFF00", "colYellow"], ["green", "00FF00", "colBrightGreen"], ["cyan", "00FFFF", "colTurquoise"], ["magenta", "FF00FF", "colPink"],
-    ["blue", "0000FF", "colBlue"], ["red", "FF0000", "colRed"], ["darkBlue", "000080", "colDarkBlue"], ["darkCyan", "008080", "colTeal"],
-    ["darkGreen", "008000", "colDarkGreen"], ["darkMagenta", "800080", "colViolet"], ["darkRed", "800000", "colDarkRed"],
-    ["darkGray", "808080", "colGray"], ["lightGray", "C0C0C0", "colLightGray"], ["black", "000000", "colBlack"],
+    ["yellow", "colYellow"], ["green", "colBrightGreen"], ["cyan", "colTurquoise"], ["magenta", "colPink"],
+    ["blue", "colBlue"], ["red", "colRed"], ["darkBlue", "colDarkBlue"], ["darkCyan", "colTeal"],
+    ["darkGreen", "colDarkGreen"], ["darkMagenta", "colViolet"], ["darkRed", "colDarkRed"],
+    ["darkGray", "colGray"], ["lightGray", "colLightGray"], ["black", "colBlack"],
   ];
   const mix = (hex, k, toWhite) => hex.match(/../g).map((h) => {
     const c = parseInt(h, 16);
@@ -4890,14 +4890,13 @@ const composeUi = (() => {
   }
 
   const HIGHLIGHT_KEY = "dwb.lastHighlight";
-  const HIGHLIGHT_HEX = Object.fromEntries(HIGHLIGHTS.map(([name, hex]) => [name, `#${hex}`]));
   function lastColor() {
     try { return localStorage.getItem(COLOR_KEY) || "C00000"; } catch (_) { return "C00000"; }
   }
   function lastHighlight() {
     try {
       const v = localStorage.getItem(HIGHLIGHT_KEY) || "yellow";
-      return HIGHLIGHT_HEX[v] ? v : "yellow";
+      return WORD_HIGHLIGHT_HEX[v] ? v : "yellow";
     } catch (_) { return "yellow"; }
   }
   function syncColorBar() {
@@ -4906,7 +4905,7 @@ const composeUi = (() => {
     /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".color-btn-bar")).forEach((el) => { el.style.background = col; });
   }
   function syncHighlightBar() {
-    const col = HIGHLIGHT_HEX[lastHighlight()] || "#FFFF00";
+    const col = WORD_HIGHLIGHT_HEX[lastHighlight()];
     /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".rb-hl-bar")).forEach((el) => { el.style.background = col; });
   }
   // Zaznaczenie w akapicie z kursorem (przycięte do akapitu) jako przesunięcia w jego tekście.
@@ -4984,7 +4983,7 @@ const composeUi = (() => {
     const ctx = selectionInParagraph();
     if (!ctx) return;
     if (kind === "color" && value) { try { localStorage.setItem(COLOR_KEY, value); } catch (_) { /* prywatne */ } syncColorBar(); }
-    if (kind === "highlight" && value && HIGHLIGHT_HEX[value]) { try { localStorage.setItem(HIGHLIGHT_KEY, value); } catch (_) { /* prywatne */ } syncHighlightBar(); }
+    if (kind === "highlight" && value && WORD_HIGHLIGHT_HEX[value]) { try { localStorage.setItem(HIGHLIGHT_KEY, value); } catch (_) { /* prywatne */ } syncHighlightBar(); }
     const css = kind === "color" ? (value ? `#${value}` : "auto") : (value ? (value.length === 6 && /^[0-9A-F]+$/i.test(value) ? `#${value}` : value.toLowerCase()) : "");
     const typingVal = kind === "color" ? css : (css || "none");
     if (ctx.rangeCollapsed) {
@@ -5236,13 +5235,6 @@ const composeUi = (() => {
     picker.value = `#${lastColor()}`;
     picker.addEventListener("change", () => { closePop(); applyColor("color", picker.value.replace("#", "").toUpperCase()); });
     el.appendChild(more);
-    popCap(el, t("colorHighlight"));
-    const hl = document.createElement("div");
-    hl.className = "color-grid color-grid-hl";
-    HIGHLIGHTS.forEach(([name, hex, key]) => hl.appendChild(swatch(hex, t(key), () => applyColor("highlight", name))));
-    const none = swatch("FFFFFF", t("colorNoHighlight"), () => applyColor("highlight", ""), "is-none");
-    hl.appendChild(none);
-    el.appendChild(hl);
   }
 
   function buildHighlightMenu(el) {
@@ -5250,7 +5242,7 @@ const composeUi = (() => {
     popCap(el, t("colorHighlight"));
     const hl = document.createElement("div");
     hl.className = "color-grid color-grid-hl";
-    HIGHLIGHTS.forEach(([name, hex, key]) => hl.appendChild(swatch(hex, t(key), () => applyColor("highlight", name))));
+    HIGHLIGHTS.forEach(([name, key]) => hl.appendChild(swatch(WORD_HIGHLIGHT_HEX[name].slice(1), t(key), () => applyColor("highlight", name))));
     el.appendChild(hl);
     const none = document.createElement("button");
     none.type = "button";
@@ -5332,7 +5324,6 @@ const composeUi = (() => {
 
   // ── treść komentarza z formatowaniem (jak w Wordzie: B, I, U, przekreślenie; kolor i
   // wyróżnienie z pliku zostają) ↔ model { text, b, i, u, s, color, hl } (docx-revisions.js) ──
-  const HL_CSS = Object.fromEntries(HIGHLIGHTS.map(([name, hex]) => [name, `#${hex}`]));
   function richRunEl(run) {
     /** @type {any} */ // tekst, potem kolejne znaczniki wokół niego
     let node = document.createTextNode(run.text);
@@ -5344,7 +5335,7 @@ const composeUi = (() => {
     if (run.color || run.hl) {
       wrap("span");
       if (run.color) { node.dataset.color = run.color; node.style.color = `#${run.color}`; }
-      if (run.hl) { node.dataset.hl = run.hl; node.style.backgroundColor = HL_CSS[run.hl] || run.hl; }
+      if (run.hl) { node.dataset.hl = run.hl; node.style.backgroundColor = wordHighlightCss(run.hl); }
     }
     return node;
   }
@@ -6182,9 +6173,11 @@ const composeUi = (() => {
     // tylko gdy kursor stoi (albo ostatnio stał — fokus mógł przejść na pasek) w tabeli;
     // podczas przerysowania (target odłączony + pendingInlineCursor) zostaw stan, żeby karta Tabela nie uciekała na Główne
     if (tableBtn) {
-      if (readOnlyMode) tableBtn.hidden = true;
-      else if (target?.isConnected) tableBtn.hidden = !target.closest("td, th");
-      else if (typeof pendingInlineCursor === "undefined" || !pendingInlineCursor) tableBtn.hidden = true;
+      let hide = tableBtn.hidden;
+      if (readOnlyMode) hide = true;
+      else if (target?.isConnected) hide = !target.closest("td, th");
+      else if (typeof pendingInlineCursor === "undefined" || !pendingInlineCursor) hide = true;
+      if (tableBtn.hidden !== hide) tableBtn.hidden = hide; // samo przypisanie, nawet tej samej wartości, budzi obserwatorów
     }
     syncTableRowToggles(target);
     const sel = window.getSelection();

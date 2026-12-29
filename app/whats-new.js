@@ -7,7 +7,7 @@
 
 const WHATS_NEW = [
   {
-    v: "v1.02.33",
+    v: "v1.02.34",
     pl: [
       "Po powrocie do aplikacji ostatni dokument Worda albo PDF otwiera się sam: w tym samym miejscu, trybie i powiększeniu, razem z niezapisanymi zmianami. Działa przez 12 godzin i tylko na tym urządzeniu.",
       "Dokument, który zamkniesz, nie wraca. Pliki z hasłem i pliki większe niż 25 MB też nie wracają same.",
@@ -23,6 +23,25 @@ const WHATS_NEW = [
       "Installed app on Android and on a computer: tapping the icon returns to the open window, and a file from “Open with” joins it as a new tab.",
       "Opening the same file again after another program changed it loads the new version; if you have unsaved changes, the app asks first.",
       "Long PDFs use much less memory, so your phone closes the app in the background less often.",
+    ],
+  },
+  {
+    v: "v1.02.33",
+    pl: [
+      "Strzałka przy literze A zmienia teraz tylko kolor liter. Zakreślacz ma własny przycisk obok, więc nie da się już przypadkiem pokolorować tła.",
+      "Kolory zakreślacza w dokumencie są takie same jak na kafelku i w Wordzie. Jaskrawozielony jest naprawdę jaskrawy, a ciemnożółty z plików Worda wreszcie widać.",
+      "Telefon: pod ikonami koloru i zakreślacza widać ostatnio wybrany kolor, a przycisk otwartego menu jest podświetlony. Pasek nie przeskakuje przy zaznaczaniu.",
+      "Telefon i iPad: z jednego menu do drugiego przechodzisz jednym stuknięciem, a strzałki są większe.",
+      "Ikona i jej strzałka mają wspólną ramkę, więc widać, co do czego należy.",
+      "Po kliknięciu ¶, Cofnij albo Ponów możesz od razu pisać dalej, a na wstążce Klasycznej klik w podpis nie gubi zaznaczenia.",
+    ],
+    en: [
+      "The arrow next to the letter A now changes only the text color. The highlighter has its own button beside it, so you can no longer color the background by accident.",
+      "Highlight colors in the document now match the swatch and Word. Bright green is really bright, and dark yellow from Word files is finally visible.",
+      "Phone: the last color you picked shows under the color and highlighter icons, and the button of an open menu is lit. The bar no longer jumps when you select text.",
+      "Phone and iPad: one tap takes you from one menu to another, and the arrows are bigger.",
+      "An icon and its arrow share one frame, so you can see what belongs together.",
+      "After clicking ¶, Undo or Redo you can keep typing right away, and in the Classic ribbon clicking a label keeps your selection.",
     ],
   },
   {

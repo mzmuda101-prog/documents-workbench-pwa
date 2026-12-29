@@ -437,7 +437,7 @@ const dwbRibbon = (() => {
   }
   // przyciski kart nie zabierają kursora z dokumentu (jak pasek formatowania)
   root.addEventListener("mousedown", (e) => {
-    if (/** @type {Element} */ (e.target).closest(".rb-btn, .rb-tab, .rb-nudge, .rb-file, .rb-edit")) e.preventDefault();
+    if (/** @type {Element} */ (e.target).closest(".tb-btn, .rb-btn, .rb-tab, .rb-nudge, .rb-file, .rb-edit, .rb-launch, .rb-cl-lbl, .rb-sty-more button")) { finishOutsideField(); e.preventDefault(); }
   });
   const fsItem = document.getElementById("fullscreenMenuItem");
   const fsBtn = /** @type {HTMLElement | null} */ (root.querySelector('[data-rb-act="fullscreen"]'));
