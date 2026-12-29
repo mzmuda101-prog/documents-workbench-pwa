@@ -20,8 +20,8 @@ class Model {
   }
   /** @param {{ text: string, at: number }[]} from @param {{ text: string, at: number }[]} to */
   step(from, to) { const s = from.pop(); if (!s) return; this.burst = false; to.push(this.now()); this.text = s.text; this.at = s.at; }
-  /** Wczytany od nowa (powrót na kartę): treść zostaje, Cofnij zaczyna się od zera. */
-  reopened() { this.undo = []; this.redo = []; this.burst = false; }
+  /** Powrót na kartę: treść, Cofnij i Ponów zostają, a dalsze pisanie to nowy krok. */
+  reopened() { this.burst = false; }
 }
 
 await suite("bez-strat-losowo", async ({ device, page, js, until, idle, pick, ready, edit, damaged, type, undoKey, test }) => {

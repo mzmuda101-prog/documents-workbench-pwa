@@ -196,6 +196,7 @@ async function ingestFileCore(file, options = {}) {
 
       setFileUi(currentFileName, opened.byteLength);
       setDirtyState(false);
+      if (options.undo) dwbUndo.adopt(options.undo); // powrót na kartę
 
       if (typeof dwbWalk !== "undefined") dwbWalk.stop(); // przegląd zmian po kolei — dotyczył poprzedniego pliku
       shown = renderCurrentDocument({ newFile: true, drawn });

@@ -413,10 +413,11 @@ async function phone(browser) {
   check("ten sam plik po zamknięciu aplikacji", l.length === 1 && l[0].name === null && l[0].rows.length === 3, l);
   const ui = await page.evaluate(() => {
     const box = document.getElementById("panel-versions");
-    const small = [...box.querySelectorAll("#verBody button")].filter((b) => b.getBoundingClientRect().height < 44).length;
+    // WebKit liczy wysokość w ułamkach i ten sam przycisk ma raz 44,00006, raz 43,99997 px: porównujemy z dokładnością do 0,01 px
+    const small = [...box.querySelectorAll("#verBody button")].map((b) => Math.round(b.getBoundingClientRect().height * 100) / 100).filter((h) => h < 44);
     return { small, wide: box.scrollWidth - box.clientWidth, page: document.documentElement.scrollWidth, hint: box.querySelector(".hint").textContent };
   });
-  check("390 px: nic nie wystaje, przyciski na palec, uczciwy opis", !ui.small && ui.wide <= 0 && ui.page <= 390 && /tylko w tej przeglądarce/.test(ui.hint) && /nie jest kopia zapasowa/.test(ui.hint), ui);
+  check("390 px: nic nie wystaje, przyciski na palec, uczciwy opis", !ui.small.length && ui.wide <= 0 && ui.page <= 390 && /tylko w tej przeglądarce/.test(ui.hint) && /nie jest kopia zapasowa/.test(ui.hint), ui);
 
   // „Przywróć” szkic bez zapisu w tej sesji: dalej ta sama historia
   await edit(page, " PO-SZKICU");

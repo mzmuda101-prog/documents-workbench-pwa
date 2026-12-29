@@ -9,9 +9,9 @@
 // Jak to działa:
 //   - Na wierzchu zawsze JEDEN dokument (cała aplikacja tak działa: podgląd, panele, Cofnij).
 //     Dokumenty w tle to bajty pliku zbudowane jak przy „Zapisz” (z niezapisanymi zmianami),
-//     nazwa, uchwyt pliku (zapis do oryginału), stan „niezapisane” i miejsce w dokumencie.
-//   - Przełączenie = odłożenie bieżącego (buildDocumentForSave) + wczytanie wybranego. Historia
-//     Cofnij zaczyna się od nowa po przełączeniu (zmiany zostają, tylko bez cofania sprzed).
+//     nazwa, uchwyt pliku (zapis do oryginału), stan „niezapisane”, miejsce w dokumencie i Cofnij.
+//   - Przełączenie = odłożenie bieżącego (buildDocumentForSave) + wczytanie wybranego. Cofnij
+//     i Ponów zostają przy swojej karcie (dwbUndo.keep / adopt), przy dużych plikach najnowsze kroki.
 //   - Otwarcie pliku, gdy coś jest otwarte, DOKŁADA kartę (dawniej podmieniało dokument po
 //     pytaniu o porzucenie zmian). Kilka plików naraz (wybór wielu, upuszczenie, „Otwórz za
 //     pomocą”): pierwszy się otwiera, pozostałe czekają jako karty i wczytują się po stuknięciu
@@ -92,6 +92,7 @@ const dwbOpenDocs = (() => {
       d.pdfScrollTop = docViewportEl?.scrollTop || 0;
       d.pdfZoom = window.dwbPdfViewer?.getZoom?.() || 1;
       d.pdfFitMode = !!window.dwbPdfViewer?.isFitMode?.();
+      d.pdfPassword = window.dwbPdfViewer?.getPassword?.() || ""; // w pamięci, razem z treścią: powrót na kartę nie pyta drugi raz
       d.dirty = false;
       return;
     }
@@ -102,6 +103,7 @@ const dwbOpenDocs = (() => {
     d.versions = dwbVersions.snapshot(); // do którego dokumentu dokładać „Poprzednie wersje”
     d.goneNotes = dwbGoneNotes; // przypisy ze schowka: po powrocie wkleją się dalej (doc-notes.js)
     d.lock = dwbPass.lock(); // hasło tej karty: w pamięci, razem z jej treścią
+    d.undo = dwbUndo.keep(); // Cofnij i Ponów tej karty
     d.reading = readOnlyMode;
     d.fresh = currentFileFresh;
     d.dirty = !!hasUnsavedChanges;
@@ -141,9 +143,7 @@ const dwbOpenDocs = (() => {
     let ok = false;
     try { ok = await run(); } finally {
       leaving = null;
-      const pdfGone = currentFileType === "pdf" && !document.body.classList.contains("is-pdf-view"); // otwierany PDF zamknął podgląd poprzedniego
-      if (!ok && (serial !== dwbDocSerial || pdfGone)) {
-        if (from && pdfGone && !parked(from)) from.pdfRawBytes = originalFileBytes;
+      if (!ok && serial !== dwbDocSerial) {
         if (!parked(from) || !docs.includes(from) || !(await load(from))) {
           activeId = null; // karta z odłożoną treścią zostaje na pasku
           if (originalFileBytes) clearDocumentState();
@@ -164,15 +164,15 @@ const dwbOpenDocs = (() => {
         scrollTop: d.pdfScrollTop,
         zoom: d.pdfZoom,
         fitMode: d.pdfFitMode,
+        password: d.pdfPassword,
         ...(d.handle ? { handle: d.handle } : {}),
       });
     } else if (d.bytes) {
-      ok = await ingest(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, guard: d.guard, goneNotes: d.goneNotes, lock: d.lock, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
+      ok = await ingest(new File([d.bytes], d.name, { type: OPEN_DOCS_MIME }), { silent: true, track: d.track || null, versions: d.versions, guard: d.guard, undo: d.undo, goneNotes: d.goneNotes, lock: d.lock, fresh: !!d.fresh, ...(d.handle ? { handle: d.handle } : {}) });
       if (ok) {
         if (d.dirty) {
           if (typeof dwbDrafts !== "undefined") dwbDrafts.unpark(d.draft);
           setDirtyState(true);
-          dwbUndo.unsaved(); // wczytana treść to niezapisana praca, nie stan z dysku
         }
         // Sugerowanie wraca jako Sugerowanie, choć druga karta była w Czytaniu (tryb jest wspólny dla okna);
         // w Czytaniu kliknięcie „Edycja” kończyłoby śledzenie
@@ -187,6 +187,9 @@ const dwbOpenDocs = (() => {
       d.pdfRawBytes = null;
       d.file = null;
       d.draft = null;
+      d.undo = null;
+      d.pdfPassword = ""; // hasło ma teraz otwarty dokument; do karty wraca przy odłożeniu
+      d.lock = null;
       d.pdfView = currentFileType === "pdf";
       d.name = currentFileName || d.name;
       d.handle = fileHandle || null;

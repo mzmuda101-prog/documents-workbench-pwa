@@ -7,6 +7,27 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.31",
+    pl: [
+      "Gdy PDF jest uszkodzony albo nie da się go otworzyć, to, co masz na ekranie, zostaje: poprzedni PDF w tym samym miejscu i powiększeniu, a dokument Worda razem z „Cofnij”. Pojawia się komunikat, co się stało.",
+      "„Cofnij” i „Ponów” zostają przy dokumencie, gdy przejdziesz na inną kartę i wrócisz. PDF z hasłem nie pyta o hasło drugi raz po powrocie na jego kartę.",
+      "Tekst naraz podkreślony i przekreślony pokazuje obie kreski. Dotąd widać było tylko jedną.",
+      "„Zapisz jako” dla pliku z hasłem otwiera okno wyboru miejsca także przy wolnym dysku, zamiast od razu pobierać plik.",
+      "Zapis tuż po klawiszu Tab zawsze ma ten tabulator w pliku.",
+      "Okienka, np. „Czcionka”, nie przewijają się już same w chwili, gdy w nich klikasz.",
+      "W widoku mobilnym wiersze ze znakami takimi jak ✓ i ⌘ mają właściwą wysokość także po obróceniu telefonu.",
+    ],
+    en: [
+      "When a PDF is damaged or cannot be opened, what you have on screen stays: the previous PDF at the same place and zoom, or the Word document together with Undo. A message tells you what happened.",
+      "Undo and Redo stay with the document when you switch to another tab and come back. A password-protected PDF does not ask for its password again when you return to its tab.",
+      "Text that is both underlined and struck through shows both lines. Until now only one was visible.",
+      "Save As for a password-protected file opens the location picker even on a slow disk, instead of downloading the file straight away.",
+      "Saving right after pressing Tab always keeps that tab in the file.",
+      "Small windows such as Font no longer scroll by themselves while you are clicking in them.",
+      "In the mobile view, lines with characters such as ✓ and ⌘ have the right height, also after you rotate the phone.",
+    ],
+  },
+  {
     v: "v1.02.30",
     pl: [
       "Kilka wklejonych wierszy zwykłego tekstu dostaje format, który pokazują przyciski (np. pogrubienie), także wtedy, gdy tuż przed wklejeniem skasujesz cały tekst. Dotąd format gubił się od drugiego wiersza.",

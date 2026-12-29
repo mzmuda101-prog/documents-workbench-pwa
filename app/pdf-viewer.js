@@ -180,7 +180,11 @@
   let searchActive = -1;
   let searchSeq = 0;
   let printing = false;
-  let loadSeq = 0;
+  let loadSeq = 0; // numer pokazanego podglądu
+  let openSeq = 0; // numer otwierania: poprzedni podgląd działa, dopóki nowy plik nie jest gotowy
+  /** @type {any} */
+  let openingTask = null;
+  let password = ""; // hasło pokazanego PDF-a: tylko w pamięci, dla powrotu na jego kartę
 
   const barEl = () => document.getElementById("pdfViewBar");
   const pageCountEl = () => document.getElementById("pdfPageCount");
@@ -648,6 +652,10 @@
   // ── otwieranie i zamykanie podglądu PDF ───────────────────────────────────
   function cleanup() {
     loadSeq++;
+    openSeq++;
+    password = "";
+    try { openingTask?.destroy(); } catch (_) {}
+    openingTask = null;
     active = false;
     printing = false;
     clearTimeout(rerenderTimer);
@@ -690,18 +698,23 @@
 
   async function openFile(file, options = {}) {
     if (!file) return false;
-    cleanup();
-    const mySeq = ++loadSeq;
+    try { openingTask?.destroy(); } catch (_) {}
+    const mySeq = ++openSeq;
+    /** @type {any} */
+    let task = null;
+    let shown = false;
+    let pw = options.password || "";
     setLoading(true, T("Otwieranie pliku PDF…", "Opening PDF file…"));
     try {
       const pdfjs = await loadPdfJs();
       const buf = await file.arrayBuffer();
       const bytes = new Uint8Array(buf);
-      if (mySeq !== loadSeq) return false;
+      if (mySeq !== openSeq) return false;
 
       const openDoc = () => {
-        const task = pdfjs.getDocument({
+        const own = task = openingTask = pdfjs.getDocument({
           data: bytes.slice(), // kopia: pdf.js przenosi bufor do workera
+          ...(pw ? { password: pw } : {}),
           isEvalSupported: false,
           cMapUrl: baseUrl(PDFJS_DIR + "cmaps/"),
           cMapPacked: true,
@@ -710,49 +723,80 @@
           stopAtErrors: false,
           verbosity: 0,
         });
-        loadingTask = task;
         let wrongPw = false;
-        task.onPassword = async (update) => {
+        own.onPassword = async (update) => {
           setLoading(false);
-          const pw = await askPdfPassword(wrongPw);
+          pw = await askPdfPassword(wrongPw);
           wrongPw = true;
           if (!pw) {
-            try { task.destroy(); } catch (_) {}
+            try { own.destroy(); } catch (_) {}
             return;
           }
           setLoading(true, T("Otwieranie pliku PDF…", "Opening PDF file…"));
           update(pw);
         };
-        return { task, promise: task.promise };
+        return own.promise;
       };
 
-      let opened = openDoc();
       let doc;
       try {
-        doc = await opened.promise;
+        doc = await openDoc();
       } catch (wErr) {
-        if (mySeq === loadSeq && /Setting up fake worker failed|Failed to fetch dynamically imported module|Importing a module script failed/i.test(String(wErr?.message || wErr))) {
-          try { opened.task.destroy(); } catch (_) {}
+        if (mySeq === openSeq && /Setting up fake worker failed|Failed to fetch dynamically imported module|Importing a module script failed/i.test(String(wErr?.message || wErr))) {
+          try { task.destroy(); } catch (_) {}
           const desc = /** @type {any} */ (window).__dwbPdfFakeWorkerDesc;
           if (desc && pdfjs.PDFWorker) {
             try { Object.defineProperty(pdfjs.PDFWorker, "_setupFakeWorkerGlobal", desc); } catch (_) {}
           }
           pdfjs.GlobalWorkerOptions.workerSrc = baseUrl("app/pdfjs-worker.mjs?v=" + encodeURIComponent(assetV()) + "&r=" + Date.now());
           await new Promise((r) => setTimeout(r, 250));
-          if (mySeq !== loadSeq) return false;
-          opened = openDoc();
-          doc = await opened.promise;
+          if (mySeq !== openSeq) return false;
+          doc = await openDoc();
         } else {
           throw wErr;
         }
       }
-      if (mySeq !== loadSeq) {
-        try { opened.task.destroy(); } catch (_) {}
-        return false;
+
+      // przygotuj ramki wszystkich stron (od razu znane proporcje — przewijanie bez skoków), zanim zniknie poprzedni
+      // dokument: uszkodzone strony wychodzą na jaw dopiero tutaj
+      const host = document.createElement("div");
+      host.className = "pdfv-host";
+      const pageItems = [];
+      const n = doc.numPages;
+      // pobierz wymiary pierwszych stron (lub wszystkich, jeśli ≤30; dla dużych PDF użyj wymiaru str. 1 jako początkowego)
+      const p1 = await doc.getPage(1);
+      const vp1 = p1.getViewport({ scale: 1 });
+      for (let i = 1; i <= n; i++) {
+        let baseW = vp1.width, baseH = vp1.height, pageObj = i === 1 ? p1 : null;
+        if (i > 1 && n <= 30) {
+          pageObj = await doc.getPage(i);
+          const vpi = pageObj.getViewport({ scale: 1 });
+          baseW = vpi.width; baseH = vpi.height;
+        }
+        const wrap = document.createElement("div");
+        wrap.className = "pdfv-page";
+        wrap.dataset.page = String(i);
+        const canvas = document.createElement("canvas");
+        canvas.className = "pdfv-canvas";
+        const hlEl = document.createElement("div");
+        hlEl.className = "pdfv-hl-layer";
+        hlEl.setAttribute("aria-hidden", "true");
+        const textEl = document.createElement("div");
+        textEl.className = "pdfv-text-layer textLayer";
+        wrap.append(canvas, hlEl, textEl);
+        host.appendChild(wrap);
+        pageItems.push({ num: i, el: wrap, canvas, hlEl, textEl, baseW, baseH, renderedScale: 0, renderTask: null, pageObj, textContent: null, searchData: null });
       }
-      pdfDoc = doc;
+      if (mySeq !== openSeq) return false;
 
       await dwbOpenDocs.handOver(() => {
+        if (mySeq !== openSeq) return; // w trakcie składania poprzedniego dokumentu zamknięto go albo ruszył inny plik
+        openingTask = null;
+        cleanup();
+        shown = true;
+        loadingTask = task;
+        pdfDoc = doc;
+        password = pw;
         // wyczyść stary widok DOCX i ustaw stan aplikacji na natywny PDF
         if (docCanvasEl) {
           if (typeof revokePreviewBlobUrls === "function") revokePreviewBlobUrls(docCanvasEl);
@@ -792,35 +836,7 @@
         syncSearchUi();
       });
 
-      // przygotuj ramki wszystkich stron (od razu znane proporcje — przewijanie bez skoków)
-      const host = document.createElement("div");
-      host.className = "pdfv-host";
-      const pageItems = [];
-      const n = doc.numPages;
-      // pobierz wymiary pierwszych stron (lub wszystkich, jeśli ≤30; dla dużych PDF użyj wymiaru str. 1 jako początkowego)
-      const p1 = await doc.getPage(1);
-      const vp1 = p1.getViewport({ scale: 1 });
-      for (let i = 1; i <= n; i++) {
-        let baseW = vp1.width, baseH = vp1.height, pageObj = i === 1 ? p1 : null;
-        if (i > 1 && n <= 30) {
-          pageObj = await doc.getPage(i);
-          const vpi = pageObj.getViewport({ scale: 1 });
-          baseW = vpi.width; baseH = vpi.height;
-        }
-        const wrap = document.createElement("div");
-        wrap.className = "pdfv-page";
-        wrap.dataset.page = String(i);
-        const canvas = document.createElement("canvas");
-        canvas.className = "pdfv-canvas";
-        const hlEl = document.createElement("div");
-        hlEl.className = "pdfv-hl-layer";
-        hlEl.setAttribute("aria-hidden", "true");
-        const textEl = document.createElement("div");
-        textEl.className = "pdfv-text-layer textLayer";
-        wrap.append(canvas, hlEl, textEl);
-        host.appendChild(wrap);
-        pageItems.push({ num: i, el: wrap, canvas, hlEl, textEl, baseW, baseH, renderedScale: 0, renderTask: null, pageObj, textContent: null, searchData: null });
-      }
+      if (!shown) return false;
       pages = pageItems;
       docCanvasEl?.appendChild(host);
 
@@ -856,7 +872,8 @@
       window.dispatchEvent(new CustomEvent("dwb:pdf-opened", { detail: { pages: n, name: currentFileName } }));
       return true;
     } catch (e) {
-      cleanup();
+      if (!shown && mySeq !== openSeq) return false; // przerwane zamknięciem albo następnym plikiem: to nie błąd
+      if (shown) cleanup();
       const msg = String(e?.message || e);
       if (e?.name === "PasswordException") toast(T("Nie udało się otworzyć PDF-a chronionego hasłem.", "Could not open the password-protected PDF."), "error");
       else if (e?.name === "InvalidPDFException" || /Invalid PDF/i.test(msg)) toast(T("To nie jest poprawny plik PDF (albo jest uszkodzony).", "This is not a valid PDF file (or it is damaged)."), "error");
@@ -864,6 +881,8 @@
       if (typeof log === "function") log("Podgląd PDF: " + msg, "error");
       return false;
     } finally {
+      if (!shown) try { task?.destroy(); } catch (_) {}
+      if (openingTask === task) openingTask = null;
       setLoading(false);
     }
   }
@@ -966,6 +985,7 @@
     getFitZoom: () => computeFitZoom(),
     getZoomLimits: () => ({ min: ZOOM_MIN, max: ZOOM_MAX }),
     isFitMode: () => fitMode,
+    getPassword: () => password,
     getPageCount: () => pages.length,
     getCurrentPage: () => currentPage,
   };

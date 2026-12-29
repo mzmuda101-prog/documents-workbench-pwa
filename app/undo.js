@@ -93,8 +93,11 @@ const dwbUndo = (() => {
 
   function captureState() {
     const tail = typeof waitInlineStructuralIdle === "function" ? waitInlineStructuralIdle() : Promise.resolve();
+    /** @type {{ bytes: Uint8Array | null }} */
+    const at = { bytes: null }; // plik tego kroku; keep() wpisuje go sam, gdy karta odchodzi przed końcem kolejki
     return {
-      bytesP: tail.then(() => originalFileBytes),
+      at,
+      bytesP: tail.then(() => (at.bytes ||= originalFileBytes)),
       inline: typeof collectInlineParagraphEdits === "function" ? collectInlineParagraphEdits() : [],
       track: typeof dwbTrack !== "undefined" ? dwbTrack.snapshot() : null, // Sugerowanie: plik „przed” z tej samej chwili
       caret: caretPlace(),
@@ -108,7 +111,7 @@ const dwbUndo = (() => {
     if (applying || grouped || !originalFileBytes) return null;
     // redo: zapamiętany — operacja bez zmian (drop) oddaje go (chaos: zapis pustego pola po Cofnij
     // kasował całe „Ponów”)
-    const entry = { state: captureState(), label, redo: redoStack, savedPos };
+    const entry = { state: captureState(), label, redo: /** @type {typeof redoStack | null} */ (redoStack), savedPos };
     undoStack.push(entry);
     if (savedPos >= undoStack.length) savedPos = -1; // zapisany stan był na porzuconej gałęzi (po Cofnij)
     redoStack = [];
@@ -322,6 +325,48 @@ const dwbUndo = (() => {
   /** @param {Uint8Array<ArrayBuffer> | null} [onDisk] */
   function unsaved(onDisk = null) { endBurst(); savedPos = -1; cleanBytes = onDisk; sync(); }
 
+  // ── historia odłożonej karty (open-docs.js) ────────────────────────────────
+  // keep: tuż przed podmianą dokumentu; adopt: zaraz po podmianie na treść tej karty. Kroki mają własne pliki, więc po
+  // powrocie działają bez zmian. Karta w tle trzyma Cofnij i Ponów razem na najwyżej KEEP_BYTES różnych plików, od kroków
+  // najbliższych temu, co na ekranie (żeby kilka dużych kart nie zapchało pamięci telefonu). Ostatni krok Cofnij zostaje
+  // zawsze, także gdy sam plik jest większy.
+  const KEEP_BYTES = 50e6;
+  function keep() {
+    endBurst();
+    // porzucone „Ponów” (redo przy kroku) oddaje tylko drop() trwającej operacji, a tu żadna już nie trwa
+    [...undoStack, ...redoStack].forEach((e) => { e.state.at.bytes ||= originalFileBytes; e.redo = null; });
+    const files = new Set(); // kroki pisania dzielą jeden plik: liczy się raz
+    let room = KEEP_BYTES;
+    /** @param {{ state: any } | undefined} e @param {boolean} [always] */
+    const fits = (e, always) => {
+      if (!e) return false;
+      const bytes = e.state.at.bytes, size = files.has(bytes) ? 0 : bytes?.byteLength || 0;
+      if (size > room && !always) return false;
+      files.add(bytes);
+      room -= size;
+      return true;
+    };
+    let nUndo = 0, nRedo = 0;
+    for (let moreUndo = true, moreRedo = true; moreUndo || moreRedo;) {
+      if (moreUndo && (moreUndo = fits(undoStack[undoStack.length - 1 - nUndo], !nUndo))) nUndo++;
+      if (moreRedo && (moreRedo = fits(redoStack[redoStack.length - 1 - nRedo]))) nRedo++;
+    }
+    const cut = undoStack.length - nUndo;
+    const undo = undoStack.slice(cut), redo = redoStack.slice(redoStack.length - nRedo);
+    let pos = savedPos >= cut ? savedPos - cut : -1;
+    if (pos > undo.length + redo.length) pos = -1; // zapisany stan był w uciętym Ponów
+    if (hasUnsavedChanges && pos === undo.length) pos = -1; // zmiana bez własnego kroku: tego stanu nie ma na dysku
+    return { undo, redo, savedPos: pos, cleanBytes: hasUnsavedChanges ? cleanBytes : null };
+  }
+  /** @param {ReturnType<typeof keep>} kept */
+  function adopt(kept) {
+    undoStack = kept.undo;
+    redoStack = kept.redo;
+    savedPos = kept.savedPos;
+    if (kept.cleanBytes || savedPos !== undoStack.length) cleanBytes = kept.cleanBytes;
+    sync();
+  }
+
   // ── punkty zaczepienia ─────────────────────────────────────────────────────
   // Operacje z panelu: jeden krok z nazwą; brak zmian = krok znika.
   const origApplyEdit = window.applyDocumentEdit;
@@ -332,7 +377,8 @@ const dwbUndo = (() => {
       endBurst();
       const entry = push(UNDO_OP_LABEL[edit?.op || "replace"] || "undoOpEdit");
       const n = await origApplyEdit.call(this, edit, xmlOpts, serial);
-      if (!(n > 0) && entry) drop(entry);
+      if (entry && n > 0) entry.redo = null; // dawnego „Ponów” nikt już nie odda: zwolnij jego pliki
+      else if (entry) drop(entry);
       return n;
     }, -1);
   };
@@ -460,5 +506,5 @@ const dwbUndo = (() => {
   sync();
   // breakTyping: koniec bieżącego kroku „Pisanie” — to samo, co przerwa dłuższa niż
   // UNDO_TYPING_PAUSE_MS (testy rozdzielają kroki bez czekania 1,5 s; dla użytkownika bez zmian)
-  return { record, group, isBusy: () => !!busy, idle, undo: () => step("undo"), redo: () => step("redo"), clear, changesSinceSave, unsaved, sync, breakTyping: endBurst, canUndo: () => canStep("undo"), top: () => undoStack[undoStack.length - 1] || null, canRedo: () => canStep("redo"), _debug: () => ({ undo: undoStack.map((e) => e.label), redo: redoStack.map((e) => e.label), savedPos }) };
+  return { record, group, isBusy: () => !!busy, idle, undo: () => step("undo"), redo: () => step("redo"), clear, changesSinceSave, unsaved, keep, adopt, sync, breakTyping: endBurst, canUndo: () => canStep("undo"), top: () => undoStack[undoStack.length - 1] || null, canRedo: () => canStep("redo"), _debug: () => ({ undo: undoStack.map((e) => e.label), redo: redoStack.map((e) => e.label), savedPos }) };
 })();

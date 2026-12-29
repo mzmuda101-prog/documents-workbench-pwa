@@ -384,8 +384,9 @@ async function saves(s, phone, check) {
   const xml = await opens(await s.written("umowa.docx"), PASS);
   check("zmiana w trakcie szyfrowania: na dysku pierwszy zapis, a nowsza dalej niezapisana", xml.includes("Trzecie") && !xml.includes("Czwarte") && (await js(`!!hasUnsavedChanges`)) && (await s.shown()).includes("Czwarte"));
   await normalSeal();
-  await page.waitForTimeout(2200);
-  check("  i ma swój szkic", (await drafts()).includes("umowa.docx"), await drafts());
+  let kept = await drafts(); // szkic zapisuje się sam po chwili bezczynności
+  for (let i = 0; i < 200 && !kept.includes("umowa.docx"); i++) { await page.waitForTimeout(50); kept = await drafts(); }
+  check("  i ma swój szkic", kept.includes("umowa.docx"), kept);
   // podwójne ⌘S ze zmianą pomiędzy
   await slowSeal(300);
   await js(`(() => { focusParagraphAtOffset(0, 0); window.__s1 = saveDocument(); })()`);
@@ -484,10 +485,46 @@ async function saves(s, phone, check) {
   await s.type("Siodme ");
   await s.hush();
   await js(`(() => { window.__post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...a) { if (m?.op !== "encrypt") __post.call(this, m, ...a); }; window.__int = window.setInterval; window.setInterval = (f, ms, ...a) => __int(f, ms / 100, ...a); window.__done = 0; void saveDocument().then(() => { __done = 1; }); })()`);
-  await page.waitForTimeout(2500);
+  await until(`__done === 1`).catch(() => {});
   check("klocek nie odpowiada: zapis kończy się komunikatem, praca zostaje", (await js(`__done === 1 && !!hasUnsavedChanges`)) && /nic nie zapisaliśmy/.test(await s.toasts()), await s.toasts());
   await normalSeal();
   await js(`(() => { window.setInterval = __int; })()`);
+}
+
+// Wolny dysk, a w oknie zapisu wskazany TEN SAM plik: Chrome czyści go od razu, zanim skończy się odczyt dawnej treści.
+/** @param {S} s @param {boolean} phone @param {Check} check */
+async function slowDisk(s, phone, check) {
+  void phone;
+  const { js } = s;
+  // odczyt oryginału skończy się dopiero po `ms` i odda to, co wtedy jest na dysku (po wyczyszczeniu: 0 B), odrzuci albo nigdy nie odpowie
+  const slow = (/** @type {string} */ name, /** @type {"pusty" | "odrzuca" | "wisi"} */ how, ms = 2500) => js(`(() => {
+    const h = __h[${JSON.stringify(name)}], read = h.getFile; let first = true; window.__picked = 0;
+    h.getFile = async () => { const f = await read(); if (!first) return f; first = false;
+      f.arrayBuffer = () => new Promise((ok, no) => { if (${how !== "wisi"}) setTimeout(() => ${how === "odrzuca"} && window.__picked ? no(new DOMException("plik się zmienił", "NotReadableError")) : ok(read().then((x) => new Response(x).arrayBuffer())), ${ms}); }); return f; };
+    window.showSaveFilePicker = async () => { window.__picked++; h.clear(); return h; };
+  })()`);
+  // (a) „Zapisz jako kopię” po ostrzeżeniu strażnika: oryginał nietknięty, praca ląduje w pobranym pliku
+  for (const how of /** @type {const} */ (["pusty", "odrzuca", "wisi"])) {
+    await s.boot();
+    await s.openHandle(PLAIN);
+    await s.type("Kopia ");
+    await slow("sample.docx", how);
+    const [, copy] = await s.download(`saveDocumentAs({ copy: true })`).catch((e) => /** @type {const} */ ([String(e), null]));
+    const disk = await js(`__h["sample.docx"].getFile().then((f) => f.size)`);
+    check(`kopia po ostrzeżeniu, wolny dysk (odczyt: ${how}): oryginał bez zmian, praca w pobranym pliku`, disk === readFileSync(PLAIN).length && (await js(`__h["sample.docx"].opened`)) === 0 && (await js(`__picked`)) === 0 && copy && (await docXml(copy)).includes("Kopia"), { disk, picked: await js(`__picked`), pobrany: copy?.length });
+  }
+  // (b) plik z hasłem i awaria szyfrowania: dawnej treści nie ma skąd wziąć, więc komunikat mówi wprost, że plik jest pusty
+  for (const how of /** @type {const} */ (["pusty", "odrzuca", "wisi"])) {
+    await s.boot();
+    await s.openHandle(LOCKED, PASS);
+    await s.type("Praca ");
+    await slow("umowa.docx", how);
+    await js(`(() => { const p = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...a) { if (m?.op === "encrypt") throw new Error("proba awarii"); return p.call(this, m, ...a); }; })()`);
+    await s.hush();
+    const [, none] = await s.download(`saveDocumentAs()`).catch((e) => /** @type {const} */ ([String(e), null]));
+    const told = await s.toasts();
+    check(`awaria szyfrowania, wolny dysk (odczyt: ${how}), wskazany własny plik: komunikat mówi, że plik jest pusty, praca zostaje`, (await js(`__picked`)) === 1 && none === null && /umowa\.docx.*pusty.*jeszcze raz/.test(told) && !/nic nie zapisaliśmy/.test(told) && (await js(`!!hasUnsavedChanges`)) && (await s.shown()).includes("Praca"), told);
+  }
 }
 
 /** @param {S} s @param {boolean} phone @param {Check} check */
@@ -528,15 +565,16 @@ await Promise.all(/** @type {const} */ ([["chromium", false], ["webkit", true]])
     const s = await session(browser, phone, check);
     await s.boot();
     await s.open(put("jawny.docx", plain));
-    await s.page.waitForTimeout(500);
-    check("strażnik wycieków łapie zwykły plik w „Ostatnio otwierane”", (await s.js(`__leaks()`)).length > 0 && (await s.js(`__scan()`)).out.length > 0);
+    // lista „Ostatnio” zapisuje się w tle, na zajętym komputerze dłużej niż pół sekundy; __leaks() i __scan() zabierają to, co znalazły, więc pytamy po kolei
+    const found = async (/** @type {string} */ code) => s.until(code).then(() => true, () => false);
+    check("strażnik wycieków łapie zwykły plik w „Ostatnio otwierane”", (await found(`__leaks().then((x) => x.length > 0)`)) && (await found(`__scan().then((x) => x.out.length > 0)`)));
     await s.page.evaluate(async (b) => { await (await caches.open("proba")).put("./jawny", new Response(new Uint8Array(b))); }, [...plain]);
     check("  i spakowany dokument w Cache Storage", (await s.js(`__scan()`)).out.some((/** @type {string} */ o) => o.startsWith("cache proba")));
     await s.context.close();
   }
 
   const PART = process.env.PART; // np. PART=saves: tylko jedna z części niżej
-  const more = Promise.all([swaps, saves, keyboard].filter((f) => !PART || f.name === PART).map(async (part) => {
+  const more = Promise.all([swaps, saves, slowDisk, keyboard].filter((f) => !PART || f.name === PART).map(async (part) => {
     const s = await session(browser, phone, check);
     await part(s, phone, check).catch((e) => check(`${part.name}: doszło do końca`, false, String(e?.stack || e).slice(0, 500)));
     const leaks = await s.collect();
@@ -653,6 +691,12 @@ await Promise.all(/** @type {const} */ ([["chromium", false], ["webkit", true]])
   await js(`(() => { window.showSaveFilePicker = async () => { __h["aneks.docx"].clear(); return __h["aneks.docx"]; }; })()`);
   const [, own] = await s.download(`saveDocumentAs()`);
   check("  wskazany własny plik: dawna treść wraca, a komunikat mówi, że nic nie zapisano", own === null && Buffer.from(await s.written("aneks.docx")).equals(Buffer.from(out)) && /nic nie zapisaliśmy/.test(await s.toasts()), [(await s.written("aneks.docx")).length, await s.toasts()]);
+  // wolny dysk sieciowy: stary plik czyta się 7 s, a okno zapisu (jak w Chrome) otwiera się tylko do 5 s od kliknięcia
+  await s.hush();
+  await js(`(() => { const h = __h["aneks.docx"], read = h.getFile; h.getFile = async () => { const f = await read(); f.arrayBuffer = () => new Promise((r) => setTimeout(() => r(new Response(f).arrayBuffer()), 7000)); return f; };
+    const t0 = performance.now(); window.__pickerAfter = 0; window.showSaveFilePicker = async () => { window.__pickerAfter = performance.now() - t0; if (__pickerAfter > 5000) throw new DOMException("brak świeżego kliknięcia", "SecurityError"); h.getFile = read; throw new DOMException("Anuluj", "AbortError"); }; })()`);
+  const [slowAsked, slowFile] = await s.download(`saveDocumentAs()`);
+  check("„Zapisz jako” z hasłem na wolnym dysku otwiera okno zapisu, a nie pobiera", (await js(`__pickerAfter > 0 && __pickerAfter < 5000`)) && !slowAsked && slowFile === null, [await js(`__pickerAfter`), slowAsked]);
   await js(`(() => { window.showSaveFilePicker = undefined; })()`);
   await js(`dwbDrafts.saveImmediately(); dwbDrafts._flush().then(() => true)`);
   await js(`(() => { Worker.prototype.postMessage = __post; })()`);

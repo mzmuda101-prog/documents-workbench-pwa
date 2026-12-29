@@ -120,8 +120,15 @@ async function run() {
   await clickTab(page, "headings-sample");
   txt = await fileText(page);
   check("dwa przełączenia: wszystkie zmiany A zostają", txt.includes("KARTA-A") && txt.includes("KARTA-A2") && txt.includes("Depozyt"), "");
-  const undo = await page.evaluate(() => ({ undoDisabled: document.getElementById("undoBtn")?.disabled }));
-  check("po przełączeniu Cofnij zaczyna od nowa (bez cofania cudzych zmian)", undo.undoDisabled !== false, JSON.stringify(undo));
+  const undoOff = await page.evaluate(() => /** @type {HTMLButtonElement} */ (document.getElementById("undoBtn")).disabled);
+  await page.evaluate(() => dwbUndo.undo());
+  await idle(page);
+  const undone = await fileText(page);
+  st = await tabs(page);
+  check("po przełączeniu Cofnij jest czynne i cofa ostatnią zmianę tej karty, a drugiej nie rusza", !undoOff && st.file === "headings-sample.docx" && undone.includes("KARTA-A") && !undone.includes("KARTA-A2") && undone.includes("Depozyt") && !st.dom[2].dirty, JSON.stringify({ undoOff, tekst: undone.slice(-80), karty: st.dom }));
+  await page.evaluate(() => dwbUndo.redo());
+  await idle(page);
+  check("  a Ponów ją oddaje", (await fileText(page)).includes("KARTA-A2"), "");
 
   // ── 5. ten sam plik drugi raz → przełączenie, bez duplikatu ────────────────
   await clickTab(page, "sample");

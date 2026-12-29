@@ -81,6 +81,18 @@ await suite("bez-strat-kolejka", async ({ engine, page, js, until, idle, pick, r
     return [got === want && !want.startsWith("Raz. "), { got: got.slice(0, 60), want: want.slice(0, 60) }];
   });
 
+  // Tab czyta z pliku tabulatory akapitu: zapis wciśnięty w tym czasie czeka na znak, a dalsze litery stoją za nim
+  for (const [what, before] of [["na zaznaczeniu", `__select(0, 0, 5)`], ["przy kursorze", `focusParagraphAtOffset(0, 0)`]]) await test(`Tab ${what} i od razu zapis: tabulator jest w pliku, przed dalszymi literami`, async () => {
+    const zero = await scene();
+    await js(before); await js(`__hold("composeTabsFromBytes")`);
+    await key("Tab"); await until(`window.__at`); await type("b ");
+    await js(`(() => { window.__saved = buildDocumentForSave(); })()`); await page.waitForTimeout(300); await js(`__release()`);
+    const plik = await js(`(async () => { const p = (await getDocumentXmlDom(await window.__saved)).getElementsByTagName("w:p")[0]; return [...p.querySelectorAll("*")].filter((n) => n.parentNode.localName === "r" && /^(t|tab)$/.test(n.localName)).map((n) => (n.localName === "tab" ? "\\t" : n.textContent)).join(""); })()`);
+    await idle();
+    const ekran = (await js(`__screen()`)).split("\n")[0], want = `\tb ${what === "na zaznaczeniu" ? "" : "Raz. "}${zero.split("\n")[0]}`;
+    return [ekran === want && plik === want, { ekran, plik, want }];
+  });
+
   // te same rzeczy w trakcie Cofnij i w trakcie polecenia, które przerysowuje dokument
   /** @type {[string, () => Promise<unknown>][]} */
   const OTHER = [

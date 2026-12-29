@@ -20,14 +20,22 @@ for (const width of [390, 320]) {
 
   const measure = async (zoom) => {
     await page.evaluate((z) => commitDocZoom(z), zoom);
-    await page.waitForTimeout(600);
     // karta komentarza liczy skalę sama; dymek zmiany otwieramy po niej (nachodzą na siebie)
     await page.evaluate(() => { dwbMargin.focusItem(null); composeUi.showCommentById(composeUi.commentRanges()[0].id); });
     await page.waitForSelector(".comment-card");
-    await page.evaluate(() => dwbMargin.focusItem(dwbMargin._items().find((i) => i.kind === "change").key));
+    // najpierw spokój: skala obu dymków przeliczona, a kursor postawiony przez kartę komentarza już obsłużony (margines robi to po 60 ms)
+    await page.waitForFunction((z) => {
+      const cards = [document.querySelector(".mk-change.is-compact"), document.querySelector(".comment-card")];
+      return cards.every((el) => el && Math.abs(parseFloat(/** @type {HTMLElement} */ (el).style.getPropertyValue("--cc-z")) - z) < 0.001);
+    }, zoom, { timeout: 10000 });
+    await page.waitForTimeout(300);
+    // jedno otwarcie, a pomiar chwilę później: dymek, który sam się zamyka, ma tu paść
+    await page.evaluate(() => { dwbMargin.focusItem(dwbMargin._items().find((i) => i.kind === "change").key); });
+    await page.waitForTimeout(300);
     return page.evaluate(() => {
-      const px = (s) => parseFloat(getComputedStyle(document.querySelector(s)).fontSize);
       const card = document.querySelector(".mk-card.is-compact:not([hidden])");
+      if (!card) throw new Error("dymek zmiany zamknął się sam");
+      const px = (s) => parseFloat(getComputedStyle(document.querySelector(s)).fontSize);
       const r = card.getBoundingClientRect();
       return {
         comment: [px(".cc-head"), px(".cc-ro-note")],
