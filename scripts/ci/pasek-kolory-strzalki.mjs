@@ -1,0 +1,318 @@
+// Pasek narzędzi: paleta „A” koloruje tylko litery, zakreślacz ma kolory Worda (ekran, plik, ponowne otwarcie), pasek telefonu
+// nie buduje się od nowa przy zaznaczaniu, strzałki przełączają się jednym stuknięciem, a przyciski nie zabierają kursora z tekstu.
+// Chromium i WebKit; ENGINE=webkit puszcza jeden, PART=colors|file|focus|touch jedną część, SHOTS=<folder> zapisuje zrzuty.
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import JSZip from "jszip";
+import pw from "playwright";
+import "../evaluate-reply.cjs";
+
+const APP_URL = process.env.APP_URL || "http://127.0.0.1:7823/";
+const PHONE = { viewport: { width: 390, height: 844 }, screen: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+const IPAD = { viewport: { width: 820, height: 1180 }, screen: { width: 820, height: 1180 }, hasTouch: true, isMobile: true };
+const PC = { viewport: { width: 1440, height: 900 } };
+// kolory wyróżnienia z Worda (ST_HighlightColor), niezależnie od tabeli w aplikacji
+const WORD = {
+  yellow: "FFFF00", green: "00FF00", cyan: "00FFFF", magenta: "FF00FF", blue: "0000FF", red: "FF0000", darkBlue: "000080", darkCyan: "008080",
+  darkGreen: "008000", darkMagenta: "800080", darkRed: "800000", darkGray: "808080", lightGray: "C0C0C0", black: "000000", darkYellow: "808000", white: "FFFFFF",
+};
+const PALETTE = Object.keys(WORD).slice(0, 14); // w palecie bez darkYellow i white (te bywają w plikach)
+const rgb = (hex) => `rgb(${hex.replace("#", "").match(/../g).map((h) => parseInt(h, 16)).join(", ")})`;
+const CLEAR = "rgba(0, 0, 0, 0)";
+let failed = 0;
+let label = "";
+const check = (name, ok, info) => { if (!ok) failed++; console.log(`${ok ? "OK  " : "FAIL"} [${label}] ${name}${ok ? "" : ` ${JSON.stringify(info)}`}`); };
+const shot = (page, name) => (process.env.SHOTS ? page.screenshot({ path: path.join(process.env.SHOTS, `${label}-${name}.png`) }) : null);
+
+async function open(browser, device, text = "Ala ma kota") {
+  const context = await browser.newContext({ serviceWorkers: "block", locale: "pl-PL", ...device });
+  await context.addInitScript(() => { sessionStorage.setItem("introPlayed", "true"); window.__dwbAutoDialog = "accept"; });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => check("bez błędów JavaScriptu", false, e.message));
+  await page.goto(APP_URL, { waitUntil: "load" });
+  await page.evaluate(() => document.getElementById("heroSplash")?.remove());
+  await page.evaluate(() => composeUi.createNew("blank"));
+  await page.waitForSelector(".docx-preview-host p.docx-editable-p");
+  await idle(page);
+  await page.evaluate(() => focusParagraphAtOffset(0, 0));
+  await page.keyboard.type(text);
+  await idle(page);
+  return page;
+}
+const idle = (page) => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && !inlineLocksPending).then(() => page.waitForTimeout(150));
+const select = (page, a, z) => page.evaluate(([a, z]) => {
+  const p = collectPreviewParagraphElements(document.querySelector(".docx-preview-host"))[0];
+  p.focus();
+  const r = formDomRange(p, a, z);
+  getSelection().removeAllRanges();
+  getSelection().addRange(r);
+}, [a, z]);
+// wygląd pierwszego znaku zaznaczenia; tło z najbliższego fragmentu, który je ma (akapit z kursorem ma własny lekki odcień, więc się nie liczy)
+const look = (page) => page.evaluate(() => {
+  const p = collectPreviewParagraphElements(document.querySelector(".docx-preview-host"))[0];
+  const at = formDomRange(p, 4, 6);
+  let n = at.startContainer;
+  if (n.nodeType === 3 && at.startOffset === n.length) { const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); w.currentNode = n; n = w.nextNode() || n; }
+  const el = n.nodeType === 1 ? n : n.parentElement;
+  let bg = "rgba(0, 0, 0, 0)";
+  for (let e = el; e && e !== p; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== "rgba(0, 0, 0, 0)") { bg = b; break; } }
+  return { color: getComputedStyle(el).color, bg, sel: getSelection().toString() };
+});
+const textOf = (page) => page.evaluate(() => collectPreviewParagraphElements(document.querySelector(".docx-preview-host"))[0].textContent);
+async function savedXml(page) {
+  const b64 = await page.evaluate(async () => { const bytes = await buildDocumentForSave(); let s = ""; bytes.forEach((x) => { s += String.fromCharCode(x); }); return btoa(s); });
+  const zip = await JSZip.loadAsync(Buffer.from(b64, "base64"));
+  return { zip, xml: await zip.file("word/document.xml").async("string") };
+}
+
+async function colors(browser) {
+  const page = await open(browser, PC);
+  const arrow = "#fmtColorBtn", hlArrow = '#ribbon .rb-panel:not(.rb-cl) [data-rb-act="highlightMenu"]', hlBtn = '#ribbon .rb-panel:not(.rb-cl) [data-rb-act="highlight"]';
+  await select(page, 4, 6);
+  await page.click(arrow);
+  const menu = await page.evaluate(() => ({ hl: document.querySelectorAll(".compose-pop :is(.color-grid-hl, .is-none)").length, n: document.querySelectorAll(".compose-pop .color-swatch").length, label: document.getElementById("fmtColorBtn").getAttribute("aria-label") }));
+  check("paleta „A” ma 70 kolorów i żadnego zakreślacza", menu.hl === 0 && menu.n === 70 && menu.label === "Kolor czcionki", menu);
+  await shot(page, "paleta-A");
+  await page.keyboard.press("Escape");
+  const bad = [];
+  for (let i = 0; i < 70; i++) {
+    await select(page, 4, 6);
+    await page.click(arrow);
+    const sw = page.locator(".compose-pop .color-swatch").nth(i);
+    const want = rgb(await sw.evaluate((el) => el.style.getPropertyValue("--sw")));
+    await sw.click();
+    await idle(page);
+    const got = await look(page);
+    if (got.color !== want || got.bg !== CLEAR || got.sel !== "ma") bad.push({ i, want, got });
+  }
+  check("każdy z 70 kafelków zmienia litery, bez tła, zaznaczenie zostaje", !bad.length, bad.slice(0, 5));
+  await page.click(arrow);
+  await page.locator(".compose-pop input[type=color]").evaluate((el) => { /** @type {HTMLInputElement} */ (el).value = "#123456"; el.dispatchEvent(new Event("change", { bubbles: true })); });
+  await idle(page);
+  let got = await look(page);
+  check("„Więcej kolorów” zmienia litery, bez tła", got.color === rgb("123456") && got.bg === CLEAR && got.sel === "ma", got);
+  await page.click(arrow);
+  await page.click(".compose-pop .color-auto");
+  await idle(page);
+  got = await look(page);
+  check("„Automatyczny” wraca do czarnego, bez tła", got.color === "rgb(0, 0, 0)" && got.bg === CLEAR && got.sel === "ma", got);
+
+  bad.length = 0;
+  for (let i = 0; i < PALETTE.length; i++) {
+    await select(page, 4, 6);
+    await page.click(hlArrow);
+    const sw = page.locator(".compose-pop-hl .color-grid-hl .color-swatch").nth(i);
+    const tile = await sw.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await sw.click();
+    await idle(page);
+    const want = rgb(WORD[PALETTE[i]]);
+    const now = { ...(await look(page)), ...(await page.locator(hlBtn).evaluate((b) => ({ on: b.getAttribute("aria-pressed"), bar: getComputedStyle(b.querySelector(".rb-hl-bar")).backgroundColor }))) };
+    if (tile !== want || now.bg !== want || now.color !== "rgb(0, 0, 0)" || now.on !== "true" || now.bar !== want || now.sel !== "ma") bad.push({ name: PALETTE[i], want, tile, now });
+  }
+  check("każdy z 14 zakreślaczy ma kolor Worda (kafelek, tekst, pasek przycisku), litery bez zmian", !bad.length, bad.slice(0, 5));
+  await page.click(hlArrow);
+  await page.click(".compose-pop-hl .hl-none");
+  await idle(page);
+  got = await look(page);
+  check("„Bez wyróżnienia” zdejmuje tło", got.bg === CLEAR && (await page.getAttribute(hlBtn, "aria-pressed")) === "false", got);
+  await page.context().close();
+}
+
+// plik: nazwa Worda w w:highlight, ten sam kolor po otwarciu i po edycji; cieniowanie w kolorze zakreślacza zostaje cieniowaniem
+async function file(browser) {
+  const names = Object.keys(WORD);
+  const text = names.map((n) => `<${n}>`).join("");
+  const page = await open(browser, PC, text);
+  for (const n of names) {
+    const a = text.indexOf(`<${n}>`);
+    await select(page, a, a + n.length + 2);
+    await page.evaluate((n) => composeUi.applyColor("highlight", n), n);
+    await idle(page);
+  }
+  // Word dzieli tekst na fragmenty; nazwy z pliku: [wartość w:highlight, tekst fragmentu]
+  const runs = (xml) => [...xml.matchAll(/<w:r>.*?<\/w:r>|<w:r .*?<\/w:r>/gs)].map(([r]) => [/<w:highlight w:val="([^"]*)"/.exec(r)?.[1] || "", /<w:shd [^>]*w:fill="([^"]*)"/.exec(r)?.[1] || "", [...r.matchAll(/<w:t[^>]*>([^<]*)</g)].map((m) => m[1]).join("").replace(/&lt;|&gt;/g, "")]).filter((r) => r[2]);
+  const right = (xml) => names.every((n) => runs(xml).some(([h, s, t]) => h === n && !s && t === n)) && !/<w:highlight w:val="(?!(?:black|blue|cyan|dark\w+|green|lightGray|magenta|red|white|yellow)")/.test(xml);
+  const first = await savedXml(page);
+  check("zapis: każdy zakreślacz pod nazwą Worda", right(first.xml), runs(first.xml));
+  // do zapisanego pliku dochodzi fragment z cieniowaniem #00FF00
+  first.zip.file("word/document.xml", first.xml.replace("</w:p>", '<w:r><w:rPr><w:shd w:val="clear" w:color="auto" w:fill="00FF00"/></w:rPr><w:t>cien</w:t></w:r></w:p>'));
+  await page.locator("#fileInput").setInputFiles({ name: "kolory.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: await first.zip.generateAsync({ type: "nodebuffer" }) });
+  await page.waitForFunction(() => document.querySelector(".docx-preview-host")?.textContent.includes("cien"));
+  await idle(page);
+  const shown = () => page.evaluate((names) => {
+    const w = document.createTreeWalker(document.querySelector(".docx-preview-host"), NodeFilter.SHOW_TEXT);
+    const out = {};
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const name = n.data.replace(/[<>]/g, "");
+      if (!names.includes(name)) continue;
+      for (let e = n.parentElement; e && e.localName !== "p"; e = e.parentElement) {
+        out[name] = getComputedStyle(e).backgroundColor;
+        if (out[name] !== "rgba(0, 0, 0, 0)") break;
+      }
+    }
+    return out;
+  }, [...names, "cien"]);
+  const wrong = (s) => names.filter((n) => s[n] !== rgb(WORD[n])).concat(s.cien === rgb("00FF00") ? [] : ["cien"]);
+  let s = await shown();
+  check("po otwarciu te same kolory, także darkYellow", !wrong(s).length, s);
+  await shot(page, "zakreslacze-po-otwarciu");
+  await page.evaluate(() => appFrame.setReadOnly(false));
+  await page.waitForSelector(".docx-edit-root .docx-editable-p");
+  await idle(page);
+  await page.evaluate(() => focusParagraphAtOffset(0, 0));
+  await page.keyboard.type("Z ");
+  await select(page, 2, 10); // „<yellow>”: fragment dzieli się na dwa
+  await page.evaluate(() => document.getElementById("fmtBold").click());
+  await idle(page);
+  s = await shown();
+  const second = (await savedXml(page)).xml;
+  check("edycja po otwarciu: kolory i nazwy bez zmian", right(second) && wrong(s).length === 0, { runs: runs(second), s });
+  check("cieniowanie #00FF00 zostaje cieniowaniem", runs(second).some(([h, sh, t]) => !h && sh === "00FF00" && t === "cien"), runs(second));
+  await page.context().close();
+}
+
+async function focus(browser) {
+  const page = await open(browser, PC);
+  const types = async (name, sel) => {
+    const before = await textOf(page);
+    await page.click(sel);
+    await page.waitForTimeout(250);
+    await idle(page);
+    const mid = await textOf(page);
+    await page.keyboard.type(" x");
+    await idle(page);
+    const after = await textOf(page);
+    // zaznaczenie (gdy było) pisanie zastępuje, więc liczy się wpisany tekst, a nie długość
+    check(`po kliknięciu ${name} pisanie trafia do tekstu`, after !== mid && / x/.test(after.replaceAll("\u00a0", " ")), { before, mid, after, active: await page.evaluate(() => document.activeElement?.id || document.activeElement?.className) });
+  };
+  await page.evaluate(() => focusParagraphAtOffset(0, 3));
+  await types("¶", "#formatMarksBtn");
+  await types("Cofnij", "#undoBtn");
+  await page.click("#undoBtn");
+  await idle(page);
+  await types("Ponów", "#redoBtn");
+  await page.evaluate(() => dwbRibbon.setLayout?.("classic"));
+  if (!(await page.evaluate(() => document.body.classList.contains("rb-classic")))) check("wstążka Klasyczna się włącza", false);
+  await select(page, 0, 2);
+  const want = await page.evaluate(() => getSelection().toString());
+  const now = () => page.evaluate(() => ({ sel: getSelection().toString(), inDoc: !!document.activeElement?.closest(".docx-edit-root, .docx-editable-p"), sample: document.querySelector(".ff-sample")?.textContent }));
+  await page.click(".rb-cl-lbl");
+  await page.waitForTimeout(200);
+  let st = await now();
+  check("klik etykiety Klasycznej zostawia zaznaczenie i kursor w tekście", st.sel === want && st.inDoc, { want, st });
+  await page.keyboard.press("Escape"); // koniec Malarza
+  // okno czcionki ma pola, więc samo bierze fokus; dostaje zaznaczony tekst, a Esc oddaje kursor dokumentowi
+  await select(page, 0, 2);
+  await page.click('.rb-launch[data-rb-act="fontForm"]');
+  await page.waitForTimeout(200);
+  st = await now();
+  check("↘ grupy Czcionka otwiera okno dla zaznaczonego tekstu", !!st.sample && st.sample.trim() === want.trim(), { want, st });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(200);
+  st = await now();
+  check("Esc po ↘ oddaje kursor dokumentowi", st.inDoc, st);
+  await page.evaluate(() => focusParagraphAtOffset(0, 1));
+  await types("etykiety Klasycznej", ".rb-cl-lbl");
+  await page.keyboard.press("Escape");
+  await shot(page, "klasyczna");
+  await page.context().close();
+}
+
+const popKind = (page) => page.evaluate(() => { const all = document.querySelectorAll(".compose-pop"); return all.length === 1 ? (all[0].classList.contains("compose-pop-hl") ? "zakreślacz" : all[0].classList.contains("compose-pop-color") ? "kolor" : "inne") : `okienek: ${all.length}`; });
+async function touch(browser) {
+  let page = await open(browser, PHONE);
+  const ph = (act) => `#phCmd .ph-strip [data-act="${act}"]`;
+  await page.evaluate((sel) => { window.__btn = document.querySelector(sel); }, ph("menu:fmtColorBtn"));
+  const same = () => page.evaluate(() => window.__btn.isConnected);
+  await select(page, 0, 3);
+  await page.waitForTimeout(200);
+  await select(page, 4, 6);
+  await page.waitForTimeout(200);
+  check("telefon: zmiana zaznaczenia nie podmienia przycisków paska", await same());
+  await page.locator(ph("menu:fmtHighlightBtn")).tap();
+  check("telefon: zakreślacz otwarty jednym stuknięciem", (await popKind(page)) === "zakreślacz", await popKind(page));
+  await page.waitForTimeout(200); // tło przycisku przechodzi płynnie
+  const openBtn = await page.locator(ph("menu:fmtHighlightBtn")).evaluate((b) => ({ exp: b.getAttribute("aria-expanded"), bg: getComputedStyle(b).backgroundColor, off: getComputedStyle(document.querySelector('#phCmd .ph-strip [data-act="fontForm"]')).backgroundColor }));
+  check("telefon: otwarty przycisk jest podświetlony", openBtn.exp === "true" && openBtn.bg !== openBtn.off, openBtn);
+  await shot(page, "telefon-otwarte");
+  await page.locator(ph("menu:fmtColorBtn")).tap();
+  await page.waitForTimeout(200);
+  check("telefon: jedno stuknięcie przełącza na kolor", (await popKind(page)) === "kolor", await popKind(page));
+  await page.locator('.compose-pop .color-grid:not(.color-grid-theme) .color-swatch').nth(1).tap();
+  await idle(page);
+  await page.locator(ph("menu:fmtHighlightBtn")).tap();
+  await page.locator(".compose-pop-hl .color-swatch").nth(1).tap();
+  await idle(page);
+  const bars = await page.evaluate(() => {
+    const at = (act, bar) => { const b = document.querySelector(`#phCmd .ph-strip [data-act="${act}"]`), r = b.querySelector(bar).getBoundingClientRect(); return { bg: getComputedStyle(b.querySelector(bar)).backgroundColor, seen: r.width >= 12 && r.height >= 3, on: b.getAttribute("aria-pressed") }; };
+    return { color: at("menu:fmtColorBtn", ".color-btn-bar"), hl: at("menu:fmtHighlightBtn", ".rb-hl-bar") };
+  });
+  const got = await look(page);
+  check("telefon: litery czerwone na jaskrawej zieleni", got.color === rgb("FF0000") && got.bg === rgb("00FF00"), got);
+  check("telefon: paski pod ikonami pokazują kolory, zakreślacz wciśnięty", bars.color.bg === rgb("FF0000") && bars.color.seen && bars.hl.bg === rgb("00FF00") && bars.hl.seen && bars.hl.on === "true", bars);
+  check("telefon: kolorowanie nie podmienia przycisków paska", await same());
+  await shot(page, "telefon-paski");
+  // stuknięcie w kartkę przy otwartym menu tylko je zamyka: zaznaczenie zostaje
+  await page.locator(ph("menu:fmtColorBtn")).tap();
+  await page.waitForTimeout(150);
+  await page.evaluate(() => { window.__clicks = 0; document.getElementById("docCanvas")?.addEventListener("click", () => { window.__clicks++; }); });
+  await page.touchscreen.tap(200, 230);
+  await page.waitForTimeout(250);
+  const after = await page.evaluate(() => ({ pops: document.querySelectorAll(".compose-pop").length, clicks: window.__clicks }));
+  check("telefon: stuknięcie w kartkę tylko zamyka menu", after.pops === 0 && after.clicks === 0, after);
+  await page.locator("#phModeBtn").tap();
+  await page.waitForTimeout(150);
+  await page.locator("#appMenuBtn").tap();
+  await page.waitForTimeout(150);
+  check("telefon: z menu trybu do ⋯ jednym stuknięciem", await page.evaluate(() => !document.getElementById("appMenu").hidden && !document.querySelector(".compose-pop")));
+  await page.locator("#phModeBtn").tap();
+  await page.waitForTimeout(150);
+  check("telefon: z ⋯ do menu trybu jednym stuknięciem", await page.evaluate(() => document.getElementById("appMenu").hidden && document.querySelectorAll(".compose-pop").length === 1));
+  await page.context().close();
+
+  page = await open(browser, IPAD);
+  await page.evaluate(() => dwbRibbon.setDens("touch"));
+  for (const layout of ["simple", "classic"]) {
+    await page.evaluate((l) => dwbRibbon.setLayout?.(l), layout);
+    await page.waitForTimeout(300);
+    const root = layout === "simple" ? "#ribbon .rb-panel:not(.rb-cl)" : "#ribbon .rb-panel.rb-cl";
+    await select(page, 4, 6);
+    const hl = page.locator(`${root} [data-rb-act="highlightMenu"]`), col = page.locator("#fmtColorBtn");
+    await hl.scrollIntoViewIfNeeded();
+    const size = await page.evaluate((root) => [document.querySelector(`${root} [data-rb-act="highlightMenu"]`), document.getElementById("fmtColorBtn"), document.getElementById("fmtListBtn")].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }), root);
+    check(`tablet ${layout}: strzałki mają wygodny cel dotykowy`, size.every(([w, h]) => w >= 36 && h >= (layout === "simple" ? 40 : 30)), size);
+    await hl.tap();
+    const one = await popKind(page);
+    await col.tap();
+    await page.waitForTimeout(150);
+    const two = await popKind(page);
+    await shot(page, `tablet-${layout}`);
+    await hl.tap();
+    await page.waitForTimeout(150);
+    const three = await popKind(page);
+    check(`tablet ${layout}: strzałki przełączają się jednym stuknięciem`, one === "zakreślacz" && two === "kolor" && three === "zakreślacz", { one, two, three });
+    await hl.tap();
+    await page.waitForTimeout(150);
+    check(`tablet ${layout}: drugie stuknięcie zamyka`, (await popKind(page)) === "okienek: 0", await popKind(page));
+  }
+  await page.context().close();
+}
+
+const PARTS = { colors, file, focus, touch };
+const engine = process.env.ENGINE;
+if (!engine) { // oba silniki naraz, każdy w swoim procesie
+  const codes = await Promise.all(["chromium", "webkit"].map((e) => new Promise((done) => {
+    spawn(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, ENGINE: e }, stdio: "inherit" }).on("exit", done);
+  })));
+  failed = codes.filter((c) => c !== 0).length;
+} else {
+  const browser = await pw[engine].launch();
+  for (const [name, part] of Object.entries(PARTS)) {
+    if (process.env.PART && process.env.PART !== name) continue;
+    label = engine;
+    await part(browser).catch((e) => check(`${name}: przebieg`, false, e.message));
+  }
+  await browser.close();
+}
+process.exit(failed ? 1 : 0);
