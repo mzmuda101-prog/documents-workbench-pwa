@@ -144,7 +144,9 @@ await suite("bez-strat-otwieranie", async ({ device, page, js, until, idle, pick
     await js(`__release()`);
     await ready("nowy.docx");
     await js(`dwbDrafts._flush()`);
-    await page.reload({ waitUntil: "load" }); // „awaria”: strona wstaje od nowa, karta z pamięci przepadła
+    // „awaria”: strona wstaje od nowa, karta z pamięci przepadła. WebKit na CI sam potrafi przerwać przeładowanie własnym błędem:
+    // to też awaria, więc strona wstaje drugi raz, a szkic dalej ma być
+    await page.reload({ waitUntil: "load" }).catch((e) => { if (!/internal error/i.test(String(e))) throw e; return page.reload({ waitUntil: "load" }); });
     const recs = await js(`dwbDrafts.recoverable().then((l) => l.map((r) => ({ id: r.id, name: r.fileName })))`);
     if (recs.length !== 1 || recs[0].name !== "umowa.docx") return [false, recs];
     await js(`dwbDrafts.restore(${JSON.stringify(recs[0].id)})`);

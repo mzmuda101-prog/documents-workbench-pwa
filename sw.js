@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.02.33";
+const CACHE_VERSION = "v1.02.34";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -89,6 +89,7 @@ const SHELL_ASSETS = [
   `./app/textboxes.js?v=${ASSET_V}`,
   `./app/tab-leaders.js?v=${ASSET_V}`,
   `./app/drafts.js?v=${ASSET_V}`,
+  `./app/session-resume.js?v=${ASSET_V}`,
   `./app/open-docs.js?v=${ASSET_V}`,
   `./app/view-mode.js?v=${ASSET_V}`,
   `./app/keyboard.js?v=${ASSET_V}`,
