@@ -384,8 +384,9 @@ async function saves(s, phone, check) {
   const xml = await opens(await s.written("umowa.docx"), PASS);
   check("zmiana w trakcie szyfrowania: na dysku pierwszy zapis, a nowsza dalej niezapisana", xml.includes("Trzecie") && !xml.includes("Czwarte") && (await js(`!!hasUnsavedChanges`)) && (await s.shown()).includes("Czwarte"));
   await normalSeal();
-  await page.waitForTimeout(2200);
-  check("  i ma swój szkic", (await drafts()).includes("umowa.docx"), await drafts());
+  let kept = await drafts(); // szkic zapisuje się sam po chwili bezczynności
+  for (let i = 0; i < 200 && !kept.includes("umowa.docx"); i++) { await page.waitForTimeout(50); kept = await drafts(); }
+  check("  i ma swój szkic", kept.includes("umowa.docx"), kept);
   // podwójne ⌘S ze zmianą pomiędzy
   await slowSeal(300);
   await js(`(() => { focusParagraphAtOffset(0, 0); window.__s1 = saveDocument(); })()`);
@@ -484,7 +485,7 @@ async function saves(s, phone, check) {
   await s.type("Siodme ");
   await s.hush();
   await js(`(() => { window.__post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...a) { if (m?.op !== "encrypt") __post.call(this, m, ...a); }; window.__int = window.setInterval; window.setInterval = (f, ms, ...a) => __int(f, ms / 100, ...a); window.__done = 0; void saveDocument().then(() => { __done = 1; }); })()`);
-  await page.waitForTimeout(2500);
+  await until(`__done === 1`).catch(() => {});
   check("klocek nie odpowiada: zapis kończy się komunikatem, praca zostaje", (await js(`__done === 1 && !!hasUnsavedChanges`)) && /nic nie zapisaliśmy/.test(await s.toasts()), await s.toasts());
   await normalSeal();
   await js(`(() => { window.setInterval = __int; })()`);
@@ -528,8 +529,9 @@ await Promise.all(/** @type {const} */ ([["chromium", false], ["webkit", true]])
     const s = await session(browser, phone, check);
     await s.boot();
     await s.open(put("jawny.docx", plain));
-    await s.page.waitForTimeout(500);
-    check("strażnik wycieków łapie zwykły plik w „Ostatnio otwierane”", (await s.js(`__leaks()`)).length > 0 && (await s.js(`__scan()`)).out.length > 0);
+    // lista „Ostatnio” zapisuje się w tle, na zajętym komputerze dłużej niż pół sekundy; __leaks() i __scan() zabierają to, co znalazły, więc pytamy po kolei
+    const found = async (/** @type {string} */ code) => s.until(code).then(() => true, () => false);
+    check("strażnik wycieków łapie zwykły plik w „Ostatnio otwierane”", (await found(`__leaks().then((x) => x.length > 0)`)) && (await found(`__scan().then((x) => x.out.length > 0)`)));
     await s.page.evaluate(async (b) => { await (await caches.open("proba")).put("./jawny", new Response(new Uint8Array(b))); }, [...plain]);
     check("  i spakowany dokument w Cache Storage", (await s.js(`__scan()`)).out.some((/** @type {string} */ o) => o.startsWith("cache proba")));
     await s.context.close();

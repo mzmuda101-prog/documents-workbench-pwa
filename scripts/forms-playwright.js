@@ -61,17 +61,25 @@ async function settled(page, pred) {
   return s;
 }
 
+// Klik jak ręką: dopiero gdy pole stoi w miejscu i nic go nie zasłania (dymek, przeliczenie stron w tle na zajętym komputerze).
 async function clickField(page, key) {
-  const box = await page.evaluate(async (k) => {
-    const start = () => { const n = formUi.ranges.get(k).startContainer; return n.nodeType === 1 ? n : n.parentElement; };
-    start().scrollIntoView({ block: "center" });
-    // zdarzenie „scroll” przychodzi w następnej klatce i zamyka okienko pola: klik dopiero po nim
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const r = formUi.ranges.get(k);
-    const rect = [...r.getClientRects()].find((q) => q.width > 0) || r.getBoundingClientRect();
-    return { x: rect.left + Math.min(rect.width / 2, 20), y: rect.top + rect.height / 2 };
-  }, key);
-  await page.mouse.click(box.x, box.y);
+  const spot = await page.waitForFunction((k) => {
+    const n = formUi.ranges.get(k)?.startContainer, el = n?.nodeType === 1 ? n : n?.parentElement;
+    if (!el?.isConnected) return null;
+    const w = /** @type {any} */ (window), at = () => {
+      const r = formUi.ranges.get(k), rect = [...r.getClientRects()].find((q) => q.width > 0) || r.getBoundingClientRect();
+      return { x: rect.left + Math.min(rect.width / 2, 20), y: rect.top + rect.height / 2 };
+    };
+    // zdarzenie „scroll” przychodzi w następnej klatce i zamyka okienko pola: klik dopiero po kilku klatkach bez ruchu
+    if (w.__spot?.k !== k || w.__spot.el !== el) { el.scrollIntoView({ block: "center" }); w.__spot = { k, el, still: 0, ...at() }; return null; }
+    const now = at(), hit = document.elementFromPoint(now.x, now.y);
+    w.__spot = { k, el, still: now.x === w.__spot.x && now.y === w.__spot.y && hit && (el.contains(hit) || hit.contains(el)) ? w.__spot.still + 1 : 0, ...now };
+    if (w.__spot.still < 3) return null;
+    w.__spot = null;
+    return now;
+  }, key, { timeout: 10000 });
+  const { x, y } = await spot.jsonValue();
+  await page.mouse.click(x, y);
   await page.waitForTimeout(150);
 }
 
@@ -150,7 +158,8 @@ async function run() {
   // ── pole wyboru: klik w dokumencie ─────────────────────────────────────────
   await page.evaluate(() => { window.__prevBytes = originalFileBytes; });
   await clickField(page, "s5");
-  await page.waitForFunction(() => originalFileBytes !== window.__prevBytes && document.getElementById("loadingOverlay")?.classList.contains("hidden") && typeof formScan !== "undefined" && formScan?.bytes === originalFileBytes, null, { timeout: 20000 });
+  await page.waitForFunction(() => originalFileBytes !== window.__prevBytes && document.getElementById("loadingOverlay")?.classList.contains("hidden") && typeof formScan !== "undefined" && formScan?.bytes === originalFileBytes, null, { timeout: 20000 })
+    .catch(async (e) => { console.log("stan po kliknięciu:", await page.evaluate(() => JSON.stringify({ plikZmieniony: originalFileBytes !== window.__prevBytes, odczytPol: formScan?.bytes === originalFileBytes, nakladka: document.getElementById("loadingOverlay")?.className, zaznaczenie: String(getSelection()), fokus: document.activeElement?.className }))); throw e; });
   await page.waitForTimeout(250);
   s = await fileState(page);
   check("klik w ☐ zaznacza: checked=1, ☒, czcionka MS Gothic", s.sdt["15"].checked === "1" && s.sdt["15"].text === "☒" && s.sdt["15"].font === "MS Gothic", JSON.stringify(s.sdt["15"]));

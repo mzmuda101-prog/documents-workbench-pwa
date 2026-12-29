@@ -20,21 +20,25 @@ for (const width of [390, 320]) {
 
   const measure = async (zoom) => {
     await page.evaluate((z) => commitDocZoom(z), zoom);
-    await page.waitForTimeout(600);
     // karta komentarza liczy skalę sama; dymek zmiany otwieramy po niej (nachodzą na siebie)
     await page.evaluate(() => { dwbMargin.focusItem(null); composeUi.showCommentById(composeUi.commentRanges()[0].id); });
     await page.waitForSelector(".comment-card");
-    await page.evaluate(() => dwbMargin.focusItem(dwbMargin._items().find((i) => i.kind === "change").key));
-    return page.evaluate(() => {
+    // Skala dymków dochodzi do przybliżenia po chwili, a przerysowanie marginesu (zmiana zaznaczenia, przeliczenie) może zamknąć
+    // otwarty dymek: otwarcie i pomiar są w jednym kroku, a gdy dymka albo skali jeszcze nie ma, próbujemy w następnej klatce.
+    const m = await page.waitForFunction((z) => {
+      if (Math.abs(composeUi.commentZoom() - z) > 0.001) return null;
+      dwbMargin.focusItem(dwbMargin._items().find((i) => i.kind === "change").key);
+      const card = document.querySelector(".mk-card.is-compact:not([hidden])"), note = document.querySelector(".comment-card");
+      if (!card || !note || [card, note].some((el) => Math.abs(parseFloat(getComputedStyle(el).getPropertyValue("--cc-z")) - z) > 0.001)) return null;
       const px = (s) => parseFloat(getComputedStyle(document.querySelector(s)).fontSize);
-      const card = document.querySelector(".mk-card.is-compact:not([hidden])");
       const r = card.getBoundingClientRect();
       return {
         comment: [px(".cc-head"), px(".cc-ro-note")],
         change: [px(".mk-card.is-compact:not([hidden]) .mk-who b"), px(".mk-card.is-compact:not([hidden]) .mk-row")],
         left: r.left, right: r.right, view: innerWidth,
       };
-    });
+    }, zoom, { timeout: 10000 });
+    return m.jsonValue();
   };
   const base = await measure(1);
   for (const zoom of [1.43, 2.5]) {
