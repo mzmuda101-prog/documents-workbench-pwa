@@ -410,9 +410,6 @@ const composeUi = (() => {
     });
   }
 
-  function openListFieldForm() {
-    openFormFieldDialog(insertBtn, "dropdown");
-  }
 
   async function insertPageBreak() {
     const p = caretParagraph();
@@ -495,7 +492,7 @@ const composeUi = (() => {
     if (hadFocus && document.activeElement instanceof HTMLElement) document.activeElement.blur();
     el.remove();
     anchor?.setAttribute("aria-expanded", "false");
-    anchor?.classList.remove("is-on");
+    anchor?.classList.remove("is-open");
     if (focusAnchor) {
       if (typeof returnFocusToEditor === "function") returnFocusToEditor(anchor);
       else anchor?.focus?.();
@@ -606,8 +603,10 @@ const composeUi = (() => {
     const el = document.createElement("div");
     el.className = "compose-pop";
     el.setAttribute("role", "menu");
+    // obie palety kolorów działają tak samo: okno, w którym Tab krąży (w „A” jest jeszcze „Więcej kolorów”, pole <input>)
+    const isDialog = () => el.matches(".compose-pop-form, .compose-pop-color") || !!el.querySelector("input, select, textarea, [contenteditable]");
     const syncRole = () => {
-      if (el.classList.contains("compose-pop-form") || el.querySelector("input, select, textarea, [contenteditable]")) {
+      if (isDialog()) {
         el.setAttribute("role", "dialog");
         const cap = el.querySelector(".compose-cap");
         if (cap && !el.getAttribute("aria-label") && !el.getAttribute("aria-labelledby")) {
@@ -616,7 +615,7 @@ const composeUi = (() => {
         }
       }
     };
-    const built = build(el);
+    const built = build(el, anchor);
     syncRole();
     // okienko budowane asynchronicznie (czyta plik, np. Układ strony) — położenie po zbudowaniu
     if (built?.then) built.then(() => {
@@ -631,9 +630,8 @@ const composeUi = (() => {
     el.addEventListener("keydown", (e) => {
       const items = Array.from(el.querySelectorAll("button"));
       const i = items.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement));
-      const hasFields = !!el.querySelector("input, select, textarea, [contenteditable]");
       // w okienku z polami Tab krąży wewnątrz formularza, żeby fokus nie uciekł pod spód
-      if (e.key === "Tab" && hasFields) {
+      if (e.key === "Tab" && isDialog()) {
         const focusables = Array.from(/** @type {NodeListOf<HTMLElement>} */ (el.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [contenteditable="true"], [tabindex]:not([tabindex="-1"])')))
           .filter((node) => !node.hidden && node.offsetParent !== null);
         if (focusables.length) {
@@ -671,7 +669,7 @@ const composeUi = (() => {
       if (typeof dwbPhoneBar !== "undefined" && dwbPhoneBar?.place) dwbPhoneBar.place();
     }
     anchor?.setAttribute("aria-expanded", "true");
-    anchor?.classList.add("is-on");
+    anchor?.classList.add("is-open"); // nie .is-on: to znaczy „format włączony w tekście”
     placePop(el, anchor);
     pop.start = popState(el);
     // z klawiatury (Enter/spacja na przycisku) — fokus do pierwszej pozycji
@@ -706,7 +704,7 @@ const composeUi = (() => {
 
   const ICON = (path) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
 
-  function buildInsertMenu(el) {
+  function buildInsertMenu(el, anchor) {
     el.classList.add("compose-pop-insert");
     popCap(el, t("insertGroupPage"));
     popItem(el, {
@@ -797,7 +795,7 @@ const composeUi = (() => {
       icon: ICON('<line x1="4" y1="6" x2="14" y2="6"/><line x1="4" y1="11" x2="17" y2="11"/><line x1="7" y1="16" x2="17" y2="16"/><line x1="18" y1="6" x2="20" y2="6"/><line x1="19.5" y1="11" x2="20" y2="11"/><line x1="19.5" y1="16" x2="20" y2="16"/>'),
       onPick: insertToc,
     });
-    buildInsertMoreGroups(el);
+    buildInsertMoreGroups(el, anchor);
     popCap(el, t("insertGroupChars"));
     const grid = document.createElement("div");
     grid.className = "compose-chars";
@@ -875,14 +873,13 @@ const composeUi = (() => {
     }
   }
 
-  function buildInsertMoreGroups(el) {
-    const menuAnchor = pop?.anchor || insertBtn;
+  function buildInsertMoreGroups(el, anchor) {
     popCap(el, t("insertGroupForm"));
     const grid = document.createElement("div");
     grid.className = "compose-grid2";
     /** @type {[string, string, () => any][]} */ ([
       ["formInsertText", '<rect x="3" y="7" width="18" height="10" rx="2"/><line x1="7" y1="12" x2="12" y2="12"/>', () => insertFormField("text")],
-      ["formInsertList", '<rect x="3" y="7" width="18" height="10" rx="2"/><polyline points="14 11 16 13 18 11"/>', openListFieldForm],
+      ["formInsertList", '<rect x="3" y="7" width="18" height="10" rx="2"/><polyline points="14 11 16 13 18 11"/>', () => openFormFieldDialog(anchor, "dropdown")],
       ["formInsertDate", '<rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/>', () => insertFormField("date")],
       ["formInsertCheck", '<rect x="5" y="5" width="14" height="14" rx="2"/><polyline points="8.5 12 11 14.5 15.5 9.5"/>', () => insertFormField("checkbox")],
     ]).forEach(([key, svg, fn]) => {
@@ -899,7 +896,7 @@ const composeUi = (() => {
     popItem(el, {
       label: t("formCustomMore"), desc: t("formCustomDesc"),
       icon: ICON('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 9h10M7 13h6"/>'),
-      onPick: () => openFormFieldDialog(menuAnchor, "text"),
+      onPick: () => openFormFieldDialog(anchor, "text"),
     });
   }
 
@@ -6168,7 +6165,8 @@ const composeUi = (() => {
     // wstążka Klasyczna: cztery przyciski wyrównania zamiast menu (ribbon.js, data-rb-act="align:…")
     const curAlign = currentAlign();
     /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-rb-act^="align:"]')).forEach((b) => { const on = b.dataset.rbAct === `align:${curAlign}`; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); });
-    listBtn?.classList.toggle("is-on", !!target && isListParagraph(target) && !pop);
+    // na wstążce stan listy pokazują Punktory i Numerowanie, a #fmtListBtn to tylko ich strzałka ▾
+    listBtn?.classList.toggle("is-on", !document.body.classList.contains("rb-on") && !!target && isListParagraph(target));
     const lKind = !readOnlyMode && target?.isConnected ? listKindOf(target) : "";
     document.querySelectorAll('[data-rb-act="bullets"]').forEach((b) => { const on = lKind === "bullet"; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); });
     document.querySelectorAll('[data-rb-act="numbering"]').forEach((b) => { const on = lKind === "number"; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); });
@@ -6720,7 +6718,7 @@ const composeUi = (() => {
       });
     });
   }
-  const openFormFieldMenu = (anchor) => openPop(anchor, (el) => { el.classList.add("compose-pop-insert"); buildInsertMoreGroups(el); });
+  const openFormFieldMenu = (anchor) => openPop(anchor, (el) => { el.classList.add("compose-pop-insert"); buildInsertMoreGroups(el, anchor); });
   async function openTabsForm(anchor) {
     const ctx = await layoutAtCaret();
     if (!ctx) return;

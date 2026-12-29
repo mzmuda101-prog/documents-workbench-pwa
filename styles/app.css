@@ -1582,7 +1582,7 @@ details.panel > summary .panel-title { flex: 1; }
   .tb-btn:hover { border-color: var(--accent-border); color: var(--accent); background: var(--accent-light); }
 }
 .tb-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.tb-btn.primary, .tb-btn.is-on { border-color: var(--accent-border); color: var(--accent); background: var(--accent-light); }
+.tb-btn.primary, .tb-btn:is(.is-on, .is-open) { border-color: var(--accent-border); color: var(--accent); background: var(--accent-light); }
 /* ⚙ jest zawsze na pasku (dawniej przycisk „Panel” chował się, gdy był uchwyt) */
 .panel-toggle.tb-btn { display: inline-grid; background: var(--panel); color: var(--ink-2); padding: 0 8px; }
 .panel-toggle.tb-btn.is-on { color: var(--accent); background: var(--accent-light); }
@@ -3047,7 +3047,7 @@ section.docx p.dwb-exact:has(math) .docx-tab.docx-tab-laid { height: 0; vertical
 .dwb-tb-editor { position: absolute; z-index: 8800; margin: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: transparent; box-sizing: border-box; white-space: pre-wrap; overflow-wrap: break-word; }
 .dwb-tb-card .tbc-size { min-width: 30px; text-align: center; font-size: 12px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .dwb-tb-card .tbc-a { font-weight: 700; font-size: 12px; } .dwb-tb-card .tbc-a-big { font-size: 15px; } .dwb-tb-card .tbc-pm { font-size: 11px; margin-left: 1px; }
-.dwb-tb-card .tb-btn.is-on { background: var(--accent-light); color: var(--accent); }
+.dwb-tb-card .tb-btn:is(.is-on, .is-open) { background: var(--accent-light); color: var(--accent); }
 .dwb-tb-card .tb-btn:disabled { opacity: .4; }
 @media print { .dwb-tb-card, .dwb-tb-editor, .dwb-tb-h, .dwb-tb-guide, .dwb-snap-gap, .dwb-snap-badge { display: none !important; } .dwb-tb { outline: 0 !important; } .dwb-tb-body { outline: 0 !important; } }
 /* wąski ekran: karta obrazu w dwóch rzędach — suwak na całą szerokość, przyciski pod nim */
@@ -4407,7 +4407,7 @@ body.rb-reading .rb-r1 > .rb-strip, body:not(.has-document) .rb-r1 > .rb-strip {
 .ribbon .tb-btn { height: 32px; min-width: 32px; border-color: transparent; background: none; }
 .ribbon .tb-btn:focus-visible { outline-offset: -2px; }
 @media (hover: hover) { .ribbon .tb-btn:hover { border-color: transparent; background: var(--accent-light); } }
-.ribbon .tb-btn.is-on, .ribbon .tb-btn[aria-pressed="true"] { border-color: var(--accent-border); background: var(--accent-light); color: var(--accent); }
+.ribbon .tb-btn:is(.is-on, .is-open), .ribbon .tb-btn[aria-pressed="true"] { border-color: var(--accent-border); background: var(--accent-light); color: var(--accent); }
 .ribbon .tb-btn:disabled { background: none; }
 .rb-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; white-space: nowrap; }
 .rb-btn.rb-ic { padding: 0; width: 32px; justify-content: center; }
@@ -4720,9 +4720,9 @@ body.rb-on #panel-review :is(label:has(#rvTrack), #rvTrackInfo, #rvMarkupLabel, 
 .mini-bar .color-apply-btn { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0 5px; }
 .mini-bar .rb-dd-btn { min-width: 16px; width: 16px; padding: 0; }
 @media (hover: hover) { .mini-bar .tb-btn:hover { border-color: transparent; background: var(--accent-light); } }
-.mini-bar .tb-btn.is-on { border-color: var(--accent-border); background: var(--accent-light); color: var(--accent); }
+.mini-bar .tb-btn:is(.is-on, .is-open) { border-color: var(--accent-border); background: var(--accent-light); color: var(--accent); }
 .mini-bar .tb-btn svg { flex: none; color: var(--ink-2); }
-.mini-bar .tb-btn.is-on svg { color: var(--accent); }
+.mini-bar .tb-btn:is(.is-on, .is-open) svg { color: var(--accent); }
 .mini-bar .rb-btn .rb-bar { bottom: 3px; }
 .mini-bar .tb-select { height: 26px; border-radius: 6px; }
 .mini-bar .mini-font { width: 108px; padding-right: 22px; }
@@ -4860,6 +4860,7 @@ body.rb-classic .rb-end { align-self: flex-end; border-left: 0; padding-bottom: 
 .rb-gcap { position: relative; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 3px 14px 5px; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .rb-launch { position: absolute; right: -4px; bottom: 0; display: grid; place-items: center; min-width: 24px; min-height: 24px; padding: 2px; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
 @media (hover: hover) { .rb-launch:hover { background: var(--accent-light); color: var(--ink); } }
+.rb-launch.is-open { background: var(--accent-light); color: var(--accent); }
 .rb-launch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .rb-cst { display: grid; gap: 2px; align-content: start; }
 .rb-crw { display: flex; align-items: center; gap: 2px; }

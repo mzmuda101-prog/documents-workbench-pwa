@@ -65,7 +65,7 @@ const dwbRibbonClassic = (() => {
         RW(L("#fmtBold"), L("#fmtItalic"), L("#fmtUnderline"), L("#fmtStrike"), L("#fmtSub"), L("#fmtSuper"), SP(I("highlight"), I("highlightMenu", { cls: "rb-dd-btn" })), L("#fmtColorSplit"), L("#fmtClearBtn")),
       )], "fontForm"),
       G("rbGPara", [ST(
-        RW(I("bullets"), I("numbering"), L("#fmtListBtn"), I("outdent"), I("indent"), L("#formatMarksBtn")),
+        RW(SP(I("bullets"), L("#fmtListBtn")), I("numbering"), I("outdent"), I("indent"), L("#formatMarksBtn")),
         RW(ALIGN("left", "alignLeft"), ALIGN("center", "alignCenter"), ALIGN("right", "alignRight"), ALIGN("both", "alignBoth"), L("#fmtSpacingBtn"), I("paraBorder")),
       )], "layoutForm"),
       G("rbGStyles", [{ k: "styles" }]),
@@ -120,6 +120,8 @@ const dwbRibbonClassic = (() => {
   const simple = (act) => root.querySelector(`.rb-panel:not(.rb-cl) [data-rb-act="${CSS.escape(act)}"]`);
   const mirrors = []; // [kopia, oryginał] — stan „wciśnięty” przycisków click:#id
   function labelKey(src) { return src?.dataset.i18nAria || src?.getAttribute("data-i18n") || ""; }
+  // przycisk otwierający menu albo okno: stan zamknięty od razu, otwarcie zmienia go samo (openPop, backstage.js)
+  function popup(b, kind) { b.setAttribute("aria-haspopup", kind); b.setAttribute("aria-expanded", "false"); }
   function button(it) {
     const src = it.act.startsWith("click:") ? document.querySelector(it.act.slice(6)) : simple(it.act);
     const key = it.key || labelKey(src);
@@ -129,7 +131,7 @@ const dwbRibbonClassic = (() => {
     b.dataset.rbAct = it.act;
     if (key) { b.dataset.i18nAria = key; b.setAttribute("aria-label", t(key)); }
     for (const k of ["hint", "hintPl", "hintEn", "hintDelay"]) if (src?.dataset[k] != null) b.dataset[k] = src.dataset[k];
-    if (src?.hasAttribute("aria-haspopup")) b.setAttribute("aria-haspopup", src.getAttribute("aria-haspopup"));
+    if (src?.hasAttribute("aria-haspopup")) popup(b, src.getAttribute("aria-haspopup"));
     const icon = it.iconHtml || (it.icon ? svg(it.icon) : src?.querySelector("svg:not(.rb-dd)")?.outerHTML || "");
     b.innerHTML = icon;
     b.querySelector("svg")?.removeAttribute("id");
@@ -207,6 +209,7 @@ const dwbRibbonClassic = (() => {
       l.type = "button";
       l.className = "rb-launch";
       l.dataset.rbAct = g.launch;
+      popup(l, "dialog");
       l.dataset.i18nAria = "rbLaunch";
       l.setAttribute("aria-label", t("rbLaunch"));
       l.dataset.hint = "";
@@ -238,10 +241,12 @@ const dwbRibbonClassic = (() => {
       b.addEventListener("click", fn);
       return b;
     };
+    const all = mk("more", "rbStylesAll", (e) => allStyles(e.currentTarget));
+    popup(all, "menu");
     more.append(
       mk("up", "rbStylesPrev", () => list.scrollBy({ left: -list.clientWidth, behavior: dwbScrollBehavior() })),
       mk("down", "rbStylesNext", () => list.scrollBy({ left: list.clientWidth, behavior: dwbScrollBehavior() })),
-      mk("more", "rbStylesAll", (e) => allStyles(e.currentTarget)),
+      all,
     );
     wrap.append(list, more);
     gallery = list;

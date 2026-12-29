@@ -306,7 +306,7 @@ const dwbRibbon = (() => {
     math: (b) => cu()?.openMathForm(b),
     paraBorder: (b) => cu()?.openParaBorderForm(b),
     toc: () => cu()?.insertToc(),
-    pageSetup: () => cu()?.openPageSetup(),
+    pageSetup: (b) => cu()?.openPageSetup(b),
     read: () => clickMode("read"),
     edit: () => clickMode("edit"),
     fullscreen: () => document.getElementById("fullscreenMenuItem")?.click(),

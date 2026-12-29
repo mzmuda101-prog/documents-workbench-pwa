@@ -205,9 +205,10 @@ const dwbPhoneBar = (() => {
     b.setAttribute("aria-label", t(key));
     b.innerHTML = iconFor(it);
     // przycisk otwiera menu albo panel: tak samo oznaczony jak na wstążce (patrzy na to też tapOnlyCloses w core.js)
-    const popup = /^(menu:|style$)/.test(act) ? "menu" : ribbonRoot?.querySelector(`.rb-panel:not(.rb-cl) [data-rb-act="${CSS.escape(act)}"]`)?.getAttribute("aria-haspopup");
+    const own = /^(menu:|style$)/.test(act);
+    const popup = own ? (/Color|Highlight/.test(act) ? "dialog" : "menu") : ribbonRoot?.querySelector(`.rb-panel:not(.rb-cl) [data-rb-act="${CSS.escape(act)}"]`)?.getAttribute("aria-haspopup");
     if (popup) b.setAttribute("aria-haspopup", popup);
-    if (popup === "menu") b.setAttribute("aria-expanded", "false");
+    if (own || popup === "menu") b.setAttribute("aria-expanded", "false");
     if (BARS[act]) {
       const ico = document.createElement("span");
       ico.className = "ph-bar-ico";
