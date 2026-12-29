@@ -7,6 +7,23 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.33",
+    pl: [
+      "Po powrocie do aplikacji ostatni dokument Worda albo PDF otwiera się sam: w tym samym miejscu, trybie i powiększeniu, razem z niezapisanymi zmianami. Działa przez 12 godzin i tylko na tym urządzeniu.",
+      "Dokument, który zamkniesz, nie wraca. Pliki z hasłem i pliki większe niż 25 MB też nie wracają same.",
+      "Intro gra najwyżej raz na 12 godzin.",
+      "Zainstalowana aplikacja na Androidzie i na komputerze: kliknięcie ikony wraca do otwartego okna, a plik z „Otwórz za pomocą” wchodzi do niego jako nowa karta.",
+      "Długie PDF-y zajmują znacznie mniej pamięci, więc telefon rzadziej zamyka aplikację w tle.",
+    ],
+    en: [
+      "When you come back to the app, your last Word document or PDF opens by itself: at the same place, mode and zoom, with your unsaved changes. This works for 12 hours and only on this device.",
+      "A document you close does not come back. Password-protected files and files over 25 MB do not come back by themselves either.",
+      "The intro plays at most once every 12 hours.",
+      "Installed app on Android and on a computer: tapping the icon returns to the open window, and a file from “Open with” joins it as a new tab.",
+      "Long PDFs use much less memory, so your phone closes the app in the background less often.",
+    ],
+  },
+  {
     v: "v1.02.32",
     pl: [
       "Obramowanie strony: Układ → Obramowanie strony… (na telefonie w pasku Edycji, w grupie Układ). Ramka albo ramka z cieniem, dowolne boki, linia ciągła, podwójna, przerywana lub kropkowana, grubość, kolor i odstęp.",

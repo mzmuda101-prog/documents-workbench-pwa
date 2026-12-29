@@ -4,7 +4,8 @@
 // iOS / Android potrafią zamknąć aplikację w tle (brak pamięci) bez żadnego zdarzenia
 // „zamykam się”; na komputerze — awaria przeglądarki, prąd, restart. Wtedy niezapisane
 // zmiany przepadały. Tu: szkic w IndexedDB (tylko na tym urządzeniu), przy następnym
-// otwarciu karta „Niezapisana praca … [Przywróć] [Odrzuć]” na ekranie startowym.
+// otwarciu karta „Niezapisana praca … [Przywróć] [Odrzuć]” na ekranie startowym. Szkic dokumentu,
+// który był na wierzchu, w ciągu 12 h wraca sam (session-resume.js).
 //
 // Co i kiedy:
 //   - bajty pliku (originalFileBytes) — tylko gdy się zmieniły (otwarcie, operacja z panelu),
@@ -255,7 +256,7 @@ const dwbDrafts = (() => {
       .sort((a, b) => b.savedAt - a.savedAt);
   }
 
-  async function restore(id, { auto = false } = {}) {
+  async function restore(id, { auto = false, quiet = false } = {}) {
     const rec = await getRec(id);
     if (!rec?.bytes) { if (!auto) toast(t("draftGone"), "info"); renderRecovery(); return false; }
     // uchwyt oryginału: zgoda (to kliknięcie „Przywróć” = gest użytkownika) + czy plik się nie zmienił.
@@ -307,7 +308,7 @@ const dwbDrafts = (() => {
     stamp = handle ? rec.stamp : null;
     setDirtyState(true);
     dwbUndo.unsaved(); // odzyskana treść to niezapisana praca, nie stan z dysku
-    toast(t(auto ? "draftRestoredAfterUpdate" : "draftRestored", { name: rec.fileName }), "success");
+    if (!quiet) toast(t(auto ? "draftRestoredAfterUpdate" : "draftRestored", { name: rec.fileName }), "success");
     saveImmediately();
     renderRecovery();
     return true;
@@ -419,6 +420,8 @@ const dwbDrafts = (() => {
   }
 
   // ── podpięcie pod aplikację ────────────────────────────────────────────────
+  /** @type {Promise<any>} */
+  let ready = Promise.resolve(); // start zakończony: dokument wrócił albo stoi ekran startowy
   function init() {
     document.addEventListener("dwb:dirty", (e) => {
       if (/** @type {CustomEvent} */ (e).detail?.dirty) save();
@@ -432,13 +435,13 @@ const dwbDrafts = (() => {
     // ostatnia chwila przed ewentualnym zabiciem karty przez system
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveImmediately(); });
     window.addEventListener("pagehide", saveImmediately);
-    resumeCarried().then((ok) => { if (!ok) renderRecovery(); });
+    ready = resumeCarried().then((ok) => ok || dwbSession.resume()).then((ok) => (ok ? undefined : renderRecovery()));
   }
 
   return {
     init, save, saveImmediately, renderRecovery, restore, recoverable, park, unpark, drop, carryOverReload,
     setHeldIds(fn) { heldIds = typeof fn === "function" ? fn : () => []; },
-    _id: () => sessionId, _flush: () => saving,
+    _id: () => sessionId, _flush: () => saving, _ready: () => ready,
   };
 })();
 

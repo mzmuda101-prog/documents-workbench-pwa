@@ -84,9 +84,14 @@ function initIntroSplash() {
   const vid = /** @type {HTMLVideoElement | null} */ (document.getElementById("introVideo"));
   if (!splash) return;
 
-  if (sessionStorage.getItem(INTRO_PLAYED_KEY)) {
-    splash.style.display = "none";
+  // film wisiał w pamięci do końca sesji, a na telefonie liczy się każdy dekoder
+  const freeSplash = () => {
+    if (vid) { vid.pause(); vid.removeAttribute("src"); vid.load(); }
+    splash.remove();
     document.body.classList.remove("splashing");
+  };
+  if (rootEl.classList.contains("no-intro")) { // decyzja zapadła w theme-boot.js
+    freeSplash();
     return;
   }
 
@@ -110,14 +115,16 @@ function initIntroSplash() {
     if (!splash || splash.classList.contains("hide")) return;
     clearTimeout(maxTimer);
     splash.classList.add("hide");
-    sessionStorage.setItem(INTRO_PLAYED_KEY, "true");
+    try {
+      sessionStorage.setItem(INTRO_PLAYED_KEY, "true");
+      localStorage.setItem(INTRO_AT_KEY, String(Date.now()));
+    } catch (_) { /* bez pamięci przeglądarki intro zagra znowu */ }
     // ekran startowy wchodzi raz, gdy intro gaśnie (CSS .intro-reveal); potem klasa znika,
     // żeby powrót do pustego ekranu po zamknięciu dokumentu nie powtarzał wejścia
     const empty = document.getElementById("emptyState");
     empty?.classList.add("intro-reveal");
     setTimeout(() => {
-      splash.style.display = "none";
-      document.body.classList.remove("splashing");
+      freeSplash();
       empty?.classList.remove("intro-reveal");
     }, 700);
   };

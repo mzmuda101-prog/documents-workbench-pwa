@@ -108,6 +108,8 @@ const LocalAI = (() => {
   let reqSeq = 0;
   const pending = new Map();
   let loadWaiters = [];
+  let asleep = false; // model zwolniony w tle: dla reszty aplikacji dalej „gotowy”, wczyta się przy pytaniu
+  let waking = null;
   const listeners = new Set();
   const emit = () => listeners.forEach((fn) => { try { fn(snapshot()); } catch {} });
   const snapshot = () => ({ ...state, choice: currentChoice() });
@@ -189,6 +191,7 @@ const LocalAI = (() => {
       state.status = "off";
       state.backend = null;
       state.cached = {};
+      asleep = false;
       worker?.terminate();
       worker = null;
       emit();
@@ -218,9 +221,18 @@ const LocalAI = (() => {
     }
   }
 
+  document.addEventListener("dwb:release-idle", () => {
+    if (!worker || pending.size || loadWaiters.length || waking) return;
+    worker.terminate();
+    worker = null;
+    asleep = state.status === "ready" && state.backend === "webgpu";
+  });
+  const wake = () => (waking ||= start(state.loadedChoice).finally(() => { waking = null; }));
+
   async function start(choice = currentChoice()) {
     await probe();
-    if (state.status === "ready" && state.backend && (state.backend !== "webgpu" || state.loadedChoice === choice)) return true;
+    if (!asleep && state.status === "ready" && state.backend && (state.backend !== "webgpu" || state.loadedChoice === choice)) return true;
+    asleep = false;
     state.error = "";
     if (choice === "chrome") {
       state.status = "loading";
@@ -264,7 +276,7 @@ const LocalAI = (() => {
 
   // ── generowanie ──────────────────────────────────────────────────────────
   function isReady() {
-    return !!mock() || state.status === "ready";
+    return !!mock() || state.status === "ready" || !!waking;
   }
 
   // shots: [[pytanie, odpowiedź], …] — przykłady w poleceniu (małe modele uczą się z nich formatu);
@@ -280,6 +292,10 @@ const LocalAI = (() => {
       const text = String(await m(messages, { maxTokens }));
       onPartial?.(text);
       return text;
+    }
+    if (asleep || waking) {
+      await wake();
+      if (signal?.aborted) throw new DOMException("aborted", "AbortError");
     }
     if (state.status !== "ready") throw new Error("not-ready");
     if (state.backend === "chrome") {
@@ -349,6 +365,7 @@ const LocalAI = (() => {
   function release() {
     if (chromeSession) { try { chromeSession.destroy(); } catch {} chromeSession = null; }
     if (state.backend === "webgpu") worker?.postMessage({ type: "release" });
+    asleep = false;
     state.status = "off";
     state.backend = null;
     emit();

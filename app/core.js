@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.02.32";
+const APP_BUILD_VERSION = "v1.02.33";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -97,6 +97,7 @@ const readModeEl = /** @type {HTMLInputElement | null} */ (document.getElementBy
 const THEME_KEY = "documents-workbench-theme";
 const LANG_KEY = "documents-workbench-lang";
 const INTRO_PLAYED_KEY = "introPlayed";
+const INTRO_AT_KEY = "dwb-intro-at"; // kiedy ostatnio zagrało (czyta theme-boot.js)
 
 let currentFileName = "";
 let currentFileType = "";

@@ -4,8 +4,8 @@
 // Windows / macOS / ChromeOS (zainstalowana aplikacja w Chrome / Edge): manifest.json
 // `file_handlers` wpisuje aplikację do „Otwórz za pomocą” dla .docx. Plik przychodzi przez
 // launchQueue jako UCHWYT — więc „Zapisz” może zapisać prosto do oryginału (po zgodzie
-// przeglądarki). `launch_handler: navigate-new` = każdy plik we własnym oknie, więc
-// niezapisane zmiany w innym oknie nie przepadają.
+// przeglądarki). `launch_handler: focus-existing` = ikona i plik wracają do otwartego okna (bez niego Android zaczynał
+// od nowa); plik dochodzi jako nowa karta, więc niezapisane zmiany nie przepadają.
 //
 // Android (zainstalowana aplikacja w Chrome): manifest `share_target` = pozycja w menu
 // „Udostępnij”. System wysyła plik POST-em na ./share-target; sw.js go odkłada do cache

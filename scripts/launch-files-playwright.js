@@ -40,9 +40,9 @@ async function run() {
     const man = await cdp.send("Page.getAppManifest");
     const json = JSON.parse(man.data || "{}");
     check("manifest: Chromium bez błędów parsowania", !man.errors?.length, JSON.stringify(man.errors));
-    check("manifest: .docx w „Otwórz za pomocą”, każde otwarcie w nowym oknie, „Udostępnij” POST",
+    check("manifest: .docx w „Otwórz za pomocą”, otwarcie w działającym oknie, „Udostępnij” POST",
       json.file_handlers?.[0]?.accept?.["application/vnd.openxmlformats-officedocument.wordprocessingml.document"]?.includes(".docx")
-      && json.launch_handler?.client_mode === "navigate-new" && json.share_target?.method === "POST" && json.share_target?.params?.files?.[0]?.name === "file");
+      && json.launch_handler?.client_mode?.[0] === "focus-existing" && json.share_target?.method === "POST" && json.share_target?.params?.files?.[0]?.name === "file");
     await ctx1.close();
 
     // 2) „Otwórz za pomocą”: plik przychodzi z launchQueue jako uchwyt

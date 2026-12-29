@@ -40,6 +40,9 @@ function watch(owner) {
     const orig = owner[name].bind(owner);
     owner[name] = async (/** @type {any[]} */ ...a) => {
       const made = await orig(...a);
+      // Kolejne wejście w tym samym kontekście to dla testów czysty start, a dla aplikacji powrót po ubiciu: bez tego
+      // otwierała ostatni dokument (session-resume.js). Migawka zapisuje się dalej. Test wznowienia zeruje to u siebie.
+      if (owner.newContext) await made.addInitScript(() => { /** @type {any} */ (window).__dwbNoResume = true; });
       if (name === "newPage") patch(made.mainFrame());
       else watch(made);
       return made;
