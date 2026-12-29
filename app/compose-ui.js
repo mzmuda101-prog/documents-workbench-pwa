@@ -6173,9 +6173,11 @@ const composeUi = (() => {
     // tylko gdy kursor stoi (albo ostatnio stał — fokus mógł przejść na pasek) w tabeli;
     // podczas przerysowania (target odłączony + pendingInlineCursor) zostaw stan, żeby karta Tabela nie uciekała na Główne
     if (tableBtn) {
-      if (readOnlyMode) tableBtn.hidden = true;
-      else if (target?.isConnected) tableBtn.hidden = !target.closest("td, th");
-      else if (typeof pendingInlineCursor === "undefined" || !pendingInlineCursor) tableBtn.hidden = true;
+      let hide = tableBtn.hidden;
+      if (readOnlyMode) hide = true;
+      else if (target?.isConnected) hide = !target.closest("td, th");
+      else if (typeof pendingInlineCursor === "undefined" || !pendingInlineCursor) hide = true;
+      if (tableBtn.hidden !== hide) tableBtn.hidden = hide; // samo przypisanie, nawet tej samej wartości, budzi obserwatorów
     }
     syncTableRowToggles(target);
     const sel = window.getSelection();
