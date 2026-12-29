@@ -7,6 +7,23 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.34",
+    pl: [
+      "Otwarte jest zawsze tylko jedno menu. Ekran „Plik”, menu trybu, ⋯ i okienka paska nie nakładają się już na siebie.",
+      "Wstążka Klasyczna: Punktory i ich strzałka to jeden przycisk, bez drugiej takiej samej ikony obok.",
+      "Strzałka przy Punktorach świeci się tylko wtedy, gdy jej menu jest otwarte.",
+      "Wstaw → Pole formularza: „Więcej opcji pola…” i „Lista wyboru” otwierają okno przy przycisku, a nie na środku ekranu.",
+      "Wstążka „Tylko karty”: po wybraniu koloru albo innego polecenia rząd przycisków sam się zwija i odsłania kartkę.",
+    ],
+    en: [
+      "Only one menu is open at a time. The File screen, the mode menu, ⋯ and the toolbar pop-ups no longer overlap.",
+      "Classic ribbon: Bullets and its arrow are one button, with no second identical icon beside it.",
+      "The arrow next to Bullets is lit only while its menu is open.",
+      "Insert → Form field: “More field options…” and “Drop-down list” open the window next to the button instead of mid-screen.",
+      "“Tabs only” ribbon: after you pick a color or another command, the row of buttons folds away and uncovers the page.",
+    ],
+  },
+  {
     v: "v1.02.33",
     pl: [
       "Strzałka przy literze A zmienia teraz tylko kolor liter. Zakreślacz ma własny przycisk obok, więc nie da się już przypadkiem pokolorować tła.",
