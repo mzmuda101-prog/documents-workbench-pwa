@@ -375,7 +375,7 @@ await Promise.all(sets.map(async ({ engine, device }) => {
       await onDisk(x); await x.js(`__put("${B}")`); await x.kill(); await x.again(); const fresh = (await x.view()).slice(0, 4000), s = await x.state();
       await x.js(`dwbSession.snapshot()`); await x.saved(); await x.js(`__put("${A}", 26 * 1024 * 1024)`); await x.kill(); await x.again();
       const s2 = await x.state(), toast = await x.js(`document.getElementById("toastContainer").textContent`);
-      const want = await x.js(`(async () => { const b = await (await fetch("${B}")).arrayBuffer(); const z = await JSZip.loadAsync(b); return new DOMParser().parseFromString(await z.file("word/document.xml").async("string"), "application/xml").getElementsByTagName("w:t")[0].textContent; })()`);
+      const want = await x.js(`(async () => { await ensureDocLibs(); const b = await (await fetch("${B}")).arrayBuffer(); const z = await JSZip.loadAsync(b); return new DOMParser().parseFromString(await z.file("word/document.xml").async("string"), "application/xml").getElementsByTagName("w:t")[0].textContent; })()`);
       return [s.name === "umowa.docx" && fresh.includes(want) && !s2.name && /jest teraz duży/.test(toast), { s, want, s2, toast }];
     }, { init: disk });
     test("„Otwórz za pomocą” drugi raz: czysta karta bierze nową treść, przy zmianach pyta, a szybkie dwa razy to jedna karta", async (x) => {
