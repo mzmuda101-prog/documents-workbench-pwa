@@ -7,6 +7,25 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.32",
+    pl: [
+      "Obramowanie strony: Układ → Obramowanie strony… (na telefonie w pasku Edycji, w grupie Układ). Ramka albo ramka z cieniem, dowolne boki, linia ciągła, podwójna, przerywana lub kropkowana, grubość, kolor i odstęp.",
+      "Ramkę można dać na całym dokumencie, w bieżącej sekcji, tylko na pierwszej stronie albo na wszystkich oprócz pierwszej.",
+      "Obramowanie z plików Worda widać teraz w Czytaniu, w Edycji, w podglądzie wydruku i w PDF, w tych samych miejscach co w Wordzie.",
+      "Gdy ramka stoi tak blisko krawędzi, że drukarka mogłaby ją uciąć, okienko i podgląd wydruku o tym mówią.",
+      "Ozdobne ramki z obrazków zostają w pliku nietknięte, ale aplikacja ich nie rysuje. Okienko ostrzega, zanim zamienisz taką ramkę na zwykłą linię.",
+      "Plik z inną pierwszą stroną: w Czytaniu i w Edycji dalsze strony pokazują teraz swój nagłówek, tak jak wydruk.",
+    ],
+    en: [
+      "Page borders: Layout → Page borders… (on a phone in the editing bar, in the Layout group). A box or a box with a shadow, any sides, a solid, double, dashed or dotted line, width, color and distance.",
+      "The border can go on the whole document, the current section, the first page only or every page except the first.",
+      "Page borders from Word files now show in Reading, in Editing, in the print preview and in the PDF, in the same places as in Word.",
+      "When a border is so close to the edge that a printer could cut it off, the dialog and the print preview tell you.",
+      "Decorative picture borders stay untouched in the file, but the app does not draw them. The dialog warns you before you replace one with a plain line.",
+      "Files with a different first page: in Reading and Editing, the following pages now show their own header, like the printout.",
+    ],
+  },
+  {
     v: "v1.02.31",
     pl: [
       "Gdy PDF jest uszkodzony albo nie da się go otworzyć, to, co masz na ekranie, zostaje: poprzedni PDF w tym samym miejscu i powiększeniu, a dokument Worda razem z „Cofnij”. Pojawia się komunikat, co się stało.",

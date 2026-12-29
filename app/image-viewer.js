@@ -313,7 +313,7 @@ const imageViewer = (() => {
   // ── lista obrazów dokumentu ────────────────────────────────────────────────
   function collect(img) {
     const hostEl = img.closest(".docx-preview-host") || document.querySelector(".docx-preview-host");
-    const all = hostEl ? Array.from(hostEl.querySelectorAll("img")).filter((i) => i.src && !i.closest(".image-viewer")) : [];
+    const all = hostEl ? Array.from(hostEl.querySelectorAll("img")).filter((i) => i.src && !i.closest(".image-viewer, .dwb-hf-alt")) : [];
     return all.includes(img) ? all : [img];
   }
   function show(i) {

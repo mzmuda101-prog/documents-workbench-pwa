@@ -544,7 +544,7 @@ const dwbSel = (() => {
         if (i === ib) r.setEnd(end.node, end.offset); else r.setEnd(p, p.childNodes.length);
         const tmp = document.createElement("p");
         tmp.appendChild(cloneWithFormat(r));
-        tmp.querySelectorAll(".dwb-page-break, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-abs, .dwb-anchor-slot").forEach((x) => x.remove());
+        tmp.querySelectorAll(".dwb-page-break, .dwb-page-frame, .dwb-page-gap, .dwb-page-gap-spacer, .dwb-page-gap-band, .dwb-anchor-wrap, .dwb-wrap-hole, .dwb-anchor-abs, .dwb-anchor-slot").forEach((x) => x.remove());
         paras.push({ index: i, runs: extractRunsFromPreviewParagraph(tmp), mark: i < ib || lastMark });
       }
       // inteligentne wklejanie (Word): skopiowano całe słowa? — wtedy przy wklejeniu obok słowa spacja

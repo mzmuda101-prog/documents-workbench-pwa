@@ -742,6 +742,9 @@ details.panel[open] > summary { border-bottom: 1px solid var(--border-subtle); }
     var(--dwb-guide-v) left var(--dwb-guide-left) bottom 0 / 1px var(--dwb-guide-bottom) no-repeat,
     var(--dwb-guide-v) right var(--dwb-guide-right) bottom 0 / 1px var(--dwb-guide-bottom) no-repeat;
 }
+/* obramowanie strony (page-borders.js): sam rysunek w kartce; na telefonie w układzie do czytania kartek nie widać */
+.dwb-page-frame { position: absolute; box-sizing: border-box; pointer-events: none; user-select: none; }
+.doc-reflow-mode .dwb-page-frame { display: none; }
 .doc-reflow-mode .dwb-page-margin-guide { display: none; }
 /* Na telefonie prowadnice są zbyt blisko treści i nie da się ich użyć do
    precyzyjnej regulacji marginesów. Zostawiamy czysty widok dokumentu. */
@@ -5430,6 +5433,26 @@ html.is-mobile body.is-pdf-view .doc-canvas { background: transparent !important
 
 .compose-pop-pborder { width: min(380px, calc(100vw - 16px)); }
 .pb-sides { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+/* obramowanie strony: miniatura prawdziwej kartki (ta sama ramka co w dokumencie), obok rodzaj i boki */
+.compose-pop-pgb { width: min(400px, calc(100vw - 16px)); }
+.pgb-top { display: flex; gap: 14px; align-items: center; }
+.pgb-set { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.pgb-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; }
+.pgb-prev { flex: none; overflow: hidden; border-radius: 2px; box-shadow: 0 0 0 1px var(--border), 0 2px 8px rgba(16, 32, 64, .14); }
+.pgb-sheet { position: relative; overflow: hidden; transform-origin: 0 0; background: #fff; }
+.pgb-colors { grid-template-columns: repeat(8, minmax(0, 36px)); gap: 6px; padding: 0; }
+.pgb-colors .color-swatch.is-current { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .compose-pop-pgb :is(.pgb-presets button, .compose-field :is(input, select), .compose-actions .btn) { min-height: 44px; }
+  .compose-pop-pgb .compose-field select { height: 44px; } /* Safari pomija min-height listy rozwijanej */
+  .pgb-colors { grid-template-columns: repeat(4, minmax(44px, 1fr)); gap: 8px; }
+  .pgb-colors .color-swatch { aspect-ratio: auto; min-height: 44px; }
+  .pgb-sides { gap: 0 10px; }
+  .pgb-sides .compose-check { min-height: 44px; align-items: center; }
+  .pgb-sides .compose-check input { margin-top: 0; width: 20px; height: 20px; }
+}
+.pgb-text { position: absolute; background: repeating-linear-gradient(to bottom, #cbd5e1 0 14px, transparent 14px 44px); }
+.compose-pop-pgb input[type="number"] { width: 100%; }
 .pb-preview-wrap {
   padding: 10px;
   border: 1px dashed var(--border);

@@ -91,7 +91,7 @@ async function fixture() {
       simple: simple && simple.querySelector("[data-dwb-field='PAGE']")?.textContent,
       widow: widow && [widow.dataset.dwbWidow, widow.dataset.dwbKeepNext],
       tabs,
-      alts: host.querySelectorAll(".dwb-hf-alt").length,
+      alts: [...host.querySelectorAll(".dwb-hf-alt")].filter((x) => x.getClientRects().length).length,
       // ostatnie słowo 1. linijki akapitów „b25 …” (wyjustowany) i „l25 …” (do lewej)
       firstLine: ["b25 ", "l25 "].map((tag) => {
         const p = [...host.querySelectorAll("p")].find((x) => x.textContent.startsWith(tag));
@@ -114,7 +114,7 @@ async function fixture() {
   check("pole proste (w:fldSimple) w akapicie widać, z oznaczeniem PAGE", view.simple === "7", JSON.stringify(view.simple));
   check("w:widowControl=0 i w:keepNext akapitu w podglądzie (data-dwb-widow / -keep-next)", JSON.stringify(view.widow) === '["0","1"]', JSON.stringify(view.widow));
   check("tabulator za ostatnim: nowa linijka kropek (niżej, szeroka)", view.tabs.length === 2 && view.tabs[1].top > view.tabs[0].top + 5 && view.tabs[1].w > 150, JSON.stringify(view.tabs));
-  check("podgląd (nie wydruk) bez ukrytych wersji stopki", view.alts === 0, String(view.alts));
+  check("podgląd (nie wydruk): dodatkowe wersje stopki są ukryte", view.alts === 0, String(view.alts));
   check("wyjustowany akapit łamie się jak Word (spacje ściśnięte: „feugiat” w 1. linijce), do lewej — bez ściskania", JSON.stringify(view.firstLine) === '["feugiat","amet,"]', JSON.stringify(view.firstLine));
 
   await page.evaluate(() => dwbPrint.open());

@@ -168,7 +168,7 @@ async function renderDocxPreview(bytes, container, opts = {}) {
     useBase64URL: false,
     // w:altChunk = HTML z pliku w ramce srcdoc (ten sam origin) — nie wykonujemy cudzego HTML (audyt 6.11)
     renderAltChunks: false,
-    dwbAltHeaderFooter: !!opts.altHeaderFooter, // wydruk: wszystkie wersje nagłówka/stopki (łatka 23)
+    dwbAltHeaderFooter: !!opts.altHeaderFooter, // strony i wydruk: wszystkie wersje nagłówka/stopki (łatka 23)
   });
   watch.disconnect();
   ownStyles();

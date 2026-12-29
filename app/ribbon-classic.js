@@ -81,7 +81,7 @@ const dwbRibbonClassic = (() => {
       G("rbGFormFields", [B("formFields", { dd: 1 })]),
     ],
     layout: [
-      G("rbGPage", [B("ps:margins", { dd: 1 }), B("ps:orient", { dd: 1 }), B("ps:size", { dd: 1 }), B("ps:cols", { dd: 1 }), ST(S("ps:breaks", { dd: 1 }), S("ps:valign", { dd: 1 }))], "pageSetup"),
+      G("rbGPage", [B("ps:margins", { dd: 1 }), B("ps:orient", { dd: 1 }), B("ps:size", { dd: 1 }), B("ps:cols", { dd: 1 }), ST(S("ps:breaks", { dd: 1 }), S("ps:valign", { dd: 1 }), S("ps:borders"))], "pageSetup"),
       G("rbGParaLayout", [B("layoutForm")]),
       G("rbGTabs", [B("tabsForm")]),
     ],

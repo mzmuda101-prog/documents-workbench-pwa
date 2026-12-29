@@ -271,6 +271,8 @@ const dwbPrint = (() => {
     // 2) kartki
     const sheets = [];
     const risky = [];
+    const framed = []; // strony z ramką bliżej krawędzi, niż sięga drukarka
+    let artBorder = false; // ramka artystyczna z pliku: nie rysujemy jej, więc nie ma jej na wydruku
     let pageNo = 0;
     plan.forEach((P) => {
       const { S, sec } = P;
@@ -401,6 +403,15 @@ const dwbPrint = (() => {
           if (S.pageH - fromBottom + fv.box.height > S.pageH - zone && f.textContent.trim()) near = true;
         }
         if (S.padT < zone || S.padB < zone || P.pad.l < zone || P.pad.r < zone) near = true;
+        // obramowanie strony (page-borders.js) — to samo położenie co w Edycji
+        const border = S.frames?.[j] || null;
+        if (border) {
+          const text = dwbPageBreaks.frameText(S, !!hv, !!fv);
+          const f = dwbPageBorders.frame(border, { top: 0, height: S.pageH, text });
+          if (f) sheet.appendChild(f);
+          if (dwbPageBorders.nearEdge(border, text, zone)) framed.push(pageNo);
+          if (dwbPageBorders.hasArt(border)) artBorder = true;
+        }
         const z = document.createElement("div");
         z.className = "pp-unprintable";
         z.style.borderWidth = `${zone}px`;
@@ -416,7 +427,7 @@ const dwbPrint = (() => {
         sheets.push({ sheet, w: S.pageW, h: S.pageH });
       });
     });
-    return { sheets, risky, total };
+    return { sheets, risky, framed, artBorder, total };
   }
 
   function rangesText(nums) {
@@ -531,12 +542,19 @@ const dwbPrint = (() => {
     styles.forEach((s) => host.insertBefore(s, first));
     const pages = overlay.querySelector(".pp-pages");
     result.sheets.forEach((s) => pages.appendChild(s.sheet));
-    if (result.risky.length) {
+    if (result.risky.length || result.framed.length || result.artBorder) {
       const w = /** @type {HTMLElement | null} */ (overlay.querySelector(".pp-warn"));
       w.hidden = false;
-      w.textContent = t("ppWarn", { pages: rangesText(result.risky), mm: String(UNPRINTABLE_MM).replace(".", currentLang === "pl" ? "," : ".") });
-      /** @type {HTMLInputElement} */ (overlay.querySelector('[data-act="zone"]')).checked = true;
-      overlay.classList.add("pp-show-zone");
+      const mm = String(UNPRINTABLE_MM).replace(".", currentLang === "pl" ? "," : ".");
+      const lines = [];
+      if (result.risky.length) lines.push(t("ppWarn", { pages: rangesText(result.risky), mm }));
+      if (result.framed.length) lines.push(t("ppWarnBorder", { pages: rangesText(result.framed), mm }));
+      if (result.artBorder) lines.push(t("ppWarnArt"));
+      w.replaceChildren(...lines.map((s) => { const d = document.createElement("div"); d.textContent = s; return d; }));
+      if (result.risky.length || result.framed.length) {
+        /** @type {HTMLInputElement} */ (overlay.querySelector('[data-act="zone"]')).checked = true;
+        overlay.classList.add("pp-show-zone");
+      }
     }
     const style = document.createElement("style");
     style.id = "ppPageStyle";

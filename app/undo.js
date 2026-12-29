@@ -56,6 +56,7 @@ const UNDO_OP_LABEL = {
   pasteParas: "undoOpPaste",
   pageVAlign: "undoOpFormat",
   pageSetup: "undoOpPageSetup",
+  pageBorders: "undoOpPageBorders",
   noteInsert: "undoOpNote",
   tableInsert: "undoOpTable",
   table: "undoOpTable",

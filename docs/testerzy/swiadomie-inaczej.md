@@ -27,6 +27,7 @@ Format wpisu: `- co się różni od Worda — dlaczego / decyzja (data, jeśli z
 
 ## Wstążka i układ
 
+- Obramowanie strony: ozdobnych ramek z obrazków (`w:art`) aplikacja nie rysuje, tylko zostawia je w pliku i mówi o nich w okienku oraz w podglądzie wydruku; cienka linia podwójna (0,5 pt) jest na ekranie o ok. 1 pt grubsza, bo przeglądarka potrzebuje na nią 3 pikseli (2026-12-29) (źródło: app/page-borders.js, tools/word-oracle/probe-page-borders.js)
 - Układ interfejsu wg makiety `wstazka-v4.html`, wdrażany 1:1; różnice od Worda są zatwierdzone, nie kopiujemy wstążki 1:1 (telefon) (źródło: memory/follow-mockup.md, memory/ribbon-mockup.md, memory/feature-placement.md)
 - Jedna funkcja = jedno miejsce; wyjątek jak w Wordzie: Komentarz na kartach Wstaw i Recenzja. Zoom tylko na dolnym pasku, tryb (Edycja / Sugerowanie / Czytanie) tylko w przycisku u góry — karta Widok nie ma ani Czytania, ani grupy Powiększenie (źródło: memory/no-duplicate-controls.md; docs/WSTAZKA.md, etap 1b)
 - Różne funkcje mają różne ikony; samotna ikona bez znanego znaczenia dostaje podpis (źródło: memory/no-duplicate-controls.md)
@@ -84,7 +85,7 @@ Testerzy mogą to pominąć, nie jest to nieznany błąd.
 - Edycja akapitu z podziałem strony w środku (i zgodność Backspace / Delete z Wordem wokół podziału) — wrócić przy prawdziwym pliku z problemem (źródło: docs/JAKOSC.md, „Dalej” pkt 1; scripts/keys-table.js)
 - Znak wodny (Układ → Znak wodny; Word zapisuje go jako kształt w nagłówku) — następny na liście (źródło: memory/plan-after-v1-00-56.md; docs/OD-ZERA.md)
 - Kolumny nierównej szerokości i granica strony w środku akapitu w kolumnach (źródło: memory/plan-after-v1-00-56.md)
-- Braki z listy „Od zera”: inicjał, obramowanie strony, podpisy i odsyłacze („Rysunek 1”), kształty, wykresy, SmartArt, edytor równań, Alt+X, galeria stylów tabel (źródło: docs/OD-ZERA.md)
+- Braki z listy „Od zera”: inicjał, podpisy i odsyłacze („Rysunek 1”), kształty, wykresy, SmartArt, edytor równań, Alt+X, galeria stylów tabel (źródło: docs/OD-ZERA.md)
 - „Zmień styl…” (okno: nazwa, krój, rozmiar, kolor, wyrównanie, odstępy, bazowy, następny) i przeciąganie obrazu z zawijaniem myszą, linijka dla tabulatorów, przekreślenie podwójne i skala znaków (źródło: docs/OD-ZERA.md)
 - Backspace na wielu zaznaczonych komórkach tabeli ma pokazać okno „usuń komórki / wiersz / kolumnę” jak Word; dziś tylko czyści (źródło: memory/next-review-and-word-gaps.md, pkt 5)
 - Zmiana szerokości kolumn tabeli dotykiem (dziś mysz i rysik) (źródło: memory/next-review-and-word-gaps.md, pkt 5)

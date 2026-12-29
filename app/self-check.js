@@ -312,7 +312,7 @@ function countObjects(xml) {
 // Operacje, które nie mają prawa niczego z tej listy usunąć. Reszta (usuwanie, wklejanie w miejsce zaznaczenia, tabela,
 // spis treści, nagłówki, Akceptuj / Odrzuć…) robi to na życzenie człowieka: jej ubytku nie liczymy.
 const KEEPING_OPS = new Set(["replace", "case", "trim", "affix", "clearOcrMarks", "paragraphBatch", "splitParagraph", "mergeParagraph", "paraFormat",
-  "runStyle", "styleCreate", "styleUpdate", "list", "listLevel", "listRestart", "listContinue", "tabStop", "tabsSet", "pageSetup", "pageVAlign", "columns",
+  "runStyle", "styleCreate", "styleUpdate", "list", "listLevel", "listRestart", "listContinue", "tabStop", "tabsSet", "pageSetup", "pageBorders", "pageVAlign", "columns",
   "bookmark", "coreMetadata", "placeholderFill", "snippetExpand", "commentAdd", "commentReply", "commentDone", "commentEdit", "commentClone",
   "noteInsert", "notesNumbering", "tableInsert", "imageInsert", "formInsert", "snippetInsert", "mathInsert", "mathUpdate", "xrefInsert", "image"]);
 const keepsAll = (edit) => KEEPING_OPS.has(edit.op || "replace") && !(edit.op === "image" && edit.action === "delete");
