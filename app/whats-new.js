@@ -7,7 +7,7 @@
 
 const WHATS_NEW = [
   {
-    v: "v1.02.34",
+    v: "v1.02.35",
     pl: [
       "Otwarte jest zawsze tylko jedno menu. Ekran „Plik”, menu trybu, ⋯ i okienka paska nie nakładają się już na siebie.",
       "Wstążka Klasyczna: Punktory i ich strzałka to jeden przycisk, bez drugiej takiej samej ikony obok.",
@@ -21,6 +21,25 @@ const WHATS_NEW = [
       "The arrow next to Bullets is lit only while its menu is open.",
       "Insert → Form field: “More field options…” and “Drop-down list” open the window next to the button instead of mid-screen.",
       "“Tabs only” ribbon: after you pick a color or another command, the row of buttons folds away and uncovers the page.",
+    ],
+  },
+  {
+    v: "v1.02.34",
+    pl: [
+      "Po powrocie do aplikacji ostatni dokument Worda albo PDF otwiera się sam: w tym samym miejscu, trybie i powiększeniu, razem z niezapisanymi zmianami. Działa przez 12 godzin i tylko na tym urządzeniu.",
+      "Dokument, który zamkniesz, nie wraca. Pliki z hasłem i pliki większe niż 25 MB też nie wracają same.",
+      "Intro gra najwyżej raz na 12 godzin.",
+      "Zainstalowana aplikacja na Androidzie i na komputerze: kliknięcie ikony wraca do otwartego okna, a plik z „Otwórz za pomocą” wchodzi do niego jako nowa karta.",
+      "Ten sam plik otwarty ponownie po zmianie w innym programie wczytuje się w nowej wersji, a przy niezapisanych zmianach aplikacja najpierw pyta.",
+      "Długie PDF-y zajmują znacznie mniej pamięci, więc telefon rzadziej zamyka aplikację w tle.",
+    ],
+    en: [
+      "When you come back to the app, your last Word document or PDF opens by itself: at the same place, mode and zoom, with your unsaved changes. This works for 12 hours and only on this device.",
+      "A document you close does not come back. Password-protected files and files over 25 MB do not come back by themselves either.",
+      "The intro plays at most once every 12 hours.",
+      "Installed app on Android and on a computer: tapping the icon returns to the open window, and a file from “Open with” joins it as a new tab.",
+      "Opening the same file again after another program changed it loads the new version; if you have unsaved changes, the app asks first.",
+      "Long PDFs use much less memory, so your phone closes the app in the background less often.",
     ],
   },
   {

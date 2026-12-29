@@ -191,8 +191,10 @@ async function ingestFileCore(file, options = {}) {
       pendingDocEdits = [];
       currentFileName = file.name || "document.docx";
       currentFileFresh = !!options.fresh;
+      currentFileFromLocked = !!options.fromLocked;
       currentFileType = "docx";
       fileHandle = options.handle || null;
+      currentFileStamp = !fileHandle ? null : options.stamp === undefined ? diskStamp(file) : options.stamp;
 
       setFileUi(currentFileName, opened.byteLength);
       setDirtyState(false);

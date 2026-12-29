@@ -167,6 +167,15 @@
     return workerPromise;
   }
 
+  // aplikacja zeszła w tło (session-resume.js): następne zdjęcie albo OCR uruchomi go od nowa
+  document.addEventListener("dwb:release-idle", () => {
+    if (!worker || !workerReady || workerPending.size) return;
+    worker.terminate();
+    worker = null;
+    workerReady = false;
+    workerPromise = null;
+  });
+
   async function readyWorker() {
     if (window.__dwbWasmMode === "off") return false;
     const wkr = await ensureWorker();

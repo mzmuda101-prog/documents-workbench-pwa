@@ -170,6 +170,7 @@
   let pdfDoc = null;
   let pages = []; // [{ num, el, canvas, textEl, hlEl, baseW, baseH, renderedScale, renderTask, textItems, pageObj }]
   let observer = null;
+  let farObserver = null;
   let zoom = 1;
   let fitMode = true;
   let currentPage = 1;
@@ -265,6 +266,26 @@
     else rerenderTimer = setTimeout(run, 120);
   }
 
+  // Kanwa strony to do 32 MB; dawniej obejrzane strony trzymały je do zamknięcia pliku, a telefon ubijał aplikację.
+  // Ramka i warstwa tekstu (zaznaczenie) zostają, a strona rysuje się znowu, zanim wejdzie na ekran.
+  function freePage(p) {
+    p.gen++;
+    try { p.renderTask?.cancel(); } catch (_) { /* anulowane */ }
+    p.renderTask = null;
+    p.canvas.width = p.canvas.height = 0;
+    p.renderedScale = 0;
+    try { p.pageObj?.cleanup(); } catch (_) { /* strona jeszcze w użyciu */ }
+  }
+  function freeHiddenPages() {
+    if (printing) return; // okno drukowania na iPhonie też zgłasza zejście w tło
+    const vp = docViewportEl?.getBoundingClientRect();
+    if (!active || !vp) return;
+    for (const p of pages) {
+      const r = p.el.getBoundingClientRect();
+      if (r.bottom < vp.top || r.top > vp.bottom) freePage(p);
+    }
+  }
+
   async function ensurePageObj(p) {
     if (p.pageObj) return p.pageObj;
     if (!pdfDoc) return null;
@@ -286,13 +307,14 @@
   async function renderPageItem(p) {
     if (!active || !pdfDoc) return;
     const mySeq = loadSeq;
+    const gen = p.gen;
     const targetZoom = zoom;
     if (p.renderTask) {
       try { p.renderTask.cancel(); } catch (_) { /* anulowane */ }
       p.renderTask = null;
     }
     const pageObj = await ensurePageObj(p);
-    if (!pageObj || !active || mySeq !== loadSeq) return;
+    if (!pageObj || !active || mySeq !== loadSeq || gen !== p.gen) return;
 
     const cssW = p.baseW * targetZoom;
     const cssH = p.baseH * targetZoom;
@@ -334,7 +356,7 @@
     } finally {
       if (p.renderTask === task) p.renderTask = null;
     }
-    if (!active || mySeq !== loadSeq) {
+    if (!active || mySeq !== loadSeq || gen !== p.gen) {
       if (isRerender) { canvas.width = 0; canvas.height = 0; }
       return;
     }
@@ -350,10 +372,12 @@
     p.renderedScale = targetZoom;
 
     // Warstwa tekstu (zaznaczanie i kopiowanie 1:1 nad kanwą)
-    try {
+    const stale = () => !active || mySeq !== loadSeq || gen !== p.gen || targetZoom !== zoom;
+    if (p.textScale !== targetZoom) try {
       const pdfjs = await loadPdfJs();
       const tc = p.textContent || (p.textContent = await pageObj.getTextContent());
-      if (!active || mySeq !== loadSeq) return;
+      if (stale()) return; // nowsze rysowanie ma już swoją warstwę
+      p.textLayer?.cancel();
       p.textEl.replaceChildren();
       p.textEl.style.width = `${cssW}px`;
       p.textEl.style.height = `${cssH}px`;
@@ -363,8 +387,11 @@
           container: p.textEl,
           viewport: cssVp,
         });
+        p.textLayer = tl;
         await tl.render();
+        if (stale()) return;
       }
+      p.textScale = targetZoom;
     } catch (_) { /* bez warstwy tekstu — kanwa i tak widoczna */ }
 
     if (searchQuery) paintPageHighlights(p);
@@ -418,6 +445,7 @@
       for (const p of pages) paintPageHighlights(p);
     }
     scheduleVisibleRender(false);
+    document.dispatchEvent(new CustomEvent("dwb:pdf-zoom")); // migawka do wznowienia (session-resume.js)
     return zoom;
   }
 
@@ -662,7 +690,8 @@
     clearTimeout(resizeTimer);
     if (observer) {
       observer.disconnect();
-      observer = null;
+      farObserver?.disconnect();
+      observer = farObserver = null;
     }
     for (const p of pages) {
       try { p.renderTask?.cancel(); } catch (_) {}
@@ -785,7 +814,7 @@
         textEl.className = "pdfv-text-layer textLayer";
         wrap.append(canvas, hlEl, textEl);
         host.appendChild(wrap);
-        pageItems.push({ num: i, el: wrap, canvas, hlEl, textEl, baseW, baseH, renderedScale: 0, renderTask: null, pageObj, textContent: null, searchData: null });
+        pageItems.push({ num: i, el: wrap, canvas, hlEl, textEl, baseW, baseH, renderedScale: 0, textScale: 0, gen: 0, renderTask: null, pageObj, textContent: null, searchData: null });
       }
       if (mySeq !== openSeq) return false;
 
@@ -811,8 +840,10 @@
         activeSearchIndex = -1;
         currentFileName = file.name || "dokument.pdf";
         currentFileFresh = false;
+        currentFileFromLocked = false;
         currentFileType = "pdf";
         fileHandle = options.handle || null;
+        currentFileStamp = !fileHandle ? null : options.stamp === undefined ? diskStamp(file) : options.stamp;
         documentStructure = null;
         active = true;
         currentPage = 1;
@@ -856,7 +887,13 @@
             }
           }
         }, { root: docViewportEl, rootMargin: "500px 0px" });
-        for (const p of pages) observer.observe(p.el);
+        farObserver = new IntersectionObserver((entries) => {
+          for (const ent of entries) {
+            const item = pages[Number(/** @type {HTMLElement} */ (ent.target).dataset.page) - 1];
+            if (item && !ent.isIntersecting && !printing) freePage(item);
+          }
+        }, { root: docViewportEl, rootMargin: "3000px 0px" });
+        for (const p of pages) { observer.observe(p.el); farObserver.observe(p.el); }
       }
 
       // pierwszą stronę (lub widok przywrócony z karty) narysuj od razu
@@ -902,6 +939,11 @@
     docViewportEl?.addEventListener("scroll", () => {
       if (active) updateCurrentPageOnScroll();
     }, { passive: true });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") freeHiddenPages();
+      else scheduleVisibleRender(true);
+    });
 
     window.addEventListener("resize", () => {
       if (!active || !fitMode) return;

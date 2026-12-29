@@ -42,6 +42,13 @@ const dwbSpell = (() => {
     });
   }
 
+  // aplikacja zeszła w tło (session-resume.js): słownik wstaje sam przy następnym sprawdzeniu
+  document.addEventListener("dwb:release-idle", () => {
+    if (pending.size) return;
+    worker?.terminate();
+    worker = null;
+  });
+
   function userWords() {
     try { return new Set(JSON.parse(localStorage.getItem(USER_DICT_KEY) || "[]")); } catch { return new Set(); }
   }

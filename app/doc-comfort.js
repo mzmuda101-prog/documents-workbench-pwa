@@ -264,25 +264,26 @@ const dwbComfort = (() => {
     toast(t("resumeAsk"), "info", {
       action: t("resumeGo"),
       duration: 8000,
-      onAction: () => {
-        if (typeof restoreDocScrollAnchor !== "function") return;
-        const anchor = { index: saved.index, frac: saved.frac || 0, gap: 0 };
-        restoreDocScrollAnchor(anchor);
-        // tuż po otwarciu układ jeszcze dojeżdża (granice stron, kroje, obrazy, płynne przewinięcie
-        // po wczytaniu) — dwie poprawki, o ile użytkownik sam w tym czasie nie przewijał
-        let userMoved = false;
-        const mark = () => { userMoved = true; };
-        const evs = ["wheel", "touchstart", "keydown", "pointerdown"];
-        evs.forEach((ev) => docViewportEl.addEventListener(ev, mark, { passive: true, once: true }));
-        const fix = () => {
-          if (userMoved) return;
-          const cur = captureDocScrollAnchor();
-          if (!cur || Math.abs(cur.index - anchor.index) > 1) restoreDocScrollAnchor(anchor);
-        };
-        setTimeout(fix, 450);
-        setTimeout(() => { fix(); evs.forEach((ev) => docViewportEl.removeEventListener(ev, mark)); }, 1200);
-      },
+      onAction: () => goBackTo({ index: saved.index, frac: saved.frac || 0, gap: 0 }),
     });
+  }
+  function goBackTo(anchor) {
+    if (typeof restoreDocScrollAnchor !== "function") return;
+    const serial = dwbDocSerial;
+    restoreDocScrollAnchor(anchor);
+    // tuż po otwarciu układ jeszcze dojeżdża (granice stron, kroje, obrazy, płynne przewinięcie
+    // po wczytaniu) — dwie poprawki, o ile użytkownik sam w tym czasie nie przewijał
+    let userMoved = false;
+    const mark = () => { userMoved = true; };
+    const evs = ["wheel", "touchstart", "keydown", "pointerdown"];
+    evs.forEach((ev) => docViewportEl.addEventListener(ev, mark, { passive: true, once: true }));
+    const fix = () => {
+      if (userMoved || serial !== dwbDocSerial) return;
+      const cur = captureDocScrollAnchor();
+      if (!cur || Math.abs(cur.index - anchor.index) > 1) restoreDocScrollAnchor(anchor);
+    };
+    setTimeout(fix, 450);
+    setTimeout(() => { fix(); evs.forEach((ev) => docViewportEl.removeEventListener(ev, mark)); }, 1200);
   }
 
   // ── D17: ostatnio otwierane ───────────────────────────────────────────────
@@ -575,5 +576,5 @@ const dwbComfort = (() => {
   }
   document.addEventListener("DOMContentLoaded", init);
 
-  return { showReadHint, hideReadHint, goToPage, syncPage, renderRecent, rememberPlace, enterEditAt, db: rdb, hasRecent, whenText, svgX };
+  return { showReadHint, hideReadHint, goToPage, syncPage, renderRecent, rememberPlace, goBackTo, enterEditAt, db: rdb, hasRecent, whenText, svgX };
 })();

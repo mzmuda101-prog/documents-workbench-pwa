@@ -383,8 +383,9 @@ async function saves(s, phone, check) {
   await js(`__s2.then(() => true)`);
   const xml = await opens(await s.written("umowa.docx"), PASS);
   check("zmiana w trakcie szyfrowania: na dysku pierwszy zapis, a nowsza dalej niezapisana", xml.includes("Trzecie") && !xml.includes("Czwarte") && (await js(`!!hasUnsavedChanges`)) && (await s.shown()).includes("Czwarte"));
+  await page.waitForTimeout(1800); // szkic (po 1,5 s) trafia jeszcze na awarię szyfrowania i ma ponowić się sam
   await normalSeal();
-  let kept = await drafts(); // szkic zapisuje się sam po chwili bezczynności
+  let kept = await drafts();
   for (let i = 0; i < 200 && !kept.includes("umowa.docx"); i++) { await page.waitForTimeout(50); kept = await drafts(); }
   check("  i ma swój szkic", kept.includes("umowa.docx"), kept);
   // podwójne ⌘S ze zmianą pomiędzy
@@ -412,7 +413,7 @@ async function saves(s, phone, check) {
 
   // ── znak dopisany w polu, gdy hasło jest już sprawdzane ───────────────────
   await s.boot();
-  await js(`(() => { window.__post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...a) { setTimeout(() => __post.call(this, m, ...a), m?.op === "decrypt" && m.password ? 700 : 0); }; })()`);
+  await js(`(() => { window.__post = Worker.prototype.postMessage; Worker.prototype.postMessage = function (m, ...a) { setTimeout(() => __post.call(this, m, ...a), m?.op === "decrypt" && m.password ? 2000 : 0); }; })()`);
   const opening = s.openHandle(LOCKED);
   await field.waitFor();
   await field.fill(PASS);
@@ -568,6 +569,8 @@ await Promise.all(/** @type {const} */ ([["chromium", false], ["webkit", true]])
     // lista „Ostatnio” zapisuje się w tle, na zajętym komputerze dłużej niż pół sekundy; __leaks() i __scan() zabierają to, co znalazły, więc pytamy po kolei
     const found = async (/** @type {string} */ code) => s.until(code).then(() => true, () => false);
     check("strażnik wycieków łapie zwykły plik w „Ostatnio otwierane”", (await found(`__leaks().then((x) => x.length > 0)`)) && (await found(`__scan().then((x) => x.out.length > 0)`)));
+    // service worker przy włączaniu kasuje obce pamięci: na zajętym komputerze zabierał też tę próbną
+    await s.until(`navigator.serviceWorker.getRegistration().then((r) => r?.active?.state === "activated")`);
     await s.page.evaluate(async (b) => { await (await caches.open("proba")).put("./jawny", new Response(new Uint8Array(b))); }, [...plain]);
     check("  i spakowany dokument w Cache Storage", (await s.js(`__scan()`)).out.some((/** @type {string} */ o) => o.startsWith("cache proba")));
     await s.context.close();

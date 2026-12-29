@@ -825,6 +825,7 @@
       if (signal.cancelled) throw new window.DWPdf.CancelledError();
       const rawData = new Uint8Array(await race(file.arrayBuffer()));
       setProgress(0.05, T("Otwieranie pliku…", "Opening the file…"));
+      let fromLocked = false; // gotowy .docx nie ma hasła, ale pilnujemy go jak treści z hasłem
       const openDoc = () => {
         const task = pdfjs.getDocument({
           data: rawData.slice(), // kopia: pdf.js przenosi bufor do workera (potrzebne też przy ponowieniu)
@@ -841,6 +842,7 @@
         let wrong = false;
         task.onPassword = async (update) => {
           setProgress(0.05, "");
+          fromLocked = true;
           const pw = await askPassword(wrong);
           wrong = true;
           update(pw);
@@ -905,7 +907,7 @@
       const name = (file.name || "dokument.pdf").replace(/\.pdf$/i, "") + ".docx";
       const docx = new File([res.bytes], name, { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
       closeDialog();
-      const ok = await ingestFile(docx, { silent: true, fresh: true, nested: true });
+      const ok = await ingestFile(docx, { silent: true, fresh: true, nested: true, fromLocked });
       if (ok) {
         // nowy plik, którego nie ma jeszcze na dysku — „Zapisz” zapyta o miejsce
         setDirtyState(true);
