@@ -274,7 +274,7 @@ const dwbDocMenu = (() => {
     return imgs.find((im) => { const b = im.getBoundingClientRect(); return b.width && point.x >= b.left && point.x <= b.right && point.y >= b.top && point.y <= b.bottom; }) || null;
   }
   function open(point, { viaKeyboard = false } = {}) {
-    if (!originalFileBytes) return false;
+    if (!originalFileBytes || !dwbOverlays.open("docMenu", () => close(false))) return false;
     const r = selRange();
     savedRange = r ? r.cloneRange() : null;
     const ctx = context(point);
@@ -340,6 +340,7 @@ const dwbDocMenu = (() => {
   function close(restore = true) {
     if (!menuEl || menuEl.classList.contains("hidden")) return;
     menuEl.classList.add("hidden");
+    dwbOverlays.close("docMenu");
     menuEl.replaceChildren();
     if (restore) restoreRange();
     if (restore && returnFocus && document.contains(returnFocus)) returnFocus.focus({ preventScroll: true });

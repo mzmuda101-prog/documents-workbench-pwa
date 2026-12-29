@@ -414,6 +414,7 @@ const LocalAI = (() => {
     let returnFocusTo = null;
     dialog.setAttribute("aria-labelledby", "laiTitle");
     dialog.addEventListener("close", () => {
+      syncButtons(false);
       const target = returnFocusTo;
       returnFocusTo = null;
       if (target && target.isConnected && typeof target.focus === "function") target.focus({ preventScroll: true });
@@ -529,6 +530,12 @@ const LocalAI = (() => {
     }
   }
 
+  // przyciski „Asystent AI…” na wstążce i pasku telefonu mówią, czy okno jest otwarte
+  /** @param {boolean} open */
+  function syncButtons(open) {
+    document.querySelectorAll('[data-rb-act="aiSettings"], [data-act="aiSettings"]').forEach((b) => b.setAttribute("aria-expanded", String(open)));
+  }
+
   async function openSettings(reason = "") {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     await probe();
@@ -539,6 +546,7 @@ const LocalAI = (() => {
     if (!dialog.open) {
       dialog._setReturnFocus?.(opener);
       dialog.showModal();
+      syncButtons(true);
     }
   }
 

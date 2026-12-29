@@ -1056,6 +1056,8 @@ function placeViewPop() {
 function setViewPopOpen(open, opts = {}) {
   const btn = document.getElementById("zoomNow");
   const pop = ensureViewPop();
+  if (!open) dwbOverlays.close("view");
+  else if (!dwbOverlays.open("view", () => setViewPopOpen(false))) return;
   pop.hidden = !open;
   btn?.setAttribute("aria-expanded", String(open));
   if (open) {

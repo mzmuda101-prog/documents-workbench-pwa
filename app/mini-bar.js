@@ -60,7 +60,7 @@ const dwbMiniBar = (() => {
     b.type = "button";
     b.className = `tb-btn mini-btn ${cls}`.trim();
     b.append(iconFrom(src));
-    if (menu) b.setAttribute("aria-haspopup", "menu");
+    if (menu) { b.setAttribute("aria-haspopup", src?.getAttribute("aria-haspopup") || "menu"); b.setAttribute("aria-expanded", "false"); }
     b.addEventListener("mousedown", (e) => e.preventDefault()); // zaznaczenie w tekście zostaje
     b.addEventListener("click", () => act(b));
     buttons.push({ b, src, srcSel, mirror });
@@ -84,9 +84,8 @@ const dwbMiniBar = (() => {
     return s;
   }
   const hlApplyBtn = button('[data-rb-act="highlight"]', () => cu()?.toggleHighlight(), { mirror: true, cls: "rb-btn" });
-  const hlMenuBtn = button('[data-rb-act="highlightMenu"]', (b) => cu()?.openHighlightMenu(b), { cls: "rb-dd-btn mini-dd" });
+  const hlMenuBtn = button('[data-rb-act="highlightMenu"]', (b) => cu()?.openHighlightMenu(b), { menu: true, cls: "rb-dd-btn mini-dd" });
   hlMenuBtn.classList.remove("mini-btn"); // bez klasy mini-btn — selektor menu stylu w testach zostaje jednoznaczny
-  hlMenuBtn.setAttribute("aria-haspopup", "menu");
   const colorApplyBtn = button("#fmtColorApplyBtn", () => cu()?.applyLastColor(), { cls: "color-apply-btn" });
   const colorMenuBtn = button("#fmtColorBtn", (b) => cu()?.openColorMenu(b), { menu: true, cls: "color-btn color-dd-btn rb-dd-btn" });
   bar.append(
@@ -100,7 +99,7 @@ const dwbMiniBar = (() => {
     button('[data-rb-act="bullets"]', () => cu()?.applyList("bullet")),
     styleBtn,
     sep(),
-    button('[data-rb-act="comment"]', (b) => cu()?.openCommentForm(b)),
+    button('[data-rb-act="comment"]', (b) => cu()?.openCommentForm(b), { menu: true }),
     ai,
   );
   document.body.append(bar);

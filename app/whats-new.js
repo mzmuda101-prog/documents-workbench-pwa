@@ -7,6 +7,25 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.35",
+    pl: [
+      "Otwarte jest zawsze tylko jedno menu. Ekran „Plik”, menu trybu, ⋯ i okienka paska nie nakładają się już na siebie.",
+      "Wstążka Klasyczna: Punktory i ich strzałka to jeden przycisk, bez drugiej takiej samej ikony obok.",
+      "Strzałka przy Punktorach świeci się tylko wtedy, gdy jej menu jest otwarte.",
+      "Wstaw → Pole formularza: „Więcej opcji pola…” i „Lista wyboru” otwierają okno przy przycisku, a nie na środku ekranu.",
+      "Wstążka „Tylko karty”: po wybraniu koloru albo innego polecenia rząd przycisków sam się zwija i odsłania kartkę.",
+      "Szybki drugi klik w „Plik” zawsze zamyka ten ekran.",
+    ],
+    en: [
+      "Only one menu is open at a time. The File screen, the mode menu, ⋯ and the toolbar pop-ups no longer overlap.",
+      "Classic ribbon: Bullets and its arrow are one button, with no second identical icon beside it.",
+      "The arrow next to Bullets is lit only while its menu is open.",
+      "Insert → Form field: “More field options…” and “Drop-down list” open the window next to the button instead of mid-screen.",
+      "“Tabs only” ribbon: after you pick a color or another command, the row of buttons folds away and uncovers the page.",
+      "A quick second click on File always closes that screen.",
+    ],
+  },
+  {
     v: "v1.02.34",
     pl: [
       "Po powrocie do aplikacji ostatni dokument Worda albo PDF otwiera się sam: w tym samym miejscu, trybie i powiększeniu, razem z niezapisanymi zmianami. Działa przez 12 godzin i tylko na tym urządzeniu.",

@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.02.34";
+const APP_BUILD_VERSION = "v1.02.35";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -514,9 +514,29 @@ function guardDialog(dlg, { title, close, changed }) {
 const formGuards = [];
 const askOpenForm = () => formGuards.some((guard) => guard());
 
+// Jedna nakładka naraz: okienko paska, menu trybu, menu ⋯, „Plik”, widok, menu kontekstowe. Otwarcie następnej zamyka
+// poprzednią (close sam czyści aria-expanded swojego przycisku). false = okienko ma niezapisane zmiany i pyta, nie otwieraj.
+const dwbOverlays = (() => {
+  /** @type {{ id: string, close: () => void } | null} */
+  let current = null;
+  return {
+    /** @param {string} id @param {() => void} close */
+    open(id, close) {
+      if (askOpenForm()) return false;
+      const prev = current;
+      current = { id, close };
+      if (prev && prev.id !== id) prev.close();
+      return true;
+    },
+    /** @param {string} id */
+    close(id) { if (current?.id === id) current = null; },
+  };
+})();
+
 // Okienko nad dokumentem: el() = otwarte okienko, pass(cel) = klik, który go nie dotyczy.
 function guardForm({ el, title, changed, close, pass = (_target) => false }) {
   let pressedOutside = false; // zaznaczanie w polu puszczone poza okienkiem to nie klik obok
+  let keepCaret = false; // wciśnięcie obok, także prawym przyciskiem
   /** @type {HTMLElement | null} */
   let field = null;
   /** @type {Range | null | undefined} */
@@ -528,6 +548,7 @@ function guardForm({ el, title, changed, close, pass = (_target) => false }) {
   };
   let asking = false;
   async function ask(viaKey) {
+    pressedOutside = false; // bez kliknięcia po wciśnięciu (prawy przycisk) flaga połykała pierwszy Enter w pytaniu
     if (asking) return;
     asking = true;
     const form = el(), back = field, caret = range;
@@ -557,11 +578,11 @@ function guardForm({ el, title, changed, close, pass = (_target) => false }) {
     ask(false);
   }, { capture: true, passive: false });
   // kursor w dokumencie zostaje: „Zapisz” wstawia tam, gdzie stał przed otwarciem okienka
-  document.addEventListener("mousedown", (e) => { if (pressedOutside) e.preventDefault(); }, true);
+  document.addEventListener("mousedown", (e) => { if (keepCaret) e.preventDefault(); }, true);
   document.addEventListener("pointerdown", (e) => {
-    pressedOutside = false;
+    pressedOutside = keepCaret = false;
     if (!el() || el().contains(e.target) || /** @type {Element} */ (e.target).closest?.("#cmdPaletteBackdrop, .app-dialog") || pass(e.target)) return;
-    if (changed()) { pressedOutside = true; remember(); return; }
+    if (changed()) { keepCaret = true; pressedOutside = e.button === 0; remember(); return; }
     tapOnlyCloses(e);
     close(false);
   }, true);

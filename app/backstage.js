@@ -28,6 +28,7 @@ const dwbBackstage = (() => {
       b.classList.toggle("is-on", on);
       if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
+    syncPanelButtons(!el.hidden);
     // panele przeniesione do sekcji: zawsze rozwinięte (nagłówek <summary> schowany w CSS)
     secs.find((s) => /** @type {HTMLElement} */ (s).dataset.bsSec === sec)?.querySelectorAll("details.panel").forEach((/** @type {HTMLDetailsElement} */ d) => { d.open = true; });
     if (sec === "new" && recentHost && typeof dwbComfort !== "undefined") dwbComfort.renderRecent(recentHost);
@@ -40,9 +41,18 @@ const dwbBackstage = (() => {
     // wskaźnik języka liczy się z wymiarów — w schowanym miejscu były zerowe
     if (sec === "opts" && typeof syncLangSwitchPill === "function") requestAnimationFrame(syncLangSwitchPill);
   }
-  function isOpen() { return !el.hidden && el.classList.contains("is-open"); }
+  // przyciski wstążki prowadzące do sekcji (Statystyki, Porównaj wersje): otwarte, gdy ta sekcja jest na ekranie
+  function syncPanelButtons(openNow) {
+    document.querySelectorAll('#ribbon [data-rb-act^="panel:"]').forEach((b) => {
+      const sec = /** @type {HTMLElement | null | undefined} */ (document.getElementById(b.getAttribute("data-rb-act").slice(6))?.closest("[data-bs-sec]"));
+      if (sec) b.setAttribute("aria-expanded", String(openNow && sec.dataset.bsSec === current));
+    });
+  }
+  // „is-open” (wjazd ekranu) dochodzi klatkę później: szybki drugi klik w „Plik” otwierał go wtedy od nowa, zamiast zamknąć
+  function isOpen() { return document.body.classList.contains("bs-open"); }
   function open(sec = "new") {
     if (typeof dwbRibbon !== "undefined" && dwbRibbon && !dwbRibbon.isOn()) return false;
+    if (!dwbOverlays.open("backstage", () => close({ refocus: false }))) return true; // okienko pyta o zapis; false otworzyłoby panel boczny
     // fokus wraca tam, skąd przyszedł — przy kliknięciu „Plik” (bez fokusu: mousedown) na „Plik”
     opener = document.activeElement && document.activeElement !== document.body ? document.activeElement : document.querySelector(".rb-file");
     document.body.classList.toggle("bs-has-doc", !!originalFileBytes);
@@ -63,10 +73,12 @@ const dwbBackstage = (() => {
   let openFrame = 0;
   function close({ refocus = true } = {}) {
     if (el.hidden) return;
+    dwbOverlays.close("backstage");
     cancelAnimationFrame(openFrame); // zamknięte, zanim zdążyło wjechać: spóźnione „is-open” zostawiało ekran na wierzchu
     el.classList.remove("is-open");
     document.body.classList.remove("bs-open");
     document.querySelector(".rb-file")?.setAttribute("aria-expanded", "false");
+    syncPanelButtons(false);
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => { if (!el.classList.contains("is-open")) el.hidden = true; }, 300);
     if (refocus) (opener?.isConnected ? opener : document.querySelector(".rb-file"))?.focus?.({ preventScroll: true });

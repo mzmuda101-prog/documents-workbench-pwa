@@ -987,11 +987,13 @@ function formFieldName(f) {
 function closeFormPop() {
   formUi.pop?.remove();
   formUi.pop = null;
+  dwbOverlays.close("formPop");
 }
 
 function openFormPop(f, anchorRect) {
   if (askOpenForm()) return;
   closeFormPop();
+  dwbOverlays.open("formPop", closeFormPop);
   const pop = document.createElement("div");
   pop.className = "ff-pop";
   pop.setAttribute("role", "dialog");
