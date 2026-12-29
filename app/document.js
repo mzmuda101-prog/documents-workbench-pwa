@@ -348,7 +348,7 @@ function makeRenderBuffer() {
 
 // Rysunek dokumentu z bajtów + klasy stylów, których potrzebuje reszta aplikacji.
 const drawInto = (bytes, el) => Promise.all([
-  renderDocxPreview(bytes, el),
+  renderDocxPreview(bytes, el, { altHeaderFooter: true }), // strony 2… mają swoje wersje nagłówka i stopki, jak na wydruku
   typeof readHeadingStyleClasses === "function" ? readHeadingStyleClasses(bytes) : new Map(),
   typeof readComposeStyleClasses === "function" ? readComposeStyleClasses(bytes) : new Map(),
 ]);

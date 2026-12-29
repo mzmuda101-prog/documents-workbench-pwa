@@ -1795,12 +1795,15 @@ function applyPageBordersInXml(xml, edit) {
   return { xml: composeSerialize(doc), count };
 }
 // Ramka sekcji akapitu do okienka: { borders, art (ta sekcja), artAny (cały plik), header / footer (odległość w twipach albo null) }
-function composeSectionPageBorders(doc, index) {
+function composeSectionPageBorders(doc, index, evenOdd = false) {
   const sects = composeSectPrs(doc);
   const si = composeSectionIndexAt(doc, sects, index);
   const all = sects.map((s) => dwbPageBorders.read(composeDirectChild(s, "pgBorders")));
   const mar = sects[si] && composeDirectChild(sects[si], "pgMar");
-  const dist = (kind) => (["default", "first"].some((type) => composeHfRefSeen(sects, si, kind, type)) ? composeWInt(mar, kind) ?? 709 : null);
+  const titlePg = sects[si] && composeDirectChild(sects[si], "titlePg");
+  // wersje, które są na jakiejś stronie sekcji: „pierwsza” tylko przy w:titlePg, „parzysta” tylko gdy plik ją włącza
+  const types = ["default", ...(titlePg && !/^(0|false|off)$/i.test(composeWAttr(titlePg, "val") || "") ? ["first"] : []), ...(evenOdd ? ["even"] : [])];
+  const dist = (kind) => (types.some((type) => composeHfRefSeen(sects, si, kind, type)) ? composeWInt(mar, kind) ?? 709 : null);
   return { borders: all[si] || null, art: dwbPageBorders.hasArt(all[si]), artAny: all.some((b) => dwbPageBorders.hasArt(b)), header: dist("header"), footer: dist("footer") };
 }
 

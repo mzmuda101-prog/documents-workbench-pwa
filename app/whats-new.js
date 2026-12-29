@@ -14,6 +14,7 @@ const WHATS_NEW = [
       "Obramowanie z plików Worda widać teraz w Czytaniu, w Edycji, w podglądzie wydruku i w PDF, w tych samych miejscach co w Wordzie.",
       "Gdy ramka stoi tak blisko krawędzi, że drukarka mogłaby ją uciąć, okienko i podgląd wydruku o tym mówią.",
       "Ozdobne ramki z obrazków zostają w pliku nietknięte, ale aplikacja ich nie rysuje. Okienko ostrzega, zanim zamienisz taką ramkę na zwykłą linię.",
+      "Plik z inną pierwszą stroną: w Czytaniu i w Edycji dalsze strony pokazują teraz swój nagłówek, tak jak wydruk.",
     ],
     en: [
       "Page borders: Layout → Page borders… (on a phone in the editing bar, in the Layout group). A box or a box with a shadow, any sides, a solid, double, dashed or dotted line, width, color and distance.",
@@ -21,6 +22,7 @@ const WHATS_NEW = [
       "Page borders from Word files now show in Reading, in Editing, in the print preview and in the PDF, in the same places as in Word.",
       "When a border is so close to the edge that a printer could cut it off, the dialog and the print preview tell you.",
       "Decorative picture borders stay untouched in the file, but the app does not draw them. The dialog warns you before you replace one with a plain line.",
+      "Files with a different first page: in Reading and Editing, the following pages now show their own header, like the printout.",
     ],
   },
   {

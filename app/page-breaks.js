@@ -219,38 +219,46 @@ const dwbPageBreaks = (() => {
   // domyślnych akapitu (docDefaults), stylu albo samym akapicie (data-dwb-widow, łatka 22).
   // around — czy ramka strony „od tekstu” obejmuje nagłówek / stopkę (Word: tak, chyba że plik mówi inaczej)
   let keep = { bytes: null, next: new Set(), lines: new Set(), noWidow: new Set(), widow: true, around: { header: true, footer: true } };
-  async function ensureKeepInfo() {
-    if (keep.bytes === originalFileBytes) return;
-    keep = { bytes: originalFileBytes, next: new Set(), lines: new Set(), noWidow: new Set(), widow: true, around: { header: true, footer: true } };
-    const mine = keep;
-    try {
-      const zip = await loadDocxZipCached(originalFileBytes);
-      const settings = await zip.file("word/settings.xml")?.async("string") || "";
-      const alone = (part) => new RegExp(`<w:bordersDoNotSurround${part}(?![^>]*w:val="(0|false|off)")`).test(settings);
-      mine.around = { header: !alone("Header"), footer: !alone("Footer") };
-      const xml = await zip.file("word/styles.xml")?.async("string");
-      if (!xml) return;
-      const styles = [...composeParse(xml).getElementsByTagNameNS(W_NS, "style")].filter((st) => st.getAttributeNS(W_NS, "type") === "paragraph");
-      const byId = new Map(styles.map((st) => [st.getAttributeNS(W_NS, "styleId"), st]));
-      const on = (el) => !/^(0|false|off)$/i.test(el.getAttributeNS(W_NS, "val") || "");
-      // wartość ze stylu albo jego bazowego; null — nigdzie w łańcuchu
-      const flag = (st, name, depth = 0) => {
-        if (!st || depth > 12) return null;
-        const pPr = composeDirectChild(st, "pPr");
-        const el = pPr && composeDirectChild(pPr, name);
-        if (el) return on(el);
-        const based = composeDirectChild(st, "basedOn")?.getAttributeNS(W_NS, "val");
-        return based ? flag(byId.get(based), name, depth + 1) : null;
-      };
-      const dflt = composeParse(xml).getElementsByTagNameNS(W_NS, "pPrDefault")[0];
-      const dWidow = dflt && [...dflt.getElementsByTagNameNS(W_NS, "widowControl")][0];
-      if (dWidow) keep.widow = on(dWidow);
-      byId.forEach((st, id) => {
-        if (flag(st, "keepNext")) keep.next.add(docxStyleClassName(id));
-        if (flag(st, "keepLines")) keep.lines.add(docxStyleClassName(id));
-        if ((flag(st, "widowControl") ?? keep.widow) === false) keep.noWidow.add(docxStyleClassName(id));
-      });
-    } catch (_) { /* uszkodzony styles.xml — bez tych zasad */ }
+  let keepFor = null, keepReady = Promise.resolve();
+  // Odczyt trwa chwilę: kto zapyta w trakcie, czeka na ten sam wynik (a nie dostaje wartości domyślnych)
+  function ensureKeepInfo() {
+    if (keepFor !== originalFileBytes) { keepFor = originalFileBytes; keepReady = readKeepInfo(originalFileBytes); }
+    return keepReady;
+  }
+  const wOn = (el) => !/^(0|false|off)$/i.test(el.getAttributeNS(W_NS, "val") || "");
+  async function readKeepInfo(bytes) {
+    const info = { bytes, next: new Set(), lines: new Set(), noWidow: new Set(), widow: true, around: { header: true, footer: true } };
+    await Promise.allSettled([readStyleRules(bytes, info), readAround(bytes, info)]); // uszkodzona część pliku — bez jej zasad
+    if (keepFor === bytes) keep = info; // w trakcie czytania otwarto inny plik: jego odczyt już trwa
+  }
+  const filePart = async (bytes, name) => { const xml = await (await loadDocxZipCached(bytes)).file(name)?.async("string"); return xml ? composeParse(xml) : null; };
+  async function readAround(bytes, info) {
+    const doc = await filePart(bytes, "word/settings.xml");
+    const alone = (part) => !!doc && [...doc.getElementsByTagNameNS(W_NS, `bordersDoNotSurround${part}`)].some(wOn);
+    info.around = { header: !alone("Header"), footer: !alone("Footer") };
+  }
+  async function readStyleRules(bytes, info) {
+    const doc = await filePart(bytes, "word/styles.xml");
+    if (!doc) return;
+    const styles = [...doc.getElementsByTagNameNS(W_NS, "style")].filter((st) => st.getAttributeNS(W_NS, "type") === "paragraph");
+    const byId = new Map(styles.map((st) => [st.getAttributeNS(W_NS, "styleId"), st]));
+    // wartość ze stylu albo jego bazowego; null — nigdzie w łańcuchu
+    const flag = (st, name, depth = 0) => {
+      if (!st || depth > 12) return null;
+      const pPr = composeDirectChild(st, "pPr");
+      const el = pPr && composeDirectChild(pPr, name);
+      if (el) return wOn(el);
+      const based = composeDirectChild(st, "basedOn")?.getAttributeNS(W_NS, "val");
+      return based ? flag(byId.get(based), name, depth + 1) : null;
+    };
+    const dflt = doc.getElementsByTagNameNS(W_NS, "pPrDefault")[0];
+    const dWidow = dflt && [...dflt.getElementsByTagNameNS(W_NS, "widowControl")][0];
+    if (dWidow) info.widow = wOn(dWidow);
+    byId.forEach((st, id) => {
+      if (flag(st, "keepNext")) info.next.add(docxStyleClassName(id));
+      if (flag(st, "keepLines")) info.lines.add(docxStyleClassName(id));
+      if ((flag(st, "widowControl") ?? info.widow) === false) info.noWidow.add(docxStyleClassName(id));
+    });
   }
   const hasClass = (el, set) => !!el && [...el.classList].some((c) => set.has(c));
 
@@ -732,6 +740,8 @@ const dwbPageBreaks = (() => {
     let limit = pageH - bottomZone; // dół treści pierwszej strony
     let first = 0; // indeks pierwszej linijki bieżącej strony
     const firsts = [0]; // to samo dla każdej strony
+    const begun = new Set(); // sekcje (<article>), które mają już coś na poprzednich stronach
+    let begunTo = 0;
     for (let k = 0; k < u.length; k++) {
       const extra = noteExtra(u[k]);
       const lim = limit - pageNoteH - extra + 0.5;
@@ -793,7 +803,8 @@ const dwbPageBreaks = (() => {
         const header = u[b].row && u[b - 1]?.row ? repeatedHeader(u[b].el, u[b - 1].el, secRect.top, scale) : null;
         // góra linijki nad dołem poprzedniej (uniesiony numer przypisu, czcionka wyższa niż wiersz) — print-preview.js: cutEdges
         const over = prevBottom - u[b].top > 1 && ![u[b], u[b - 1]].some((x) => x.row);
-        out.cuts.push({ y, top: u[b].top, h: u[b].bottom - u[b].top, block, line, el: u[b].el, i: u[b].i, header, prev: over ? u[b - 1].el : null, prevBottom });
+        for (; begunTo < b; begunTo++) begun.add(u[begunTo].el.closest("article"));
+        out.cuts.push({ y, top: u[b].top, h: u[b].bottom - u[b].top, block, line, el: u[b].el, opens: !begun.has(u[b].el.closest("article")), header, prev: over ? u[b - 1].el : null, prevBottom });
         if (noteH) { out.pageNotes.push(notesOf(first, b)); pageNotes = new Set(); pageNoteH = 0; }
         first = b;
         firsts.push(b);
@@ -971,9 +982,8 @@ const dwbPageBreaks = (() => {
       res.frames = [null, ...res.cuts].map((cut, j) => {
         let first = j === 0 && (before === null || cur?.dataset.dwbPgb !== before);
         if (cut?.el) {
-          const was = cur;
           cur = cut.el.closest("article") || arts[arts.length - 1];
-          first = cur !== was && cut.i === 0 && !!cur.querySelector(":scope > :not(.dwb-page-gap, .dwb-page-gap-spacer, .dwb-col-break)")?.contains(cut.el);
+          first = cut.opens;
         }
         const b = dwbPageBorders.ofArticle(cur);
         return dwbPageBorders.shownOn(b, first) ? b : null;
@@ -1010,7 +1020,10 @@ const dwbPageBreaks = (() => {
         const from = items[j - 1], to = items[j];
         const top = !from ? 0 : from.kind === "gap" ? from.bandTop + GAP : from.top;
         const end = to ? (to.kind === "gap" ? to.bandTop : to.top) : Math.abs(tall - top - res.pageH) < 2 ? top + res.pageH : tall;
-        return b && { b, top, height: end - top, openTop: from?.kind === "seam", openBottom: to?.kind === "seam",
+        // „Ukryj biały obszar”: na szwie nie ma marginesów, a linię w poprzek widać tylko, gdy sąsiednia strona nie ma tej ramki
+        const seamTop = from?.kind === "seam", seamBottom = to?.kind === "seam";
+        const next = (/** @type {number} */ i) => !!b && res.frames[i]?.n === b.n;
+        return b && { b, top, height: end - top, seamTop, seamBottom, openTop: seamTop && next(j - 1), openBottom: seamBottom && next(j + 1),
           text: frameText(res, !!hfVersion(sec, "header", j, start + j), !!hfVersion(sec, "footer", j, start + j)) };
       }).filter(Boolean);
       const sig = JSON.stringify(pages);
@@ -1371,12 +1384,20 @@ const dwbPageBreaks = (() => {
     if ((shown.dataset.dwbHf || "default") === "default") return shown;
     return alt("default") || (shown.dataset.dwbHf === "first" ? null : shown);
   }
+  // Ukryta wersja (łatka 23 daje jej display: none) na chwilę zamiast pokazanej: pomiar albo kopia, potem znów ukryta.
+  /** @template T @param {HTMLElement} part @param {() => T} fn @returns {T} */
+  function asShown(part, fn) {
+    if (!part.classList.contains("dwb-hf-alt")) return fn();
+    const shown = /** @type {HTMLElement} */ (part.parentElement?.querySelector(`:scope > ${part.localName}:not(.dwb-hf-alt)`));
+    shown.style.display = "none";
+    part.style.display = "block";
+    try { return fn(); } finally { part.style.display = "none"; shown.style.display = ""; }
+  }
+  const versionBox = (/** @type {HTMLElement} */ v) => asShown(v, () => { if (v.classList.contains("dwb-hf-alt")) layoutTabStops(v); return v.getBoundingClientRect(); }); // tabulatory ukrytej wersji liczyły się bez wymiarów
   // Kopia części z numerami tej strony: numery wpisane na chwilę w oryginał (te same reguły co
   // podgląd wydruku: composeUi.stampPageNumbers), wygląd przepisany, tekst oryginału przywrócony.
-  function hfCopy(part, kind, page, top, box, pageNo, total, secPages) {
-    const hidden = part.classList.contains("dwb-hf-alt");
-    const shown = hidden ? part.parentElement.querySelector(`:scope > ${part.localName}:not(.dwb-hf-alt)`) : null;
-    if (hidden) { shown.style.display = "none"; part.style.display = "block"; }
+  const hfCopy = (part, ...rest) => asShown(part, () => copyPart(part, ...rest));
+  function copyPart(part, kind, page, top, box, pageNo, total, secPages) {
     const leaves = [...part.querySelectorAll("span")].filter((s) => !s.firstElementChild).map((s) => [s, s.textContent]);
     try {
       if (typeof composeUi !== "undefined" && composeUi.stampPageNumbers) composeUi.stampPageNumbers(part, pageNo, total, secPages);
@@ -1400,7 +1421,6 @@ const dwbPageBreaks = (() => {
       return wrap;
     } finally {
       leaves.forEach(([s, txt]) => { if (s.textContent !== txt) s.textContent = txt; });
-      if (hidden) { part.style.display = ""; shown.style.display = ""; }
     }
   }
   function pageHeadersFooters(h) {
@@ -1424,10 +1444,7 @@ const dwbPageBreaks = (() => {
       for (let j = 1; j < n; j++) {
         const v = hfVersion(sec, "header", j, start + j);
         if (!v) continue;
-        const show = v.classList.contains("dwb-hf-alt");
-        if (show) { v.style.display = "block"; v.parentElement.querySelector(":scope > header:not(.dwb-hf-alt)").style.display = "none"; }
-        const b = v.getBoundingClientRect();
-        if (show) { v.style.display = ""; v.parentElement.querySelector(":scope > header:not(.dwb-hf-alt)").style.display = ""; }
+        const b = versionBox(v);
         add.push(hfCopy(v, "header", j, bands[j - 1] + GAP + (b.top - sr.top) / scale, b, start + j, total, n));
       }
       // stopki stron 1…n−1: tyle samo nad dołem strony, co oryginał nad dołem ostatniej strony
@@ -1437,10 +1454,7 @@ const dwbPageBreaks = (() => {
       for (let j = 0; j < n - 1; j++) {
         const v = hfVersion(sec, "footer", j, start + j);
         if (!v) continue;
-        const show = v.classList.contains("dwb-hf-alt");
-        if (show) { v.style.display = "block"; shownF.style.display = "none"; }
-        const b = v.getBoundingClientRect();
-        if (show) { v.style.display = ""; shownF.style.display = ""; }
+        const b = versionBox(v);
         add.push(hfCopy(v, "footer", j, bands[j] - fBottom - b.height / scale, b, start + j, total, n));
       }
       add.forEach((el) => sec.appendChild(el));

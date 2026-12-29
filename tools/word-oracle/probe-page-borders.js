@@ -14,9 +14,10 @@ const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships
 const CT = "application/vnd.openxmlformats-officedocument.wordprocessingml";
 const side = (s, o) => `<w:${s} w:val="${o.val || "single"}" w:sz="${o.sz ?? 8}" w:space="${o.space ?? 24}" w:color="${o.color || "FF0000"}"${o.extra || ""}/>`;
 const borders = (attrs, o = {}, sides = ["top", "left", "bottom", "right"]) => `<w:pgBorders ${attrs}>${sides.map((s) => side(s, o)).join("")}</w:pgBorders>`;
-const sect = (inner, bdr, type = "") => `<w:sectPr>${inner}${type ? `<w:type w:val="${type}"/>` : ""}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/>${bdr}</w:sectPr>`;
+const sect = (inner, bdr, type = "", first = false) => `<w:sectPr>${inner}${type ? `<w:type w:val="${type}"/>` : ""}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1417" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/>${bdr}${first ? "<w:titlePg/>" : ""}</w:sectPr>`;
 const brk = '<w:p><w:r><w:br w:type="page"/></w:r></w:p>';
 const endSect = (s) => `<w:p><w:pPr>${s}</w:pPr></w:p>`;
+const table = () => `<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="9000"/></w:tblGrid>${Array.from({ length: 22 }, (_, i) => `<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="900" w:hRule="exact"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="9000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>Wiersz ${i + 1}</w:t></w:r></w:p></w:tc></w:tr>`).join("")}</w:tbl>`;
 const PAGE = 'w:offsetFrom="page"', TEXT = 'w:offsetFrom="text"';
 const hf = { headerX: 1 };
 const CASES = {
@@ -45,12 +46,19 @@ const CASES = {
   "cien-tekst": { plik: 2, bdr: borders(TEXT, { sz: 16, space: 4, extra: ' w:shadow="1"' }) },
   "cien-podwojna": { plik: 2, bdr: borders(PAGE, { val: "double", sz: 16, extra: ' w:shadow="1"' }) },
   "cien-gora-dol": { plik: 2, bdr: borders(PAGE, { sz: 16, extra: ' w:shadow="1"' }, ["top", "bottom"]) },
+  // sekcja ciągła od tabeli: jej wiersze przechodzą na stronę 2, a sekcja zaczęła się na 1
+  "ciagla-tabela-pierwsza": { plik: 3, stron: 2, bdr: borders(`${PAGE} w:display="firstPage"`), type: "continuous", body: ["A", endSect(sect("", "")), table()] },
+  "ciagla-tabela-bez-pierwszej": { plik: 3, stron: 2, bdr: borders(`${PAGE} w:display="notFirstPage"`), type: "continuous", body: ["A", endSect(sect("", "")), table()] },
+  // inna pierwsza strona: pusty nagłówek i stopka na 1, z tekstem od 2
+  "inna-pierwsza-text-4": { plik: 3, stron: 2, bdr: borders(TEXT, { space: 4 }), hf: { ...hf, first: true }, body: ["A", brk, "B"] },
   "ciagla-bez-w-pierwszej": { bdr: borders(PAGE), type: "continuous", body: ["A", endSect(sect("", "")), "B", brk, "C"] },
 };
 
 const part = (tag, txt) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:${tag} ${W}><w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:t>${txt}</w:t></w:r></w:p></w:${tag}>`;
-const HF = { "header1.xml": { type: `${CT}.header+xml`, rel: `${REL}/header`, xml: part("hdr", "Naglowek") }, "footer1.xml": { type: `${CT}.footer+xml`, rel: `${REL}/footer`, xml: part("ftr", "Stopka") } };
+const HF = { "header1.xml": { type: `${CT}.header+xml`, rel: `${REL}/header`, xml: part("hdr", "Naglowek") }, "footer1.xml": { type: `${CT}.footer+xml`, rel: `${REL}/footer`, xml: part("ftr", "Stopka") },
+  "header2.xml": { type: `${CT}.header+xml`, rel: `${REL}/header`, xml: part("hdr", "") }, "footer2.xml": { type: `${CT}.footer+xml`, rel: `${REL}/footer`, xml: part("ftr", "") } };
 const REFS = '<w:headerReference w:type="default" r:id="rIdX0"/><w:footerReference w:type="default" r:id="rIdX1"/>';
+const REFS_FIRST = '<w:headerReference w:type="first" r:id="rIdX2"/><w:footerReference w:type="first" r:id="rIdX3"/>';
 
 // Przypadki jako kolejne sekcje jednego pliku: Word otwiera i zapisuje go raz (~2 s zamiast 2 s na przypadek).
 // Przypadki z nagłówkiem idą na końcu, bo sekcja bez własnego nagłówka dziedziczy go po poprzedniej.
@@ -62,12 +70,12 @@ async function makeAll(names) {
   order.forEach((name, i) => {
     const c = CASES[name];
     const items = c.body || ["Tekst strony."];
-    items.forEach((x) => { if (x === brk || /<w:type w:val="nextPage"|<w:sectPr>(?!.*w:type)/.test(x)) pages.push(name); });
+    if (c.stron) pages.push(...Array(c.stron).fill(name));
+    else items.forEach((x) => { if (x === brk || /<w:type w:val="nextPage"|<w:sectPr>(?!.*w:type)/.test(x)) pages.push(name); });
     // ostatnia część przypadku "ciagla": jej sekcja nie zaczyna nowej strony
-    pages.push(name);
-    if (c.type === "continuous") pages.pop();
+    if (!c.stron && c.type !== "continuous") pages.push(name);
     body += items.map((x) => (x.startsWith("<") ? x : `<w:p><w:r><w:t>${x}</w:t></w:r></w:p>`)).join("");
-    last = sect(c.hf ? REFS : "", c.bdr, c.type || "nextPage");
+    last = sect(c.hf ? REFS + (c.hf.first ? REFS_FIRST : "") : "", c.bdr, c.type || "nextPage", c.hf?.first);
     if (i < order.length - 1) body += endSect(last);
   });
   const bytes = await buildDocx({ body: ["x"], settings: names.map((n) => CASES[n].settings || "").join(""), extraParts: HF });
@@ -109,13 +117,14 @@ async function probe(bytes, name, reuse = false) {
   await promisify(execFile)("pdftoppm", ["-r", String(DPI), "-png", copy, path.join(dir, `${name}-w`)]);
   return pagesOf(dir, name);
 }
+const FILES = { razem: 1, osobno: 2, sekcje: 3 }; // CASES[…].plik
 module.exports = { CASES, makeAll, lines, probe, show };
 
-//   node … probe-page-borders.js razem|osobno   — jeden z dwóch plików; READ=1 — licz z PDF z poprzedniego razu
+//   node … probe-page-borders.js razem|osobno|sekcje   — jeden z trzech plików; READ=1 — licz z PDF z poprzedniego razu
 if (require.main === module) (async () => {
-  const file = process.argv[2] || "razem";
+  const file = /** @type {keyof typeof FILES} */ (process.argv[2] || "razem");
   // „nie otaczaj nagłówka” to ustawienie całego pliku, więc osobny dokument
-  const { bytes, pages } = await makeAll(Object.keys(CASES).filter((n) => (CASES[n].plik === 2) === (file === "osobno")));
+  const { bytes, pages } = await makeAll(Object.keys(CASES).filter((n) => (CASES[n].plik || 1) === FILES[file]));
   const got = await probe(bytes, file, !!process.env.READ);
   if (got.length !== pages.length) throw new Error(`${file}: Word ma ${got.length} stron, plan ${pages.length} — czy Word otworzył właściwy plik?`);
   const out = path.join(__dirname, "expected-page-borders.json");

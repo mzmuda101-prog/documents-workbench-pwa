@@ -124,6 +124,25 @@ const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail });
     });
   });
   check("wysoki nagłówek: kopia nagłówka nie zakrywa tekstu strony (tekst pod nagłówkiem, jak w Wordzie)", over.length >= 1 && over.every((o) => !o.hit), JSON.stringify(over));
+  // „inna pierwsza strona”: dalsze strony mają zwykłą wersję, a ukryta wersja nie leży na pokazanej (v1.02.32)
+  const part = (tag, type, text) => ({ type, rel: `${REL}${tag === "hdr" ? "header" : "footer"}`, xml: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:${tag} ${W}><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:${tag}>` });
+  const first = await buildDocx({
+    body: Array.from({ length: 70 }, (_, i) => `${i + 1}. ${lorem}`),
+    sectPr: '<w:headerReference w:type="first" r:id="rIdX0"/><w:headerReference w:type="default" r:id="rIdX1"/><w:footerReference w:type="first" r:id="rIdX2"/><w:footerReference w:type="default" r:id="rIdX3"/><w:titlePg/>',
+    extraParts: { "header1.xml": part("hdr", HDR, "GÓRA PIERWSZEJ"), "header2.xml": part("hdr", HDR, "GÓRA DALSZYCH"), "footer1.xml": part("ftr", FTR, "DÓŁ PIERWSZEJ"), "footer2.xml": part("ftr", FTR, "DÓŁ DALSZYCH") },
+  });
+  await page.locator("#fileInput").setInputFiles({ name: "inna-pierwsza.docx", mimeType: DOCX_MIME, buffer: first });
+  await page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden") && !inlineLocksPending && /GÓRA PIERWSZEJ/.test(document.querySelector(".docx-preview-host header")?.textContent || ""), null, { timeout: 30000 });
+  await page.evaluate(() => appFrame.setReadOnly(false));
+  await page.waitForFunction(() => document.querySelectorAll(".docx-preview-host .dwb-page-hf").length >= 1, null, { timeout: 15000 });
+  await page.waitForTimeout(1000);
+  const alt = await page.evaluate(() => {
+    const host = document.querySelector(".docx-preview-host"), text = (x) => (x.shadowRoot || x).textContent.trim();
+    const copies = (kind) => [...host.querySelectorAll(`.dwb-page-hf[data-kind=${kind}]`)].sort((a, b) => Number(a.dataset.page) - Number(b.dataset.page));
+    return { pages: host.querySelectorAll(".dwb-page-gap-band").length + 1, seen: [...host.querySelectorAll("header, footer")].filter((x) => x.getClientRects().length).map(text), heads: copies("header").map(text), foots: copies("footer").map(text), flat: copies("header").concat(copies("footer")).filter((x) => x.getBoundingClientRect().height < 5).length };
+  });
+  check("inna pierwsza strona: na kartce widać tylko jedną wersję nagłówka i stopki naraz", alt.seen.join() === "GÓRA PIERWSZEJ,DÓŁ PIERWSZEJ", JSON.stringify(alt));
+  check("inna pierwsza strona: dalsze strony mają zwykły nagłówek i stopkę", alt.pages >= 3 && alt.heads.length === alt.pages - 1 && alt.heads.every((x) => x === "GÓRA DALSZYCH") && alt.foots[0] === "DÓŁ PIERWSZEJ" && alt.foots.length === alt.pages - 1 && alt.foots.slice(1).every((x) => x === "DÓŁ DALSZYCH") && !alt.flat, JSON.stringify(alt));
   check("bez błędów na stronie", !errors.length, errors.join(" | "));
 
   await browser.close();

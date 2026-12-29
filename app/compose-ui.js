@@ -617,7 +617,13 @@ const composeUi = (() => {
     const built = build(el);
     syncRole();
     // okienko budowane asynchronicznie (czyta plik, np. Układ strony) — położenie po zbudowaniu
-    if (built?.then) built.then(() => { if (pop?.el === el && el.isConnected) { syncRole(); placePop(el, anchor); pop.start = popState(el); } }).catch(() => {});
+    if (built?.then) built.then(() => {
+      if (pop?.el !== el || !el.isConnected) return;
+      syncRole();
+      placePop(el, anchor);
+      pop.start = popState(el);
+      if (!el.contains(document.activeElement)) /** @type {HTMLElement | null} */ (el.querySelector("[data-autofocus]"))?.focus({ preventScroll: true });
+    }).catch(() => {});
     // przyciski nie zabierają fokusu z dokumentu (kursor i klawiatura ekranowa zostają)
     el.addEventListener("mousedown", (e) => { if (/** @type {Element} */ (e.target).closest("button")) e.preventDefault(); });
     el.addEventListener("keydown", (e) => {
@@ -2304,7 +2310,7 @@ const composeUi = (() => {
     let keep = false;
     Array.from(el.children).forEach((c) => {
       if (c.classList.contains("compose-cap")) keep = caps.includes(c.textContent);
-      if (!keep) c.remove();
+      if (!keep || /** @type {HTMLElement} */ (c).dataset.pgb) c.remove(); // „Obramowanie strony…” ma na wstążce własny przycisk
     });
   }
   async function runPageSetup(edit, ctx) {
@@ -2590,11 +2596,15 @@ const composeUi = (() => {
     el.classList.add("compose-pop-form", "compose-pop-pgb");
     await mergeInlineEditsIntoBytes().catch(() => {});
     const ctx = await pageSetupAtCaret();
-    const doc = await getDocumentXmlDom(originalFileBytes).catch(() => null);
+    const [doc, evenOdd] = await Promise.all([
+      getDocumentXmlDom(originalFileBytes).catch(() => null),
+      loadDocxZipCached(originalFileBytes).then(composeEvenOddOn).catch(() => false),
+      dwbPageBreaks.prepare(), // czy ramka obejmuje nagłówek i stopkę; w Widoku mobilnym nikt inny tego nie czyta
+    ]);
     if (pop?.el !== el || !el.isConnected) return;
     /** @type {Record<string, any>} */
     const page = ctx.cur || { w: 11906, h: 16838, top: 1418, bottom: 1418, left: 1418, right: 1418, sections: 1 };
-    const info = doc ? composeSectionPageBorders(doc, ctx.index) : { borders: null, art: false, artAny: false, header: null, footer: null };
+    const info = doc ? composeSectionPageBorders(doc, ctx.index, evenOdd) : { borders: null, art: false, artAny: false, header: null, footer: null };
     const cur = info.borders;
     const line = /** @type {any} */ (cur && dwbPageBorders.SIDES.map((s) => cur.sides[s]).find((s) => s && !s.art)); // pierwszy bok z linią
     const start = {
@@ -2602,6 +2612,11 @@ const composeUi = (() => {
       space: line ? line.space : 24, from: line ? cur.from : "page", shadow: !!line?.shadow, display: cur?.display || "allPages",
     };
     const state = { ...start, sides: new Set(start.sides) };
+    // Ramki artystycznej nie da się pokazać w polach, więc „Ramka” wybrana na niej nie różni się od stanu na starcie:
+    // liczy się samo ruszenie okienka
+    let touched = false, spaceTyped = false;
+    el.addEventListener("input", () => { touched = true; }, true);
+    el.addEventListener("change", () => { touched = true; }, true);
     el.setAttribute("aria-label", t("pageBordersTitle"));
     el.innerHTML = `<div class="compose-cap"></div>
       <div class="pgb-top"><div class="pgb-prev" aria-hidden="true"><div class="pgb-sheet"><i class="pgb-text"></i></div></div>
@@ -2631,9 +2646,9 @@ const composeUi = (() => {
     presets.forEach(([id, k, fn]) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.dataset.preset = id;
+      b.dataset.preset = b.dataset.val = id;
       b.textContent = t(k);
-      b.addEventListener("click", () => { fn(); sync(); });
+      b.addEventListener("click", () => { touched = true; fn(); sync(); });
       $(".pgb-presets").appendChild(b);
     });
     $(".pgb-presets").setAttribute("aria-label", t("pageBordersPreset"));
@@ -2660,14 +2675,14 @@ const composeUi = (() => {
     $(".pgb-sz").addEventListener("change", (e) => { state.sz = Number(e.target.value); sync(); });
     $(".pgb-from").addEventListener("change", (e) => {
       // domyślny odstęp idzie za wyborem (24 pt od strony, 4 pt od tekstu); wpisany ręcznie zostaje
-      if (state.space === (state.from === "page" ? 24 : 4)) { state.space = e.target.value === "page" ? 24 : 4; $(".pgb-space").value = String(state.space); }
+      if (!spaceTyped && state.space === (state.from === "page" ? 24 : 4)) { state.space = e.target.value === "page" ? 24 : 4; $(".pgb-space").value = String(state.space); }
       state.from = e.target.value;
       sync();
     });
-    $(".pgb-space").addEventListener("input", (e) => { state.space = Math.max(0, Math.min(31, parseInt(e.target.value, 10) || 0)); sync(); });
+    $(".pgb-space").addEventListener("input", (e) => { spaceTyped = true; state.space = Math.max(0, Math.min(31, parseInt(e.target.value, 10) || 0)); sync(); });
     $(".pgb-space").addEventListener("change", (e) => { e.target.value = String(state.space); });
     borderPalette().forEach(([val, name, hex]) => {
-      const sw = swatch(hex, name, () => { state.color = val; sync(); }, "", true);
+      const sw = swatch(hex, name, () => { touched = true; state.color = val; sync(); }, "", true);
       sw.dataset.val = val;
       $(".pgb-colors").appendChild(sw);
     });
@@ -2682,8 +2697,18 @@ const composeUi = (() => {
     scope.addEventListener("change", () => sync());
 
     const looks = /** @type {const} */ (["val", "sz", "space", "color", "shadow"]);
-    const changed = () => state.from !== start.from || looks.some((k) => state[k] !== start[k]) || scope.value !== startScope
+    const changed = () => (touched && info.art) || state.from !== start.from || looks.some((k) => state[k] !== start[k]) || scope.value !== startScope
       || state.sides.size !== start.sides.length || start.sides.some((s) => !state.sides.has(s));
+    // „Cały dokument” przy wielu sekcjach: wszędzie to samo, także pola nieruszone tutaj
+    const kept = () => (scope.value === "all" && many ? [] : looks.filter((x) => state[x] === start[x]));
+    // Bok po zapisie (te same zasady co applyPageBordersInXml): linia z pliku zachowuje pola, których tu nie ruszono
+    const sideAfter = (/** @type {PageSide} */ s) => {
+      const old = cur?.sides[s];
+      if (old?.art && !changed()) return old;
+      return { val: state.val, sz: state.sz, space: state.space, color: state.color, shadow: state.shadow, art: false,
+        ...(old && !old.art ? Object.fromEntries(kept().map((x) => [x, old[x]])) : {}) };
+    };
+    el.dwbState = () => JSON.stringify([{ ...state, sides: [...state.sides].sort() }, scope.value, touched && info.art]);
     const pxOf = (/** @type {number} */ tw) => tw / 1440 * 96;
     const sheet = $(".pgb-sheet");
     const k = Math.min(104 / pxOf(page.w), 124 / pxOf(page.h)); // miniatura prawdziwej kartki
@@ -2696,13 +2721,13 @@ const composeUi = (() => {
       const text = { top: inset(page.top, info.header, around.header), bottom: inset(page.bottom, info.footer, around.footer), left: pxOf(page.left), right: pxOf(page.right) };
       /** @type {any} */
       const b = { display: "allPages", from: state.from, back: false, sides: {} };
-      state.sides.forEach((s) => { b.sides[s] = { val: state.val, sz: state.sz, space: state.space, color: state.color, shadow: state.shadow, art: false }; });
+      state.sides.forEach((s) => { b.sides[s] = sideAfter(s); });
       sheet.querySelector(".dwb-page-frame")?.remove();
       // w miniaturze cienka linia ma być widoczna: co najmniej 1 px na ekranie
-      const seen = { ...b, sides: Object.fromEntries(Object.entries(b.sides).map(([s, v]) => [s, { .../** @type {any} */ (v), sz: Math.max(state.sz, 6 / k) }])) };
+      const seen = { ...b, sides: Object.fromEntries(Object.entries(b.sides).map(([s, v]) => [s, { .../** @type {any} */ (v), sz: Math.max(/** @type {any} */ (v).sz, 6 / k) }])) };
       const f = dwbPageBorders.frame(seen, { top: 0, height: pxOf(page.h), text });
       if (f) sheet.appendChild(f);
-      const preset = !state.sides.size ? "none" : state.sides.size < 4 ? "" : state.shadow ? "shadow" : "box";
+      const preset = info.art && !changed() ? "" : !state.sides.size ? "none" : state.sides.size < 4 ? "" : state.shadow ? "shadow" : "box";
       el.querySelectorAll(".pgb-presets button").forEach((/** @type {HTMLElement} */ x) => { x.classList.toggle("is-on", x.dataset.preset === preset); x.setAttribute("aria-pressed", String(x.dataset.preset === preset)); });
       el.querySelectorAll("[data-side]").forEach((/** @type {HTMLInputElement} */ x) => { x.checked = state.sides.has(/** @type {any} */ (x.dataset.side)); });
       el.querySelectorAll(".pgb-colors .color-swatch").forEach((/** @type {HTMLElement} */ x) => { const on = x.dataset.val === state.color; x.classList.toggle("is-current", on); x.setAttribute("aria-pressed", String(on)); });
@@ -2724,14 +2749,13 @@ const composeUi = (() => {
       closePop();
       if (!dirty) return; // bez zmian plik zostaje co do bajtu (także ramka artystyczna)
       const all = scope.value === "all";
-      const uniform = all && many; // „Cały dokument” przy wielu sekcjach: wszędzie to samo, także pola nieruszone tutaj
       if (state.sides.size) pageSetupReflowHint("pageBordersMobileHint");
       const after = pageSetupAfter;
       pageSetupAfter = null;
       await runFileEdit({
         op: "pageBorders", index: ctx.index, scope: all ? "all" : "section", display: all || scope.value === "section" ? "allPages" : scope.value,
         from: state.from, sides: [...state.sides], val: state.val, sz: state.sz, space: state.space, color: state.color, shadow: state.shadow,
-        keep: uniform ? [] : looks.filter((x) => state[x] === start[x]),
+        keep: kept(),
       }, ctx.p ? caretState(ctx.p) : null);
       after?.();
     };
@@ -3022,7 +3046,7 @@ const composeUi = (() => {
   }
 
   // kolory linii: ramka akapitu i strony
-  const borderPalette = () => [["auto", t("paraBorderAutoColor"), "111827"], ["1F5FBF", "Niebieski", "1F5FBF"], ["2F5496", "Granat", "2F5496"], ["C00000", "Czerwony", "C00000"], ["38761D", "Zielony", "38761D"], ["BF8F00", "Złoty", "BF8F00"], ["7F7F7F", "Szary", "7F7F7F"], ["D9D9D9", "Jasnoszary", "D9D9D9"]];
+  const borderPalette = () => [["auto", t("paraBorderAutoColor"), "111827"], ...[["1F5FBF", "colBlue"], ["2F5496", "colDarkBlue"], ["C00000", "colRed"], ["38761D", "colGreen"], ["BF8F00", "colGold"], ["7F7F7F", "colGray"], ["D9D9D9", "colLightGray"]].map(([hex, key]) => [hex, t(key), hex])];
 
   // ── obramowanie i cieniowanie akapitu (w:pBdr, w:shd) ─────────────────────
   function buildParaBorderForm(el, ctx) {

@@ -33,6 +33,7 @@ const dwbPageBorders = (() => {
   /** @param {string} v */
   const on = (v) => !!v && !/^(0|false|off)$/i.test(v);
 
+  const hex = (/** @type {string} */ v) => (/^[0-9a-f]{6}$/i.test(v) ? v.toUpperCase() : "auto"); // pliki bywają z małymi literami
   /** Ustawienia z elementu w:pgBorders; null = sekcja bez ramki. @param {Element | null | undefined} el @returns {PageBorders | null} */
   function read(el) {
     if (!el) return null;
@@ -43,11 +44,11 @@ const dwbPageBorders = (() => {
       const val = c ? attr(/** @type {Element} */ (c), "val") : "";
       if (!c || !val || val === "nil" || val === "none") continue;
       const b = /** @type {Element} */ (c);
-      out.sides[s] = { val, sz: parseInt(attr(b, "sz"), 10) || 4, space: parseInt(attr(b, "space"), 10) || 0, color: attr(b, "color") || "auto", shadow: on(attr(b, "shadow")), art: !LINES[val] };
+      out.sides[s] = { val, sz: parseInt(attr(b, "sz"), 10) || 4, space: parseInt(attr(b, "space"), 10) || 0, color: hex(attr(b, "color")), shadow: on(attr(b, "shadow")), art: !LINES[val] };
     }
     return Object.keys(out.sides).length ? out : null;
   }
-  // Znacznik na <article> sekcji (docx-preview, łatka 31). `n` odróżnia sekcje o tej samej ramce.
+  // Znacznik na <article> sekcji (docx-preview, łatka 33). `n` odróżnia sekcje o tej samej ramce.
   let serial = 0;
   /** @param {Element} el */
   function stamp(el) {
@@ -93,15 +94,16 @@ const dwbPageBorders = (() => {
   /**
    * Ramka jednej strony: sam rysunek, bez wpływu na układ, tekst i zapis. null = nic do narysowania.
    * @param {PageBorders | null} b
-   * @param {{ top: number, height: number, text: Insets, openTop?: boolean, openBottom?: boolean }} page
-   *   top / height — strona w kartce; openTop / openBottom — strona przecięta („Ukryj biały obszar”): bez linii w poprzek
+   * @param {{ top: number, height: number, text: Insets, seamTop?: boolean, seamBottom?: boolean, openTop?: boolean, openBottom?: boolean }} page
+   *   top / height — strona w kartce; seamTop / seamBottom — tu strona jest przecięta („Ukryj biały obszar”), więc ramka
+   *   sięga do przecięcia; openTop / openBottom — bez linii w poprzek, bo ta sama ramka idzie dalej na sąsiedniej stronie
    * @returns {HTMLDivElement | null}
    */
   function frame(b, page) {
     if (!b || !SIDES.some((s) => thick(b.sides[s]))) return null;
     const at = insets(b, page.text);
-    if (page.openTop) at.top = 0;
-    if (page.openBottom) at.bottom = 0;
+    if (page.seamTop) at.top = 0;
+    if (page.seamBottom) at.bottom = 0;
     const el = document.createElement("div");
     el.className = "dwb-page-frame";
     el.setAttribute("aria-hidden", "true");
@@ -110,7 +112,7 @@ const dwbPageBorders = (() => {
     for (const k of SIDES) {
       const s = b.sides[k];
       if (!s || s.art || k === "top" && page.openTop || k === "bottom" && page.openBottom) continue;
-      const color = /^[0-9a-f]{6}$/i.test(s.color) ? `#${s.color}` : "#000";
+      const color = s.color === "auto" ? "#000" : `#${s.color}`;
       el.style.setProperty(`border-${k}`, `${px(thick(s))} ${(LINES[s.val] || ["solid"])[0]} ${color}`);
     }
     const shade = (/** @type {PageBorderSide | undefined} */ s) => (s?.shadow ? thick(s) : 0);

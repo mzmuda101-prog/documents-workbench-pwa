@@ -26,7 +26,7 @@ const check = (name, ok, detail) => { results.push({ name, ok: !!ok, detail }); 
 
 const side = (s, attrs) => `<w:${s} ${attrs}/>`;
 const ART = `<w:pgBorders w:offsetFrom="page">${["top", "left", "bottom", "right"].map((s) => side(s, 'w:val="apples" w:sz="20" w:space="24" w:color="auto"')).join("")}</w:pgBorders>`;
-const MIXED = `<w:pgBorders w:zOrder="back" w:offsetFrom="page">${side("top", 'w:val="double" w:sz="12" w:space="20" w:color="C00000" w:themeColor="accent1"')}${side("left", 'w:val="dashed" w:sz="6" w:space="18" w:color="00B050"')}</w:pgBorders>`;
+const MIXED = `<w:pgBorders w:zOrder="back" w:offsetFrom="page">${side("top", 'w:val="double" w:sz="12" w:space="20" w:color="c00000" w:themeColor="accent1"')}${side("left", 'w:val="dashed" w:sz="6" w:space="18" w:color="00B050"')}</w:pgBorders>`;
 
 // trzy sekcje: artystyczna, bez ramki, mieszana (każda na własnej stronie), pełny w:sectPr za ramką
 async function sections() {
@@ -42,9 +42,9 @@ async function sections() {
 async function run() {
   const only = process.env.ONLY || "";
   const file = (name, bytes) => { const f = path.join(TMP, name); fs.writeFileSync(f, bytes); return f; };
-  const names = (n) => Object.keys(CASES).filter((k) => (CASES[k].plik === 2) === (n === 2));
-  const word1 = await makeAll(names(1)), word2 = await makeAll(names(2));
-  const files = { word1: file("word1.docx", word1.bytes), word2: file("word2.docx", word2.bytes), sekcje: file("sekcje.docx", await sections()) };
+  const names = (n) => Object.keys(CASES).filter((k) => (CASES[k].plik || 1) === n);
+  const [word1, word2, word3, alone] = await Promise.all([makeAll(names(1)), makeAll(names(2)), makeAll(names(3)), makeAll(["text-4-hf-nie-otaczaj"])]);
+  const files = { word3: file("word3.docx", word3.bytes), alone: file("alone.docx", alone.bytes), word1: file("word1.docx", word1.bytes), word2: file("word2.docx", word2.bytes), sekcje: file("sekcje.docx", await sections()) };
   const browser = await pw[ENGINE].launch({ headless: true });
   const open = async (opts = {}) => {
     const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1400, height: 900 }, ...opts });
@@ -71,8 +71,9 @@ async function run() {
     const sects = async (bytes) => ((await (await JSZip.loadAsync(bytes || await save())).file("word/document.xml").async("string")).match(/<w:sectPr[\s\S]*?<\/w:sectPr>/g) || []);
     // Zastosuj: zmiana pliku rusza dopiero po zamknięciu okienka, więc czekamy na „niezapisane zmiany”
     const apply = async (dirty = true) => { await page.click(".pgb-ok"); if (dirty) await page.waitForFunction(() => hasUnsavedChanges, null, { timeout: 15000 }); else await page.waitForTimeout(300); await idle(); };
+    const ready = () => page.waitForFunction(() => document.querySelector(".pgb-ok") && document.activeElement === document.querySelector(".pgb-ok"), null, { timeout: 15000 }); // fokus dostaje dopiero ustawione okienko
     const shot = async (name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${ENGINE}-${name}.png`) }); } };
-    return { context, page, errors, boot, idle, load, save, sects, shot, apply };
+    return { context, page, errors, boot, idle, load, save, sects, shot, apply, ready };
   };
 
   // Położenie ramek na kolejnych stronach w punktach od krawędzi kartki: [{ top, … } | null]
@@ -155,9 +156,10 @@ async function run() {
     const order = [...s1[1].matchAll(/<w:(\w+)\b/g)].map((m) => m[1]);
     check("w:pgBorders stoi między paperSrc a lnNumType, boki w kolejności top, left, bottom, right", order.join(" ").includes("paperSrc pgBorders top left bottom right lnNumType"), order);
     check("ramka nie dokłada nic do tekstu dokumentu", text0 === await page.evaluate(() => document.querySelector(".docx-preview-host").innerText));
-    const label = await page.evaluate(() => document.getElementById("undoBtn")?.dataset.hintPl || document.getElementById("undoBtn")?.title || "");
+    const label = await page.getAttribute("#undoBtn", "aria-label");
+    check("przycisk Cofnij mówi, co cofnie", /obramowanie strony/.test(label), label);
     await page.evaluate(() => dwbUndo.undo()); await idle();
-    check("Cofnij zdejmuje ramkę z pliku i z ekranu", (await sects())[1] === before[1] && !(await framesOnScreen(page))[1], label);
+    check("Cofnij zdejmuje ramkę z pliku i z ekranu", (await sects())[1] === before[1] && !(await framesOnScreen(page))[1]);
     await page.evaluate(() => dwbUndo.redo()); await idle();
     check("Ponów przywraca ramkę w pliku i na ekranie", (await sects())[1] === s1[1] && !!(await framesOnScreen(page))[1]);
 
@@ -191,7 +193,7 @@ async function run() {
     if (ooxml.available()) {
       const v = ooxml.validate([files.sekcje, out, path.join(TMP, "wszystkie.docx")]);
       const fresh = v.slice(1).flatMap((x) => ooxml.newErrors(v[0], x));
-      check("walidator OOXML: 0 nowych błędów", !fresh.length && v[1].ok !== undefined, fresh.slice(0, 4));
+      check("walidator OOXML: 0 nowych błędów", !fresh.length && v.every((x) => x.ok === true), fresh.length ? fresh.slice(0, 4) : v.map((x) => x.error || x.errors));
     } else console.log("⚠️  bez .NET — walidator OOXML pominięty");
     await shot("sekcje");
     check("zapis: bez błędów w konsoli", !errors.length, errors);
@@ -199,7 +201,7 @@ async function run() {
   };
 
   const views = async () => {
-    const { context, page, errors, idle, load, sects, shot, apply } = await open();
+    const { context, page, errors, idle, load, sects, shot, apply, ready } = await open();
     await load(files.word1);
     const hidden = async (on) => { await page.evaluate((v) => dwbPageBreaks.setGaps(!v), on); await idle(); };
     await hidden(true);
@@ -222,7 +224,7 @@ async function run() {
     check("dokument bez ramek: nic nie jest rysowane", plain.frames === 0, plain);
     await page.evaluate(() => { focusParagraphAtOffset(1, 0); dwbRibbon.select("layout"); });
     await page.click('.rb-panel:not([hidden]) [data-rb-act="ps:borders"]');
-    await page.waitForSelector(".pgb-ok");
+    await ready();
     await page.click('.pgb-presets [data-preset="shadow"]');
     await page.selectOption(".pgb-sz", "18");
     await page.click('.pgb-colors [data-val="C00000"]');
@@ -244,55 +246,169 @@ async function run() {
       check("PDF ma tyle stron co podgląd", (pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length === n, n);
       if (SHOTS) fs.writeFileSync(path.join(SHOTS, "wydruk.pdf"), pdf);
     }
-    await page.keyboard.press("Escape");
+    // „Ukryj biały obszar”: linia w poprzek na szwie tylko tam, gdzie sąsiednia strona nie ma tej ramki
+    await hidden(true);
+    const edges = async (display) => {
+      await page.evaluate((d) => applyDocumentEdit({ op: "pageBorders", scope: "all", index: 0, display: d, from: "page", sides: ["top", "left", "bottom", "right"], val: "single", sz: 18, space: 24, color: "C00000", shadow: true, keep: [] }), display);
+      await idle();
+      return page.evaluate(() => {
+        const cuts = [...document.querySelectorAll("#docCanvas .dwb-page-break")].map((c) => parseFloat(c.style.top)), near = (y) => cuts.some((c) => Math.abs(c - y) < 1);
+        return [...document.querySelectorAll("#docCanvas .dwb-page-frame")].map((f) => {
+          const n = (k) => parseFloat(f.style[k]) || 0;
+          return [n("borderTopWidth") > 0 ? near(n("top")) ? "szew" : "margines" : "bez", n("borderBottomWidth") > 0 ? near(n("top") + n("height")) ? "szew" : "margines" : "bez"].join("-");
+        });
+      });
+    };
+    const every = await edges("allPages");
+    check("„Ukryj biały obszar”, ramka wszędzie: bez linii na szwach", every.length === plain.pages && every[0] === "margines-bez" && every.at(-1) === "bez-margines" && every.slice(1, -1).every((x) => x === "bez-bez"), every);
+    const firstOnly = await edges("firstPage");
+    await page.evaluate(() => document.querySelector("#docCanvas .dwb-page-break").scrollIntoView({ block: "center" }));
+    await shot("szew-pierwsza");
+    check("„Ukryj biały obszar”, tylko pierwsza strona: ramka domyka się na szwie", firstOnly.join() === "margines-szew", firstOnly);
+    const others = await edges("notFirstPage");
+    await shot("szew-oprocz");
+    check("„Ukryj biały obszar”, oprócz pierwszej: góra na szwie po stronie 1, dalej bez linii, dół domknięty", others.length === plain.pages - 1 && others[0] === "szew-bez" && others.at(-1) === "bez-margines" && others.slice(1, -1).every((x) => x === "bez-bez"), others);
+    await hidden(false);
+    check("widoki: bez błędów w konsoli", !errors.length, errors);
+    await context.close();
+  };
 
+  const dialog = async () => {
+    const { context, page, errors, idle, load, sects, shot, apply, ready } = await open();
     // okienko: ponowne otwarcie pokazuje stan z pliku; OK bez zmian nie rusza pliku; ostrzeżenia
     await load(files.sekcje);
     const form = async (text) => {
       await page.evaluate((t) => { const p = [...document.querySelectorAll(".docx-preview-host article p")].find((x) => x.textContent === t); focusParagraphAtOffset(resolveParaIndex(p), 0); dwbRibbon.select("layout"); }, text);
       await page.click('.rb-panel:not([hidden]) [data-rb-act="ps:borders"]');
-      await page.waitForSelector(".pgb-ok");
+      await ready();
     };
+    const look = () => page.evaluate(() => {
+      const f = document.querySelector(".pgb-sheet .dwb-page-frame"), side = (k) => (f ? `${f.style[`border${k}Style`]} ${f.style[`border${k}Color`]}` : "");
+      return { on: document.querySelector(".pgb-presets .is-on")?.dataset.preset || "", frame: !!f, top: side("Top"), left: side("Left"), color: [...document.querySelectorAll(".pgb-colors .is-current")].map((x) => x.dataset.val).join(),
+        art: document.querySelector(".pgb-art:not([hidden])")?.textContent || "" };
+    });
     const raw = await sects();
     await form("Pierwsza");
-    const note = await page.textContent(".pgb-art:not([hidden])");
+    const { art: note, ...first } = await look();
+    check("ramka artystyczna: na starcie nic nie jest wybrane, a miniatura nie rysuje zwykłej linii", first.on === "" && !first.frame, first);
+    await shot("artystyczna");
     await apply(false);
     check("ramka artystyczna: okienko o niej mówi, a Zastosuj bez zmian zostawia plik bez zmian", /zostaje w pliku/.test(note) && JSON.stringify(await sects()) === JSON.stringify(raw) && !(await page.evaluate(() => hasUnsavedChanges)), note);
     await form("Pierwsza");
     await page.click('.pgb-presets [data-preset="box"]');
-    await page.selectOption(".pgb-val", "double");
-    const alarm = await page.textContent(".pgb-art:not([hidden])");
+    const { art: alarm, ...picked } = await look();
+    check("ramka artystyczna: samo „Ramka” ją wybiera i pokazuje zwykłą linię", picked.on === "box" && picked.frame, picked);
     await apply();
     const replaced = await sects();
-    check("zmiana ramki artystycznej: jasne ostrzeżenie, zamiana tylko w tej sekcji", /zniknie/.test(alarm) && /w:val="double"/.test(replaced[0]) && !/apples/.test(replaced[0]) && replaced[1] === raw[1] && replaced[2] === raw[2], { alarm, replaced });
+    check("zmiana ramki artystycznej: jasne ostrzeżenie, zamiana tylko w tej sekcji", /zniknie/.test(alarm) && (replaced[0].match(/w:val="single"/g) || []).length === 4 && !/apples/.test(replaced[0]) && replaced[1] === raw[1] && replaced[2] === raw[2], { alarm, replaced });
     await form("Trzecia");
     const shown = await page.evaluate(() => ({ val: document.querySelector(".pgb-val").value, sz: document.querySelector(".pgb-sz").value, space: document.querySelector(".pgb-space").value, sides: [...document.querySelectorAll("[data-side]:checked")].map((x) => x.dataset.side).join() }));
     check("okienko pokazuje ramkę z pliku", shown.val === "double" && shown.sz === "12" && shown.space === "20" && shown.sides === "top,left", shown);
+    const mixed = await look();
+    check("różne boki: miniatura rysuje każdy tak, jak jest w pliku", /^double rgb\(192, 0, 0\)/.test(mixed.top) && /^dashed rgb\(0, 176, 80\)/.test(mixed.left), mixed);
+    check("kolor zapisany małymi literami: próbka jest zaznaczona", mixed.color === "C00000", mixed);
     await page.fill(".pgb-space", "4");
     check("4 pt od krawędzi strony: ostrzeżenie o drukarce", await page.isVisible(".pgb-warn"));
     await page.fill(".pgb-space", "99"); await page.selectOption(".pgb-from", "text");
     check("99 pt liczy się jako 31; „od tekstu” gasi ostrzeżenie", !(await page.isVisible(".pgb-warn")));
+    // Zapisz / Nie zapisuj / Anuluj: prawdziwe pytanie, bez automatycznej odpowiedzi testów
+    await page.evaluate(() => { window.__dwbAutoDialog = undefined; });
+    const asked = async (leave) => {
+      await leave();
+      const q = await page.waitForSelector("dialog.app-dialog[open]", { timeout: 3000 }).then(() => true, () => false);
+      if (q) await page.waitForFunction(() => !document.querySelector("dialog.app-dialog.is-fresh")); // świeże pytanie pomija kliknięcia (dwuklik)
+      if (q) await page.locator("dialog.app-dialog[open] button", { hasText: "Nie zapisuj" }).click();
+      await page.waitForFunction(() => !document.querySelector(".compose-pop-pgb, dialog.app-dialog[open]"));
+      return q;
+    };
+    await asked(() => page.keyboard.press("Escape"));
+    const esc = () => page.keyboard.press("Escape"), aside = () => page.mouse.click(300, 600);
+    await form("Pierwsza");
+    check("okienko bez zmian zamyka się bez pytania", !(await asked(esc)));
+    await form("Pierwsza"); await page.click('.pgb-presets [data-preset="shadow"]');
+    check("Ramka → Cień i Esc: aplikacja pyta o zapis", await asked(esc));
+    await form("Pierwsza"); await page.click('.pgb-presets [data-preset="shadow"]');
+    check("Ramka → Cień i klik obok: aplikacja pyta o zapis", await asked(aside));
+    await form("Pierwsza"); await page.click('.pgb-presets [data-preset="shadow"]'); await apply(); await idle();
+    await form("Pierwsza"); await page.click('.pgb-presets [data-preset="box"]');
+    check("Cień → Ramka i Esc: aplikacja pyta o zapis", await asked(esc));
+    // domyślny odstęp idzie za „liczony od”, wpisany zostaje
+    const space = async (typed) => { await form("Druga"); if (typed) await page.fill(".pgb-space", typed); await page.selectOption(".pgb-from", "text"); const v = await page.inputValue(".pgb-space"); await asked(esc); return v; };
+    check("„od tekstu”: domyślne 24 pt zmienia się na 4, wpisane 24 zostaje", await space("") === "4" && await space("24") === "24");
+    // jedno miejsce: część „Rozmiar” nie powtarza przycisku ze wstążki
+    await page.click('.rb-panel:not([hidden]) [data-rb-act="ps:size"]');
+    await page.waitForSelector(".compose-pop [data-size]");
+    await page.waitForFunction(() => !document.querySelector(".compose-pop [data-orient]"));
+    check("Układ → Rozmiar bez „Obramowanie strony…”", !(await page.$(".compose-pop [data-pgb]")));
     await page.keyboard.press("Escape");
+    // paleta poleceń
+    await page.evaluate(() => document.getElementById("cmdPaletteBtn").click()); // w tekście Ctrl+K to link, jak w Wordzie
+    await page.waitForSelector("#cmdPaletteInput"); await page.fill("#cmdPaletteInput", "obramowanie strony");
+    await page.click('#cmdPaletteList [data-cp-id="page-borders"]');
+    check("paleta poleceń otwiera okienko", await ready().then(() => true, () => false));
+    await asked(esc);
+    await page.evaluate(() => setLanguage("en"));
+    await form("Druga");
+    const names = await page.evaluate(() => [...document.querySelectorAll(".pgb-colors .color-swatch")].map((x) => `${x.getAttribute("aria-label")}|${x.dataset.hint}`));
+    check("po angielsku także nazwy kolorów", names.join() === ["Automatic", "Blue", "Dark blue", "Red", "Green", "Gold", "Gray", "Light gray"].map((x) => `${x}|${x}`).join(), names);
+    await asked(esc);
+    await page.evaluate(() => setLanguage("pl"));
+
+    // „nie otaczaj nagłówka / stopki” z settings.xml: różne zapisy tego samego i dwa odczyty naraz
+    const settings = async (inner, ns = "w") => { const zip = await JSZip.loadAsync(word2.bytes); zip.file("word/settings.xml", `<?xml version="1.0"?><${ns}:settings xmlns:${ns}="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${inner}</${ns}:settings>`); return zip.generateAsync({ type: "base64" }); };
+    const variants = { "zwykły zapis": [await settings("<w:bordersDoNotSurroundHeader/>"), false], "prefiks x:": [await settings("<x:bordersDoNotSurroundHeader/>", "x"), false], "w:val='0'": [await settings("<w:bordersDoNotSurroundHeader w:val='0'/>"), true],
+      'w:val="FALSE"': [await settings('<w:bordersDoNotSurroundHeader w:val="FALSE"/>'), true], "w komentarzu": [await settings("<!-- <w:bordersDoNotSurroundHeader/> -->"), true] };
+    const read = await page.evaluate(async (list) => {
+      const was = originalFileBytes, out = {};
+      for (const [name, b64] of list) {
+        originalFileBytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        out[name] = await Promise.all([dwbPageBreaks.prepare(), dwbPageBreaks.prepare()].map((p) => p.then(() => dwbPageBreaks.around().header)));
+      }
+      originalFileBytes = was;
+      return out;
+    }, Object.entries(variants).map(([k, [b]]) => [k, b]));
+    const wrong = Object.entries(variants).filter(([k, [, want]]) => read[k].some((x) => x !== want)).map(([k]) => `${k}: ${read[k]}`);
+    check("ustawienie „nie otaczaj nagłówka” w każdym zapisie, także przy dwóch odczytach naraz", !wrong.length, wrong);
+    const hf = await page.evaluate(() => {
+      const ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+      const at = (type, title, even) => composeSectionPageBorders(composeParse(`<w:document ${ns}><w:body><w:p/><w:sectPr><w:headerReference w:type="${type}" r:id="r1"/><w:pgMar w:header="500"/>${title}</w:sectPr></w:body></w:document>`), 0, even).header;
+      return [at("default", "", false), at("first", "", false), at("first", "<w:titlePg/>", false), at("first", '<w:titlePg w:val="0"/>', false), at("even", "", false), at("even", "", true)];
+    });
+    check("nagłówek liczy się w okienku tylko wtedy, gdy jest na jakiejś stronie (pierwsza, parzyste)", JSON.stringify(hf) === "[500,null,500,null,null,500]", hf);
     check("okienko: bez błędów w konsoli", !errors.length, errors);
     await context.close();
   };
 
   const phone = async () => {
     for (const [name, w, h] of [["telefon", 390, 844], ["tablet", 820, 1180]]) {
-      const { context, page, errors, idle, load, sects, shot, apply } = await open({ viewport: { width: w, height: h }, hasTouch: true, ...(ENGINE === "webkit" ? { isMobile: true, deviceScaleFactor: 2 } : { isMobile: true }) });
+      const { context, page, errors, idle, load, sects, shot, apply, ready } = await open({ viewport: { width: w, height: h }, hasTouch: true, ...(ENGINE === "webkit" ? { isMobile: true, deviceScaleFactor: 2 } : { isMobile: true }) });
+      await load(files.alone);
+      // prawdziwa droga: na telefonie arkusz kart paska, na tablecie karta Układ na wstążce
+      const enter = async () => {
+        await page.locator("#docCanvas article p").first().tap();
+        if (name === "telefon") {
+          await page.tap(".ph-tsw");
+          await page.tap('.ph-chip[data-tab="layout"]');
+          await page.tap('.ph-sheet-b [data-act="ps:borders"]');
+        } else { await page.evaluate(() => dwbRibbon.select("layout")); await page.tap('.rb-panel:not([hidden]) [data-rb-act="ps:borders"]'); }
+        await ready();
+      };
+      // plik „nie otaczaj nagłówka”, zanim ktokolwiek policzy strony: okienko w Widoku mobilnym samo zna to ustawienie
+      await enter();
+      await page.fill(".pgb-space", "31");
+      check(`${name}: 31 pt od tekstu bez nagłówka — bez fałszywego ostrzeżenia o drukarce`, !(await page.isVisible(".pgb-warn")));
+      await page.tap(".pgb-cancel");
       await load(files.word2);
-      await page.evaluate(() => { focusParagraphAtOffset(0, 0); composeUi.openPageSetupPart(null, "borders"); });
-      await page.waitForSelector(".pgb-ok");
-      await page.click('.pgb-presets [data-preset="shadow"]');
-      await page.waitForTimeout(250);
+      await enter();
+      await page.tap('.pgb-presets [data-preset="shadow"]');
       const box = await page.evaluate(() => {
         const el = document.querySelector(".compose-pop-pgb"), r = el.getBoundingClientRect();
         const wide = [...el.querySelectorAll("*")].filter((x) => !x.closest(".pgb-prev") && x.getBoundingClientRect().right > r.right + 0.5).map((x) => x.className || x.tagName);
-        const small = [...el.querySelectorAll("button:not(.color-swatch), select, input[type=number], .compose-check")].filter((x) => x.getBoundingClientRect().height < 32).map((x) => `${x.className || x.dataset.preset} ${Math.round(x.getBoundingClientRect().height)}`);
+        const small = [...el.querySelectorAll("button, select, input[type=number], .compose-check")].map((x) => ({ x, b: x.getBoundingClientRect() })).filter(({ b }) => b.height < 43.9 || b.width < 43.9).map(({ x, b }) => `${x.className || x.dataset.preset} ${Math.round(b.width)}x${Math.round(b.height)}`);
         return { left: r.left, right: r.right, w: innerWidth, inner: el.scrollWidth - el.clientWidth, page: document.documentElement.scrollWidth - innerWidth, wide, small };
       });
       check(`${name}: okienko mieści się w szerokości, nic nie wystaje ani nie przewija się w bok`, box.left >= 0 && box.right <= box.w + 0.5 && box.inner <= 0 && box.page <= 0 && !box.wide.length, box);
-      check(`${name}: cele dotykowe mają co najmniej 32 px`, !box.small.length, box.small);
+      check(`${name}: cele dotykowe mają co najmniej 44 px`, !box.small.length, box.small);
       await shot(`${name}-okienko`);
       await apply();
       check(`${name}: ustawienie trafia do pliku`, /w:shadow="1"/.test((await sects())[0]));
@@ -307,9 +423,11 @@ async function run() {
     }
   };
 
-  // części niezależne, każda we własnym oknie przeglądarki — naraz
-  const parts = { "polozenie-1": () => geometry("word1", word1), "polozenie-2": () => geometry("word2", word2), zapis: writing, widoki: views, telefon: phone };
-  await Promise.all(Object.entries(parts).filter(([n]) => n.includes(only)).map(([n, f]) => f().catch((e) => check(`${n}: przerwane`, false, String(e.message || e).slice(0, 500)))));
+  // części niezależne, każda we własnym oknie przeglądarki
+  const parts = { "polozenie-1": () => geometry("word1", word1), "polozenie-2": () => geometry("word2", word2), "polozenie-3": () => geometry("word3", word3), zapis: writing, widoki: views, okienko: dialog, telefon: phone };
+  const queue = Object.entries(parts).filter(([n]) => n.includes(only));
+  const worker = async () => { for (let next = queue.shift(); next; next = queue.shift()) { const [n, f] = next; await f().catch((e) => check(`${n}: przerwane`, false, String(e.stack || e).slice(0, 700))); } };
+  await Promise.all([worker(), worker()]); // dwa okna naraz: maszyna w CI ma 2 rdzenie
   await browser.close();
   fs.rmSync(TMP, { recursive: true, force: true });
   const bad = results.filter((r) => !r.ok);

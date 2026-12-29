@@ -5443,9 +5443,12 @@ html.is-mobile body.is-pdf-view .doc-canvas { background: transparent !important
 .pgb-colors { grid-template-columns: repeat(8, minmax(0, 36px)); gap: 6px; padding: 0; }
 .pgb-colors .color-swatch.is-current { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (pointer: coarse) {
-  .pgb-presets button { min-height: 38px; }
+  .compose-pop-pgb :is(.pgb-presets button, .compose-field :is(input, select), .compose-actions .btn) { min-height: 44px; }
+  .compose-pop-pgb .compose-field select { height: 44px; } /* Safari pomija min-height listy rozwijanej */
+  .pgb-colors { grid-template-columns: repeat(4, minmax(44px, 1fr)); gap: 8px; }
+  .pgb-colors .color-swatch { aspect-ratio: auto; min-height: 44px; }
   .pgb-sides { gap: 0 10px; }
-  .pgb-sides .compose-check { min-height: 40px; align-items: center; }
+  .pgb-sides .compose-check { min-height: 44px; align-items: center; }
   .pgb-sides .compose-check input { margin-top: 0; width: 20px; height: 20px; }
 }
 .pgb-text { position: absolute; background: repeating-linear-gradient(to bottom, #cbd5e1 0 14px, transparent 14px 44px); }
