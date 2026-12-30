@@ -216,8 +216,36 @@ async function run() {
     await page.waitForFunction((name) => caches.has(name).then((has) => !has), LOCAL_AI_CACHE, { timeout: 10000 }).catch(() => {});
     await sleep(500);
     const after = await page.evaluate(async () => ({ keys: await caches.keys(), cached: window.LocalAI.status().cached }));
-    check("„Usuń pobrany model”: cache asystenta znika w całości, reszta zostaje", !after.keys.includes(LOCAL_AI_CACHE) && after.keys.includes("transformers-cache") && !Object.values(after.cached || {}).some(Boolean), JSON.stringify(after));
+    check("„Usuń pobrany model”: cache asystenta znika w całości, reszta zostaje", !after.keys.includes(LOCAL_AI_CACHE) && MODEL_CACHES.every((k) => k === LOCAL_AI_CACHE || after.keys.includes(k)) && !Object.values(after.cached || {}).some(Boolean), JSON.stringify(after));
   }
+
+  // 6) przerwane pobranie (2 z 3 plików) też przeżywa aktualizację, więc okno musi pozwolić je usunąć
+  await page.evaluate(async (name) => {
+    const cache = await caches.open(name);
+    const m = window.LocalAI.MODELS["qwen3.5-2b"];
+    for (const f of m.files.q4f16.slice(0, 2)) await cache.put(`https://huggingface.co/${m.id}/resolve/main/onnx/${f}`, new Response("część"));
+  }, LOCAL_AI_CACHE);
+  swOverride = swSrc.replace(/CACHE_VERSION\s*=\s*"[^"]+"/, 'CACHE_VERSION = "29991231-98"');
+  await page.reload({ waitUntil: "load" });
+  await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r && r.update()));
+  await page.waitForFunction(() => caches.keys().then((k) => k.includes("docs-wb-shell-29991231-98")), null, { timeout: 10000 });
+  await waitBtn();
+  const nav2 = page.waitForNavigation({ waitUntil: "load", timeout: 10000 }).catch(() => {});
+  await page.click("#appUpdateBtn");
+  await nav2;
+  await page.waitForFunction(() => caches.keys().then((k) => k.filter((x) => x.startsWith("docs-wb-shell-")).length === 1), null, { timeout: 10000 }).catch(() => {});
+  const partKept = await aiContent();
+  await page.evaluate(() => { document.querySelectorAll("dialog[open]").forEach((d) => /** @type {HTMLDialogElement} */ (d).close()); return window.LocalAI.openSettings(); });
+  const partOffered = await page.waitForFunction(() => !(/** @type {HTMLButtonElement} */ (document.querySelectorAll(".lai-dialog .lai-actions button")[2]).disabled), null, { timeout: 10000 }).then(() => true).catch(() => false);
+  const partState = await page.evaluate(() => window.LocalAI.status());
+  check("przerwane pobranie po aktualizacji: „Usuń pobrany model” aktywny, model nie udaje pobranego", partKept?.length === 2 && partOffered && !Object.values(partState.cached).some(Boolean), JSON.stringify({ partKept, partOffered, cached: partState.cached }));
+  if (partOffered) {
+    await removeBtn.click();
+    const gone = await page.waitForFunction((name) => caches.has(name).then((has) => !has), LOCAL_AI_CACHE, { timeout: 10000 }).then(() => true).catch(() => false);
+    const off = await page.waitForFunction(() => /** @type {HTMLButtonElement} */ (document.querySelectorAll(".lai-dialog .lai-actions button")[2]).disabled, null, { timeout: 5000 }).then(() => true).catch(() => false);
+    check("przerwane pobranie: po kliknięciu cały cache znika, przycisk gaśnie", gone && off, JSON.stringify({ gone, off }));
+  }
+  swOverride = null;
 
   check("brak błędów strony", errors.length === 0, errors.slice(0, 3).join(" | "));
   await browser.close();

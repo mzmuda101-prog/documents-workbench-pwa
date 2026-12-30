@@ -10,6 +10,7 @@ const { APP_URL } = require("./docx-test-helpers");
 
 const ENGINE = process.env.ENGINE || "chromium";
 const FULL = !!process.env.FULL;
+const VERSION = fs.readFileSync(path.join(__dirname, "../lib/transformers/VERSION"), "utf8").match(/transformers ([\d.]+)/)[1];
 
 async function run() {
   const fails = [];
@@ -17,6 +18,9 @@ async function run() {
   for (const f of ["app/local-ai-worker.js", "app/semantic-search-worker.js"]) {
     const src = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
     check(`${f}: bez importu z CDN, lib/transformers`, !/import\(\s*["']https?:/.test(src) && !/"https:\/\/esm\.sh/.test(src) && src.includes("../lib/transformers/transformers.min.mjs"), f);
+    // wasm leży w cache razem z modelem i przeżywa aktualizacje: bez nowego adresu nowa biblioteka dostałaby stary silnik
+    const urls = src.match(/lib\/transformers\/[^"]+/g).filter((u) => /\.(mjs|wasm)/.test(u));
+    check(`${f}: biblioteka, mjs i wasm z ?v=${VERSION}`, urls.length === 3 && urls.every((u) => u.endsWith(`?v=${VERSION}`)), urls);
   }
   const browser = await playwright[ENGINE].launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: "block" });
@@ -32,7 +36,7 @@ async function run() {
     w.postMessage({ full });
   }), FULL);
   check("worker: biblioteka z lib/ zaimportowana", out.imported, out);
-  check("worker: wasm z lib/transformers", out.paths && /\/lib\/transformers\/ort-wasm-simd-threaded\.asyncify\.wasm$/.test(out.paths.wasm), out.paths || out);
+  check(`worker: wasm z lib/transformers, wersja ${VERSION}`, out.paths?.wasm?.endsWith(`/lib/transformers/ort-wasm-simd-threaded.asyncify.wasm?v=${VERSION}`), out.paths || out);
   if (FULL) check("model (wasm): wektor 384, znormalizowany", out.dims && out.dims[1] === 384 && Math.abs(out.norm - 1) < 1e-3, out);
   check("żadnych żądań do esm.sh / jsdelivr", !cdn.length, cdn);
   await browser.close();
