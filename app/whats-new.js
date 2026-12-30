@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.36",
+    pl: [
+      "Pobrany model Asystenta AI zostaje na urządzeniu po aktualizacji aplikacji. Nie trzeba go już pobierać od nowa po każdym wydaniu.",
+      "Zakreślony tekst, który w Wordzie ma też cieniowanie, pokazuje kolor zakreślacza, jak w Wordzie. Pisanie obok nie kasuje już zakreślenia w zapisanym pliku.",
+    ],
+    en: [
+      "The downloaded AI assistant model stays on your device after an app update. You no longer need to download it again after every release.",
+      "Highlighted text that also has shading in Word now shows the highlight color, as in Word. Typing next to it no longer removes the highlight from the saved file.",
+    ],
+  },
+  {
     v: "v1.02.35",
     pl: [
       "Otwarte jest zawsze tylko jedno menu. Ekran „Plik”, menu trybu, ⋯ i okienka paska nie nakładają się już na siebie.",
