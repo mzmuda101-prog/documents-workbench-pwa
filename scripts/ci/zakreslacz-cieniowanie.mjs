@@ -17,6 +17,7 @@ const CASES = [
   ["odwrotna kolejność", shd("FF0000") + hl("yellow"), YELLOW, "yellow FF0000"],
   ["zakreślacz + kolor motywu", hl("yellow") + shd("DEEAF6", ' w:themeFill="accent1" w:themeFillTint="33"'), YELLOW, "yellow DEEAF6"],
   ["wyłączony zakreślacz + kolor", hl("none") + shd("FF0000"), "rgb(255, 0, 0)", "none FF0000"],
+  ["kolor, potem wyłączony zakreślacz", shd("FF0000") + hl("none"), "rgb(255, 0, 0)", "none FF0000"],
   ["wyłączony zakreślacz", hl("none"), CLEAR, "- -"],
   ["samo auto", shd("auto"), CLEAR, "- -"],
   ["sam zakreślacz", hl("yellow"), YELLOW, "yellow -"],
@@ -66,15 +67,22 @@ await suite("zakreslacz-cieniowanie", async ({ engine, page, js, pick, ready, ed
     await open(); await edit();
     await each(async (i) => { await js(`focusParagraphAtOffset(${i}, 9)`); await type("y"); });
     const file = await inFile(), text = await js(`__file()`);
-    await js(`dwbUndo.undo()`); await idle();
-    const back = await inFile();
-    return [fine(file) && fine(back) && (text.match(/tlyo/g) || []).length === ALL.length, { file, back, text }];
+    // „y” w każdym akapicie to osobny krok: Cofnij i Ponów przechodzą przez wszystkie
+    const many = (/** @type {string} */ s, /** @type {RegExp} */ re) => (s.match(re) || []).length;
+    const steps = async (/** @type {string} */ how, /** @type {RegExp} */ until) => { let s = ""; for (let i = 0; i < ALL.length && many(s, until) < ALL.length; i++) { await js(`dwbUndo.${how}()`); await idle(); s = await js(`__file()`); } return s; };
+    const undone = await steps("undo", /tlo\d/g), back = await inFile();
+    const redone = await steps("redo", /tlyo\d/g), forth = await inFile();
+    return [fine(file) && fine(back) && fine(forth) && many(text, /tlyo\d/g) === ALL.length && many(undone, /tlo\d/g) === ALL.length && redone === text, { file, back, forth, text, undone, redone }];
   });
   await test("pogrubienie fragmentu zostawia zakreślacz i cieniowanie", async () => {
     await open(); await edit();
     await each(async (i) => { await js(`__select(${i}, 7, ${7 + 3 + String(i).length})`); await page.keyboard.press("Control+b"); await idle(); });
     const file = await inFile();
     return [fine(file) && file.bold === ALL.length, file];
+  });
+  await test("przezroczyste tło to brak koloru", async () => {
+    const got = await js(`["rgba(0,0,0,0)", "rgba(255, 0, 0, 0)", "rgba(1, 2, 3, 0.00)", "rgba(255, 0, 0, 0.5)", "rgb(255, 0, 0)"].map(normHighlight)`);
+    return [same(got, ["", "", "", "#ff0000", "#ff0000"]), got];
   });
   await test("„Bez wyróżnienia” zdejmuje oba, nowy kolor zastępuje oba", async () => {
     await open(); await edit();

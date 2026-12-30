@@ -456,9 +456,10 @@ function patchBundle() {
   console.log("  ✅  łatka: podkreślenie razem z przekreśleniem");
   // 34) Wyróżnienie (w:highlight): docx-preview wstawiał nazwę Worda jako kolor CSS, a „green” to w CSS inna zieleń
   //     i „darkYellow” nie istnieje. Kolor Worda daje wordHighlightCss (app/docx-run-styles.js).
+  //     „none” nie rusza tła, bo wcześniejsze cieniowanie (w:shd) ma zostać.
   const reHl = /case"highlight":(\w+)\["background-color"\]=(\w+\.colorAttr\(\w+,"val",null,\w+\.highlight\));break;/;
   if (!reHl.test(src)) throw new Error("łatka wyróżnienia: wzorzec nie pasuje (nowa wersja docx-preview?)");
-  src = src.replace(reHl, (_, e, val) => `case"highlight":${e}["background-color"]=window.wordHighlightCss?.(${val})??${val};break;`);
+  src = src.replace(reHl, (_, e, val) => `case"highlight":{var __h=${val};/^#?none$/.test(__h)||(${e}["background-color"]=window.wordHighlightCss?.(__h)??__h);break}`);
   console.log("  ✅  łatka: kolory wyróżnienia jak w Wordzie");
   // 35) Wyróżnienie i cieniowanie (w:shd) w jednym fragmencie: oba szły do background-color i wygrywało późniejsze
   //     cieniowanie (także „auto”), a w Wordzie zakreślacz leży na wierzchu. Po edycji akapitu ginął też z pliku.
