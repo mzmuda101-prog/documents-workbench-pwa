@@ -176,6 +176,7 @@ const LocalAI = (() => {
       state.phase = "";
       state.progress = null;
       state.cached[currentChoice()] = true;
+      state.stored = true;
       loadWaiters.forEach((w) => w.resolve(true));
       loadWaiters = [];
       emit();
@@ -514,7 +515,7 @@ const LocalAI = (() => {
     releaseBtn.addEventListener("click", release);
     const removeBtn = el("button", "lai-btn", tx("remove"));
     removeBtn.type = "button";
-    removeBtn.disabled = busy || !state.stored;
+    removeBtn.disabled = busy || (!state.stored && !Object.values(state.cached).some(Boolean));
     removeBtn.addEventListener("click", () => {
       release();
       removeModel();
