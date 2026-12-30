@@ -7,6 +7,17 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.37",
+    pl: [
+      "Przewodnik po aplikacji opisuje dzisiejszy wygląd: wstążkę z kartami, panele i nazwy przycisków, także na telefonie.",
+      "W przewodniku doszły: obramowanie strony, pliki z hasłem, sprawdzanie pliku przed zapisem, poprzednie wersje i powrót do ostatniego dokumentu.",
+    ],
+    en: [
+      "The app guide (in Polish) now matches the current interface: the tabbed ribbon, panels and button names, also on a phone.",
+      "The guide now also covers page borders, password-protected files, the check before saving, previous versions and reopening your last document.",
+    ],
+  },
+  {
     v: "v1.02.36",
     pl: [
       "Pobrany model Asystenta AI zostaje na urządzeniu po aktualizacji aplikacji. Nie trzeba go już pobierać od nowa po każdym wydaniu.",
