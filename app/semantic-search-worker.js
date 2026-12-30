@@ -51,7 +51,7 @@ function truncateAndNormalize(values) {
 const TRANSFORMERS_URL = new URL("../lib/transformers/transformers.min.mjs?v=4.3.1", import.meta.url).href;
 const ORT_WASM_PATHS = {
   mjs: new URL("../lib/transformers/ort-wasm-simd-threaded.asyncify.mjs?v=4.3.1", import.meta.url).href,
-  wasm: new URL("../lib/transformers/ort-wasm-simd-threaded.asyncify.wasm", import.meta.url).href,
+  wasm: new URL("../lib/transformers/ort-wasm-simd-threaded.asyncify.wasm?v=4.3.1", import.meta.url).href,
 };
 
 async function getEmbedder() {
