@@ -460,6 +460,12 @@ function patchBundle() {
   if (!reHl.test(src)) throw new Error("łatka wyróżnienia: wzorzec nie pasuje (nowa wersja docx-preview?)");
   src = src.replace(reHl, (_, e, val) => `case"highlight":${e}["background-color"]=window.wordHighlightCss?.(${val})??${val};break;`);
   console.log("  ✅  łatka: kolory wyróżnienia jak w Wordzie");
+  // 35) Wyróżnienie i cieniowanie (w:shd) w jednym fragmencie: oba szły do background-color i wygrywało późniejsze
+  //     cieniowanie (także „auto”), a w Wordzie zakreślacz leży na wierzchu. Po edycji akapitu ginął też z pliku.
+  const reShd = /case"shd":(\w+)\["background-color"\]=(\w+\.colorAttr\(\w+,"fill",null,\w+\.shd\));break;/;
+  if (!reShd.test(src)) throw new Error("łatka wyróżnienie + cieniowanie: wzorzec nie pasuje (nowa wersja docx-preview?)");
+  src = src.replace(reShd, (_, e, val) => `case"shd":/^var\\(--hl-/.test(${e}["background-color"])||(${e}["background-color"]=${val});break;`);
+  console.log("  ✅  łatka: wyróżnienie nad cieniowaniem");
 
   fs.writeFileSync(OUT, src);
 }

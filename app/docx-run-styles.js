@@ -37,8 +37,9 @@ function normHighlight(v) {
   if (!s || s === "transparent" || s === "none" || s === "auto" || s === "rgba(0, 0, 0, 0)") return "";
   const name = /^var\(--hl-([a-z]+)/.exec(s)?.[1] || s;
   if (WORD_HIGHLIGHT_BY_CSS.has(name)) return name;
+  // reszta („inherit” z w:fill="auto", kolor motywu, śmieci z pliku) to nie kolor: w w:fill może być tylko RRGGBB
   const hex = parseCssColorToWordHex(s);
-  return hex ? `#${hex.toLowerCase()}` : s;
+  return hex && /^[0-9A-F]{6}$/.test(hex) ? `#${hex.toLowerCase()}` : "";
 }
 
 function cssFontSizeToPt(val) {
@@ -688,7 +689,9 @@ const RPR_ORDER = ["rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCap
 function runFromOriginal(doc, run, originals) {
   if (run.link) return null; // link: styl Hiperłącze zakłada createRunElement
   const same = originals.find((o) => !o.style.link && runsStyleEqual(o.style, run));
-  const near = same || originals.find((o) => !o.style.link && (o.style.fontFamily || "") === (run.fontFamily || "") && (o.style.fontSize || "") === (run.fontSize || ""));
+  const alike = originals.filter((o) => !o.style.link && (o.style.fontFamily || "") === (run.fontFamily || "") && (o.style.fontSize || "") === (run.fontSize || ""));
+  // najpierw oryginał z tym samym tłem: ma też cieniowanie schowane pod zakreślaczem, którego model nie widzi
+  const near = same || alike.find((o) => normHighlight(o.style.highlight) === normHighlight(run.highlight)) || alike[0];
   if (!near) return null;
   const fresh = createRunElement(doc, run);
   if (!near.rPr) return same ? fresh : null; // oryginał bez w:rPr — nowy i tak ma tylko to, co trzeba
