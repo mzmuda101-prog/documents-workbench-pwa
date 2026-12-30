@@ -13,7 +13,9 @@
 //   4. nowa wersja sw.js → przycisk „Aktualizuj” → klik → strona wstaje pod NOWYM workerem,
 //   5. nowa wersja NIE wchodzi sama: przed klikiem przeładowanie dalej daje starą stronę (bez
 //      „po części”), po kliku nowa strona, „Aktualizuj” nie wraca, a okno „Co nowego” zostaje
-//      i da się je otworzyć z menu.
+//      i da się je otworzyć z menu,
+//   6. aktualizacja zostawia pobrane modele (wyszukiwanie i asystent AI), kasuje stary cache apki i nieznane cache,
+//      a „Usuń pobrany model” dalej kasuje cały cache asystenta.
 
 const { chromium } = require("playwright");
 const http = require("http");
@@ -25,7 +27,10 @@ const ROOT = path.join(REPO, process.env.APP_DIR || ""); // APP_DIR=dist: to, co
 const PORT = 4191;
 const HOST = "pwa.localhost"; // *.localhost = bezpieczny kontekst (SW działa), ale nie „localhost" z sw.js
 const ORIGIN = `http://${HOST}:${PORT}`;
-const SEMANTIC_MODEL_CACHES = ["transformers-cache", "dwb-embeddinggemma-2-q8-v1"];
+// nazwa prosto z aplikacji: zmiana w local-ai.js bez zmiany w sw.js ma tu paść
+const LOCAL_AI_CACHE = fs.readFileSync(path.join(REPO, "app/local-ai.js"), "utf8").match(/CACHE_KEY = "([^"]+)"/)[1];
+const MODEL_CACHES = ["transformers-cache", "dwb-embeddinggemma-2-q8-v1", LOCAL_AI_CACHE];
+const STALE_CACHES = ["docs-wb-shell-v0.00.01", "docs-wb-heavy-v0.00.01", "docs-wb-runtime-v0.00.01", "nieznany-cache", `${LOCAL_AI_CACHE}-kopia`];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".mp4": "video/mp4", ".svg": "image/svg+xml", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document" };
@@ -63,7 +68,11 @@ async function run() {
     args: [`--host-resolver-rules=MAP ${HOST} 127.0.0.1`],
   });
   const context = await browser.newContext({ viewport: { width: 1100, height: 800 } });
-  await context.addInitScript(() => sessionStorage.setItem("introPlayed", "true"));
+  await context.addInitScript(() => {
+    sessionStorage.setItem("introPlayed", "true");
+    // okno asystenta pokazuje pobrane modele tylko przy karcie graficznej, a przeglądarka testowa jej nie ma
+    Object.defineProperty(navigator, "gpu", { configurable: true, value: { requestAdapter: async () => ({ features: new Set(["shader-f16"]), limits: {}, info: {} }) } });
+  });
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
@@ -120,12 +129,22 @@ async function run() {
 
   // 4) Nowe wydanie: inna treść sw.js pod tym samym adresem → przycisk → klik → nowy worker
   // Cache wag modelu nie jest cache'em powłoki i ma przetrwać aktualizację PWA.
-  await page.evaluate(async (cacheNames) => {
-    await Promise.all(cacheNames.map(async (cacheName) => {
+  await page.evaluate(async ({ names, aiCache }) => {
+    await Promise.all(names.map(async (cacheName) => {
       const cache = await caches.open(cacheName);
-      await cache.put("./__semantic-model-cache-test", new Response("kept"));
+      await cache.put("./__model-cache-test", new Response("kept"));
     }));
-  }, SEMANTIC_MODEL_CACHES);
+    // asystent pobrany w całości: te same pliki, których szuka okno „Asystent AI”
+    const ai = await caches.open(aiCache);
+    for (const m of Object.values(window.LocalAI.MODELS)) for (const f of Object.values(m.files).flat()) await ai.put(`https://huggingface.co/${m.id}/resolve/main/onnx/${f}`, new Response(`wagi ${f}`));
+  }, { names: [...MODEL_CACHES, ...STALE_CACHES], aiCache: LOCAL_AI_CACHE });
+  const aiContent = () => page.evaluate(async (name) => {
+    if (!(await caches.has(name))) return null;
+    const cache = await caches.open(name);
+    return Promise.all((await cache.keys()).map(async (r) => `${r.url} = ${await (await cache.match(r)).text()}`));
+  }, LOCAL_AI_CACHE);
+  const aiBefore = await aiContent();
+  const oldAppCaches = await page.evaluate(async () => (await caches.keys()).filter((k) => /^docs-wb-(shell|heavy|runtime)-/.test(k)));
   const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
   swOverride = swSrc.replace(/CACHE_VERSION\s*=\s*"[^"]+"/, 'CACHE_VERSION = "29991231-99"');
   indexOverride = fs.readFileSync(path.join(ROOT, "index.html"), "utf8").replace("<head>", '<head><meta name="dwb-test-release" content="new">');
@@ -154,11 +173,15 @@ async function run() {
       controlled: !!navigator.serviceWorker.controller,
       newCache: (await caches.keys()).some((k) => k.includes("29991231-99")),
       modelCachesKept: (await Promise.all(cacheNames.map(async (cacheName) =>
-        !!(await (await caches.open(cacheName)).match("./__semantic-model-cache-test"))
+        !!(await (await caches.open(cacheName)).match("./__model-cache-test"))
       ))).every(Boolean),
-    }), SEMANTIC_MODEL_CACHES);
+    }), MODEL_CACHES);
     check("klik „Aktualizuj”: przeładowanie pod nowym workerem", reloaded && state.fresh && state.controlled && state.newCache, JSON.stringify(state));
     check("aktualizacja PWA zachowuje pobrane warianty modelu", state.modelCachesKept, JSON.stringify(state));
+    const aiAfter = await aiContent();
+    check("aktualizacja PWA nie rusza ani jednego pliku asystenta AI", aiBefore.length > 3 && JSON.stringify(aiAfter) === JSON.stringify(aiBefore), JSON.stringify({ przed: aiBefore.length, po: aiAfter?.length }));
+    const left = (await page.evaluate(() => caches.keys())).filter((k) => oldAppCaches.includes(k) || STALE_CACHES.includes(k));
+    check("aktualizacja PWA kasuje stare cache apki i nieznane cache", oldAppCaches.length > 3 && !left.length, JSON.stringify({ oldAppCaches, left }));
     check("po kliku: nowa strona", await isNewPage());
     const dlg = () => page.evaluate(() => {
       const d = document.querySelector("dialog.app-dialog .whats-new");
@@ -181,6 +204,20 @@ async function run() {
   }
   swOverride = null;
   indexOverride = null;
+
+  // 5) „Usuń pobrany model” w oknie asystenta kasuje cały cache modelu i tylko jego
+  await page.reload({ waitUntil: "load" });
+  await page.evaluate(() => window.LocalAI.openSettings());
+  const removeBtn = page.locator(".lai-dialog .lai-actions button").nth(2);
+  const offered = await page.waitForFunction(() => !(/** @type {HTMLButtonElement} */ (document.querySelectorAll(".lai-dialog .lai-actions button")[2]).disabled), null, { timeout: 10000 }).then(() => true).catch(() => false);
+  check("okno asystenta po aktualizacji: model dalej pobrany", offered, await page.evaluate(() => document.querySelector(".lai-dialog")?.textContent));
+  if (offered) {
+    await removeBtn.click();
+    await page.waitForFunction((name) => caches.has(name).then((has) => !has), LOCAL_AI_CACHE, { timeout: 10000 }).catch(() => {});
+    await sleep(500);
+    const after = await page.evaluate(async () => ({ keys: await caches.keys(), cached: window.LocalAI.status().cached }));
+    check("„Usuń pobrany model”: cache asystenta znika w całości, reszta zostaje", !after.keys.includes(LOCAL_AI_CACHE) && after.keys.includes("transformers-cache") && !Object.values(after.cached || {}).some(Boolean), JSON.stringify(after));
+  }
 
   check("brak błędów strony", errors.length === 0, errors.slice(0, 3).join(" | "));
   await browser.close();
