@@ -5,16 +5,22 @@
 //   ENGINE=webkit node scripts/page-breaks-playwright.js  (WebKit)
 //
 // Wzorzec z prawdziwego Worda (Microsoft Word dla Maca, 2026-10-02, AppleScript „active end
-// page number” dla każdego akapitu docs/samples/przewodnik.docx): 5 stron; strona 2 zaczyna się
+// page number” dla każdego akapitu przewodnika): 5 stron; strona 2 zaczyna się
 // od „3. Placeholdery…”, strona 3 od „8. Przypisy, tabele i listy”. Akapit „1. Czytanie
 // i edycja” (rozdział) Word stawia 468,0 pt od góry strony 1 (pomiar 2026-10-03 po dodaniu
 // rozdziału 14 — spis treści o jedną pozycję dłuższy; wcześniej 452,6 pt przy 13 rozdziałach);
 // 2026-10-29: 17 rozdziałów i jednolinijkowa wskazówka pod spisem → 502,0 pt.
+//
+// Test czyta zamrożoną kopię tamtego przewodnika (scripts/fixtures/przewodnik-8-stron.docx), nie
+// docs/samples/przewodnik.docx: zmiana treści dla użytkownika nie może unieważniać pomiaru z Worda.
+// Nowa kopia = nowy pomiar w Wordzie.
 
+const path = require("path");
 const pw = require("playwright");
 const { APP_URL } = require("./docx-test-helpers");
 
 const ENGINE = process.env.ENGINE === "webkit" ? "webkit" : "chromium";
+const FIXTURE = path.join(__dirname, "fixtures", "przewodnik-8-stron.docx");
 const results = [];
 const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail });
 const idle = (page) => page.waitForFunction(() => document.getElementById("loadingOverlay")?.classList.contains("hidden"), null, { timeout: 20000 }).then(() => page.waitForTimeout(700));
@@ -54,8 +60,9 @@ async function run() {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(`${APP_URL}?sample=przewodnik`, { waitUntil: "load" });
+  await page.goto(APP_URL, { waitUntil: "load" });
   await page.evaluate(() => document.getElementById("heroSplash")?.remove());
+  await page.setInputFiles("#fileInput", FIXTURE);
   await page.waitForSelector(".docx-preview-host p", { timeout: 20000 });
   await idle(page);
 

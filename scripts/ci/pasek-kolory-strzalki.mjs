@@ -230,12 +230,19 @@ async function panelField(browser) {
     await page.keyboard.type("Jan");
     const state = () => page.evaluate(() => ({ kept: document.querySelector(".docx-preview-host").textContent.includes("WAZNE"), jan: formScan.fields.find((f) => f.key === "s9")?.value, redo: dwbUndo.canRedo() }));
     // na telefonie panel zasłania górny pasek, więc klik bez myszy (nie zabiera fokusu z pola, jak preventDefault na przycisku)
-    const press = (sel) => (name === "komputer" ? page.click(sel) : page.evaluate((sel) => document.querySelector(sel).click(), sel));
+    // .click() z JS na wyłączonym przycisku po cichu nie robi nic (page.click czeka, aż będzie aktywny), więc na telefonie czekamy tak samo
+    const press = async (sel) => {
+      if (name === "komputer") return page.click(sel);
+      await settled(page, Boolean, () => page.evaluate((sel) => !document.querySelector(sel).disabled, sel));
+      await page.evaluate((sel) => document.querySelector(sel).click(), sel);
+    };
+    // do komunikatu błędu: czy przyciski były aktywne i co było w historii przed Cofnij
+    const before = await page.evaluate((sel) => ({ off: [sel, "#undoBtn"].map((s) => document.querySelector(s).disabled), history: dwbUndo._debug(), focus: document.activeElement?.id }), undo);
     await press(undo);
     await page.evaluate(() => dwbUndo.idle());
     await idle(page);
     let st = await settled(page, (s) => s.kept && s.jan !== "Jan" && s.redo, state);
-    check(`${name}: Cofnij z polem Formularzy cofa wpis w polu, tekst zostaje, Ponów aktywne`, st.kept && st.jan !== "Jan" && st.redo, st);
+    check(`${name}: Cofnij z polem Formularzy cofa wpis w polu, tekst zostaje, Ponów aktywne`, st.kept && st.jan !== "Jan" && st.redo, { ...st, before, history: await page.evaluate(() => dwbUndo._debug()) });
     await press("#redoBtn");
     await page.evaluate(() => dwbUndo.idle());
     await idle(page);
