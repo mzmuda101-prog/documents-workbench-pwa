@@ -154,14 +154,15 @@ const SHELL_ASSETS = [
   // lekkie łatki starszego Safari + wrapper workera pdf.js (~1,5 KB): w powłoce od pierwszej sekundy
   `./app/pdfjs-polyfills.js?v=${ASSET_V}`,
   `./app/pdfjs-worker.mjs?v=${ASSET_V}`,
+  `./app/pdfjs-worker-retry.mjs?v=${ASSET_V}`,
   // pliki z hasłem (~90 KB po kompresji): w powłoce, bo pierwszy taki plik może się trafić bez internetu
   `./lib/office-crypt/worker.mjs?v=${ASSET_V}`,
   `./lib/office-crypt/office-crypt.mjs?v=${ASSET_V}`,
   `./lib/office-crypt/office-crypt.wasm?v=${ASSET_V}`,
   // Bez nich nie otworzy się żaden dokument, więc wersja bez nich nie jest gotowa. Dawniej dochodziły dopiero po
   // „Aktualizuj”, gdy stare były już skasowane: przy milczącej sieci „Wczytywanie dokumentu…” kręciło się bez końca.
-  "./lib/jszip.min.js",
-  "./lib/docx-preview.bundle.js",
+  `./lib/jszip.min.js?v=${ASSET_V}`,
+  `./lib/docx-preview.bundle.js?v=${ASSET_V}`,
   `./lib/dwb-wasm/dwb-core.wasm?v=${ASSET_V}`,
   `./lib/pdfjs/pdf.min.mjs?v=${ASSET_V}`, // wasm i cmapy pdf.js: przy użyciu
   `./lib/pdfjs/pdf.worker.min.mjs?v=${ASSET_V}`,
@@ -350,30 +351,38 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // &r=… znaczy tylko „zapytaj sieć jeszcze raz” (app/lazy-features.js): w pamięci plik leży pod zwykłym adresem
+  let key = /** @type {Request | string} */ (request);
+  if (reqUrl.searchParams.has("r")) {
+    const plain = new URL(reqUrl);
+    plain.searchParams.delete("r");
+    key = plain.href;
+  }
+
   if (sameOrigin && isStaticAsset(reqUrl) && isImmutableAsset(reqUrl)) {
     // Plik z wersją w adresie (?v=…) nigdy się nie zmienia — nowa wersja apki to nowy
     // adres. Dawniej każdy start dopytywał sieć o ~25 takich plików; teraz z cache,
     // a sieć tylko gdy pliku w cache brak.
     /** @type {FetchEvent} */ (event).respondWith(
-      caches.match(request).then((cached) => cached || fetch(request).then((response) => {
+      caches.match(key).then((cached) => cached || fetch(request).then((response) => {
         if (response && response.ok) {
           const copy = response.clone();
-          caches.open(cacheNameForUrl(reqUrl)).then((cache) => cache.put(request, copy)).catch(() => {});
+          caches.open(cacheNameForUrl(reqUrl)).then((cache) => cache.put(key, copy)).catch(() => {});
         }
         return response;
-      }).catch(() => caches.match(request, { ignoreSearch: true }).then((fb) => fb || Response.error())))
+      }).catch(() => caches.match(key, { ignoreSearch: true }).then((fb) => fb || Response.error())))
     );
     return;
   }
 
   if (sameOrigin && isStaticAsset(reqUrl)) {
     /** @type {FetchEvent} */ (event).respondWith(
-      caches.match(request).then((cached) => {
+      caches.match(key).then((cached) => {
         const network = fetch(request)
           .then((response) => {
             if (response && response.ok) {
               const copy = response.clone();
-              caches.open(cacheNameForUrl(reqUrl)).then((c) => c.put(request, copy)).catch(() => {});
+              caches.open(cacheNameForUrl(reqUrl)).then((c) => c.put(key, copy)).catch(() => {});
             }
             return response;
           })

@@ -23,11 +23,8 @@ function initFileLaunch() {
       if (!handles.length) { openLaunchUrl(params?.targetURL); return; }
       if (typeof confirmDiscardChanges === "function" && !confirmDiscardChanges()) return;
       try {
-        const items = [];
-        for (const handle of handles) {
-          const file = await handle.getFile();
-          items.push(detectFileType(file.name, file.type) !== "docx" ? { file } : { file, handle });
-        }
+        const items = await filesFromHandles(handles);
+        if (!items.length) return;
         if (typeof openDocumentFiles === "function") await openDocumentFiles(items);
         else await ingestFile(items[0].file, items[0].handle ? { handle: items[0].handle } : {});
       } catch (e) {

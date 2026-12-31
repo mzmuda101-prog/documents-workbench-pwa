@@ -16,27 +16,61 @@
   const baseUrl = (rel) => new URL(rel, document.baseURI).href;
   const assetV = () => (typeof lazyAssetVersion === "function" ? lazyAssetVersion() : "1");
 
-  let pdfjsPromise = null;
-  let pdfjsRetry = ""; // jak _docLibsRetry w document.js
-  async function loadPdfJs() {
-    if (!pdfjsPromise) {
-      pdfjsPromise = (async () => {
-        await import(baseUrl("app/pdfjs-polyfills.js?v=" + encodeURIComponent(assetV()))); // łatki przed pdf.js
-        const mod = await import(baseUrl(PDFJS_DIR + "pdf.min.mjs?v=" + encodeURIComponent(assetV()) + pdfjsRetry));
-        const win = /** @type {any} */ (window);
-        if (mod.PDFWorker && !win.__dwbPdfFakeWorkerDesc) {
-          const d = Object.getOwnPropertyDescriptor(mod.PDFWorker, "_setupFakeWorkerGlobal");
-          if (d?.get) win.__dwbPdfFakeWorkerDesc = d;
-        }
-        // worker z łatkami dla starszego Safari (iPadOS 18) — app/pdfjs-worker.mjs
-        mod.GlobalWorkerOptions.workerSrc = baseUrl("app/pdfjs-worker.mjs?v=" + encodeURIComponent(assetV()));
-        return mod;
-      })().catch((e) => {
-        pdfjsPromise = null;
-        throw e;
+  /** Silnik pdf.js, wspólny dla podglądu i konwersji na Word (pdf-import.js). */
+  const loadPdfJs = onceLoaded(async (tag) => {
+    const v = `?v=${encodeURIComponent(assetV())}${tag}`;
+    await import(baseUrl(`app/pdfjs-polyfills.js${v}`)); // łatki przed pdf.js
+    const mod = await import(baseUrl(`${PDFJS_DIR}pdf.min.mjs${v}`));
+    // worker z łatkami dla starszego Safari (iPadOS 18) — app/pdfjs-worker.mjs
+    mod.GlobalWorkerOptions.workerSrc = baseUrl(`app/pdfjs-worker${tag ? "-retry" : ""}.mjs${v}`);
+    return mod;
+  });
+  const engineBroken = (/** @type {any} */ e) => /Setting up fake worker failed|dynamically imported module|Importing a module script failed/i.test(String(e?.message || e));
+  /**
+   * Otwarcie pliku w pdf.js. Wątek silnika też potrafi zamilknąć, więc czekanie ma limit; pytanie o hasło czeka na człowieka i się nie liczy.
+   * Po awarii wątku silnik wczytuje się od nowa: zepsuty zostaje taki do końca (pdf.js pamięta błąd, a przeglądarka adres).
+   * @param {Uint8Array} data
+   * @param {{ extra?: () => any, onTask: (task: any) => void, ask: (task: any) => Promise<string | null>, stopped: () => boolean }} on ask: null = bez dalszego otwierania
+   * @returns {Promise<{ pdfjs: any, doc: any }>}
+   */
+  async function openPdf(data, { extra, onTask, ask, stopped }) {
+    for (let again = false; ; again = true) {
+      const pdfjs = await loadPdfJs();
+      const task = pdfjs.getDocument({
+        data: data.slice(), // kopia: pdf.js przenosi bufor do workera
+        isEvalSupported: false,
+        cMapUrl: baseUrl(PDFJS_DIR + "cmaps/"),
+        cMapPacked: true,
+        wasmUrl: baseUrl(PDFJS_DIR + "wasm/"),
+        enableXfa: false,
+        stopAtErrors: false,
+        verbosity: 0,
+        ...extra?.(),
       });
+      onTask(task);
+      let timer = 0;
+      /** @type {(e: any) => void} */ let giveUp;
+      const silent = new Promise((_, reject) => { giveUp = reject; });
+      const watch = () => { timer = setTimeout(() => giveUp(new DOMException("brak odpowiedzi", "TimeoutError")), OPEN_LIMITS.read); };
+      watch();
+      task.onPassword = async (/** @type {(pw: string) => void} */ update) => {
+        clearTimeout(timer);
+        const pw = await ask(task);
+        if (pw === null) return;
+        watch();
+        update(pw);
+      };
+      try {
+        return { pdfjs, doc: await Promise.race([task.promise, silent]) };
+      } catch (e) {
+        const broken = engineBroken(e);
+        if (broken || e?.name === "TimeoutError") loadPdfJs.again();
+        if (!broken || again || stopped()) throw e;
+        try { task.destroy(); } catch (_) {}
+        await new Promise((r) => setTimeout(r, 250));
+        if (stopped()) throw e;
+      } finally { clearTimeout(timer); }
     }
-    return pdfjsPromise;
   }
 
   // ── zapamiętany wybór otwierania PDF ───────────────────────────────────────
@@ -169,6 +203,8 @@
   let active = false;
   let loadingTask = null;
   let pdfDoc = null;
+  /** @type {any} */
+  let engine = null; // silnik, który otworzył ten dokument
   let pages = []; // [{ num, el, canvas, textEl, hlEl, baseW, baseH, renderedScale, renderTask, textItems, pageObj }]
   let observer = null;
   let farObserver = null;
@@ -375,7 +411,7 @@
     // Warstwa tekstu (zaznaczanie i kopiowanie 1:1 nad kanwą)
     const stale = () => !active || mySeq !== loadSeq || gen !== p.gen || targetZoom !== zoom;
     if (p.textScale !== targetZoom) try {
-      const pdfjs = await loadPdfJs();
+      const pdfjs = engine;
       const tc = p.textContent || (p.textContent = await pageObj.getTextContent());
       if (stale()) return; // nowsze rysowanie ma już swoją warstwę
       p.textLayer?.cancel();
@@ -736,65 +772,29 @@
     let pw = options.password || "";
     setLoading(true, T("Otwieranie pliku PDF…", "Opening PDF file…"));
     try {
-      const pdfjs = await dwbVersions.within(loadPdfJs(), OPEN_LIMITS.libs).catch((e) => { pdfjsPromise = null; pdfjsRetry = `&r=${Date.now()}`; throw e; });
+      await loadPdfJs();
       const buf = await readPicked(file);
       if (!buf) return false;
       const bytes = new Uint8Array(buf);
       if (mySeq !== openSeq) return false;
 
-      const openDoc = () => {
-        const own = task = openingTask = pdfjs.getDocument({
-          data: bytes.slice(), // kopia: pdf.js przenosi bufor do workera
-          ...(pw ? { password: pw } : {}),
-          isEvalSupported: false,
-          cMapUrl: baseUrl(PDFJS_DIR + "cmaps/"),
-          cMapPacked: true,
-          wasmUrl: baseUrl(PDFJS_DIR + "wasm/"),
-          enableXfa: false,
-          stopAtErrors: false,
-          verbosity: 0,
-        });
-        let wrongPw = false;
-        // silnik w osobnym wątku też potrafi zamilknąć; pytanie o hasło czeka na człowieka, więc wtedy nie liczymy czasu
-        let timer = 0;
-        /** @type {(e: any) => void} */ let giveUp;
-        const silent = new Promise((_, reject) => { giveUp = reject; });
-        const watch = () => { timer = setTimeout(() => giveUp(new DOMException("brak odpowiedzi", "TimeoutError")), OPEN_LIMITS.read); };
-        watch();
-        own.onPassword = async (update) => {
-          clearTimeout(timer);
+      let wrongPw = false;
+      const { pdfjs, doc } = await openPdf(bytes, {
+        extra: () => (pw ? { password: pw } : {}),
+        onTask: (own) => { task = openingTask = own; },
+        stopped: () => mySeq !== openSeq,
+        ask: async (own) => {
           setLoading(false);
           pw = await askPdfPassword(wrongPw);
           wrongPw = true;
           if (!pw) {
             try { own.destroy(); } catch (_) {}
-            return;
+            return null;
           }
           setLoading(true, T("Otwieranie pliku PDF…", "Opening PDF file…"));
-          watch();
-          update(pw);
-        };
-        return Promise.race([own.promise, silent]).finally(() => clearTimeout(timer));
-      };
-
-      let doc;
-      try {
-        doc = await openDoc();
-      } catch (wErr) {
-        if (mySeq === openSeq && /Setting up fake worker failed|Failed to fetch dynamically imported module|Importing a module script failed/i.test(String(wErr?.message || wErr))) {
-          try { task.destroy(); } catch (_) {}
-          const desc = /** @type {any} */ (window).__dwbPdfFakeWorkerDesc;
-          if (desc && pdfjs.PDFWorker) {
-            try { Object.defineProperty(pdfjs.PDFWorker, "_setupFakeWorkerGlobal", desc); } catch (_) {}
-          }
-          pdfjs.GlobalWorkerOptions.workerSrc = baseUrl("app/pdfjs-worker.mjs?v=" + encodeURIComponent(assetV()) + "&r=" + Date.now());
-          await new Promise((r) => setTimeout(r, 250));
-          if (mySeq !== openSeq) return false;
-          doc = await openDoc();
-        } else {
-          throw wErr;
-        }
-      }
+          return pw;
+        },
+      });
 
       // przygotuj ramki wszystkich stron (od razu znane proporcje — przewijanie bez skoków), zanim zniknie poprzedni
       // dokument: uszkodzone strony wychodzą na jaw dopiero tutaj
@@ -803,12 +803,13 @@
       const pageItems = [];
       const n = doc.numPages;
       // pobierz wymiary pierwszych stron (lub wszystkich, jeśli ≤30; dla dużych PDF użyj wymiaru str. 1 jako początkowego)
-      const p1 = await doc.getPage(1);
+      const getPage = (/** @type {number} */ i) => dwbVersions.within(doc.getPage(i), OPEN_LIMITS.read); // limit na stronę: duży plik, który idzie do przodu, się nie przerywa
+      const p1 = await getPage(1);
       const vp1 = p1.getViewport({ scale: 1 });
       for (let i = 1; i <= n; i++) {
         let baseW = vp1.width, baseH = vp1.height, pageObj = i === 1 ? p1 : null;
         if (i > 1 && n <= 30) {
-          pageObj = await doc.getPage(i);
+          pageObj = await getPage(i);
           const vpi = pageObj.getViewport({ scale: 1 });
           baseW = vpi.width; baseH = vpi.height;
         }
@@ -835,6 +836,7 @@
         shown = true;
         loadingTask = task;
         pdfDoc = doc;
+        engine = pdfjs;
         password = pw;
         // wyczyść stary widok DOCX i ustaw stan aplikacji na natywny PDF
         if (docCanvasEl) {
@@ -908,7 +910,10 @@
 
       // pierwszą stronę (lub widok przywrócony z karty) narysuj od razu
       if (options.scrollTop && docViewportEl) docViewportEl.scrollTop = options.scrollTop;
-      await renderPageItem(pages[0]);
+      await dwbVersions.within(renderPageItem(pages[0]), OPEN_LIMITS.read).catch((e) => {
+        if (e?.name !== "TimeoutError") throw e;
+        toast(T("Strona rysuje się dłużej niż zwykle. Jeśli zostanie pusta, sprawdź internet i otwórz plik jeszcze raz.", "The page is taking longer than usual to draw. If it stays blank, check your connection and open the file again."), "warning");
+      });
       scheduleVisibleRender(true);
       updateCurrentPageOnScroll();
 
@@ -921,9 +926,11 @@
     } catch (e) {
       if (!shown && mySeq !== openSeq) return false; // przerwane zamknięciem albo następnym plikiem: to nie błąd
       if (shown) cleanup();
+      if (e?.name === "TimeoutError") loadPdfJs.again(); // zamilkł wątek: następna próba bierze nowy
       const msg = String(e?.message || e);
       if (e?.name === "PasswordException") toast(T("Nie udało się otworzyć PDF-a chronionego hasłem.", "Could not open the password-protected PDF."), "error");
       else if (e?.name === "InvalidPDFException" || /Invalid PDF/i.test(msg)) toast(T("To nie jest poprawny plik PDF (albo jest uszkodzony).", "This is not a valid PDF file (or it is damaged)."), "error");
+      else if (e?.name === "TimeoutError" || engineBroken(e)) toast(T("Nie udało się otworzyć pliku PDF. Sprawdź internet i spróbuj jeszcze raz.", "Could not open the PDF file. Check your connection and try again."), "error", { details: msg });
       else toast(T("Nie udało się otworzyć pliku PDF.", "Could not open the PDF file."), "error", { details: msg });
       if (typeof log === "function") log("Podgląd PDF: " + msg, "error");
       return false;
@@ -1023,6 +1030,8 @@
     setSavedMode,
     syncResetMenuItem,
     openFile,
+    loadPdfJs,
+    openPdf,
     cleanup,
     print,
     convertCurrentToDocx,

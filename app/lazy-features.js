@@ -36,18 +36,56 @@ function lazyAssetVersion() {
   return m ? m[1] : "1";
 }
 
+/**
+ * Część aplikacji pobierana przy użyciu: jedna próba naraz, z limitem czasu (OPEN_LIMITS.libs). Po porażce następna próba dostaje
+ * znacznik &r=…, bo pod tym samym adresem przeglądarka doczepia pytanie do zawieszonego (w pamięci offline sw.js go pomija).
+ * Kto dołączył do cudzej próby, po jej porażce robi jeszcze własną. again() = to, co przyszło, nie działa: następnym razem od nowa.
+ * @template T @param {(tag: string) => Promise<T>} load @returns {{ (): Promise<T>, again: () => void }}
+ */
+function onceLoaded(load) {
+  /** @type {Promise<T> | null} */
+  let job = null;
+  let tag = "";
+  let turn = 0;
+  const again = () => { turn++; job = null; tag = `&r=${Date.now()}`; };
+  const run = () => {
+    const mine = ++turn;
+    const got = load(tag);
+    job = dwbWithin(got, OPEN_LIMITS.libs).catch((e) => {
+      if (mine === turn) {
+        again();
+        const late = turn;
+        got.then(() => { if (late === turn) job = got; }, () => {}); // wolna sieć: przyszło po limicie, więc następnym razem jest gotowe
+      }
+      throw e;
+    });
+    return job;
+  };
+  return Object.assign(() => (job ? job.catch(() => job || run()) : run()), { again });
+}
+
+/** @type {Map<string, () => Promise<any>>} */
+const lazyScripts = new Map();
+const lazyInert = document.implementation.createHTMLDocument("");
+/** @param {string} relativePath @returns {Promise<any>} */
 function loadLazyScript(relativePath) {
   const base = relativePath.split("?")[0];
-  if (document.querySelector(`script[src*="${base}"]`)) return Promise.resolve();
-  const v = lazyAssetVersion();
-  return new Promise((resolve, reject) => {
-    const el = document.createElement("script");
-    el.src = `${relativePath}?v=${encodeURIComponent(v)}`;
-    el.defer = true;
-    el.onload = () => resolve(undefined);
-    el.onerror = () => reject(new Error(`lazy script failed: ${relativePath}`));
-    document.head.appendChild(el);
-  });
+  let load = lazyScripts.get(base);
+  if (!load) {
+    if (document.querySelector(`script[src*="${base}"]`)) return Promise.resolve();
+    /** @type {HTMLScriptElement | null} */
+    let el = null;
+    load = onceLoaded((tag) => new Promise((resolve, reject) => {
+      if (el) lazyInert.adoptNode(el); // skrypt przeniesiony do innego dokumentu już się nie wykona, więc spóźniony nie wejdzie drugi raz
+      el = document.createElement("script");
+      el.src = `${base}?v=${encodeURIComponent(lazyAssetVersion())}${tag}`;
+      el.onload = () => resolve(undefined);
+      el.onerror = () => reject(new Error(`lazy script failed: ${base}`));
+      document.head.appendChild(el);
+    }));
+    lazyScripts.set(base, load);
+  }
+  return load();
 }
 
 function ensureLazyFeature(featureKey) {

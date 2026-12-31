@@ -347,10 +347,8 @@ const dwbComfort = (() => {
     });
   }
   const recentAll = () => rtx("readonly", (s) => s.getAll()).then((l) => (l || []).sort((a, b) => b.openedAt - a.openedAt)).catch(() => []);
-  /** @type {File | null} */
-  let staleCopy = null; // otwarta kopia pliku, który nie odpowiedział: jego wpis na liście zostaje, z datą kopii i powiązaniem z plikiem
   async function rememberRecent(file, handle) {
-    if (!file || file === staleCopy || file.size > RECENT_MAX_BYTES) return;
+    if (!file || file.size > RECENT_MAX_BYTES) return;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const id = `${file.name}|${file.size}`;
@@ -377,25 +375,22 @@ const dwbComfort = (() => {
   }
   const hasRecent = (names) => recentAll().then((l) => l.some((r) => names.includes(r.name)));
   async function openRecent(rec) {
+    const { handle } = rec;
     let file = null;
-    let handle = null;
-    let lost = false;
-    if (rec.handle && typeof rec.handle.requestPermission === "function") {
+    let why = "recentCopy";
+    if (handle) {
       try {
-        if ((await rec.handle.requestPermission({ mode: "readwrite" })) === "granted") {
-          lost = true;
+        if ((await handle.requestPermission({ mode: "readwrite" })) !== "granted") why = "recentCopyDenied";
+        else {
           setLoading(true, t("loadingFile"));
-          try { file = await dwbVersions.within(readWhole(rec.handle), OPEN_LIMITS.recent); } finally { setLoading(false); }
-          handle = rec.handle;
-          lost = false;
+          try { file = await dwbVersions.within(readWhole(handle), OPEN_LIMITS.recent); } finally { setLoading(false); }
         }
       } catch (e) { log(`Ostatnio otwierane: ${e?.message || e}`, "warn"); }
     }
+    // kopia zamiast pliku: z ostrzeżeniem i bez zapisu na listę, żeby wpis dalej prowadził do pliku i miał datę tej kopii
+    const stale = handle && !file ? t(why, { name: rec.name, time: whenText(rec.openedAt, true) }) : "";
     if (!file) file = new File([rec.bytes], rec.name, { lastModified: rec.lastModified || rec.openedAt, type: rec.type || (/\.pdf$/i.test(rec.name) ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document") });
-    if (lost) staleCopy = file;
-    const item = handle && /\.docx$/i.test(rec.name) ? { file, handle } : { file };
-    const ok = typeof openDocumentFiles === "function" ? await openDocumentFiles([item]) : await ingestFile(item.file, item.handle ? { handle: item.handle } : {});
-    if (ok && lost) toast(t("recentCopy", { name: rec.name, time: whenText(rec.openedAt, true) }), "warning", { action: t("openFile"), onAction: openFilePicker });
+    await openDocumentFiles([{ file, ...(handle ? { handle } : {}), ...(stale ? { stale } : {}) }]);
   }
   // Od razu cała treść: getFile() oddaje sam opis pliku, a plik przeniesiony albo w chmurze zawodzi (lub milczy) dopiero przy czytaniu.
   async function readWhole(handle) {
@@ -543,7 +538,7 @@ const dwbComfort = (() => {
       if (type === "docx") {
         if (dwbPass.lock()) resumeId = null;
         else offerResume(file);
-        if (!options.lock) rememberRecent(file, options.handle); // lock = treść już odszyfrowana; plik z hasłem z dysku zostaje na liście zaszyfrowany
+        if (!options.lock && !options.stale) rememberRecent(file, options.handle); // lock = treść już odszyfrowana; plik z hasłem z dysku zostaje na liście zaszyfrowany
       } else if (type === "pdf") rememberRecent(file, null);
     } else if (ok && options.silent) {
       resumeId = file && !dwbPass.lock() ? `${file.name}|${file.size}` : null;
