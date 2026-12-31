@@ -1,39 +1,18 @@
 // @ts-check
 // Document IO: lazy libs, load/save orchestration.
 
-/** @type {Promise<any> | null} */
-let _docLibsPromise = null;
-
-function _loadScriptOnce(src) {
-  return new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src = src;
-    s.async = false;
-    s.onload = () => resolve(undefined);
-    s.onerror = () => reject(new Error("Failed to load: " + src));
-    document.head.appendChild(s);
-  });
-}
+// Ile ms czekamy na coś, co może nie odpowiedzieć nigdy (sieć „z kreską”, plik w chmurze): potem komunikat, a nie wieczne „Wczytywanie…”.
+// recent krócej: jest jeszcze własna kopia pliku. read długo: duży plik z chmury system najpierw pobiera.
+const OPEN_LIMITS = { libs: 20000, read: 45000, recent: 15000, store: 10000 };
 
 async function ensureDocLibs(showFeedback = false) {
   window.DwbWasm?.preload?.();
-  const needPreview = !window.docx || typeof window.docx.renderAsync !== "function";
-  const needZip = !window.JSZip;
-  if (!needPreview && !needZip) return true;
-
-  if (!_docLibsPromise) {
-    const tasks = [];
-    if (needZip) tasks.push(_loadScriptOnce("lib/jszip.min.js"));
-    if (needPreview) tasks.push(_loadScriptOnce("lib/docx-preview.bundle.js"));
-    _docLibsPromise = Promise.all(tasks).catch((e) => {
-      _docLibsPromise = null;
-      throw e;
-    });
-  }
-
   try {
-    await _docLibsPromise;
-  } catch (_) { /* offline without cache */ }
+    await dwbVersions.within((async () => {
+      if (!window.JSZip) await loadLazyScript("lib/jszip.min.js"); // docx-preview bierze go przy wczytaniu, więc po kolei
+      if (!window.docx?.renderAsync) await loadLazyScript("lib/docx-preview.bundle.js");
+    })(), OPEN_LIMITS.libs);
+  } catch (_) { /* offline bez pamięci albo milcząca sieć */ }
 
   const ok = !!(window.JSZip && window.docx && window.docx.renderAsync);
   if (!ok && showFeedback) {
@@ -74,7 +53,7 @@ function notDocxReason(bytes) {
 
 async function checkDocxZipSafety(bytes) {
   if (!bytes) return;
-  await window.DwbWasm?.ready?.();
+  await dwbVersions.within(window.DwbWasm?.ready?.()).catch(() => {}); // tylko przyspiesza: bez niego sprawdza JSZip
   const fast = window.DwbWasm?.zipCheckSafety?.(bytes);
   if (fast) {
     if (fast.count > MAX_DOCX_ZIP_ENTRIES || fast.totalUncompressed > MAX_DOCX_UNCOMPRESSED_BYTES) throw new Error("DOCX_ZIP_LIMIT");
@@ -97,6 +76,38 @@ async function checkDocxZipSafety(bytes) {
   if (totalUncompressed > 20 * 1024 * 1024 && bytes.byteLength > 0 && totalUncompressed / bytes.byteLength > MAX_DOCX_COMPRESSION_RATIO) {
     throw new Error("DOCX_ZIP_LIMIT");
   }
+}
+
+// Treść wskazanego pliku albo null (z komunikatem): plik zniknął, zmienił się albo telefon go nie oddaje.
+/** @param {File} file @returns {Promise<ArrayBuffer | null>} */
+async function readPicked(file) {
+  try {
+    return await dwbVersions.within(file.arrayBuffer(), OPEN_LIMITS.read);
+  } catch (e) {
+    fileNoAnswer(file.name, e);
+    return null;
+  }
+}
+/** @param {string} name @param {any} e */
+function fileNoAnswer(name, e) {
+  log(`Odczyt pliku: ${e?.message || e}`, "error");
+  toast(t("fileNoAnswer", { name }), "error", { action: t("openFile"), onAction: openFilePicker });
+}
+
+// Pliki spod uchwytów („Otwórz plik…”, „Otwórz za pomocą”). Ten, który nie odpowiada, odpada z komunikatem, reszta się otwiera.
+/** @param {any[]} handles @returns {Promise<{ file: File, handle?: any }[]>} */
+async function filesFromHandles(handles) {
+  setLoading(true, t("loadingFile"));
+  try {
+    const items = await Promise.all(handles.map(async (handle) => {
+      try {
+        const file = await dwbVersions.within(handle.getFile(), OPEN_LIMITS.read);
+        // PDF/zdjęcie zamienia się w nowy .docx — jego uchwyt nie może służyć do „Zapisz”
+        return detectFileType(file.name, file.type) !== "docx" ? { file } : { file, handle };
+      } catch (e) { fileNoAnswer(handle.name, e); return null; }
+    }));
+    return items.filter((it) => it !== null);
+  } finally { setLoading(false); }
 }
 
 async function ingestFile(file, options = {}) {
@@ -164,7 +175,8 @@ async function ingestFileCore(file, options = {}) {
     const ok = await ensureDocLibs(true);
     if (!ok) return false;
 
-    const buf = await file.arrayBuffer();
+    const buf = await readPicked(file);
+    if (!buf) return false;
     let incomingBytes = new Uint8Array(buf);
     let lock = options.lock || null; // karta w tle i szkic: treść już odszyfrowana, hasło idzie razem z nią
     const notDocx = notDocxReason(incomingBytes);
@@ -211,7 +223,8 @@ async function ingestFileCore(file, options = {}) {
     // ustawiany tuż po powrocie i zużywany przez przygotowanie akapitów do edycji.
     if (typeof dwbTrack !== "undefined") dwbTrack.onDocumentLoaded(options.track || null).catch(() => {});
     setStatus(t("docLoaded"));
-    if (!options.silent) toast(t("docLoaded"), "success");
+    if (options.stale) toast(options.stale, "warning", { action: t("openFile"), onAction: openFilePicker }); // kopia zamiast pliku (doc-comfort.js)
+    else if (!options.silent) toast(t("docLoaded"), "success");
     if (typeof loadMetadataFromDocument === "function") loadMetadataFromDocument().catch(() => {});
     if (typeof closeMobileSidebarIfOpen === "function") closeMobileSidebarIfOpen();
     syncDocumentShellClass();
@@ -241,9 +254,10 @@ async function loadSampleDocument(name = "sample") {
   const safe = /^[a-z0-9-]{1,40}$/.test(String(name)) ? name : "sample";
   setLoading(true, t("loadingFile"));
   try {
-    const res = await fetch(`docs/samples/${safe}.docx`);
-    if (!res.ok) throw new Error("sample missing");
-    const buf = await res.arrayBuffer();
+    const buf = await dwbVersions.within(fetch(`docs/samples/${safe}.docx`).then((res) => {
+      if (!res.ok) throw new Error("sample missing");
+      return res.arrayBuffer();
+    }), OPEN_LIMITS.libs);
     const file = new File([buf], `${safe}.docx`, {
       type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });

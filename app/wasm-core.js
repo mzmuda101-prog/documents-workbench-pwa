@@ -99,7 +99,7 @@
     if (window.__dwbWasmMode === "off") return null;
     if (inst) return inst;
     if (loadPromise) return loadPromise;
-    loadPromise = instantiateUrl(wasmUrl()).then((exp) => {
+    loadPromise = dwbVersions.within(instantiateUrl(wasmUrl()), OPEN_LIMITS.libs).then((exp) => {
       inst = exp;
       return exp;
     }).catch((err) => {

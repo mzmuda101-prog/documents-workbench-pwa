@@ -32,8 +32,8 @@ const dwbSession = (() => {
   let winLock = claimWin(win);
   let timer = 0;
   let calm = 0;
-  /** @type {"" | "opening" | "open"} */
-  let trying = ""; // opening = wznawianie trwa, open = dokument stoi, ale licznik prób jeszcze nie wyzerowany
+  /** @type {"" | "opening" | "open" | "silent"} */
+  let trying = ""; // opening = wznawianie trwa, open = dokument stoi, ale licznik prób jeszcze nie wyzerowany, silent = pamięć nie odpowiedziała
   let unloading = false;
   /** @type {{ bytes: any, name: string, handle: any, stamp: any, rev: string, baseline: any, author: string | undefined } | null} */
   let stored = null; // co z dokumentu na wierzchu już leży w IndexedDB
@@ -197,18 +197,21 @@ const dwbSession = (() => {
       if ((await dwbVersions.within(rec.handle.queryPermission({ mode: "readwrite" }))) !== "granted") return unsure;
       const f = /** @type {File} */ (await dwbVersions.within(rec.handle.getFile()));
       if (sameDisk(f, rec.stamp)) return { file: copy, handle: rec.handle, stamp: diskStamp(f), own: true };
-      return f.size <= SESSION_MAX_BYTES ? { file: f, handle: rec.handle, stamp: diskStamp(f), own: false } : null;
+      if (f.size > SESSION_MAX_BYTES) return null;
+      const bytes = await dwbVersions.within(f.arrayBuffer(), OPEN_LIMITS.recent); // sam opis pliku nie znaczy, że treść przyjdzie
+      return { file: new File([bytes], f.name, { type: f.type, lastModified: f.lastModified }), handle: rec.handle, stamp: diskStamp(f), own: false };
     } catch (_) { return unsure; }
   }
 
   let reused = ""; // numer kopii, z której dokument właśnie wrócił: leży już na miejscu, nie trzeba jej zapisywać drugi raz
   /** @param {SessionMark} mark @returns {Promise<boolean>} */
   async function reopen(mark) {
-    const drafts = await dwbDrafts.recoverable();
+    /** @type {any[]} */
+    const drafts = await dwbVersions.within(dwbDrafts.recoverable(), OPEN_LIMITS.store);
     const draft = drafts.find((d) => d.id === mark.draft);
     const busy = async () => { await dwbOpenDocs._idle(); return !!originalFileBytes; }; // człowiek zdążył otworzyć coś sam
     if (draft) return !draft.locked && !draft.fromLocked && !(await busy()) && dwbDrafts.restore(draft.id, { auto: true, quiet: true });
-    const rec = await tx("readonly", (/** @type {IDBObjectStore} */ s) => /** @type {IDBRequest<SessionFile | undefined>} */ (s.get(mark.win)));
+    const rec = await dwbVersions.within(tx("readonly", (/** @type {IDBObjectStore} */ s) => /** @type {IDBRequest<SessionFile | undefined>} */ (s.get(mark.win))), OPEN_LIMITS.store);
     if (!rec) return false;
     // Plik zapisuje się przed znacznikiem, więc awaria pomiędzy zostawia kopię nowszą od znacznika: to dalej ten sam dokument
     // (inny zaczyna od skasowania znacznika). Poza tym: zmiany były, a szkicu nie ma, więc czysta kopia nie udaje ostatniego stanu.
@@ -256,12 +259,21 @@ const dwbSession = (() => {
     let serial = -1; // wczytany dokument; zaraz po nim mógł wejść następny z kolejki
     const loaded = (/** @type {Event} */ e) => { if (serial < 0 && /** @type {CustomEvent} */ (e).detail?.ok) serial = dwbDocSerial; };
     document.addEventListener("dwb:doc-loaded", loaded);
-    try { ok = await reopen(mark); } catch (e) { log(`Wznowienie: ${/** @type {any} */ (e)?.message || e}`, "warn"); }
+    let opening = 0; // plik otwierany w tym czasie przez człowieka: jego spinner zostaje
+    const watch = (/** @type {Event} */ e) => { opening += e.type === "dwb:doc-loading" ? 1 : -1; };
+    document.addEventListener("dwb:doc-loading", watch);
+    document.addEventListener("dwb:doc-loaded", watch);
+    let silent = false;
+    try { ok = await reopen(mark); } catch (e) { silent = /** @type {any} */ (e)?.name === "TimeoutError"; log(`Wznowienie: ${/** @type {any} */ (e)?.message || e}`, "warn"); }
     document.removeEventListener("dwb:doc-loaded", loaded);
+    document.removeEventListener("dwb:doc-loading", watch);
+    document.removeEventListener("dwb:doc-loaded", watch);
     trying = "open";
     if (!ok) {
-      setLoading(false);
-      forget();
+      if (!opening) setLoading(false);
+      // Pamięć przeglądarki nie odpowiedziała: to nie znaczy, że sesji nie ma. Zostaje na następny start, a licznik prób dalej ją ogranicza.
+      if (silent && !originalFileBytes) trying = "silent";
+      else forget();
       snapshotSoon();
       sweep();
       return !!originalFileBytes;

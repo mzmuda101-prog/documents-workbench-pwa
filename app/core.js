@@ -21,7 +21,7 @@
   }
 })();
 
-const APP_BUILD_VERSION = "v1.02.37";
+const APP_BUILD_VERSION = "v1.02.38";
 
 const IS_LOW_POWER = (() => {
   try {
@@ -655,6 +655,13 @@ function askSaveChanges(name) {
       { label: t("dlgCancel"), value: null, kind: "secondary" },
     ],
   });
+}
+
+// Dysk sieciowy, plik w chmurze i sieć „z kreską” potrafią nie odpowiedzieć nigdy: po ms odrzuca z TimeoutError.
+/** @param {Promise<any>} p @param {number} [ms] @returns {Promise<any>} */
+function dwbWithin(p, ms = 1500) {
+  let timer = 0;
+  return Promise.race([p, new Promise((_, reject) => { timer = setTimeout(() => reject(new DOMException("brak odpowiedzi", "TimeoutError")), ms); })]).finally(() => clearTimeout(timer));
 }
 
 function setLoading(isLoading, text) {

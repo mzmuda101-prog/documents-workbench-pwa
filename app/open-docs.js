@@ -239,7 +239,10 @@ const dwbOpenDocs = (() => {
     if (on ? hasUnsavedChanges : d.dirty) return !!was;
     const mine = on ? originalFileBytes : d.bytes;
     if (!mine || mine.byteLength !== file.size) return true;
-    const disk = new Uint8Array(await file.arrayBuffer());
+    setLoading(true, t("loadingFile"));
+    const buf = await readPicked(file).finally(() => setLoading(false)); // bez limitu milczący plik zatrzymywał kolejkę otwierania
+    if (!buf) return false; // zostaje karta; jej data z dysku się nie zmienia, więc „Zapisz” jeszcze to sprawdzi
+    const disk = new Uint8Array(buf);
     if (disk.some((b, i) => b !== mine[i])) return true;
     // zmieniła się sama data: od teraz z nią porównujemy, inaczej po dopisaniu litery padłoby pytanie bez powodu
     if (d !== active()) d.disk = diskStamp(file);
@@ -288,7 +291,8 @@ const dwbOpenDocs = (() => {
   let gate = Promise.resolve();
   /** @param {any[]} items */
   const openFiles = (items) => (gate = gate.then(() => openNow(items), () => openNow(items)));
-  // items: [{ file, handle?, lock? }] — pierwszy otwiera się od razu, reszta czeka jako karty.
+  // items: [{ file, handle?, lock?, stale? }]; stale = tekst ostrzeżenia: file to kopia, bo plik spod handle nie odpowiedział.
+  // Uchwyt służy wtedy tylko do znalezienia karty, w której ten plik już jest. Pierwszy otwiera się od razu, reszta czeka jako karty.
   async function openNow(items) {
     const list = groupPhotos((items || []).filter((it) => it && it.file));
     if (!list.length) return false;
@@ -301,9 +305,9 @@ const dwbOpenDocs = (() => {
     const waiting = [];
     let room = OPEN_DOCS_MAX - docs.length;
     for (const it of list) {
-      const known = await findOpen(it.file, it.handle);
+      const known = await findOpen(it.file, it.handle) || (it.stale && await findOpen(it.file, null));
       if (known) {
-        if (it.handle && await changedOnDisk(known, it.file)) {
+        if (it.handle && !it.stale && await changedOnDisk(known, it.file)) {
           if (list.length === 1) return reread(known, it.file);
           await reread(known, it.file);
         }
@@ -318,7 +322,7 @@ const dwbOpenDocs = (() => {
         break;
       }
       room--;
-      const d = { id: `t${++seq}`, name: it.file.name, handle: it.handle || null, stamp: fileStamp(it.file), file: it.file, bytes: null, dirty: false, draft: null, anchor: null, pdf: CONVERTED.has(type), fresh: !!it.fresh, lock: it.lock || null };
+      const d = { id: `t${++seq}`, name: it.file.name, handle: (!it.stale && it.handle) || null, stale: it.stale, stamp: fileStamp(it.file), file: it.file, bytes: null, dirty: false, draft: null, anchor: null, pdf: CONVERTED.has(type), fresh: !!it.fresh, lock: it.lock || null };
       if (!first) first = d;
       else waiting.push(d);
     }
@@ -326,7 +330,7 @@ const dwbOpenDocs = (() => {
     let ok = true;
     if (first.file && !docs.includes(first)) {
       // pierwszy nowy plik: przez zwykłe ingestFile (karta powstaje w opakowaniu niżej)
-      ok = await window.ingestFile(first.file, { ...(first.handle && !first.pdf ? { handle: first.handle } : {}), ...(first.fresh ? { fresh: true } : {}), ...(first.lock ? { lock: first.lock } : {}) });
+      ok = await window.ingestFile(first.file, { ...(first.handle && !first.pdf ? { handle: first.handle } : {}), ...(first.fresh ? { fresh: true } : {}), ...(first.lock ? { lock: first.lock } : {}), ...(first.stale ? { stale: first.stale } : {}) });
     } else if (first.id !== activeId) {
       ok = await switchTo(first.id);
     }

@@ -540,12 +540,8 @@ async function openFilePicker() {
         }],
         multiple: true, // kilka plików = kilka kart (app/open-docs.js)
       });
-      const items = [];
-      for (const handle of handles) {
-        const file = await handle.getFile();
-        // PDF/zdjęcie zamienia się w nowy .docx — jego uchwyt nie może służyć do „Zapisz”
-        items.push(detectFileType(file.name, file.type) !== "docx" ? { file } : { file, handle });
-      }
+      const items = await filesFromHandles(handles);
+      if (!items.length) return;
       if (typeof openDocumentFiles === "function") await openDocumentFiles(items);
       else await ingestFile(items[0].file, items[0].handle ? { handle: items[0].handle } : {});
       return;

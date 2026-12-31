@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.02.37";
+const CACHE_VERSION = "v1.02.38";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -154,23 +154,22 @@ const SHELL_ASSETS = [
   // lekkie łatki starszego Safari + wrapper workera pdf.js (~1,5 KB): w powłoce od pierwszej sekundy
   `./app/pdfjs-polyfills.js?v=${ASSET_V}`,
   `./app/pdfjs-worker.mjs?v=${ASSET_V}`,
+  `./app/pdfjs-worker-retry.mjs?v=${ASSET_V}`,
   // pliki z hasłem (~90 KB po kompresji): w powłoce, bo pierwszy taki plik może się trafić bez internetu
   `./lib/office-crypt/worker.mjs?v=${ASSET_V}`,
   `./lib/office-crypt/office-crypt.mjs?v=${ASSET_V}`,
   `./lib/office-crypt/office-crypt.wasm?v=${ASSET_V}`,
+  // Bez nich nie otworzy się żaden dokument, więc wersja bez nich nie jest gotowa. Dawniej dochodziły dopiero po
+  // „Aktualizuj”, gdy stare były już skasowane: przy milczącej sieci „Wczytywanie dokumentu…” kręciło się bez końca.
+  `./lib/jszip.min.js?v=${ASSET_V}`,
+  `./lib/docx-preview.bundle.js?v=${ASSET_V}`,
+  `./lib/dwb-wasm/dwb-core.wasm?v=${ASSET_V}`,
+  `./lib/pdfjs/pdf.min.mjs?v=${ASSET_V}`, // wasm i cmapy pdf.js: przy użyciu
+  `./lib/pdfjs/pdf.worker.min.mjs?v=${ASSET_V}`,
 ];
 
-// Ciężkie biblioteki + film intro — osobny kubełek, dogrywany PO aktywacji (niżej).
-const HEAVY_ASSETS = [
-  "./lib/jszip.min.js",
-  "./lib/docx-preview.bundle.js",
-  "./assets/media/mateusz-intro-2s.mp4",
-  // PDF → DOCX: silnik pdf.js (bez niego konwersja nie ruszy offline); wasm i cmapy — przy użyciu
-  `./lib/pdfjs/pdf.min.mjs?v=${ASSET_V}`,
-  `./lib/pdfjs/pdf.worker.min.mjs?v=${ASSET_V}`,
-  // Rust/WASM: przetwarzanie obrazu OCR/zdjęć i szybki diff
-  `./lib/dwb-wasm/dwb-core.wasm?v=${ASSET_V}`,
-];
+// Film intro — osobny kubełek, dogrywany PO aktywacji (niżej).
+const HEAVY_ASSETS = ["./assets/media/mateusz-intro-2s.mp4"];
 
 function isStaticAsset(url) {
   return /\.(?:css|js|mjs|wasm|bcmap|png|svg|jpg|jpeg|gif|webp|ico|woff2?|mp4|docx|pdf|aff|dic)$/i.test(url.pathname);
@@ -200,11 +199,9 @@ function cacheNameForUrl(url) {
   return RUNTIME_CACHE;
 }
 
-// Instalacja pobiera TYLKO lekką powłokę. Ciężkie zasoby (docx-preview, jszip, film
-// intro ~1,6 MB) szły wcześniej w tej samej paczce — czyli zaraz po każdej aktualizacji
-// telefon ściągał kilka megabajtów dokładnie wtedy, gdy użytkownik otwiera dokument.
-// Teraz dogrywamy je po aktywacji, z opóźnieniem; gdyby SW został w międzyczasie
-// uśpiony — i tak trafią do cache przy pierwszym użyciu (handler fetch niżej).
+// Instalacja pobiera wszystko, bez czego nie da się otworzyć dokumentu. Dzieje się to w tle, pod starą wersją,
+// a nowa włącza się dopiero po „Aktualizuj”. Film intro (~1,6 MB) i kroje dogrywamy po aktywacji, z opóźnieniem;
+// gdyby SW został w międzyczasie uśpiony — i tak trafią do cache przy pierwszym użyciu (handler fetch niżej).
 self.addEventListener("install", (event) => {
   /** @type {ExtendableEvent} */ (event).waitUntil(
     // Bez .catch: addAll jest „wszystko albo nic” — połknięty błąd (chwila bez sieci)
@@ -354,30 +351,38 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // &r=… znaczy tylko „zapytaj sieć jeszcze raz” (app/lazy-features.js): w pamięci plik leży pod zwykłym adresem
+  let key = /** @type {Request | string} */ (request);
+  if (reqUrl.searchParams.has("r")) {
+    const plain = new URL(reqUrl);
+    plain.searchParams.delete("r");
+    key = plain.href;
+  }
+
   if (sameOrigin && isStaticAsset(reqUrl) && isImmutableAsset(reqUrl)) {
     // Plik z wersją w adresie (?v=…) nigdy się nie zmienia — nowa wersja apki to nowy
     // adres. Dawniej każdy start dopytywał sieć o ~25 takich plików; teraz z cache,
     // a sieć tylko gdy pliku w cache brak.
     /** @type {FetchEvent} */ (event).respondWith(
-      caches.match(request).then((cached) => cached || fetch(request).then((response) => {
+      caches.match(key).then((cached) => cached || fetch(request).then((response) => {
         if (response && response.ok) {
           const copy = response.clone();
-          caches.open(cacheNameForUrl(reqUrl)).then((cache) => cache.put(request, copy)).catch(() => {});
+          caches.open(cacheNameForUrl(reqUrl)).then((cache) => cache.put(key, copy)).catch(() => {});
         }
         return response;
-      }).catch(() => caches.match(request, { ignoreSearch: true }).then((fb) => fb || Response.error())))
+      }).catch(() => caches.match(key, { ignoreSearch: true }).then((fb) => fb || Response.error())))
     );
     return;
   }
 
   if (sameOrigin && isStaticAsset(reqUrl)) {
     /** @type {FetchEvent} */ (event).respondWith(
-      caches.match(request).then((cached) => {
+      caches.match(key).then((cached) => {
         const network = fetch(request)
           .then((response) => {
             if (response && response.ok) {
               const copy = response.clone();
-              caches.open(cacheNameForUrl(reqUrl)).then((c) => c.put(request, copy)).catch(() => {});
+              caches.open(cacheNameForUrl(reqUrl)).then((c) => c.put(key, copy)).catch(() => {});
             }
             return response;
           })

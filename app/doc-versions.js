@@ -15,7 +15,6 @@
 const dwbVersions = (() => {
   const MB = 1024 * 1024;
   const limits = { perDoc: 20, total: 100 * MB, file: 25 * MB };
-  const READ_MS = 1500; // dysk sieciowy / plik w chmurze może nie odpowiedzieć
   const GONE = "gone";
   const hostEl = document.getElementById("verBody");
   /** @typedef {{ bytes?: Uint8Array, file?: File, at: number, name: string, fp?: string }} Base */
@@ -56,7 +55,7 @@ const dwbVersions = (() => {
     queue = run.catch(() => {});
     return run;
   }
-  const within = (p) => Promise.race([p, new Promise((_, reject) => { setTimeout(() => reject(new Error("brak odpowiedzi")), READ_MS); })]);
+  const within = dwbWithin; // core.js
 
   // Odcisk treści: części pliku z sumami CRC. Bez dat w zipie, więc ten sam dokument zbudowany drugi raz ma ten sam odcisk.
   // Plik z hasłem ma przy każdym zapisie inne bajty i nie da się zajrzeć do środka: odcisk całego pliku.
