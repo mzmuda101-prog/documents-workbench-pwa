@@ -7,6 +7,19 @@
 
 const WHATS_NEW = [
   {
+    v: "v1.02.38",
+    pl: [
+      "Napis „Wczytywanie dokumentu…” nie kręci się już bez końca. Gdy plik albo internet nie odpowiada, aplikacja mówi, co się stało, i podsuwa „Otwórz plik…”.",
+      "Dokumenty i pliki PDF otwierają się od razu po „Aktualizuj”, także przy słabym internecie.",
+      "Gdy pliku z „Ostatnio otwierane” nie da się odczytać, otwiera się jego kopia z ostatniego otwarcia, z wyraźną informacją.",
+    ],
+    en: [
+      "“Loading document…” no longer spins forever. When a file or the internet does not respond, the app says what happened and offers “Open file…”.",
+      "Documents and PDFs open right after “Update”, even on a weak connection.",
+      "When a file from “Recently opened” cannot be read, the app opens its copy from the last time and clearly says so.",
+    ],
+  },
+  {
     v: "v1.02.37",
     pl: [
       "Przewodnik po aplikacji opisuje dzisiejszy wygląd: wstążkę z kartami, panele i nazwy przycisków, także na telefonie.",

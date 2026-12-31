@@ -56,7 +56,8 @@ const dwbVersions = (() => {
     queue = run.catch(() => {});
     return run;
   }
-  const within = (p) => Promise.race([p, new Promise((_, reject) => { setTimeout(() => reject(new Error("brak odpowiedzi")), READ_MS); })]);
+  /** @param {Promise<any>} p @param {number} [ms] @returns {Promise<any>} */
+  const within = (p, ms = READ_MS) => Promise.race([p, new Promise((_, reject) => { setTimeout(() => reject(new DOMException("brak odpowiedzi", "TimeoutError")), ms); })]);
 
   // Odcisk treści: części pliku z sumami CRC. Bez dat w zipie, więc ten sam dokument zbudowany drugi raz ma ten sam odcisk.
   // Plik z hasłem ma przy każdym zapisie inne bajty i nie da się zajrzeć do środka: odcisk całego pliku.

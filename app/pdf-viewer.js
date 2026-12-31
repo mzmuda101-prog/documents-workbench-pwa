@@ -17,11 +17,12 @@
   const assetV = () => (typeof lazyAssetVersion === "function" ? lazyAssetVersion() : "1");
 
   let pdfjsPromise = null;
+  let pdfjsRetry = ""; // jak _docLibsRetry w document.js
   async function loadPdfJs() {
     if (!pdfjsPromise) {
       pdfjsPromise = (async () => {
         await import(baseUrl("app/pdfjs-polyfills.js?v=" + encodeURIComponent(assetV()))); // łatki przed pdf.js
-        const mod = await import(baseUrl(PDFJS_DIR + "pdf.min.mjs?v=" + encodeURIComponent(assetV())));
+        const mod = await import(baseUrl(PDFJS_DIR + "pdf.min.mjs?v=" + encodeURIComponent(assetV()) + pdfjsRetry));
         const win = /** @type {any} */ (window);
         if (mod.PDFWorker && !win.__dwbPdfFakeWorkerDesc) {
           const d = Object.getOwnPropertyDescriptor(mod.PDFWorker, "_setupFakeWorkerGlobal");
@@ -735,8 +736,9 @@
     let pw = options.password || "";
     setLoading(true, T("Otwieranie pliku PDF…", "Opening PDF file…"));
     try {
-      const pdfjs = await loadPdfJs();
-      const buf = await file.arrayBuffer();
+      const pdfjs = await dwbVersions.within(loadPdfJs(), OPEN_LIMITS.libs).catch((e) => { pdfjsPromise = null; pdfjsRetry = `&r=${Date.now()}`; throw e; });
+      const buf = await readPicked(file);
+      if (!buf) return false;
       const bytes = new Uint8Array(buf);
       if (mySeq !== openSeq) return false;
 
@@ -753,7 +755,14 @@
           verbosity: 0,
         });
         let wrongPw = false;
+        // silnik w osobnym wątku też potrafi zamilknąć; pytanie o hasło czeka na człowieka, więc wtedy nie liczymy czasu
+        let timer = 0;
+        /** @type {(e: any) => void} */ let giveUp;
+        const silent = new Promise((_, reject) => { giveUp = reject; });
+        const watch = () => { timer = setTimeout(() => giveUp(new DOMException("brak odpowiedzi", "TimeoutError")), OPEN_LIMITS.read); };
+        watch();
         own.onPassword = async (update) => {
+          clearTimeout(timer);
           setLoading(false);
           pw = await askPdfPassword(wrongPw);
           wrongPw = true;
@@ -762,9 +771,10 @@
             return;
           }
           setLoading(true, T("Otwieranie pliku PDF…", "Opening PDF file…"));
+          watch();
           update(pw);
         };
-        return own.promise;
+        return Promise.race([own.promise, silent]).finally(() => clearTimeout(timer));
       };
 
       let doc;

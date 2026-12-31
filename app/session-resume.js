@@ -204,11 +204,12 @@ const dwbSession = (() => {
   let reused = ""; // numer kopii, z której dokument właśnie wrócił: leży już na miejscu, nie trzeba jej zapisywać drugi raz
   /** @param {SessionMark} mark @returns {Promise<boolean>} */
   async function reopen(mark) {
-    const drafts = await dwbDrafts.recoverable();
+    /** @type {any[]} */
+    const drafts = await dwbVersions.within(dwbDrafts.recoverable(), OPEN_LIMITS.store);
     const draft = drafts.find((d) => d.id === mark.draft);
     const busy = async () => { await dwbOpenDocs._idle(); return !!originalFileBytes; }; // człowiek zdążył otworzyć coś sam
     if (draft) return !draft.locked && !draft.fromLocked && !(await busy()) && dwbDrafts.restore(draft.id, { auto: true, quiet: true });
-    const rec = await tx("readonly", (/** @type {IDBObjectStore} */ s) => /** @type {IDBRequest<SessionFile | undefined>} */ (s.get(mark.win)));
+    const rec = await dwbVersions.within(tx("readonly", (/** @type {IDBObjectStore} */ s) => /** @type {IDBRequest<SessionFile | undefined>} */ (s.get(mark.win))), OPEN_LIMITS.store);
     if (!rec) return false;
     // Plik zapisuje się przed znacznikiem, więc awaria pomiędzy zostawia kopię nowszą od znacznika: to dalej ten sam dokument
     // (inny zaczyna od skasowania znacznika). Poza tym: zmiany były, a szkicu nie ma, więc czysta kopia nie udaje ostatniego stanu.

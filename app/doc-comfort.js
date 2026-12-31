@@ -347,8 +347,10 @@ const dwbComfort = (() => {
     });
   }
   const recentAll = () => rtx("readonly", (s) => s.getAll()).then((l) => (l || []).sort((a, b) => b.openedAt - a.openedAt)).catch(() => []);
+  /** @type {File | null} */
+  let staleCopy = null; // otwarta kopia pliku, który nie odpowiedział: jego wpis na liście zostaje, z datą kopii i powiązaniem z plikiem
   async function rememberRecent(file, handle) {
-    if (!file || file.size > RECENT_MAX_BYTES) return;
+    if (!file || file === staleCopy || file.size > RECENT_MAX_BYTES) return;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
       const id = `${file.name}|${file.size}`;
@@ -377,15 +379,28 @@ const dwbComfort = (() => {
   async function openRecent(rec) {
     let file = null;
     let handle = null;
+    let lost = false;
     if (rec.handle && typeof rec.handle.requestPermission === "function") {
       try {
-        if ((await rec.handle.requestPermission({ mode: "readwrite" })) === "granted") { file = await rec.handle.getFile(); handle = rec.handle; }
-      } catch (_) { file = null; }
+        if ((await rec.handle.requestPermission({ mode: "readwrite" })) === "granted") {
+          lost = true;
+          setLoading(true, t("loadingFile"));
+          try { file = await dwbVersions.within(readWhole(rec.handle), OPEN_LIMITS.recent); } finally { setLoading(false); }
+          handle = rec.handle;
+          lost = false;
+        }
+      } catch (e) { log(`Ostatnio otwierane: ${e?.message || e}`, "warn"); }
     }
     if (!file) file = new File([rec.bytes], rec.name, { lastModified: rec.lastModified || rec.openedAt, type: rec.type || (/\.pdf$/i.test(rec.name) ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document") });
+    if (lost) staleCopy = file;
     const item = handle && /\.docx$/i.test(rec.name) ? { file, handle } : { file };
-    if (typeof openDocumentFiles === "function") await openDocumentFiles([item]);
-    else await ingestFile(item.file, item.handle ? { handle: item.handle } : {});
+    const ok = typeof openDocumentFiles === "function" ? await openDocumentFiles([item]) : await ingestFile(item.file, item.handle ? { handle: item.handle } : {});
+    if (ok && lost) toast(t("recentCopy", { name: rec.name, time: whenText(rec.openedAt, true) }), "warning", { action: t("openFile"), onAction: openFilePicker });
+  }
+  // Od razu cała treść: getFile() oddaje sam opis pliku, a plik przeniesiony albo w chmurze zawodzi (lub milczy) dopiero przy czytaniu.
+  async function readWhole(handle) {
+    const f = await handle.getFile();
+    return new File([await f.arrayBuffer()], f.name, { type: f.type, lastModified: f.lastModified });
   }
   function whenText(ts, withTime) {
     const d = new Date(ts);

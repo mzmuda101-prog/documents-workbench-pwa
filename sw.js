@@ -1,4 +1,4 @@
-const CACHE_VERSION = "v1.02.37";
+const CACHE_VERSION = "v1.02.38";
 const APP_CACHE = `docs-wb-shell-${CACHE_VERSION}`;
 const HEAVY_CACHE = `docs-wb-heavy-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `docs-wb-runtime-${CACHE_VERSION}`;
@@ -158,19 +158,17 @@ const SHELL_ASSETS = [
   `./lib/office-crypt/worker.mjs?v=${ASSET_V}`,
   `./lib/office-crypt/office-crypt.mjs?v=${ASSET_V}`,
   `./lib/office-crypt/office-crypt.wasm?v=${ASSET_V}`,
-];
-
-// Ciężkie biblioteki + film intro — osobny kubełek, dogrywany PO aktywacji (niżej).
-const HEAVY_ASSETS = [
+  // Bez nich nie otworzy się żaden dokument, więc wersja bez nich nie jest gotowa. Dawniej dochodziły dopiero po
+  // „Aktualizuj”, gdy stare były już skasowane: przy milczącej sieci „Wczytywanie dokumentu…” kręciło się bez końca.
   "./lib/jszip.min.js",
   "./lib/docx-preview.bundle.js",
-  "./assets/media/mateusz-intro-2s.mp4",
-  // PDF → DOCX: silnik pdf.js (bez niego konwersja nie ruszy offline); wasm i cmapy — przy użyciu
-  `./lib/pdfjs/pdf.min.mjs?v=${ASSET_V}`,
-  `./lib/pdfjs/pdf.worker.min.mjs?v=${ASSET_V}`,
-  // Rust/WASM: przetwarzanie obrazu OCR/zdjęć i szybki diff
   `./lib/dwb-wasm/dwb-core.wasm?v=${ASSET_V}`,
+  `./lib/pdfjs/pdf.min.mjs?v=${ASSET_V}`, // wasm i cmapy pdf.js: przy użyciu
+  `./lib/pdfjs/pdf.worker.min.mjs?v=${ASSET_V}`,
 ];
+
+// Film intro — osobny kubełek, dogrywany PO aktywacji (niżej).
+const HEAVY_ASSETS = ["./assets/media/mateusz-intro-2s.mp4"];
 
 function isStaticAsset(url) {
   return /\.(?:css|js|mjs|wasm|bcmap|png|svg|jpg|jpeg|gif|webp|ico|woff2?|mp4|docx|pdf|aff|dic)$/i.test(url.pathname);
@@ -200,11 +198,9 @@ function cacheNameForUrl(url) {
   return RUNTIME_CACHE;
 }
 
-// Instalacja pobiera TYLKO lekką powłokę. Ciężkie zasoby (docx-preview, jszip, film
-// intro ~1,6 MB) szły wcześniej w tej samej paczce — czyli zaraz po każdej aktualizacji
-// telefon ściągał kilka megabajtów dokładnie wtedy, gdy użytkownik otwiera dokument.
-// Teraz dogrywamy je po aktywacji, z opóźnieniem; gdyby SW został w międzyczasie
-// uśpiony — i tak trafią do cache przy pierwszym użyciu (handler fetch niżej).
+// Instalacja pobiera wszystko, bez czego nie da się otworzyć dokumentu. Dzieje się to w tle, pod starą wersją,
+// a nowa włącza się dopiero po „Aktualizuj”. Film intro (~1,6 MB) i kroje dogrywamy po aktywacji, z opóźnieniem;
+// gdyby SW został w międzyczasie uśpiony — i tak trafią do cache przy pierwszym użyciu (handler fetch niżej).
 self.addEventListener("install", (event) => {
   /** @type {ExtendableEvent} */ (event).waitUntil(
     // Bez .catch: addAll jest „wszystko albo nic” — połknięty błąd (chwila bez sieci)
